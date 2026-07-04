@@ -11,8 +11,6 @@ use crate::{Buffer, Cell};
 use crate::present::{detect_scroll, Coalesce, Command, Commands, DirtySpans};
 use crate::present::encoder::Encoder;
 
-const MAX_GAP: u16 = 4;
-
 pub struct Presenter<W: Write> {
     prev: Buffer,
     encoder: Encoder,
@@ -30,26 +28,13 @@ impl<W: Write> Presenter<W> {
             writer: CountingWriter::new(BufWriter::new(w)),
         }
     }
+
     pub fn present(
         &mut self,
-        next: &Buffer,
+        next: &mut Buffer,
     ) -> io::Result<()> {
         self.before_present()?;
 
-        pub fn scroll(buf: &mut Buffer, top: u16, bottom: u16, by: i16) {
-            let w = buf.width as usize;
-            let (top, bot) = (top as usize, bottom as usize);
-            let region = &mut buf[top * w..(bot + 1) * w];
-            let k = by.unsigned_abs() as usize * w;
-            if by > 0 {
-                region.rotate_left(k);
-                let n = region.len();
-                region[n - k..].fill(Cell::EMPTY);
-            } else {
-                region.rotate_right(k);
-                region[..k].fill(Cell::EMPTY);
-            }
-        }
         if let Some(scroll) = detect_scroll(&self.prev, next) {
             self.encoder.reset_bg(&mut self.writer)?; // the BCE invariant
             self.encoder.encode(Command::Scroll { top: scroll.top, bottom: scroll.bottom, by: scroll.by }, &mut self.writer)?;
@@ -57,12 +42,13 @@ impl<W: Write> Presenter<W> {
         }
 
         for cmd in Commands::from_coalesced_spans(&self.prev, next) {
+            dbg!(&cmd);
             self.encoder.encode(cmd, &mut self.writer)?;
         }
 
         self.after_present()?;
 
-        self.prev.clone_from(next); // reuses the allocation; if the
+        std::mem::swap(&mut self.prev, next); // reuses the allocation; if the
         // render loop owns `next` per frame, mem::swap is the zero-copy
         // version.
         Ok(())
@@ -80,4 +66,21 @@ impl<W: Write> Presenter<W> {
         Ok(())
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Routine;
+    use super::*;
+
+    #[test]
+    fn test_presenter() {
+        let mut writer = Vec::new();
+        {
+        let mut presenter = Presenter::new(10, 10, &mut writer);
+        let mut next = Buffer::from_procedural(Routine::Chessboard, 10, 10);
+        presenter.present(&mut next).unwrap();
+        }
+        dbg!(&String::from_utf8(writer).unwrap());
+    }
 }

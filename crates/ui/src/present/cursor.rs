@@ -54,7 +54,6 @@ pub struct Range {
 pub struct Span {
     pub x: Range,
     pub y: u16,
-    
 }
 
 impl Span {

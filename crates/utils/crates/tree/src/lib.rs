@@ -1,3 +1,4 @@
+#![feature(const_trait_impl)]
 //! A generic, slotmap-backed tree data structure.
 //!
 //! This crate provides [`Tree`], an arena-allocated tree where every node is

@@ -45,20 +45,6 @@ impl<K: Id, V> Secondary<K, V> {
         self.inner.get_mut(id)
     }
 
-    pub fn set(&mut self, key: K, value: V) {
-        self.try_set(key, value).unwrap()
-    }
-
-    pub fn try_set(&mut self, key: K, value: V) -> Result<(), Error<K>> {
-        if !self.contains(key) {
-            return Err(Error::Missing(key));
-        }
-
-        self.inner[key] = value;
-
-        Ok(())
-    }
-
     /// Inserts a value at the given id, returning the previous value if any.
     pub fn insert(&mut self, id: K, value: V) -> Option<V> {
         self.inner.insert(id, value)

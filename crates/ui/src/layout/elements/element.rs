@@ -4,8 +4,6 @@ use std::borrow::Cow;
 use tree::id;
 use crate::layout::{Display, Layout};
 
-
-
 #[derive(Clone, Debug)]
 pub enum ElementKind<'a> {
     Span(Cow<'a, str>),
@@ -13,8 +11,6 @@ pub enum ElementKind<'a> {
 }
 
 id!(pub struct ElementId);
-
-
 
 #[derive(Clone, Debug, Deref, DerefMut)]
 pub struct Element<'a> {

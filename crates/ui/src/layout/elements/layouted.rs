@@ -10,14 +10,141 @@ pub trait Layouted: Sized {
         self
     }
 
+    fn padding_left(mut self, padding: impl Into<Length>) -> Self {
+        self.layout().padding.left = padding.into();
+        self
+    }
+
+    fn padding_right(mut self, padding: impl Into<Length>) -> Self {
+        self.layout().padding.right = padding.into();
+        self
+    }
+
+    fn padding_top(mut self, padding: impl Into<Length>) -> Self {
+        self.layout().padding.top = padding.into();
+        self
+    }
+
+    fn padding_bottom(mut self, padding: impl Into<Length>) -> Self {
+        self.layout().padding.bottom = padding.into();
+        self
+    }
+
+    fn padding_horizontal(mut self, padding: impl Into<Length> + Copy) -> Self {
+        self.layout().padding.left = padding.into();
+        self.layout().padding.right = padding.into();
+        self
+    }
+
+    fn padding_vertical(mut self, padding: impl Into<Length> + Copy) -> Self {
+        self.layout().padding.top = padding.into();
+        self.layout().padding.bottom = padding.into();
+        self
+    }
+
+    fn pl(mut self, padding: impl Into<Length>) -> Self {
+        self.layout().padding.left = padding.into();
+        self
+    }
+
+    fn pr(mut self, padding: impl Into<Length>) -> Self {
+        self.layout().padding.right = padding.into();
+        self
+    }
+
+    fn pt(mut self, padding: impl Into<Length>) -> Self {
+        self.layout().padding.top = padding.into();
+        self
+    }
+
+    fn pb(mut self, padding: impl Into<Length>) -> Self {
+        self.layout().padding.bottom = padding.into();
+        self
+    }
+
+    fn px(mut self, padding: impl Into<Length> + Copy) -> Self {
+        self.layout().padding.left = padding.into();
+        self.layout().padding.right = padding.into();
+        self
+    }
+
+    fn py(mut self, padding: impl Into<Length> + Copy) -> Self {
+        self.layout().padding.top = padding.into();
+        self.layout().padding.bottom = padding.into();
+        self
+    }
+
     fn margin(mut self, margin: impl Into<Edges>) -> Self {
         self.layout().margin = margin.into();
         self
     }
 
-    /// Sets the width and height of the element.
-    fn size(mut self, size: impl Into<Size>) -> Self {
-        self.layout().size = size.into();
+    fn margin_left(mut self, margin: impl Into<Length>) -> Self {
+        self.layout().margin.left = margin.into();
+        self
+    }
+
+    fn margin_right(mut self, margin: impl Into<Length>) -> Self {
+        self.layout().margin.right = margin.into();
+        self
+    }
+
+    fn margin_top(mut self, margin: impl Into<Length>) -> Self {
+        self.layout().margin.top = margin.into();
+        self
+    }
+
+    fn margin_bottom(mut self, margin: impl Into<Length>) -> Self {
+        self.layout().margin.bottom = margin.into();
+        self
+    }
+
+    fn margin_horizontal(mut self, margin: impl Into<Length> + Copy) -> Self {
+        self.layout().margin.left = margin.into();
+        self.layout().margin.right = margin.into();
+        self
+    }
+
+    fn margin_vertical(mut self, margin: impl Into<Length> + Copy) -> Self {
+        self.layout().margin.top = margin.into();
+        self.layout().margin.bottom = margin.into();
+        self
+    }
+
+    fn ml(mut self, margin: impl Into<Length>) -> Self {
+        self.layout().margin.left = margin.into();
+        self
+    }
+
+    fn mr(mut self, margin: impl Into<Length>) -> Self {
+        self.layout().margin.right = margin.into();
+        self
+    }
+
+    fn mt(mut self, margin: impl Into<Length>) -> Self {
+        self.layout().margin.top = margin.into();
+        self
+    }
+
+    fn mb(mut self, margin: impl Into<Length>) -> Self {
+        self.layout().margin.bottom = margin.into();
+        self
+    }
+
+    fn mx(mut self, margin: impl Into<Length> + Copy) -> Self {
+        self.layout().margin.left = margin.into();
+        self.layout().margin.right = margin.into();
+        self
+    }
+
+    fn my(mut self, margin: impl Into<Length> + Copy) -> Self {
+        self.layout().margin.top = margin.into();
+        self.layout().margin.bottom = margin.into();
+        self
+    }
+
+    fn display(mut self, display: Display) -> Self {
+        self.layout().display = display;
         self
     }
 
@@ -35,8 +162,66 @@ pub trait Layouted: Sized {
         self
     }
 
-    fn display(mut self, display: Display) -> Self {
-        self.layout().display = display;
+    /// Sets the width of the element.
+    /// [Docs](https://tailwindcss.com/docs/width)
+    fn w(mut self, width: impl Into<Length>) -> Self {
+        self.layout().size.width = width.into();
+        self
+    }
+
+    /// Sets the height of the element.
+    /// [Docs](https://tailwindcss.com/docs/height)
+    fn h(mut self, height: impl Into<Length>) -> Self {
+        self.layout().size.height = height.into();
+        self
+    }
+
+    /// Sets the width and height of the element.
+    /// [Docs](https://tailwindcss.com/docs/width)
+    fn size(mut self, width: impl Into<Length>, height: impl Into<Length>) -> Self {
+        self.layout().size = Size::new(width.into(), height.into());
+        self
+    }
+
+    /// Sets the minimum width of the element.
+    /// [Docs](https://tailwindcss.com/docs/min-width)
+    fn min_w(mut self, width: impl Into<Length>) -> Self {
+        self.layout().min_size.width = width.into();
+        self
+    }
+
+    /// Sets the minimum height of the element.
+    /// [Docs](https://tailwindcss.com/docs/min-height)
+    fn min_h(mut self, height: impl Into<Length>) -> Self {
+        self.layout().min_size.height = height.into();
+        self
+    }
+
+    /// Sets the minimum width and height of the element.
+    /// [Docs](https://tailwindcss.com/docs/min-width)
+    fn min_size(mut self, width: impl Into<Length>, height: impl Into<Length>) -> Self {
+        self.layout().min_size = Size::new(width.into(), height.into());
+        self
+    }
+
+    /// Sets the maximum width of the element.
+    /// [Docs](https://tailwindcss.com/docs/max-width)
+    fn max_w(mut self, width: impl Into<Length>) -> Self {
+        self.layout().max_size.width = width.into();
+        self
+    }
+
+    /// Sets the maximum height of the element.
+    /// [Docs](https://tailwindcss.com/docs/max-height)
+    fn max_h(mut self, height: impl Into<Length>) -> Self {
+        self.layout().max_size.height = height.into();
+        self
+    }
+
+    /// Sets the maximum width and height of the element.
+    /// [Docs](https://tailwindcss.com/docs/max-width)
+    fn max_size(mut self, width: impl Into<Length>, height: impl Into<Length>) -> Self {
+        self.layout().max_size = Size::new(width.into(), height.into());
         self
     }
 
@@ -185,6 +370,27 @@ pub trait Layouted: Sized {
         self
     }
 
+    /// Sets the gap between rows and columns of items.
+    /// [Docs](https://tailwindcss.com/docs/gap)
+    fn gap(mut self, gap: impl Into<Length>) -> Self {
+        self.layout().gap = Gap::both(gap.into());
+        self
+    }
+
+    /// Sets the gap between columns of items.
+    /// [Docs](https://tailwindcss.com/docs/gap#columns)
+    fn gap_x(mut self, gap: impl Into<Length>) -> Self {
+        self.layout().gap.horizontal = gap.into();
+        self
+    }
+
+    /// Sets the gap between rows of items.
+    /// [Docs](https://tailwindcss.com/docs/gap#rows)
+    fn gap_y(mut self, gap: impl Into<Length>) -> Self {
+        self.layout().gap.vertical = gap.into();
+        self
+    }
+
     /// Sets the element to align flex items to the start of the container's cross axis.
     /// [Docs](https://tailwindcss.com/docs/align-items#start)
     fn items_start(mut self) -> Self {
@@ -266,6 +472,69 @@ pub trait Layouted: Sized {
     /// [Docs](https://tailwindcss.com/docs/align-self#stretch)
     fn self_stretch(mut self) -> Self {
         self.layout().align_self = Some(AlignSelf::Stretch);
+        self
+    }
+
+    /// Sets the element to align grid items against the start of the container's inline axis.
+    /// [Docs](https://tailwindcss.com/docs/justify-items#start)
+    fn justify_items_start(mut self) -> Self {
+        self.layout().justify_items = Some(JustifyItems::Start);
+        self
+    }
+
+    /// Sets the element to align grid items against the end of the container's inline axis.
+    /// [Docs](https://tailwindcss.com/docs/justify-items#end)
+    fn justify_items_end(mut self) -> Self {
+        self.layout().justify_items = Some(JustifyItems::End);
+        self
+    }
+
+    /// Sets the element to align grid items along the center of the container's inline axis.
+    /// [Docs](https://tailwindcss.com/docs/justify-items#center)
+    fn justify_items_center(mut self) -> Self {
+        self.layout().justify_items = Some(JustifyItems::Center);
+        self
+    }
+
+    /// Sets the element to stretch grid items to fill their container along the inline axis.
+    /// [Docs](https://tailwindcss.com/docs/justify-items#stretch)
+    fn justify_items_stretch(mut self) -> Self {
+        self.layout().justify_items = Some(JustifyItems::Stretch);
+        self
+    }
+
+    /// Resets this item to use the parent's `justify-items` value.
+    /// [Docs](https://tailwindcss.com/docs/justify-self#auto)
+    fn justify_self_auto(mut self) -> Self {
+        self.layout().justify_self = None;
+        self
+    }
+
+    /// Sets this item to align against the start of the container's inline axis.
+    /// [Docs](https://tailwindcss.com/docs/justify-self#start)
+    fn justify_self_start(mut self) -> Self {
+        self.layout().justify_self = Some(JustifySelf::Start);
+        self
+    }
+
+    /// Sets this item to align against the end of the container's inline axis.
+    /// [Docs](https://tailwindcss.com/docs/justify-self#end)
+    fn justify_self_end(mut self) -> Self {
+        self.layout().justify_self = Some(JustifySelf::End);
+        self
+    }
+
+    /// Sets this item to align along the center of the container's inline axis.
+    /// [Docs](https://tailwindcss.com/docs/justify-self#center)
+    fn justify_self_center(mut self) -> Self {
+        self.layout().justify_self = Some(JustifySelf::Center);
+        self
+    }
+
+    /// Sets this item to stretch to fill the available space along the container's inline axis.
+    /// [Docs](https://tailwindcss.com/docs/justify-self#stretch)
+    fn justify_self_stretch(mut self) -> Self {
+        self.layout().justify_self = Some(JustifySelf::Stretch);
         self
     }
 

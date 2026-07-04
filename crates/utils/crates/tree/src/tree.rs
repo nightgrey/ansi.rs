@@ -51,6 +51,14 @@ impl<K: Id, V> Tree<K, V> {
         self.inner.contains_key(key)
     }
 
+    pub fn get(&self, key: K) -> Option<&V> {
+        self.inner.get(key).map(|n| &n.inner)
+    }
+
+    pub fn get_mut(&mut self, key: K) -> Option<&mut V> {
+        self.inner.get_mut(key).map(|n| &mut n.inner)
+    }
+
     /// Resolves an [`At`] position relative to `key`, returning the
     /// target node id if one exists.
     pub fn get_at(&self, key: K, at: At<K>) -> Option<K> {
@@ -63,48 +71,10 @@ impl<K: Id, V> Tree<K, V> {
         }
     }
 
-    pub fn get(&self, key: K) -> Option<&V> {
-        self.inner.get(key).map(|n| &n.inner)
-    }
 
-    pub fn get_mut(&mut self, key: K) -> Option<&mut V> {
-        self.inner.get_mut(key).map(|n| &mut n.inner)
-    }
-
-    pub fn try_set(&mut self, key: K, value: V) -> Result<(), Error<K>> {
-        if !self.contains(key) {
-            return Err(Error::Missing(key));
-        }
-
-        self.inner[key].inner = value;
-
-        Ok(())
-    }
-
-    pub fn set(&mut self, key: K, value: V) {
-        match self.try_set(key, value) {
-            Ok(_) => {}
-            Err(_) => {}
-        }
-    }
     /// Inserts a new detached node and returns its key.
     pub fn insert(&mut self, value: V) -> K {
         self.inner.insert(Node::new(value))
-    }
-
-    pub fn insertion(&mut self, value: V) -> Insertion<'_, K, V> {
-        let key = self.insert(value);
-        Insertion::new(self, key)
-    }
-
-    /// Inserts a node at the specified position.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the position references a missing node or would create a cycle.
-    /// Use [`try_insert_at`](Self::try_insert_at) for a fallible version.
-    pub fn insert_at(&mut self, value: V, at: At<K>) -> K {
-        self.try_insert_at(value, at).unwrap()
     }
 
     /// Inserts a node at the specified position, returning an error on failure.
@@ -171,13 +141,27 @@ impl<K: Id, V> Tree<K, V> {
     ///
     /// Panics if the position references a missing node or would create a cycle.
     /// Use [`try_insert_at`](Self::try_insert_at) for a fallible version.
+    pub fn insert_at(&mut self, value: V, at: At<K>) -> K {
+        self.try_insert_at(value, at).unwrap()
+    }
+
+    pub fn insertion(&mut self, value: V) -> Insertion<'_, K, V> {
+        let key = self.insert(value);
+        Insertion::new(self, key)
+    }
+
+    /// Inserts a node at the specified position.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the position references a missing node or would create a cycle.
+    /// Use [`try_insert_at`](Self::try_insert_at) for a fallible version.
     pub fn insertion_at(&mut self, value: V, at: At<K>) -> Insertion<'_, K, V> {
-        let id = self.insert_at(value, at);
-        Insertion::new(self, id)
+        self.try_insertion_at(value, at).unwrap()
     }
 
     /// Inserts a node at the specified position, returning an error on failure.
-    pub fn try_inserted_at(
+    pub fn try_insertion_at(
         &mut self,
         value: V,
         at: At<K>,
@@ -254,15 +238,6 @@ impl<K: Id, V> Tree<K, V> {
         }
     }
 
-    /// Detaches a node from its parent, making it a root.
-    ///
-    /// The node and its subtree remain in the tree but are no longer reachable
-    /// from the former parent's child list. Panics if the node is missing —
-    /// see [`try_detach`](Self::try_detach).
-    pub fn detach(&mut self, id: K) {
-        self.try_detach(id).unwrap()
-    }
-
     /// Fallible version of [`detach`](Self::detach).
     pub fn try_detach(&mut self, id: K) -> Result<(), Error<K>> {
         self.ensure_exists(id)?;
@@ -295,8 +270,13 @@ impl<K: Id, V> Tree<K, V> {
         Ok(())
     }
 
-    pub fn replace_children(&mut self, id: K, children: &[K]) {
-        self.try_replace_children(id, children).unwrap()
+    /// Detaches a node from its parent, making it a root.
+    ///
+    /// The node and its subtree remain in the tree but are no longer reachable
+    /// from the former parent's child list. Panics if the node is missing —
+    /// see [`try_detach`](Self::try_detach).
+    pub fn detach(&mut self, id: K) {
+        self.try_detach(id).unwrap()
     }
 
     pub fn try_replace_children(&mut self, id: K, children: &[K]) -> Result<(), Error<K>> {
@@ -312,6 +292,11 @@ impl<K: Id, V> Tree<K, V> {
 
         Ok(())
     }
+    
+    pub fn replace_children(&mut self, id: K, children: &[K]) {
+        self.try_replace_children(id, children).unwrap()
+    }
+
 
     /// Removes a node **and all of its descendants** from the tree.
     ///
@@ -327,15 +312,12 @@ impl<K: Id, V> Tree<K, V> {
         self.detach(id);
 
         // Remove itself and all descendants
-        let mut elements = self.descendants(id).collect::<SmallVec<_, _>>();
-
-        elements.push(id);
-
-        for &k in &elements {
-            self.inner.remove(k);
+        let descendants = Descendants::new(self, id).chain(std::iter::once(id)).collect::<SmallVec<_, 4>>();
+        for k in &descendants {
+            self.inner.remove(*k);
         }
 
-        Some(elements)
+        Some(descendants)
     }
 
     // --- Navigation --------------------------------------------------------

@@ -22,7 +22,7 @@ impl<'a, W: io::Write> Runtime<'a, W> {
             invalidated: true,
         }
     }
-    
+
     pub fn document_mut(&mut self) -> &mut Document<'a> {
         &mut self.document
     }
@@ -41,7 +41,7 @@ impl<'a, W: io::Write> Runtime<'a, W> {
         let front = &mut self.buffer.front;
         let arena = &mut self.arena;
 
-        self.presenter.present(front, back)?;
+        self.presenter.present(back, front)?;
         self.presenter.flush()?;
         Ok(())
     }
@@ -100,32 +100,8 @@ impl DoubleBuffer {
         }
     }
 
-    pub fn front(&self) -> &Buffer {
-        &self.front
-    }
-
-    pub fn front_mut(&mut self) -> &mut Buffer {
-        &mut self.front
-    }
-
-    pub fn back(&self) -> &Buffer {
-        &self.back
-    }
-
-    pub fn back_mut(&mut self) -> &mut Buffer {
-        &mut self.back
-    }
-
-    pub fn both(&self) -> (&Buffer, &Buffer) {
-        (self.front(), self.back())
-    }
-
     pub fn swap(&mut self) {
         std::mem::swap(&mut self.front, &mut self.back);
-    }
-
-    pub fn size(&self) -> Size {
-        self.front().size()
     }
 
     pub fn resize(&mut self, width: u16, height: u16) {

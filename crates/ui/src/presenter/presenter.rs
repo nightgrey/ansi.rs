@@ -30,7 +30,7 @@ impl<W: Write> Presenter<W> {
     pub fn present(
         &mut self,
         prev: &mut Buffer,
-        next: &mut Buffer,
+        next: &Buffer,
     ) -> io::Result<()> {
         self.writer.reset();
         self.writer.write_escape(Set(Mode::SynchronizedOutput))?;
@@ -46,16 +46,13 @@ impl<W: Write> Presenter<W> {
 
         self.writer.write_escape(Reset(Mode::SynchronizedOutput))?;
 
-
-        std::mem::swap(prev, next);
         Ok(())
     }
-
     pub fn resize(&mut self, width: u16, height: u16) {
         self.encoder.resize(width, height); // @TODO: Resize fn
         self.writer.reset();
     }
-    
+
     pub fn flush(&mut self) -> io::Result<()> {
         self.writer.flush()
     }

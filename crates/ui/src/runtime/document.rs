@@ -22,7 +22,7 @@ impl<'a> Document<'a> {
         Self {
             root_id,
             elements,
-            layouts: layouts,
+            layouts,
         }
     }
 

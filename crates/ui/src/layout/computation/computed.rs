@@ -13,36 +13,36 @@ const_bitflags! {
 #[derive(Debug, Clone)]
 pub struct Computed {
     pub(crate) cache: taffy::Cache,
-    pub(crate) unrounded_layout: taffy::Layout,
-    pub(crate) final_layout: taffy::Layout,
+    pub(crate) unrounded: taffy::Layout,
+    pub(crate) finalized: taffy::Layout,
     pub(crate) dirty: Dirty,
 }
 
 impl Computed {
     pub fn border(&self) -> Edges {
         Edges::new(
-            self.final_layout.border.left.max(0.0) as u16,
-            self.final_layout.border.top.max(0.0) as u16,
-            self.final_layout.border.right.max(0.0) as u16,
-            self.final_layout.border.bottom.max(0.0) as u16,
+            self.finalized.border.left.max(0.0) as u16,
+            self.finalized.border.top.max(0.0) as u16,
+            self.finalized.border.right.max(0.0) as u16,
+            self.finalized.border.bottom.max(0.0) as u16,
         )
     }
 
     pub fn padding(&self) -> Edges {
         Edges::new(
-            self.final_layout.padding.left.max(0.0) as u16,
-            self.final_layout.padding.top.max(0.0) as u16,
-            self.final_layout.padding.right.max(0.0) as u16,
-            self.final_layout.padding.bottom.max(0.0) as u16,
+            self.finalized.padding.left.max(0.0) as u16,
+            self.finalized.padding.top.max(0.0) as u16,
+            self.finalized.padding.right.max(0.0) as u16,
+            self.finalized.padding.bottom.max(0.0) as u16,
         )
     }
 
     pub fn margin(&self) -> Edges {
         Edges::new(
-            self.final_layout.margin.left.max(0.0) as u16,
-            self.final_layout.margin.top.max(0.0) as u16,
-            self.final_layout.margin.right.max(0.0) as u16,
-            self.final_layout.margin.bottom.max(0.0) as u16,
+            self.finalized.margin.left.max(0.0) as u16,
+            self.finalized.margin.top.max(0.0) as u16,
+            self.finalized.margin.right.max(0.0) as u16,
+            self.finalized.margin.bottom.max(0.0) as u16,
         )
     }
 
@@ -53,7 +53,7 @@ impl Computed {
 
     /// Returns the inner bounds of the node, the "content box".
     pub fn content_bounds(&self) -> Rect {
-        let layout = &self.final_layout;
+        let layout = &self.finalized;
 
         Rect::new(
             layout.content_box_x() as u16,
@@ -82,19 +82,19 @@ impl Computed {
 
 impl Bounded for Computed {
     fn min_x(&self) -> u16 {
-        self.final_layout.location.x.max(0.0) as u16
+        self.finalized.location.x.max(0.0) as u16
     }
 
     fn min_y(&self) -> u16 {
-        self.final_layout.location.y.max(0.0) as u16
+        self.finalized.location.y.max(0.0) as u16
     }
 
     fn max_x(&self) -> u16 {
-        (self.final_layout.location.x + self.final_layout.size.width).max(0.0) as u16
+        (self.finalized.location.x + self.finalized.size.width).max(0.0) as u16
     }
 
     fn max_y(&self) -> u16 {
-        (self.final_layout.location.y + self.final_layout.size.height).max(0.0) as u16
+        (self.finalized.location.y + self.finalized.size.height).max(0.0) as u16
     }
 }
 
@@ -102,8 +102,8 @@ impl Default for Computed {
     fn default() -> Self {
         Self {
             cache: taffy::Cache::default(),
-            unrounded_layout: taffy::Layout::default(),
-            final_layout: taffy::Layout::default(),
+            unrounded: taffy::Layout::default(),
+            finalized: taffy::Layout::default(),
             dirty: Dirty::All,
         }
     }

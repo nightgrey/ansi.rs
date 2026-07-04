@@ -116,7 +116,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::LayoutPartialTree for LayoutContext<
 
     #[inline(always)]
     fn set_unrounded_layout(&mut self, node_id: taffy::NodeId, layout: &taffy::Layout) {
-        self.layout_node_mut(node_id).unrounded_layout = *layout;
+        self.layout_node_mut(node_id).unrounded = *layout;
     }
 
     fn compute_child_layout(
@@ -249,11 +249,11 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::LayoutBlockContainer for LayoutConte
 
 impl<'d, 'n, M: MeasureFunction<'n>> taffy::RoundTree for LayoutContext<'d, 'n, M> {
     fn get_unrounded_layout(&self, node_id: taffy::NodeId) -> taffy::Layout {
-        self.layout_node(node_id).unrounded_layout
+        self.layout_node(node_id).unrounded
     }
 
     fn set_final_layout(&mut self, node_id: taffy::NodeId, layout: &taffy::Layout) {
-        self.layout_node_mut(node_id).final_layout = *layout;
+        self.layout_node_mut(node_id).finalized = *layout;
     }
 }
 
@@ -282,7 +282,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::PrintTree for LayoutContext<'d, 'n, 
     }
 
     fn get_final_layout(&self, node_id: taffy::NodeId) -> taffy::Layout {
-        self.layout_node(node_id).final_layout
+        self.layout_node(node_id).finalized
     }
 }
 

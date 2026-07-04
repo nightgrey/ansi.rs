@@ -16,7 +16,7 @@ impl<'a> Document<'a> {
         let mut elements = Tree::default();
         let mut layouts = Secondary::default();
 
-        let root_id = elements.insert(Element::Div().size(Size::new(Length::MAX, Length::MAX)));
+        let root_id = elements.insert(Element::Div().size(Length::MAX, Length::MAX));
         layouts.insert(root_id, Computed::default());
 
         Self {

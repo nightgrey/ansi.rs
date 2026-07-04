@@ -72,11 +72,6 @@ impl<K: Id, V> Tree<K, V> {
     }
 
 
-    /// Inserts a new detached node and returns its key.
-    pub fn insert(&mut self, value: V) -> K {
-        self.inner.insert(Node::new(value))
-    }
-
     /// Inserts a node at the specified position, returning an error on failure.
     pub fn try_insert_at(&mut self, value: V, at: At<K>) -> Result<K, Error<K>> {
         let id = self.insert(value);
@@ -133,6 +128,22 @@ impl<K: Id, V> Tree<K, V> {
         }
 
         Ok(id)
+    }
+
+    /// Inserts a new detached node and returns its key.
+    pub fn insert(&mut self, value: V) -> K {
+        self.inner.insert(Node::new(value))
+    }
+
+    /// Replaces an existing node with a new value.
+    ///
+    /// Returns the previous value, if any.
+    pub fn set(&mut self, key: K, value: V) -> Option<V> {
+        if !self.inner.contains_key(key) {
+            return None;
+        }
+        
+        self.inner.get_mut(key).map(|n| std::mem::replace(&mut n.inner, value))
     }
 
     /// Inserts a node at the specified position.

@@ -1,36 +1,21 @@
+use derive_more::Display;
 use ansi::Style;
 use crate::{Buffer, Cell, Grapheme};
 use super::{RangedCursor, Coalesce, DirtySpans, Span};
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Display)]
 pub enum Command {
+    #[display("MoveTo({x}, {y})")]
     MoveTo { x: u16, y: u16 },
+    #[display("Style({_0:?})")]
     Style(Style),
     /// One grapheme cluster. `width` = cells it occupies (head +
     /// continuations) — handed over so the encoder's cursor tracking is
     /// guaranteed consistent with the buffer's width accounting.
+    #[display("Grapheme {{ grapheme: {grapheme:?}, width: {width} }}")]
     Grapheme { grapheme: Grapheme, width: u16 },
+    #[display("Scroll({top}..={bottom} by {by})")]
     Scroll { top: u16, bottom: u16, by: i16 },
-}
-
-/// Compact one-liner per command, for legible command streams in debug
-/// output: `MoveTo(4, 0)`, `Style(Bold, Red)`, `"世" (w2)`,
-/// `Scroll(0..=7 by 2)`.
-impl std::fmt::Display for Command {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Command::MoveTo { x, y } => write!(f, "MoveTo({x}, {y})"),
-            Command::Style(style) => write!(f, "Style({})", crate::style_summary(style)),
-            Command::Grapheme { grapheme, width } => match grapheme.try_as_inline_str() {
-                Some(s) if *width == 1 => write!(f, "{s:?}"),
-                Some(s) => write!(f, "{s:?} (w{width})"),
-                None => write!(f, "Grapheme(extended, w{width})"),
-            },
-            Command::Scroll { top, bottom, by } => {
-                write!(f, "Scroll({top}..={bottom} by {by})")
-            }
-        }
-    }
 }
 
 pub struct Commands<'a, I> {

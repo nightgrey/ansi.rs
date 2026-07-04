@@ -131,6 +131,21 @@ impl BufferIndex for usize {
     }
 }
 
+impl BufferIndex for u16 {
+    type Output = Cell;
+    type SliceIndex = usize;
+
+    #[inline]
+    fn into_slice_index(self, context: &Buffer) -> usize {
+        self as usize
+    }
+    
+    #[inline]
+    fn as_slice_index(&self, context: &Buffer) -> usize {
+        BufferIndex::into_slice_index(*self, context)
+    }
+}
+
 impl BufferIndex for Point {
     type Output = Cell;
     type SliceIndex = usize;

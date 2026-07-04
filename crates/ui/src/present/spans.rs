@@ -10,14 +10,14 @@ use crate::present::cursor::Span;
 pub struct DirtySpans<'a> {
     prev: &'a Buffer,
     next: &'a Buffer,
-    row: u16,
-    col: usize, // scan cursor within the current row
+    y: u16,
+    x: u16,
 }
 
 impl<'a> DirtySpans<'a> {
     pub fn new(prev: &'a Buffer, next: &'a Buffer) -> Self {
         debug_assert_eq!((prev.width, prev.height), (next.width, next.height));
-        Self { prev, next, row: 0, col: 0 }
+        Self { prev, next, y: 0, x: 0 }
     }
 
     /// Invariant enforced: a span boundary never splits a head/continuation
@@ -27,11 +27,10 @@ impl<'a> DirtySpans<'a> {
     fn snap_to_clusters(
         prev: &[Cell],
         next: &[Cell],
-        raw: ops::Range<usize>,
-        row: u16,
+        span: Span,
     ) -> Span {
-        let mut start = raw.start;
-        let mut end = raw.end;
+        let mut start = span.x.start as usize;
+        let mut end = span.x.end as usize;
 
         // Starting on anyone's continuation cell? Back up to its head.
         // (Loops, not ifs: cheap, and future-proof for width > 2 clusters.)
@@ -48,7 +47,7 @@ impl<'a> DirtySpans<'a> {
             end += 1;
         }
 
-        Span::new(row, start as u16..end as u16)
+        Span::new(start as u16..end as u16, span.y)
     }
 }
 
@@ -56,27 +55,27 @@ impl<'a> Iterator for DirtySpans<'a> {
     type Item = Span;
 
     fn next(&mut self) -> Option<Span> {
-        while self.row < self.next.height {
-            let (prev, next) = (self.prev.get_row(self.row), self.next.get_row(self.row));
+        while self.y < self.next.height {
+            let (prev, next) = (self.prev.get_row(self.y), self.next.get_row(self.y));
 
             // skip equal cells
-            while self.col < next.len() && prev[self.col] == next[self.col] {
-                self.col += 1;
+            while self.x < next.len() as u16 && prev[self.x as usize] == next[self.x as usize] {
+                self.x += 1;
             }
-            if self.col >= next.len() {
-                self.row += 1;
-                self.col = 0;
+            if self.x >= next.len() as u16 {
+                self.y += 1;
+                self.x = 0;
                 continue;
             }
             // consume the dirty run
-            let start = self.col;
-            while self.col < next.len() && prev[self.col] != next[self.col] {
-                self.col += 1;
+            let start = self.x;
+            while self.x < next.len() as u16 && prev[self.x as usize] != next[self.x as usize] {
+                self.x += 1;
             }
-            let span = DirtySpans::snap_to_clusters(prev, next, start..self.col, self.row);
+            let span = DirtySpans::snap_to_clusters(prev, next, Span::new(start..self.x, self.y));
             // snapping may extend past the scan cursor; keep it monotone
             // so spans never overlap
-            self.col = self.col.max(span.x.end as usize);
+            self.x = self.x.max(span.x.end);
             return Some(span);
         }
         None

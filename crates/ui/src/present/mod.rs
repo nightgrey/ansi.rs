@@ -53,8 +53,8 @@ mod tests {
         assert_eq!(
             spans,
             vec![
-                Span::new(0, 1..2),
-                Span::new(0, 3..4),
+                Span::new(1..2, 0),
+                Span::new(3..4, 0),
             ]
         );
     }
@@ -72,25 +72,25 @@ mod tests {
         ]]);
         let next = Buffer::from_grid(vec![row("abXd")]);
         let spans: Vec<_> = DirtySpans::new(&prev, &next).collect();
-        assert_eq!(spans, vec![Span::new(0, 1..3)]);
+        assert_eq!(spans, vec![Span::new(1..3, 0)]);
     }
 
     #[test]
     fn coalesce_merges_small_gaps_only() {
         let spans = vec![
-            Span::new(0, 0..2),
-            Span::new(0, 4..6), // gap 2
-            Span::new(0, 9..10), // gap 3
-            Span::new(1, 0..1),  // different row
+            Span::new(0..2, 0),
+            Span::new(4..6, 0), // gap 2
+            Span::new(9..10, 0), // gap 3
+            Span::new(0..1, 1),  // different row
         ];
         let out: Vec<_> =
             Coalesce::new(spans.clone().into_iter()).with_max_gap(2).collect();
         assert_eq!(
             out,
             vec![
-                Span::new(0, 0..6),
-                Span::new(0, 9..10),
-                Span::new(1, 0..1),
+                Span::new(0..6, 0),
+                Span::new(9..10, 0),
+                Span::new(0..1, 1),
             ]
         );
     }

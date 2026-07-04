@@ -52,12 +52,13 @@ pub struct Range {
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Span {
-    pub y: u16,
     pub x: Range,
+    pub y: u16,
+    
 }
 
 impl Span {
-    pub fn new(y: u16, x: ops::Range<u16>) -> Self {
+    pub fn new(x: ops::Range<u16>, y: u16) -> Self {
         Self { y, x: Range { start: x.start, end: x.end } }
     }
 }

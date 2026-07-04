@@ -1,61 +1,60 @@
-use super::Symbol;
 use derive_more::Deref;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Deref)]
-pub struct Circle(Symbol);
+pub struct Circle(char);
 
 impl Circle {
-    pub const FILLED: Circle = Circle(Symbol::new('●'));
-    pub const OUTLINED: Circle = Circle(Symbol::new('○'));
-    pub const DOTTED: Circle = Circle(Symbol::new('◌'));
-    pub const DOUBLE: Circle = Circle(Symbol::new('◎'));
+    pub const FILLED: Circle = Circle('●');
+    pub const OUTLINED: Circle = Circle('○');
+    pub const DOTTED: Circle = Circle('◌');
+    pub const DOUBLE: Circle = Circle('◎');
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Deref)]
-pub struct Diamond(Symbol);
+pub struct Diamond(char);
 
 impl Diamond {
-    pub const FILLED: Diamond = Diamond(Symbol::new('◆'));
-    pub const OUTLINED: Diamond = Diamond(Symbol::new('◇'));
-    pub const SMALL: Diamond = Diamond(Symbol::new('⋄'));
+    pub const FILLED: Diamond = Diamond('◆');
+    pub const OUTLINED: Diamond = Diamond('◇');
+    pub const SMALL: Diamond = Diamond('⋄');
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Square {
-    pub filled: Symbol,
-    pub outline: Symbol,
+    pub filled: char,
+    pub outline: char,
 }
 
 impl Square {
     pub const DEFAULT: Self = Self {
-        filled: Symbol::new('■'),
-        outline: Symbol::new('□'),
+        filled: '■',
+        outline: '□',
     };
     pub const SMALL: Self = Self {
-        filled: Symbol::new('▪'),
-        outline: Symbol::new('▫'),
+        filled: '▪',
+        outline: '▫',
     };
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 pub struct Triangle {
-    pub top: Symbol,
-    pub left: Symbol,
-    pub right: Symbol,
-    pub bottom: Symbol,
+    pub top: char,
+    pub left: char,
+    pub right: char,
+    pub bottom: char,
 }
 
 impl Triangle {
     pub const FILLED: Self = Self {
-        top: Symbol::new('▲'),
-        left: Symbol::new('◀'),
-        right: Symbol::new('▶'),
-        bottom: Symbol::new('▼'),
+        top: '▲',
+        left: '◀',
+        right: '▶',
+        bottom: '▼',
     };
     pub const OUTLINED: Self = Self {
-        top: Symbol::new('△'),
-        left: Symbol::new('◁'),
-        right: Symbol::new('▷'),
-        bottom: Symbol::new('▽'),
+        top: '△',
+        left: '◁',
+        right: '▷',
+        bottom: '▽',
     };
 }

@@ -1,20 +1,21 @@
-use super::{Block, LineSymbols, Symbol};
+use unicode_width::UnicodeWidthChar;
+use super::{Block, LineSymbols, };
 use geometry::Edges;
 use maybe::Maybe;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct BorderSymbols {
-    pub top_left: Symbol,
-    pub top: Symbol,
-    pub top_right: Symbol,
+    pub top_left: char,
+    pub top: char,
+    pub top_right: char,
 
-    pub right: Symbol,
+    pub right: char,
 
-    pub bottom_left: Symbol,
-    pub bottom: Symbol,
-    pub bottom_right: Symbol,
+    pub bottom_left: char,
+    pub bottom: char,
+    pub bottom_right: char,
 
-    pub left: Symbol,
+    pub left: char,
 }
 
 impl BorderSymbols {
@@ -29,59 +30,59 @@ impl BorderSymbols {
         left: char,
     ) -> Self {
         Self {
-            top_left: Symbol::measured(top_left),
-            top: Symbol::measured(top),
-            top_right: Symbol::measured(top_right),
-            right: Symbol::measured(right),
-            bottom_left: Symbol::measured(bottom_left),
-            bottom: Symbol::measured(bottom),
-            bottom_right: Symbol::measured(bottom_right),
-            left: Symbol::measured(left),
+            top_left,
+            top,
+            top_right,
+            right,
+            bottom_left,
+            bottom,
+            bottom_right,
+            left,
         }
     }
 
     pub fn top_width(&self) -> usize {
-        let top_left = self.top_left.width();
-        let top = self.top.width();
-        let top_right = self.top_right.width();
+        let top_left = self.top_left.width().unwrap_or(0);
+        let top = self.top.width().unwrap_or(0);
+        let top_right = self.top_right.width().unwrap_or(0);
 
         top_left.max(top).max(top_right)
     }
 
     pub fn right_width(&self) -> usize {
-        let top_right = self.top_right.width();
-        let top = self.top.width();
-        let bottom_right = self.bottom_right.width();
+        let top_right = self.top_right.width().unwrap_or(0);
+        let top = self.top.width().unwrap_or(0);
+        let bottom_right = self.bottom_right.width().unwrap_or(0);
 
         top_right.max(top).max(bottom_right)
     }
 
     pub fn left_width(&self) -> usize {
-        let top_left = self.top_left.width();
-        let left = self.left.width();
-        let bottom_left = self.bottom_left.width();
+        let top_left = self.top_left.width().unwrap_or(0);
+        let left = self.left.width().unwrap_or(0);
+        let bottom_left = self.bottom_left.width().unwrap_or(0);
 
         top_left.max(left).max(bottom_left)
     }
 
     pub fn bottom_width(&self) -> usize {
-        let bottom_left = self.bottom_left.width();
-        let bottom = self.bottom.width();
-        let bottom_right = self.bottom_right.width();
+        let bottom_left = self.bottom_left.width().unwrap_or(0);
+        let bottom = self.bottom.width().unwrap_or(0);
+        let bottom_right = self.bottom_right.width().unwrap_or(0);
 
         bottom_left.max(bottom).max(bottom_right)
     }
 
     pub fn horizontal_width(&self) -> usize {
-        let left = self.left.width();
-        let right = self.right.width();
+        let left = self.left.width().unwrap_or(0);
+        let right = self.right.width().unwrap_or(0);
 
         left.max(right)
     }
 
     pub fn vertical_width(&self) -> usize {
-        let top = self.top.width();
-        let bottom = self.bottom.width();
+        let top = self.top.width().unwrap_or(0);
+        let bottom = self.bottom.width().unwrap_or(0);
 
         top.max(bottom)
     }
@@ -454,24 +455,24 @@ impl BorderSymbols {
     ///
     /// ```
     pub const INVISIBLE: Self = BorderSymbols {
-        top_left: Symbol::SPACE,
-        top_right: Symbol::SPACE,
-        bottom_left: Symbol::SPACE,
-        bottom_right: Symbol::SPACE,
-        left: Symbol::SPACE,
-        right: Symbol::SPACE,
-        top: Symbol::SPACE,
-        bottom: Symbol::SPACE,
+        top_left: ' ',
+        top_right: ' ',
+        bottom_left: ' ',
+        bottom_right: ' ',
+        left: ' ',
+        right: ' ',
+        top: ' ',
+        bottom: ' ',
     };
     pub const NONE: Self = BorderSymbols {
-        top_left: Symbol::MIN,
-        top_right: Symbol::MIN,
-        bottom_left: Symbol::MIN,
-        bottom_right: Symbol::MIN,
-        left: Symbol::MIN,
-        right: Symbol::MIN,
-        top: Symbol::MIN,
-        bottom: Symbol::MIN,
+        top_left: char::MIN,
+        top_right: char::MIN,
+        bottom_left: char::MIN,
+        bottom_right: char::MIN,
+        left: char::MIN,
+        right: char::MIN,
+        top: char::MIN,
+        bottom: char::MIN,
     };
 }
 

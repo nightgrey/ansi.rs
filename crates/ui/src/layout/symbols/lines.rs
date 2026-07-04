@@ -1,32 +1,31 @@
-use super::Symbol;
 
 /// Line
 ///
 /// Defines symbols for edges, junctions, crosses and diagonal segments.
 pub struct LineSymbols {
-    pub center: Symbol,
-    pub horizontal: Symbol,
-    pub vertical: Symbol,
+    pub center: char,
+    pub horizontal: char,
+    pub vertical: char,
 
-    pub top_right: Symbol,
-    pub top_left: Symbol,
-    pub bottom_right: Symbol,
-    pub bottom_left: Symbol,
+    pub top_right: char,
+    pub top_left: char,
+    pub bottom_right: char,
+    pub bottom_left: char,
 
-    pub up: Symbol,
-    pub right: Symbol,
-    pub left: Symbol,
-    pub down: Symbol,
+    pub up: char,
+    pub right: char,
+    pub left: char,
+    pub down: char,
 
-    pub top_junction: Symbol,
-    pub bottom_junction: Symbol,
-    pub right_junction: Symbol,
-    pub left_junction: Symbol,
+    pub top_junction: char,
+    pub bottom_junction: char,
+    pub right_junction: char,
+    pub left_junction: char,
 
-    pub cross: Symbol,
+    pub cross: char,
 
-    pub diagonal_left: Symbol,
-    pub diagonal_right: Symbol,
+    pub diagonal_left: char,
+    pub diagonal_right: char,
 }
 impl LineSymbols {
     /// Standard light single-line box drawing characters
@@ -41,29 +40,29 @@ impl LineSymbols {
     /// └─┴─┘
     /// ```
     pub const LIGHT: LineSymbols = LineSymbols {
-        top_junction: Symbol::new('┬'),
-        bottom_junction: Symbol::new('┴'),
-        right_junction: Symbol::new('┼'),
-        left_junction: Symbol::new('├'),
+        top_junction: ('┬'),
+        bottom_junction: '┴',
+        right_junction: '┼',
+        left_junction: '├',
 
-        center: Symbol::new('┼'),
+        center: '┼',
 
-        horizontal: Symbol::new('─'),
-        vertical: Symbol::new('│'),
-        top_right: Symbol::new('┐'),
-        top_left: Symbol::new('┌'),
-        bottom_right: Symbol::new('┘'),
-        bottom_left: Symbol::new('└'),
+        horizontal: '─',
+        vertical: '│',
+        top_right: '┐',
+        top_left: '┌',
+        bottom_right: '┘',
+        bottom_left: '└',
 
-        up: Symbol::new('╵'),
-        right: Symbol::new('╶'),
-        left: Symbol::new('╴'),
-        down: Symbol::new('╷'),
+        up: '╵',
+        right: '╶',
+        left: '╴',
+        down: '╷',
 
-        cross: Symbol::new('╳'),
+        cross: '╳',
 
-        diagonal_left: Symbol::new('╱'),
-        diagonal_right: Symbol::new('╱'),
+        diagonal_left: '╱',
+        diagonal_right: '╱',
     };
     /// Double-line box drawing characters with parallel lines
     ///
@@ -77,24 +76,24 @@ impl LineSymbols {
     /// ┗╍┻╍┛
     /// ```
     pub const BOLD: LineSymbols = LineSymbols {
-        top_junction: Symbol::new('┳'),
-        bottom_junction: Symbol::new('┻'),
-        right_junction: Symbol::new('┫'),
-        left_junction: Symbol::new('┣'),
+        top_junction: '┳',
+        bottom_junction: '┻',
+        right_junction: '┫',
+        left_junction: '┣',
 
-        center: Symbol::new('╋'),
+        center: '╋',
 
-        horizontal: Symbol::new('━'),
-        vertical: Symbol::new('┃'),
-        top_right: Symbol::new('┓'),
-        top_left: Symbol::new('┏'),
-        bottom_right: Symbol::new('┛'),
-        bottom_left: Symbol::new('┗'),
+        horizontal: '━',
+        vertical: '┃',
+        top_right: '┓',
+        top_left: '┏',
+        bottom_right: '┛',
+        bottom_left: '┗',
 
-        up: Symbol::new('╹'),
-        right: Symbol::new('╺'),
-        left: Symbol::new('╸'),
-        down: Symbol::new('╻'),
+        up: '╹',
+        right: '╺',
+        left: '╸',
+        down: '╻',
 
         ..LineSymbols::LIGHT
     };
@@ -110,10 +109,10 @@ impl LineSymbols {
     /// ╰─┴─╯
     /// ```
     pub const ROUNDED: LineSymbols = LineSymbols {
-        top_right: Symbol::new('╮'),
-        top_left: Symbol::new('╭'),
-        bottom_right: Symbol::new('╯'),
-        bottom_left: Symbol::new('╰'),
+        top_right: '╮',
+        top_left: '╭',
+        bottom_right: '╯',
+        bottom_left: '╰',
         ..Self::LIGHT
     };
     /// Double-line box drawing characters with parallel lines
@@ -128,17 +127,17 @@ impl LineSymbols {
     /// ╚═╩═╝
     /// ```
     pub const DOUBLE: LineSymbols = LineSymbols {
-        top_junction: Symbol::new('╦'),
-        bottom_junction: Symbol::new('╩'),
-        right_junction: Symbol::new('╣'),
-        left_junction: Symbol::new('╠'),
-        center: Symbol::new('╬'),
-        horizontal: Symbol::new('═'),
-        vertical: Symbol::new('║'),
-        top_right: Symbol::new('╗'),
-        top_left: Symbol::new('╔'),
-        bottom_right: Symbol::new('╝'),
-        bottom_left: Symbol::new('╚'),
+        top_junction: '╦',
+        bottom_junction: '╩',
+        right_junction: '╣',
+        left_junction: '╠',
+        center: '╬',
+        horizontal: '═',
+        vertical: '║',
+        top_right: '╗',
+        top_left: '╔',
+        bottom_right: '╝',
+        bottom_left: '╚',
 
         ..LineSymbols::LIGHT
     };
@@ -155,8 +154,8 @@ impl LineSymbols {
     /// └╌┴╌┘
     /// ```
     pub const DASHED_DOUBLE: LineSymbols = LineSymbols {
-        vertical: Symbol::new('╎'),
-        horizontal: Symbol::new('╌'),
+        vertical: '╎',
+        horizontal: '╌',
         ..LineSymbols::LIGHT
     };
     /// Bold single-dashed box drawing characters
@@ -171,8 +170,8 @@ impl LineSymbols {
     /// ┗╍┻╍┛
     /// ```
     pub const DASHED_DOUBLE_BOLD: LineSymbols = LineSymbols {
-        vertical: Symbol::new('╏'),
-        horizontal: Symbol::new('╍'),
+        vertical: '╏',
+        horizontal: '╍',
         ..LineSymbols::BOLD
     };
 
@@ -188,8 +187,8 @@ impl LineSymbols {
     /// └┄┴┄┘
     /// ```
     pub const DASHED_TRIPLE: LineSymbols = LineSymbols {
-        vertical: Symbol::new('┆'),
-        horizontal: Symbol::new('┄'),
+        vertical: '┆',
+        horizontal: '┄',
         ..LineSymbols::LIGHT
     };
 
@@ -205,8 +204,8 @@ impl LineSymbols {
     /// ┗┅┻┅┛
     /// ```
     pub const DASHED_TRIPLE_BOLD: LineSymbols = LineSymbols {
-        vertical: Symbol::new('┇'),
-        horizontal: Symbol::new('┅'),
+        vertical: '┇',
+        horizontal: '┅',
         ..LineSymbols::BOLD
     };
 
@@ -222,8 +221,8 @@ impl LineSymbols {
     /// └┈┴┈┘
     /// ```
     pub const DASHED_QUADRUPLE: LineSymbols = LineSymbols {
-        vertical: Symbol::new('┊'),
-        horizontal: Symbol::new('┈'),
+        vertical: '┊',
+        horizontal: '┈',
         ..LineSymbols::LIGHT
     };
     /// Bold quadruple-dashed box drawing characters
@@ -242,8 +241,8 @@ impl LineSymbols {
     /// - Bold Quadruple Dashed Edges: `┉` (horizontal) `┋` (vertical)
     /// - Corners and Junctions: inherited from bold lines
     pub const DASHED_QUADRUPLE_BOLD: LineSymbols = LineSymbols {
-        vertical: Symbol::new('┋'),
-        horizontal: Symbol::new('┉'),
+        vertical: '┋',
+        horizontal: '┉',
         ..LineSymbols::BOLD
     };
 
@@ -264,26 +263,26 @@ impl LineSymbols {
         horizontal: LineSymbols::LIGHT.horizontal,
         vertical: LineSymbols::BOLD.vertical,
 
-        top_left: Symbol::new('┎'),
-        top_right: Symbol::new('┒'),
-        bottom_left: Symbol::new('┖'),
-        bottom_right: Symbol::new('┚'),
+        top_left: '┎',
+        top_right: '┒',
+        bottom_left: '┖',
+        bottom_right: '┚',
 
-        top_junction: Symbol::new('┰'),
-        bottom_junction: Symbol::new('┸'),
-        left_junction: Symbol::new('┠'),
-        right_junction: Symbol::new('┨'),
+        top_junction: '┰',
+        bottom_junction: '┸',
+        left_junction: '┠',
+        right_junction: '┨',
 
         up: LineSymbols::BOLD.up,
         right: LineSymbols::LIGHT.right,
         left: LineSymbols::BOLD.left,
         down: LineSymbols::LIGHT.down,
 
-        center: Symbol::new('╂'),
+        center: '╂',
 
-        cross: Symbol::new('╳'),
-        diagonal_left: Symbol::new('╱'),
-        diagonal_right: Symbol::new('╲'),
+        cross: '╳',
+        diagonal_left: '╱',
+        diagonal_right: '╲',
     };
 
     /// Bold horizontal / light vertical
@@ -301,17 +300,17 @@ impl LineSymbols {
         horizontal: LineSymbols::BOLD.horizontal,
         vertical: LineSymbols::LIGHT.vertical,
 
-        top_left: Symbol::new('┍'),
-        top_right: Symbol::new('┑'),
-        bottom_left: Symbol::new('┕'),
-        bottom_right: Symbol::new('┙'),
+        top_left: '┍',
+        top_right: '┑',
+        bottom_left: '┕',
+        bottom_right: '┙',
 
-        top_junction: Symbol::new('┯'),
-        bottom_junction: Symbol::new('┷'),
-        left_junction: Symbol::new('┝'),
-        right_junction: Symbol::new('┥'),
+        top_junction: '┯',
+        bottom_junction: '┷',
+        left_junction: '┝',
+        right_junction: '┥',
 
-        center: Symbol::new('┿'),
+        center: '┿',
 
         up: LineSymbols::LIGHT.up,
         right: LineSymbols::BOLD.right,
@@ -333,17 +332,17 @@ impl LineSymbols {
         horizontal: LineSymbols::LIGHT.horizontal,
         vertical: LineSymbols::DOUBLE.vertical,
 
-        top_left: Symbol::new('╓'),
-        top_right: Symbol::new('╖'),
-        bottom_left: Symbol::new('╙'),
-        bottom_right: Symbol::new('╜'),
+        top_left: '╓',
+        top_right: '╖',
+        bottom_left: '╙',
+        bottom_right: '╜',
 
-        top_junction: Symbol::new('╥'),
-        bottom_junction: Symbol::new('╨'),
-        left_junction: Symbol::new('╟'),
-        right_junction: Symbol::new('╢'),
+        top_junction: '╥',
+        bottom_junction: '╨',
+        left_junction: '╟',
+        right_junction: '╢',
 
-        center: Symbol::new('╫'),
+        center: '╫',
 
         ..LineSymbols::LIGHT
     };
@@ -360,17 +359,17 @@ impl LineSymbols {
         horizontal: LineSymbols::DOUBLE.horizontal,
         vertical: LineSymbols::LIGHT.vertical,
 
-        top_left: Symbol::new('╒'),
-        top_right: Symbol::new('╕'),
-        bottom_left: Symbol::new('╘'),
-        bottom_right: Symbol::new('╛'),
+        top_left: '╒',
+        top_right: '╕',
+        bottom_left: '╘',
+        bottom_right: '╛',
 
-        top_junction: Symbol::new('╤'),
-        bottom_junction: Symbol::new('╧'),
-        left_junction: Symbol::new('╞'),
-        right_junction: Symbol::new('╡'),
+        top_junction: '╤',
+        bottom_junction: '╧',
+        left_junction: '╞',
+        right_junction: '╡',
 
-        center: Symbol::new('╪'),
+        center: '╪',
 
         ..LineSymbols::LIGHT
     };
@@ -378,19 +377,19 @@ impl LineSymbols {
 
 impl LineSymbols {
     pub const fn top(&self) -> char {
-        self.horizontal.inner
+        self.horizontal
     }
 
     pub const fn right(&self) -> char {
-        self.vertical.inner
+        self.vertical
     }
 
     pub const fn bottom(&self) -> char {
-        self.horizontal.inner
+        self.horizontal
     }
 
     pub const fn left(&self) -> char {
-        self.vertical.inner
+        self.vertical
     }
 }
 

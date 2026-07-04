@@ -1,5 +1,6 @@
-use crate::{Border, Layout, Symbol};
+use crate::{Border, Layout};
 use bon::Builder;
+use unicode_width::UnicodeWidthChar;
 use geometry::{Bounded, Outer, Point, Rect, Size};
 
 /// Per-call overrides for drawing operations.
@@ -164,19 +165,19 @@ pub trait DrawingContextExtension: DrawingContext {
             .unwrap_or_else(|| self.current_border_style())
             .into_symbols();
 
-        rect.max.x = rect.max.x.saturating_sub(border.right.width() as u16);
-        rect.max.y = rect.max.y.saturating_sub(border.bottom.width() as u16);
+        rect.max.x = rect.max.x.saturating_sub(border.right_width() as u16);
+        rect.max.y = rect.max.y.saturating_sub(border.bottom_width() as u16);
 
         if rect.is_empty() {
             return Ok(self);
         }
 
-        let draw = |ctx: &mut Self, position: Point, symbol: Symbol| {
+        let draw = |ctx: &mut Self, position: Point, symbol: char| {
             ctx.char_with(
                 position,
-                symbol.symbol(),
+                symbol,
                 DrawingOptions {
-                    glyph: Some(symbol.symbol()),
+                    glyph: Some(symbol),
                     ..options
                 },
             )
@@ -195,13 +196,13 @@ pub trait DrawingContextExtension: DrawingContext {
             border.bottom_right,
         )?;
 
-        let left_offset = border.left.width() as u16;
+        let left_offset = border.left_width() as u16;
         for x in (rect.left() + left_offset)..rect.right() {
             draw(self, Point::new(x, rect.top()), border.top)?;
             draw(self, Point::new(x, rect.bottom()), border.bottom)?;
         }
 
-        let top_offset = border.top.width() as u16;
+        let top_offset = border.top_width() as u16;
         for y in (rect.top() + top_offset)..rect.bottom() {
             draw(self, Point::new(rect.left(), y), border.left)?;
             draw(self, Point::new(rect.right(), y), border.right)?;

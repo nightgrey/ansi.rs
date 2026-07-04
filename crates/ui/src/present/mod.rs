@@ -1,15 +1,3 @@
-//! presenter.rs — diff-based terminal buffer presentation.
-//!
-//! Pipeline (pure stages → one stateful encoder → bytes):
-//!
-//!   (prev, next)
-//!     → detect_scroll     optional preprocessing: rewrite `prev`, emit Scroll
-//!     → DirtySpans        pure iterator: (row, col-range) of changed cells
-//!     → Coalesce          pure adapter: merge spans with gap ≤ max_gap
-//!     → Commands          pure: spans → [MoveTo, Style, Text]
-//!     → Encoder           stateful: commands → bytes (cursor + SGR tracking)
-//!     → single write per frame, bracketed by synchronized output
-//!
 mod spans;
 pub use spans::*;
 
@@ -35,12 +23,10 @@ mod tests {
     use crate::{Buffer, Cell, Grapheme, CellGrapheme};
     use super::*;
 
-    // ── fixtures — adapt to your Cell/Style/Buffer impls ───────────────
-
     /// "ab cd" → row of single-width cells; '世' as a marker for
     /// wide-head + continuation would need a custom builder — done
     /// explicitly in the wide test below.
-    fn row_of(s: &str) -> Vec<Cell> {
+    fn row(s: &str) -> Vec<Cell> {
         s.chars().map(|c| Cell::new(c)).collect()
     }
 
@@ -61,8 +47,8 @@ mod tests {
 
     #[test]
     fn dirty_spans_basic() {
-        let prev = Buffer::from_grid(vec![row_of("abcde")]);
-        let next = Buffer::from_grid(vec![row_of("aXcYe")]);
+        let prev = Buffer::from_grid(vec![row("abcde")]);
+        let next = Buffer::from_grid(vec![row("aXcYe")]);
         let spans: Vec<_> = DirtySpans::new(&prev, &next).collect();
         assert_eq!(
             spans,
@@ -84,7 +70,7 @@ mod tests {
             Cell::CONTINUATION,
             Cell::new("d"),
         ]]);
-        let next = Buffer::from_grid(vec![row_of("abXd")]);
+        let next = Buffer::from_grid(vec![row("abXd")]);
         let spans: Vec<_> = DirtySpans::new(&prev, &next).collect();
         assert_eq!(spans, vec![Span::new(0, 1..3)]);
     }
@@ -114,7 +100,7 @@ mod tests {
     #[test]
     fn commands_golden() {
         // prev: "ab cd " → next: "aX c世" (世 wide at cols 4-5), X bold
-        let prev = Buffer::from_grid(vec![row_of("ab cd ")]);
+        let prev = Buffer::from_grid(vec![row("ab cd ")]);
         let next = Buffer::from_grid(vec![vec![
             Cell::new("a"),
             Cell::new("X").with_attributes(Attribute::Bold),
@@ -199,11 +185,11 @@ mod tests {
     fn scroll_detect_and_apply_roundtrip() {
         // 8 distinct rows; next = prev scrolled up by 2, two fresh rows
         // at the bottom.
-        let mk = |i: usize| row_of(&format!("row{i}--"));
+        let mk = |i: usize| row(&format!("row{i}--"));
         let prev = Buffer::from_grid((0..8).map(mk));
         let mut next_rows: Vec<Vec<Cell>> = (2..8).map(mk).collect();
-        next_rows.push(row_of("fresh1"));
-        next_rows.push(row_of("fresh2"));
+        next_rows.push(row("fresh1"));
+        next_rows.push(row("fresh2"));
         let next = Buffer::from_grid(next_rows);
 
         let op = detect_scroll(&prev, &next).expect("scroll detected");
@@ -221,9 +207,9 @@ mod tests {
 
     #[test]
     fn blank_rows_do_not_hallucinate_scrolls() {
-        let blank = || row_of("       ");
+        let blank = || row("       ");
         let prev = Buffer::from_grid([
-            row_of("headerA"),
+            row("headerA"),
             blank(),
             blank(),
             blank(),
@@ -231,7 +217,7 @@ mod tests {
             blank(),
         ]);
         let next = Buffer::from_grid(vec![
-            row_of("headerB"),
+            row("headerB"),
             blank(),
             blank(),
             blank(),

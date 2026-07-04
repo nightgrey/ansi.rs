@@ -1,14 +1,6 @@
 use ansi::Style;
 use crate::{Buffer, Cell, Grapheme};
 use super::{RangedCursor, Coalesce, DirtySpans, Span};
-// TODO(cost-model): style-aware variant — a gap whose cells' style differs
-// from the surrounding run forces SGR churn that can cost more than the
-// saved CUF. Composable form: `coalesce_by(spans, mergeable: impl Fn(&Span,
-// &Span) -> bool)` with a closure capturing &next. Measure first.
-
-// ═══════════════════════════════════════════════════════════════════════
-// Stage 3: Commands — spans → abstract terminal commands
-// ═══════════════════════════════════════════════════════════════════════
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
@@ -41,7 +33,7 @@ impl<'a> Commands<'a, Coalesce<DirtySpans<'a>>> {
     pub fn from_coalesced_spans(prev: &'a Buffer, next: &'a Buffer) -> Self {
         Self::new(next, Coalesce::new(DirtySpans::new(prev, next)))
     }
-    
+
     pub fn with_max_gap(mut self, max_gap: u16) -> Self {
         self.spans = self.spans.with_max_gap(max_gap);
         self
@@ -60,7 +52,7 @@ impl<'a, I: Iterator<Item = Span>> Iterator for Commands<'a, I> {
                     // Emitted unconditionally; the *encoder* elides it when
                     // its tracked cursor already matches. Cost knowledge
                     // stays in one place.
-                    Some(Command::MoveTo { y: span.y, x: span.x.start })
+                    return Some(Command::MoveTo { y: span.y, x: span.x.start });
                 }
                 Some(ref mut span) => {
                     if span.x.start >= span.x.end {

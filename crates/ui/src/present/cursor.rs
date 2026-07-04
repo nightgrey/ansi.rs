@@ -3,25 +3,6 @@ use ansi::Style;
 use geometry::Point;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Range {
-    pub start: u16,
-    pub end: u16,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Span {
-    pub y: u16,
-    pub x: Range,
-}
-
-impl Span {
-    pub fn new(y: u16, x: ops::Range<u16>) -> Self {
-        Self { y, x: Range { start: x.start, end: x.end } }
-    }
-}
-
-
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Cursor {
     pub point: Option<Point>,
     pub style: Style,
@@ -62,6 +43,25 @@ impl AsRef<Option<Point>> for Cursor {
         &self.point
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Range {
+    pub start: u16,
+    pub end: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Span {
+    pub y: u16,
+    pub x: Range,
+}
+
+impl Span {
+    pub fn new(y: u16, x: ops::Range<u16>) -> Self {
+        Self { y, x: Range { start: x.start, end: x.end } }
+    }
+}
+
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct RangedCursor {

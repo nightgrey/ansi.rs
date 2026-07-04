@@ -1,10 +1,4 @@
-
-// ═══════════════════════════════════════════════════════════════════════
-// Encoder — the ONE stateful thing
-// ═══════════════════════════════════════════════════════════════════════
-
-use std::borrow::*;
-use std::{ascii, io};
+use std::{io};
 use ansi::{Color, Control, CostModel, CursorBackward, CursorForward, CursorPosition, ScrollDown, ScrollUp, SelectGraphicRendition, Style, DECSTBM};
 use geometry::Point;
 use maybe::Maybe;
@@ -13,8 +7,7 @@ use crate::present::{Command};
 use crate::present::cursor::Cursor;
 
 pub struct Encoder {
-    /// What we believe the terminal believes. `None` = unknown
-    /// (startup, resize, post-scroll, post-wrap) → next MoveTo is a
+    /// `None` = unknown (startup, resize, post-scroll, post-wrap) → next MoveTo is a
     /// full CUP. Four bytes buys us out of a compatibility swamp.
     cursor: Cursor,
     height: u16,

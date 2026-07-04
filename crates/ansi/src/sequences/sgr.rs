@@ -106,8 +106,6 @@ impl Escape for SelectGraphicRendition {
                 }
                 w.write_all(b"\x1B[")?;
 
-                w.write_all(b"\x1B[")?;
-
                 separate_by! {
                     w.write_all(b";")?
                 };
@@ -183,16 +181,16 @@ impl Escape for SelectGraphicRendition {
 
 impl CostModel for SelectGraphicRendition {
     fn cost(self) -> usize {
-        let mut cost = 0;
-
         match self {
             Self::Reset => {
-                cost += 3;
+                3 // \x1B[ + m
             },
             Self::Unset(style) => {
-                if style.is_none() {
-                    return cost;
+                if !style.is_none() {
+                    return 0;
                 }
+
+                let mut cost = 3; // \x1B[ + m
 
                 for attr in style.attributes.iter_reset() {
                     cost += attr.len();
@@ -205,11 +203,15 @@ impl CostModel for SelectGraphicRendition {
                 if style.background.is_some() {
                     cost += Background::Reset.cost();
                 }
+
+                cost
             },
             Self::Set(style) => {
                 if style.is_none() {
-                    return cost;
+                    return 0;
                 }
+
+                let mut cost = 3; // \x1B[ + m
 
                 if style.foreground.is_some() {
                     cost += Foreground::Set(style.foreground).cost();
@@ -222,11 +224,15 @@ impl CostModel for SelectGraphicRendition {
                 for attr in style.attributes.iter_sgr() {
                     cost += attr.len();
                 }
+
+                cost
             },
             Self::Diff(from, to) => {
                 if from == to {
-                    return cost;
+                    return 0;
                 }
+
+                let mut cost = 3; // \x1B[ + m
 
                 let unset = from.attributes.difference(to.attributes);
                 let mut set = to.attributes.difference(from.attributes);
@@ -260,10 +266,10 @@ impl CostModel for SelectGraphicRendition {
                         cost += Background::Reset.cost();
                     }
                 }
+
+                cost
             },
         }
-
-        cost
     }
 }
 

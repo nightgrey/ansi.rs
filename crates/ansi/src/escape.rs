@@ -35,7 +35,6 @@ impl<W: std::fmt::Write> Fmt for W {
             inner: &'a mut Inner,
             error: std::fmt::Result,
         }
-
         impl<Inner: std::fmt::Write> Write for Adapter<'_, Inner> {
             fn write_escape(&mut self, escape: impl Escape) -> std::io::Result<()> {
                 let mut buf = Vec::<u8>::new();

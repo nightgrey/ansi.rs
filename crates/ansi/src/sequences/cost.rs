@@ -1,33 +1,47 @@
 use super::*;
-use crate::Escape;
 
 /// Byte-length calculation for escape sequences.
 ///
 /// This is the static dual of `Escape`—`cost()` must return the exact
 /// number of bytes that `escape()` would write.
-pub trait EstimateableCost {
-    fn estimate_cost(self) -> usize;
+pub trait CostModel {
+    fn cost(self) -> usize;
 }
 
-/// Width of the decimal representation of an unsigned integer.
-///
-/// Returns the number of ASCII bytes (characters) required to encode `n` in base 10.
-/// This is always ≥ 1, since `0` is encoded as `"0"` (one byte).
-///
-/// Used to calculate exact byte lengths for CSI (Control Sequence Introducer)
-/// parameters, which are transmitted as 1-indexed decimal ASCII strings.
-#[inline]
-pub const fn decimal_width(n: u16) -> usize {
-    if n == 0 {
-        return 1;
+pub struct Cost<T: CostModel>(pub T);
+
+impl<T: CostModel + Copy + PartialEq> PartialEq for Cost<T> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        if self.0 == other.0 {
+            return true;
+        }
+        
+        self.0.cost() == other.0.cost()
     }
-    let mut count = 0;
-    let mut v = n;
-    while v > 0 {
-        count += 1;
-        v /= 10;
+}
+
+impl<T: CostModel> CostModel for Cost<T> {
+    #[inline]
+    fn cost(self) -> usize {
+        self.0.cost()
     }
-    count
+}
+
+impl CostModel for u16 {
+    #[inline]
+    fn cost(self) -> usize {
+        if self == 0 {
+            return 1;
+        }
+        let mut count = 0;
+        let mut v = self;
+        while v > 0 {
+            count += 1;
+            v /= 10;
+        }
+        count
+    }
 }
 
 /// Cost of a CSI sequence that moves the cursor relative to its current position.
@@ -36,64 +50,64 @@ fn relative_cursor_cost(n: u16) -> usize {
     match n {
         0 => 0,
         1 => 3,
-        n => 2 + decimal_width(n) + 1,
+        n => 2 + (n + 1).cost() + 1,
     }
 }
 
-impl EstimateableCost for SetCursorStyle {
-    fn estimate_cost(self) -> usize {
+impl CostModel for SetCursorStyle {
+    fn cost(self) -> usize {
         2 + 1 + 1 + 1
     }
 }
 
-impl EstimateableCost for CursorPosition {
-    fn estimate_cost(self) -> usize {
+impl CostModel for CursorPosition {
+    fn cost(self) -> usize {
         // CSI Pl ; Pc H  →  \x1B [ digits ; digits H
-        2 + decimal_width(self.0 + 1) + 1 + decimal_width(self.1 + 1) + 1
+        2 + (self.0 + 1).cost() + 1 + (self.1 + 1).cost() + 1
     }
 }
 
-impl EstimateableCost for CursorBackward {
-    fn estimate_cost(self) -> usize {
+impl CostModel for CursorBackward {
+    fn cost(self) -> usize {
         relative_cursor_cost(self.value())
     }
 }
 
-impl EstimateableCost for CursorDown {
-    fn estimate_cost(self) -> usize {
+impl CostModel for CursorDown {
+    fn cost(self) -> usize {
         relative_cursor_cost(self.value())
     }
 }
 
-impl EstimateableCost for CursorForward {
-    fn estimate_cost(self) -> usize {
+impl CostModel for CursorForward {
+    fn cost(self) -> usize {
         relative_cursor_cost(self.value())
     }
 }
 
-impl EstimateableCost for CursorUp {
-    fn estimate_cost(self) -> usize {
+impl CostModel for CursorUp {
+    fn cost(self) -> usize {
         relative_cursor_cost(self.value())
     }
 }
 
-impl EstimateableCost for CursorHorizontalAbsolute {
-    fn estimate_cost(self) -> usize {
-        3 + decimal_width(self.0.saturating_add(1))
+impl CostModel for CursorHorizontalAbsolute {
+    fn cost(self) -> usize {
+        3 + (self.0.saturating_add(1)).cost()
     }
 }
 
-impl EstimateableCost for HorizontalPositionAbsolute {
-    fn estimate_cost(self) -> usize {
+impl CostModel for HorizontalPositionAbsolute {
+    fn cost(self) -> usize {
         // \x1B [ digits `
-        2 + decimal_width(self.0 + 1) + 1
+        2 + (self.0 + 1).cost() + 1
     }
 }
 
-impl EstimateableCost for VerticalPositionAbsolute {
-    fn estimate_cost(self) -> usize {
+impl CostModel for VerticalPositionAbsolute {
+    fn cost(self) -> usize {
         // \x1B [ digits d
-        2 + decimal_width(self.0 + 1) + 1
+        2 + (self.0 + 1).cost() + 1
     }
 }
 
@@ -104,7 +118,7 @@ mod tests {
 
     macro_rules! assert_cost {
         (@$sequence:expr) => {
-            let actual = $sequence.estimate_cost();
+            let actual = $sequence.cost();
             let expected = {
                 let mut str = String::new();
                 str.write_escape($sequence).and_then(|_| Ok(str.len())).unwrap()

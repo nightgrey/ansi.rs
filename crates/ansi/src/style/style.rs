@@ -1,14 +1,13 @@
-use crate::{Attribute, Color, Escape, Write};
+use crate::{Attribute, Color};
 use maybe::Maybe;
 use std::cmp::PartialEq;
 use std::fmt::{Debug, from_fn};
 use std::ops::{
     BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, Not, Sub, SubAssign,
 };
-use utils::separate_by;
 
 #[derive_const(Eq, Clone, PartialEq)]
-#[derive(Copy)]
+#[derive(Copy, Hash)]
 pub struct Style {
     pub attributes: Attribute,
     pub foreground: Color,
@@ -331,9 +330,14 @@ const impl Style {
         self == &Self::None
     }
 
-    /// Returns `true` if the style is none.
+    /// Returns `true` if no attributes or colors are set.
     pub fn is_empty(&self) -> bool {
         self.is_none()
+    }
+
+    /// Returns `true` if all attributes and some colors are set.
+    pub fn is_all(&self) -> bool {
+        self.attributes.is_all() && self.foreground.is_some() && self.background.is_some()
     }
 
     /// Clears the style.
@@ -462,41 +466,6 @@ impl Debug for Style {
         }
 
         debug.finish()
-    }
-}
-
-impl Escape for Style {
-    fn escape(&self, mut w: &mut dyn std::io::Write) -> std::io::Result<()> {
-        if self.is_none() {
-            return Ok(());
-        }
-
-        w.write_all(b"\x1B[")?;
-
-        separate_by! {
-            w.write_all(b";")?
-        };
-
-        if self.background.is_some() {
-            separate! {
-                w.write_escape(self.background.as_background())?
-            };
-        }
-
-        if self.foreground.is_some() {
-            separate! {
-                w.write_escape(self.foreground.as_foreground())?
-            };
-        }
-
-        // Attributes (bold, underline, etc.)
-        for attr in self.attributes.iter_sgr() {
-            separate! {
-                w.write_all(attr.as_bytes())?
-            };
-        }
-
-        w.write_all(b"m")
     }
 }
 

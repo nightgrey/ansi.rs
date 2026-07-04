@@ -5,7 +5,7 @@ use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, Sub, SubAssign};
 use derive_more::Display;
 
 #[derive_const(Eq, Clone, PartialEq, MaybeConst)]
-#[derive(Copy, Default, Display)]
+#[derive(Copy, Default, Display, Hash)]
 #[display("Color::{_variant}")]
 pub enum Color {
     /// RGB (0,0,0)
@@ -25,7 +25,7 @@ pub enum Color {
     /// RGB (192,192,192)
     White,
     /// RGB (128,128,128)
-    BrightBlack,
+    Gray,
     /// RGB (255,0,0)
     BrightRed,
     /// RGB (0,255,0)
@@ -619,7 +619,7 @@ const impl From<u8> for Color {
             5 => Color::Magenta,
             6 => Color::Cyan,
             7 => Color::White,
-            8 => Color::BrightBlack,
+            8 => Color::Gray,
             9 => Color::BrightRed,
             10 => Color::BrightGreen,
             11 => Color::BrightYellow,

@@ -29,7 +29,7 @@
 use super::{BufferIndex, BufferIndexExt, BufferIndexMany, Cell, Cells, Graphemes};
 use ansi::Style;
 use derive_more::{Deref, DerefMut, IntoIterator};
-use geometry::{Bounded, Point};
+use geometry::{Bounded, Point, Row};
 use std::borrow::{Borrow, BorrowMut};
 use std::fmt::{Debug, Display, Formatter, Write};
 use std::ops;
@@ -55,8 +55,8 @@ pub struct Buffer {
     #[deref_mut(forward)]
     #[into_iterator(owned, ref, ref_mut)]
     pub(crate) inner: Vec<Cell>,
-    width: u16,
-    height: u16,
+    pub width: u16,
+    pub height: u16,
 }
 
 impl Buffer {
@@ -153,6 +153,26 @@ impl Buffer {
         }
     }
 
+    /// Create a buffer from an iterator of cells.
+    pub fn from_iter(width: u16, height: u16, iter: impl IntoIterator<Item = Cell>) -> Self {
+        let mut inner = Vec::with_capacity((width * height) as usize);
+        inner.extend(iter);
+        Self {
+            inner,
+            width,
+            height,
+        }
+    }
+
+    /// Create a buffer from a grid of cells.
+    pub fn from_grid(iter: impl IntoIterator<Item = impl IntoIterator<Item = Cell>>) -> Self {
+        let iter = iter.into_iter().map(|row| row.into_iter().collect::<Vec<_>>()).collect::<Vec<_>>();
+        let height = iter.len() as u16;
+        let width = iter.iter().map(|row| row.len() as u16).max().unwrap_or_default();
+        Self::from_iter(width, height, iter.into_iter().flatten())
+    }
+
+
     /// The width of the buffer in terminal columns.
     #[inline]
     pub fn width(&self) -> u16 {
@@ -193,6 +213,10 @@ impl Buffer {
         index.get_many_mut(self)
     }
 
+    #[inline]
+    pub fn get_row(&self, y: u16) -> &[Cell] {
+        &self[Row(y)]
+    }
 
     /// Iterate over the cells covered by `index`.
     ///

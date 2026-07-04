@@ -39,6 +39,7 @@ mod style;
 #[macro_use]
 mod escape;
 mod control;
+pub use control::*;
 pub mod events;
 pub mod models;
 pub mod sequences;

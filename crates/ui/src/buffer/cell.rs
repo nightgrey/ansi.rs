@@ -1,5 +1,5 @@
 use super::{Grapheme, Graphemes};
-use crate::{Source};
+use crate::{Extended, GraphemesError, Source};
 use ansi::{Attribute, Color, Style};
 use maybe::Maybe;
 use std::fmt::{Debug, from_fn};
@@ -11,7 +11,7 @@ const _: () = assert!(size_of::<Cell>() == 16);
 /// Cell
 ///
 /// The fundamental frame buffer unit. It holds a grapheme cluster, its width, and a visual style.
-#[derive(Copy)]
+#[derive(Copy, Hash)]
 #[derive_const(Clone, Eq, PartialEq)]
 pub struct Cell {
     /// The grapheme cluster displayed in this cell.
@@ -57,7 +57,7 @@ impl Cell {
     }
 
     /// Create a new cell from a grapheme source with measured width.
-    pub fn new(grapheme: impl MeasurableSource) -> Self {
+    pub fn new(grapheme: impl CellGrapheme) -> Self {
         let width = grapheme.width();
         Self {
             grapheme: Grapheme::new(grapheme),
@@ -293,19 +293,26 @@ impl Debug for Cell {
     }
 }
 
-pub trait MeasurableSource: Source {
+pub trait CellGrapheme: Source {
     fn width(&self) -> u8;
 }
 
-impl MeasurableSource for char {
+impl CellGrapheme for char {
     fn width(&self) -> u8 {
         UnicodeWidthChar::width(*self).unwrap_or(1) as u8
     }
 }
 
-impl MeasurableSource for &str {
+impl CellGrapheme for &str {
     fn width(&  self) -> u8 {
         UnicodeWidthStr::width(*self) as u8
+    }
+}
+
+impl<'a> CellGrapheme for Extended<'a, &str> {
+    fn width(&self) -> u8 {
+        let (str, _) = self;
+        UnicodeWidthStr::width(*str) as u8
     }
 }
 

@@ -23,7 +23,7 @@ use crate::Escape;
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum SetTopBottomMargins {
     None,
-    Some(usize, usize),
+    Some(u16, u16),
 }
 
 impl Escape for SetTopBottomMargins {

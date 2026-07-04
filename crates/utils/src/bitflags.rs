@@ -62,7 +62,7 @@ macro_rules! const_bitflags {
     ) => {
         $(#[$meta])*
         #[repr(transparent)]
-        #[derive(Copy)]
+        #[derive(Copy, Hash)]
         #[derive_const(PartialEq, Clone, Eq, PartialOrd, Ord)]
         $vis struct $Name($T);
 
@@ -75,6 +75,9 @@ macro_rules! const_bitflags {
 
         #[allow(non_upper_case_globals)]
         impl $Name {
+            /// All flags defined on [`Self`], indexed by bit position.
+            $vis const FLAGS: &'static [&'static $Name] = &[$(&$Name::$Flag),+];
+
             /// The name of every flag, indexed by bit position.
             $vis const NAMES: &'static [&'static str] = &[$(stringify!($Flag)),+];
 
@@ -261,16 +264,22 @@ macro_rules! const_bitflags {
                 self.known().count_ones() as usize
             }
 
+            /// Returns an iterator over the flags.
+            #[inline]
+            $vis const fn iter(self) -> ::std::iter::Map<$Iter, fn(usize) -> $Name> {
+                self.positions().map(|position| Self::from_position(position))
+            }
+
             /// Returns an iterator over the bit positions of the set flags.
             #[inline]
-            $vis const fn iter(self) -> $Iter {
+            $vis const fn positions(self) -> $Iter {
                 $Iter::new(self.into_inner())
             }
 
             /// Returns an iterator over the names of the set flags.
             #[inline]
             $vis const fn names(self) -> impl Iterator<Item = &'static str> {
-                self.iter().map(|i| Self::NAMES[i])
+                self.positions().map(|i| Self::NAMES[i])
             }
 
             #[inline]
@@ -291,7 +300,7 @@ macro_rules! const_bitflags {
                 }
 
                 f.debug_tuple(stringify!($Name))
-                    .field(&::std::fmt::from_fn(|f| ::std::fmt::Display::fmt(self, f)))
+                    .field(&self.to_string())
                     .finish()
             }
         }
@@ -419,7 +428,7 @@ macro_rules! const_bitflags {
 
             #[inline]
             fn into_iter(self) -> Self::IntoIter {
-                self.iter().map(Self::from_position)
+                self.iter()
             }
         }
         impl ::std::iter::Extend<$Name> for $Name {

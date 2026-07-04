@@ -1,134 +1,169 @@
-use derive_more::FromStrError;
+use core::{fmt};
+use std::borrow::Borrow;
+use std::intrinsics::transmute;
+use std::slice;
+use derive_more::{Display, FromStrError};
+use rustix::path::Arg;
+use thiserror::Error;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Copy,Hash)]
+#[derive_const(Eq, Clone, PartialEq)]
 #[repr(u8)]
 pub enum Control {
+    /// **Null** (U+0000)
     NUL = 0,
+    /// **Start of Heading** (U+0001)
     SOH = 1,
+    /// **Start of Text** (U+0002)
     STX = 2,
+    /// **End of Text** (U+0003)
     ETX = 3,
+    /// **End of Transmission** (U+0004)
     EOT = 4,
+    /// **Enquiry** (U+0005)
     ENQ = 5,
+    /// **Acknowledgment** (U+0006)
     ACK = 6,
+    /// **Bell** (U+0007)
     BEL = 7,
+    /// **Backspace** (U+0008)
     BS = 8,
+    /// **Horizontal Tabulation** (U+0009)
     TAB = 9,
+    /// **Line Feed** (U+000A)
     LF = 10,
+    /// **Vertical Tabulation** (U+000B)
     VT = 11,
+    /// **Form Feed** (U+000C)
     FF = 12,
+    /// **Carriage Return** (U+000D)
     CR = 13,
+    /// **Shift Out** (U+000E)
     SO = 14,
+    /// **Shift In** (U+000F)
     SI = 15,
+    /// **Data Link Escape** (U+0010)
     DLE = 16,
+    /// **Device Control One** (U+0011)
     DC1 = 17,
+    /// **Device Control Two** (U+0012)
     DC2 = 18,
+    /// **Device Control Three** (U+0013)
     DC3 = 19,
+    /// **Device Control Four** (U+0014)
     DC4 = 20,
+    /// **Negative Acknowledge** (U+0015)
     NAK = 21,
+    /// **Synchronous Idle** (U+0016)
     SYN = 22,
+    /// **End of Transmission Block** (U+0017)
     ETB = 23,
+    /// **Cancel** (U+0018)
     CAN = 24,
+    /// **End of Medium** (U+0019)
     EM = 25,
+    /// **Substitute** (U+001A)
     SUB = 26,
+    /// **Escape** (U+001B)
     ESC = 27,
+    /// **File Separator** (U+001C)
     FS = 28,
+    /// **Group Separator** (U+001D)
     GS = 29,
+    /// **Record Separator** (U+001E)
     RS = 30,
+    /// **Unit Separator** (U+001F)
     US = 31,
+    /// **Delete** (U+007F)
     DEL = 127,
 }
 
-impl std::fmt::Display for Control {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Control::NUL => f.write_str("NU"),
-            Control::SOH => f.write_str("SO"),
-            Control::STX => f.write_str("ST"),
-            Control::ETX => f.write_str("ET"),
-            Control::EOT => f.write_str("EO"),
-            Control::ENQ => f.write_str("EN"),
-            Control::ACK => f.write_str("AC"),
-            Control::BEL => f.write_str("BE"),
-            Control::BS => f.write_str("BS"),
-            Control::TAB => f.write_str("TA"),
-            Control::LF => f.write_str("LF"),
-            Control::VT => f.write_str("VT"),
-            Control::FF => f.write_str("FF"),
-            Control::CR => f.write_str("CR"),
-            Control::SO => f.write_str("SO"),
-            Control::SI => f.write_str("SI"),
-            Control::DLE => f.write_str("DL"),
-            Control::DC1 => f.write_str("DC"),
-            Control::DC2 => f.write_str("DC"),
-            Control::DC3 => f.write_str("DC"),
-            Control::DC4 => f.write_str("DC"),
-            Control::NAK => f.write_str("NA"),
-            Control::SYN => f.write_str("SY"),
-            Control::ETB => f.write_str("ET"),
-            Control::CAN => f.write_str("CA"),
-            Control::EM => f.write_str("EM"),
-            Control::SUB => f.write_str("SU"),
-            Control::ESC => f.write_str("ES"),
-            Control::FS => f.write_str("FS"),
-            Control::GS => f.write_str("GS"),
-            Control::RS => f.write_str("RS"),
-            Control::US => f.write_str("US"),
-            Control::DEL => f.write_str("DE"),
+impl Control {
+    /// The character with the lowest ASCII code.
+    pub const MIN: Self = Self::NUL;
+
+    /// The character with the highest ASCII code.
+    pub const MAX: Self = Self::DEL;
+
+    /// Creates an ASCII character from the byte `b`,
+    /// or returns `None` if it's too large.
+    #[inline]
+    pub const fn from_u8(b: u8) -> Option<Self> {
+        if b <= 31 || b == 127 {
+            // SAFETY: Just checked that `b` is in-range
+            Some(unsafe { Self::from_u8_unchecked(b) })
+        } else {
+            None
         }
     }
-}
 
-impl std::fmt::Debug for Control {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // Same as Display – reuse it to avoid duplication
-        std::fmt::Display::fmt(self, f)
+    /// Creates an ASCII character from the byte `b`,
+    /// without checking whether it's valid.
+    ///
+    /// # Safety
+    ///
+    /// `b` must be in `0..=31` or `127`, or else this is UB.
+    #[inline]
+    pub const unsafe fn from_u8_unchecked(b: u8) -> Self {
+        // SAFETY: Our safety precondition is that `b` is in-range.
+        unsafe { transmute(b) }
+    }
+
+    /// Gets this ASCII character as a byte.
+    #[inline]
+    pub const fn to_u8(self) -> u8 {
+        self as u8
+    }
+
+    /// Gets this ASCII character as a `char` Unicode Scalar Value.
+    #[inline]
+    pub const fn to_char(self) -> char {
+        self as u8 as char
+    }
+
+    /// Views this ASCII character as a one-code-unit UTF-8 `str`.
+    #[inline]
+    pub const fn as_str(&self) -> &str {
+        slice::from_ref(self).as_str()
+    }
+
+    /// Returns an iterator that produces an escaped version of a
+    /// character.
+    #[inline]
+    pub fn escape_ascii(self) -> std::ascii::EscapeDefault {
+        std::ascii::escape_default(self.to_u8())
     }
 }
 
-impl TryFrom<u8> for Control {
-    type Error = ();
+impl fmt::Debug for Control {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(str::from_utf8(&[self.escape_ascii().next().unwrap()]).unwrap())
+    }
+}
+
+impl fmt::Display for Control {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        <str as fmt::Display>::fmt(self.as_str(), f)
+    }
+}
+
+#[derive(Debug, Error)]
+#[error("invalid control character: {0}")]
+pub struct ParseControlError(u8);
+
+const impl TryFrom<u8> for Control {
+    type Error = ParseControlError;
     fn try_from(value: u8) -> Result<Self, Self::Error> {
-        match value {
-            0 => Ok(Control::NUL),
-            1 => Ok(Control::SOH),
-            2 => Ok(Control::STX),
-            3 => Ok(Control::ETX),
-            4 => Ok(Control::EOT),
-            5 => Ok(Control::ENQ),
-            6 => Ok(Control::ACK),
-            7 => Ok(Control::BEL),
-            8 => Ok(Control::BS),
-            9 => Ok(Control::TAB),
-            10 => Ok(Control::LF),
-            11 => Ok(Control::VT),
-            12 => Ok(Control::FF),
-            13 => Ok(Control::CR),
-            14 => Ok(Control::SO),
-            15 => Ok(Control::SI),
-            16 => Ok(Control::DLE),
-            17 => Ok(Control::DC1),
-            18 => Ok(Control::DC2),
-            19 => Ok(Control::DC3),
-            20 => Ok(Control::DC4),
-            21 => Ok(Control::NAK),
-            22 => Ok(Control::SYN),
-            23 => Ok(Control::ETB),
-            24 => Ok(Control::CAN),
-            25 => Ok(Control::EM),
-            26 => Ok(Control::SUB),
-            27 => Ok(Control::ESC),
-            28 => Ok(Control::FS),
-            29 => Ok(Control::GS),
-            30 => Ok(Control::RS),
-            31 => Ok(Control::US),
-            127 => Ok(Control::DEL),
-            _ => Err(()),
+        if matches!(value, b'\0'..=b'\x1F' | b'\x7F') {
+            Ok(unsafe { std::mem::transmute(value) } )
+        } else {
+            Err(ParseControlError(value))
         }
     }
 }
 
-impl TryFrom<char> for Control {
-    type Error = ();
+const impl TryFrom<char> for Control {
+    type Error = ParseControlError;
     fn try_from(value: char) -> Result<Self, Self::Error> {
         Control::try_from(value as u8)
     }
@@ -199,5 +234,42 @@ const impl PartialEq<char> for Control {
 const impl PartialEq<Control> for char {
     fn eq(&self, other: &Control) -> bool {
         PartialEq::eq(other, &(*self as u8))
+    }
+}
+
+macro_rules! into_int_impl {
+    ($($ty:ty)*) => {
+        $(
+            const impl From<Control> for $ty {
+                #[inline]
+                fn from(chr: Control) -> $ty {
+                    chr as u8 as $ty
+                }
+            }
+        )*
+    }
+}
+
+into_int_impl!(u8 u16 u32 u64 u128 char);
+
+const trait ControlExt {
+    fn as_str(&self) -> &str;
+    fn as_bytes(&self) -> &[u8];
+}
+
+const impl ControlExt for [Control] {
+    #[inline]
+    fn as_str(&self) -> &str {
+        let ascii_ptr: *const Self = self;
+        let str_ptr = ascii_ptr as *const str;
+        // SAFETY: Each ASCII codepoint in UTF-8 is encoded as one single-byte
+        // code unit having the same value as the ASCII byte.
+        unsafe { &*str_ptr }
+    }
+
+    /// Views this slice of ASCII characters as a slice of `u8` bytes.
+    #[inline]
+    fn as_bytes(&self) -> &[u8] {
+        self.as_str().as_bytes()
     }
 }

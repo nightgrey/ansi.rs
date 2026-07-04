@@ -303,7 +303,7 @@ macro_rules! sequence_only {
 #[macro_export]
 macro_rules! cost {
     ($ty:ident => $calc:expr) => {
-        impl $crate::EstimateableCost for $ty {
+        impl $crate::CostModel for $ty {
             #[inline]
             fn cost(&self) -> usize {
                 $calc(self)

@@ -1,7 +1,7 @@
 use crate::Escape;
 use maybe::Maybe;
 use std::borrow::Cow;
-use utils::{const_bitflags, ParseFlagsError};
+use utils::{const_bitflags};
 
 const_bitflags! {
     pub struct Attribute(u16);
@@ -61,18 +61,20 @@ impl Attribute {
         Overline => ("53", "55"),
     }
 
+    pub const Intensity: Self = Self::Bold | Self::Faint;
+
     /// Returns an iterator over the SGR parameters for each attribute.
     ///
     /// See <https://en.wikipedia.org/wiki/ANSI_escape_code#SGR_parameters>
     pub const fn iter_sgr(self) -> impl Iterator<Item = &'static str> {
-        self.iter().map(|i| Attribute::SGR[i])
+        self.positions().map(|i| Attribute::SGR[i])
     }
 
     /// Returns an iterator over the SGR reset parameters for each attribute.
     ///
     /// See <https://en.wikipedia.org/wiki/ANSI_escape_code#SGR_parameters>
     pub const fn iter_reset(self) -> impl Iterator<Item = &'static str> {
-        self.iter().map(|i| Attribute::RESET[i])
+        self.positions().map(|i| Attribute::RESET[i])
     }
 
     /// Returns the semicolon-separated SGR parameters to set attributes.

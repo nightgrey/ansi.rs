@@ -1,0 +1,158 @@
+
+// ═══════════════════════════════════════════════════════════════════════
+// Scroll detection — hash, vote, verify
+// ═══════════════════════════════════════════════════════════════════════
+
+use std::collections::HashMap;
+use std::ops::Range;
+use crate::{Buffer, Cell};
+
+const MIN_VOTES: u32 = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScrollOp {
+    pub top: u16,
+    pub bottom: u16, // inclusive region [top, bot]
+    pub by: i16,  // >0: content moved up (SU), <0: down (SD)
+}
+
+impl ScrollOp {
+    /// Model the terminal: apply the same scroll to `prev`, so the
+    /// subsequent ordinary diff produces the residue for free. Rows are
+    /// contiguous in `content`, so the rotation is one slice op.
+    pub fn apply_to(&self, buf: &mut Buffer) {
+        let w = buf.width as usize;
+        let (top, bot) = (self.top as usize, self.bottom as usize);
+        let region = &mut buf[top * w..(bot + 1) * w];
+        let k = self.by.unsigned_abs() as usize * w;
+        if self.by > 0 {
+            region.rotate_left(k);
+            let n = region.len();
+            region[n - k..].fill(Cell::default());
+        } else {
+            region.rotate_right(k);
+            region[..k].fill(Cell::default());
+        }
+    }
+}
+
+fn hash_row(cells: &[Cell]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    // TODO(perf): swap for FxHasher/wyhash if this shows up in profiles.
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for c in cells {
+        c.hash(&mut h);
+    }
+    h.finish()
+}
+
+fn row_hashes(buf: &Buffer) -> Vec<u64> {
+    (0..buf.height).map(|y| hash_row(buf.get_row(y))).collect()
+}
+
+fn blank_hash(width: u16) -> u64 {
+    let row = vec![Cell::default(); width as usize];
+    hash_row(&row)
+}
+
+/// Every hash match at row-distance `k` is a vote for shift `k`.
+///
+/// The `blank` filter is correctness of *judgment*, not an optimization:
+/// blank rows match every other blank row, and TUI screens are full of
+/// them — without the filter they'd vote for every shift at once and
+/// we'd hallucinate scrolls constantly. (ncurses hashmap.c's hard-won
+/// lesson.)
+fn vote_shifts(ph: &[u64], nh: &[u64], blank: u64) -> HashMap<i16, u32> {
+    let mut index: HashMap<u64, Vec<u16>> = HashMap::new();
+    for (y, &h) in ph.iter().enumerate() {
+        if h != blank {
+            index.entry(h).or_default().push(y as u16);
+        }
+    }
+    let mut votes: HashMap<i16, u32> = HashMap::new();
+    for (ny, &h) in nh.iter().enumerate() {
+        if h == blank {
+            continue;
+        }
+        for &py in index.get(&h).into_iter().flatten() {
+            *votes.entry(py as i16 - ny as i16).or_insert(0) += 1;
+        }
+    }
+    votes.remove(&0); // no-shift isn't a scroll
+    votes
+}
+
+fn longest_true_run(
+    range: Range<u16>,
+    pred: impl Fn(u16) -> bool,
+) -> Option<Range<u16>> {
+    let mut best: Option<Range<u16>> = None;
+    let mut start: Option<u16> = None;
+    for y in range.clone() {
+        match (pred(y), start) {
+            (true, None) => start = Some(y),
+            (false, Some(s)) => {
+                if best.as_ref().map_or(true, |b| y - s > b.end - b.start) {
+                    best = Some(s..y);
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(s) = start {
+        let y = range.end;
+        if best.as_ref().map_or(true, |b| y - s > b.end - b.start) {
+            best = Some(s..y);
+        }
+    }
+    best
+}
+
+/// One ScrollOp per frame, biggest win only — the diff eats the rest.
+/// (Full hashmap.c handles multiple simultaneous regions; consciously
+/// out of scope. The seam for later: return SmallVec<ScrollOp>, apply
+/// each in sequence.)
+pub fn detect_scroll(prev: &Buffer, next: &Buffer) -> Option<ScrollOp> {
+    let (ph, nh) = (row_hashes(prev), row_hashes(next));
+    let blank = blank_hash(prev.width);
+
+    let votes = vote_shifts(&ph, &nh, blank);
+    let (&k, &n) = votes.iter().max_by_key(|(_, n)| *n)?;
+    if n < MIN_VOTES {
+        return None;
+    }
+
+    // Verify: hashes lie (rarely, but a false scroll paints garbage —
+    // never trust, always verify). Longest contiguous run of real cell
+    // equality next[y] == prev[y + k].
+    let h = next.height;
+    let run = longest_true_run(0..h, |y| {
+        let py = y as i16 + k;
+        (0..h as i16).contains(&py)
+            && nh[y as usize] == ph[py as usize] // cheap gate
+            && next.get_row(y) == prev.get_row(py as u16) // truth
+    })?;
+
+    // Cost guard: a scroll costs ~DECSTBM + SU/SD + reset (~20 bytes)
+    // and forces repainting |k| exposed lines. Only worth it if the
+    // matched run is substantial.
+    let len = (run.end - run.start) as i16;
+    if len <= 2 * k.abs() || len < 3 {
+        return None;
+    }
+
+    // Region must cover both where content *was* and where it *lands*.
+    // k > 0 (SU): run rows y took content from prev[y+k]; exposed rows
+    //   sit below the run → bot = run.end - 1 + k.
+    // k < 0 (SD): content came from above; exposed rows sit at the top
+    //   → top = run.start + k (k negative), bot = run.end - 1.
+    let (top, bot) = if k > 0 {
+        (run.start, run.end - 1 + k as u16)
+    } else {
+        ((run.start as i16 + k) as u16, run.end - 1)
+    };
+    debug_assert!(bot < h);
+
+    Some(ScrollOp { top, bottom: bot, by: k })
+}

@@ -1,6 +1,7 @@
 use compact_str::CompactString;
 use geometry::{Point, Size};
 use utils::const_bitflags;
+use crate::models::sequences::Sequence;
 
 #[derive(Debug, Clone)]
 #[derive_const(PartialEq, Eq)]
@@ -33,9 +34,8 @@ pub enum Event {
     /// A color scheme change event.
     ColorScheme(ColorScheme),
 
-    Ignored(Vec<u8>),
     // /// An unknown sequence.
-    // Unknown(Sequence)
+    Sequence(Sequence) // @TODO: Finalize.
 }
 
 #[derive(Default, Debug, Clone,PartialEq, Eq)]

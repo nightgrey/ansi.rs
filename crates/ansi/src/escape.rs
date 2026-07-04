@@ -127,10 +127,10 @@ macro_rules! escape {
         $crate::Write::write_escape($dst, $arg)
     };
     ($dst:expr, $first: expr, $($args:expr),* $(,)?) => {{
-        let mut result: std::io::Result<()> = $crate::Write:write_escape($dst, $first);
+        let mut result: std::io::Result<()> = $crate::Write::write_escape($dst, $first);
         $(
                 if result.is_ok() {
-                  result = $crate::Write:write_escape($dst, $args);
+                  result = $crate::Write::write_escape($dst, $args);
                 }
         )*
         result

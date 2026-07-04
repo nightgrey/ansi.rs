@@ -1,6 +1,7 @@
 use super::*;
 use ansi::Color;
 use compact_str::CompactString;
+use crate::Layouted;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Layout {
@@ -67,6 +68,10 @@ impl Layout {
         flex_basis: Length::Auto,
         font_style: None,
     };
+    
+    pub const fn new() -> Self {
+        Self::DEFAULT
+    }
 
     pub fn inherit(self, parent: Self) -> Self {
         let mut next = self;
@@ -151,6 +156,12 @@ impl From<Layout> for ansi::Style {
 impl Default for Layout {
     fn default() -> Self {
         Self::DEFAULT
+    }
+}
+
+impl Layouted for Layout {
+    fn layout(&mut self) -> &mut Layout {
+        self
     }
 }
 

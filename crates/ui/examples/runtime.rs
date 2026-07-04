@@ -6,7 +6,7 @@ fn main() -> io::Result<()> {
     let mut stdout = io::stdout();
     escape!(&mut stdout, Reset(Mode::TextCursorEnable))?;
 
-    let mut engine = Runtime::new(55, 20, &mut stdout);
+    let mut engine = DocumentRuntime::new(55, 20, &mut stdout);
     let document = engine.document_mut();
     document.map(document.root_id(), |mut div| div
         .flex()

@@ -1,4 +1,4 @@
-use crate::{Graphemes, layout::Border, Buffer, drawing::{DrawingContext, DrawingOptions}};
+use crate::{Graphemes, layout::Border, Buffer, drawing::{DrawingContext, DrawingOptions}, Layouted};
 use ansi::Style;
 use geometry::{Bounded, Intersect, Outer, Point, Rect, Size, Translate};
 use smallvec::SmallVec;

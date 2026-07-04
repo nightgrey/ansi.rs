@@ -44,11 +44,21 @@ impl SelectGraphicRendition {
                 style.background = style.background.union(sgr.background);
             }
             Self::Diff(from, to) => {
-                *style = *to;
-                style.attributes &= !from.attributes;
-                style.attributes |= to.attributes;
-                style.foreground = style.foreground.union(from.foreground);
-                style.background = style.background.union(from.background);
+                // Mirror of the escape: unset what only `from` has, set what
+                // only `to` has, with SGR 22 clearing both intensity bits.
+                let unset = from.attributes.difference(to.attributes);
+                if unset.intersects(Attribute::Intensity) {
+                    style.attributes &= !Attribute::Intensity;
+                    style.attributes |= to.attributes.intersection(Attribute::Intensity);
+                }
+                style.attributes &= !unset.difference(Attribute::Intensity);
+                style.attributes |= to.attributes.difference(from.attributes);
+                if from.foreground != to.foreground {
+                    style.foreground = to.foreground;
+                }
+                if from.background != to.background {
+                    style.background = to.background;
+                }
             }
         }
     }

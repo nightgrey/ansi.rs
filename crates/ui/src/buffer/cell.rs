@@ -34,12 +34,14 @@ pub struct Cell {
 }
 
 impl Cell {
-    /// An empty cell — drawn as a plain space with default style.
+    /// An empty cell — a plain space with default style.
     ///
-    /// The cell has width `1` (so it advances the cursor) and an empty grapheme,
-    /// which renders as a space character.
+    /// The grapheme is a literal `' '` so the presenter can emit cell bytes
+    /// verbatim; [`Grapheme::EMPTY`] is reserved for continuation cells.
+    /// This also makes `Cell::new(' ') == Cell::EMPTY` hold structurally,
+    /// which buffer diffing and scroll detection rely on.
     pub const EMPTY: Self = Self {
-        grapheme: Grapheme::EMPTY,
+        grapheme: Grapheme::inline(' '),
         width: 1,
         style: Style::None,
     };
@@ -119,16 +121,15 @@ impl Cell {
     /// They should be skipped by iterators and never independently styled.
     #[inline]
     pub const fn is_continuation(&self) -> bool {
-        self.grapheme == Grapheme::EMPTY && self.width == 0
+        self.grapheme == Self::CONTINUATION.grapheme && self.width == Self::CONTINUATION.width
     }
 
     /// Returns `true` if this cell renders a space.
     ///
-    /// Such a cell carries no grapheme, but it may still have a style and be
-    /// painted as a space.
+    /// It may still carry a style (e.g. a background) that must be painted.
     #[inline]
     pub const fn is_blank(&self) -> bool {
-        self.grapheme == Grapheme::EMPTY && self.width == 1
+        self.grapheme == Self::EMPTY.grapheme && self.width == Self::EMPTY.width
     }
 
     /// Returns `true` if this cell is completely empty — no glyph **and** no style.

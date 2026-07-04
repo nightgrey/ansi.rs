@@ -165,11 +165,19 @@ impl Buffer {
     }
 
     /// Create a buffer from a grid of cells.
+    ///
+    /// Rows shorter than the widest row are padded with [`Cell::EMPTY`], so
+    /// the buffer always holds exactly `width * height` cells.
     pub fn from_grid(iter: impl IntoIterator<Item = impl IntoIterator<Item = Cell>>) -> Self {
-        let iter = iter.into_iter().map(|row| row.into_iter().collect::<Vec<_>>()).collect::<Vec<_>>();
-        let height = iter.len() as u16;
-        let width = iter.iter().map(|row| row.len() as u16).max().unwrap_or_default();
-        Self::from_iter(width, height, iter.into_iter().flatten())
+        let rows = iter.into_iter().map(|row| row.into_iter().collect::<Vec<_>>()).collect::<Vec<_>>();
+        let height = rows.len() as u16;
+        let width = rows.iter().map(|row| row.len() as u16).max().unwrap_or_default();
+        let mut inner = Vec::with_capacity(width as usize * height as usize);
+        for mut row in rows {
+            row.resize(width as usize, Cell::EMPTY);
+            inner.append(&mut row);
+        }
+        Self { inner, width, height }
     }
 
 

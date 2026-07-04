@@ -226,8 +226,8 @@ mod tests {
         let mk = |i: usize| row_of(&format!("row{i}--"));
         let prev = Buffer::from_grid((0..8).map(mk));
         let mut next_rows: Vec<Vec<Cell>> = (2..8).map(mk).collect();
-        next_rows.push(row_of("fresh1-"));
-        next_rows.push(row_of("fresh2-"));
+        next_rows.push(row_of("fresh1"));
+        next_rows.push(row_of("fresh2"));
         let next = Buffer::from_grid(next_rows);
 
         let op = detect_scroll(&prev, &next).expect("scroll detected");

@@ -43,6 +43,9 @@ impl Grapheme {
         inner: [0, 0, 0, 0],
     };
 
+    /// Space character.
+    pub const SPACE: Self = Self::inline(' ');
+
     #[inline]
     pub const fn try_new<T: [const] Source>(value: T) -> Result<Self, GraphemesError> {
         value.try_into()
@@ -99,6 +102,12 @@ impl Grapheme {
     #[inline]
     pub const fn is_empty(self) -> bool {
         self == Self::EMPTY
+    }
+
+    /// Returns `true` if this grapheme is a space character.
+    #[inline]
+    pub const fn is_space(self) -> bool {
+        self == Self::inline(' ')
     }
 
     pub fn try_as_str<'a>(&'a self, arena: &'a Graphemes) -> Option<&'a str> {

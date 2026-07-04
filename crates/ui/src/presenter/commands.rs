@@ -13,6 +13,26 @@ pub enum Command {
     Scroll { top: u16, bottom: u16, by: i16 },
 }
 
+/// Compact one-liner per command, for legible command streams in debug
+/// output: `MoveTo(4, 0)`, `Style(Bold, Red)`, `"世" (w2)`,
+/// `Scroll(0..=7 by 2)`.
+impl std::fmt::Display for Command {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Command::MoveTo { x, y } => write!(f, "MoveTo({x}, {y})"),
+            Command::Style(style) => write!(f, "Style({})", crate::style_summary(style)),
+            Command::Grapheme { grapheme, width } => match grapheme.try_as_inline_str() {
+                Some(s) if *width == 1 => write!(f, "{s:?}"),
+                Some(s) => write!(f, "{s:?} (w{width})"),
+                None => write!(f, "Grapheme(extended, w{width})"),
+            },
+            Command::Scroll { top, bottom, by } => {
+                write!(f, "Scroll({top}..={bottom} by {by})")
+            }
+        }
+    }
+}
+
 pub struct Commands<'a, I> {
     buf: &'a Buffer, // the `next` buffer — the truth to paint
     spans: I,
@@ -90,5 +110,34 @@ impl<'a, I: Iterator<Item = Span>> Iterator for Commands<'a, I> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ansi::{Attribute, Color};
+
+    #[test]
+    fn command_display_is_compact() {
+        assert_eq!(Command::MoveTo { x: 4, y: 0 }.to_string(), "MoveTo(4, 0)");
+        assert_eq!(
+            Command::Grapheme { grapheme: Grapheme::new("X"), width: 1 }.to_string(),
+            "\"X\""
+        );
+        assert_eq!(
+            Command::Grapheme { grapheme: Grapheme::new("世"), width: 2 }.to_string(),
+            "\"世\" (w2)"
+        );
+        assert_eq!(
+            Command::Scroll { top: 0, bottom: 7, by: 2 }.to_string(),
+            "Scroll(0..=7 by 2)"
+        );
+        let style = Style {
+            attributes: Attribute::Bold,
+            foreground: Color::Red,
+            background: Color::None,
+        };
+        assert_eq!(Command::Style(style).to_string(), "Style(Bold, Red)");
     }
 }

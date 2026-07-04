@@ -6,7 +6,6 @@ use derive_more::Display;
 
 #[derive_const(Eq, Clone, PartialEq, MaybeConst)]
 #[derive(Copy, Default, Display, Hash)]
-#[display("Color::{_variant}")]
 pub enum Color {
     /// RGB (0,0,0)
     Black,
@@ -520,9 +519,9 @@ pub enum Color {
     // Mercury,
     // /// RGB (238,238,238)
     // GalleryGray,
-    #[display("Color::Index({_0})")]
+    #[display("Index({_0})")]
     Index(u8),
-    #[display("Color::Rgb({_0}, {_1}, {_2})")]
+    #[display("Rgb({_0}, {_1}, {_2})")]
     Rgb(u8, u8, u8),
     #[default]
     None,
@@ -658,7 +657,7 @@ const impl From<u8> for Color {
 
 impl Debug for Color {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        Display::fmt(self, f)
+        write!(f, "Color::{}", self)
     }
 }
 

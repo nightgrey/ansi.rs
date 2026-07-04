@@ -81,11 +81,6 @@ impl RangedCursor {
     }
 
     #[inline]
-    pub fn span(&self) -> Option<Span> {
-        self.span
-    }
-
-    #[inline]
     pub fn forget(&mut self) {
         self.span = None;
     }

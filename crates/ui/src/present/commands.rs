@@ -45,7 +45,7 @@ impl<'a, I: Iterator<Item = Span>> Iterator for Commands<'a, I> {
 
     fn next(&mut self) -> Option<Command> {
         loop {
-            return match self.cursor.span() {
+            return match self.cursor.span {
                 None => {
                     let span = self.spans.next()?;
                     self.cursor.span = Some(span);

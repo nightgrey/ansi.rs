@@ -1,0 +1,111 @@
+use crate::{Graphemes, BufferDrawingContext, Presenter, DoubleBuffer, Document};
+use geometry::Size;
+use std::io;
+
+pub trait RuntimeContext: Sized {
+    fn new(width: u16, height: u16) -> Self;
+    fn clear(&mut self);
+    fn resize(&mut self, width: u16, height: u16);
+    fn invalidate(&mut self);
+}
+impl RuntimeContext for Document<'_> {
+    fn new(width: u16, height: u16) -> Self {
+        Document::new()
+    }
+    fn clear(&mut self) {
+        Document::clear(self)
+    }
+    fn resize(&mut self, width: u16, height: u16) {}
+    fn invalidate(&mut self) {}
+}
+
+/// Owns the frame pipeline: `Document` (what to show) → `Buffer` (painted
+/// cells) → `Presenter` (diffed escape codes on the wire).
+///
+/// The Runtime is the single owner of the viewport size. The document may
+/// lay out smaller than the viewport (it shrink-wraps unless the root is
+/// sized); the buffers and the presenter always stay viewport-sized.
+pub struct Runtime<Context: RuntimeContext, W: io::Write> {
+    context: Context,
+    presenter: Presenter<W>,
+    size: Size,
+    buffer: DoubleBuffer,
+    arena: Graphemes,
+    invalidated: bool,
+}
+
+impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
+    pub fn new(width: u16, height: u16, writer: W) -> Self {
+        Self {
+            size: Size::new(width, height),
+            buffer: DoubleBuffer::new(width, height),
+            arena: Graphemes::new(),
+            presenter: Presenter::new(width, height, writer),
+            invalidated: true,
+            context: Context::new(width, height),
+        }
+    }
+
+    pub fn size(&self) -> Size {
+        self.size
+    }
+
+    pub fn present(&mut self) -> io::Result<()> {
+        self.presenter
+            .present(&mut self.buffer.front, &self.buffer.back, &self.arena)?;
+        self.buffer.swap();
+        Ok(())
+    }
+
+
+    /// Forces a full relayout on the next [`render`](Self::render).
+    pub fn invalidate(&mut self) {
+        self.invalidated = true;
+    }
+
+    fn validation(&mut self) {
+        if self.invalidated {
+            self.context.invalidate();
+            self.buffer.front.clear();
+            self.invalidated = false;
+        }
+    }
+
+    pub fn resize(&mut self, width: u16, height: u16) {
+        let size = Size::new(width, height);
+        if self.size != size {
+            self.size = size;
+            self.buffer.resize(width, height);
+            self.presenter.resize(width, height);
+            self.invalidate();
+        }
+    }
+
+    /// Resets everything to the post-construction state: empty document,
+    /// blank buffers, presenter state forgotten.
+    pub fn clear(&mut self) {
+        self.context.clear();
+        self.buffer.clear();
+        self.presenter.clear();
+        self.invalidate();
+    }
+}
+impl<'a, W: io::Write> Runtime<Document<'a>, W> {
+    /// Lays out the document against the current viewport size.
+    pub fn compute_layout(&mut self) {
+        self.context.compute_layout(self.size);
+    }
+
+    /// Paints the laid-out document into the back buffer.
+    pub fn paint(&mut self) -> io::Result<()> {
+        self.context
+            .paint(&mut BufferDrawingContext::new(&mut self.buffer.back, &mut self.arena))
+    }
+
+    pub fn render(&mut self) -> io::Result<()> {
+        self.validation();
+        self.compute_layout();
+        self.paint()?;
+        self.present()
+    }
+}

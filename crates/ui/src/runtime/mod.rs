@@ -3,6 +3,7 @@ pub use document::*;
 
 mod document_runtime;
 pub mod canvas_runtime;
+pub mod runtime;
 
 pub use document_runtime::*;
 use crate::Buffer;
@@ -27,6 +28,10 @@ impl DoubleBuffer {
 
     pub fn swap(&mut self) {
         std::mem::swap(&mut self.front, &mut self.back);
+    }
+
+    pub fn both(&mut self) -> (&mut Buffer, &mut Buffer) {
+        (&mut self.front, &mut self.back)
     }
 
     pub fn resize(&mut self, width: u16, height: u16) {

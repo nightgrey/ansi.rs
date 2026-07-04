@@ -300,7 +300,6 @@ impl CostModel for ColorAttribute {
                 Color::Magenta => 2, // "35"
                 Color::Cyan => 2, // "36"
                 Color::White => 2, // "37"
-                Color::Gray => 2, // "38"
                 Color::BrightRed => 2, // "90"
                 Color::BrightGreen => 2, // "91"
                 Color::BrightYellow => 2, // "93"
@@ -308,6 +307,7 @@ impl CostModel for ColorAttribute {
                 Color::BrightMagenta => 2, // "95"
                 Color::BrightCyan => 2, // "96"
                 Color::BrightWhite => 2, // "97"
+                Color::BrightBlack => 2, // "98"
                 Color::Index(i) => 5 + i.cost(), // 38;5;<index>
                 Color::Rgb(r, g, b) => 5 + r.cost() + 1 + g.cost() + 1 + b.cost(), // 38;2;<r>;<g>;<b>
             },
@@ -321,9 +321,9 @@ impl CostModel for ColorAttribute {
                 Color::Magenta => 2, // "45"
                 Color::Cyan => 2, // "46"
                 Color::White => 2, // "47"
-                Color::Gray => 2, // "48"
-                Color::BrightRed => 3, // "100"
-                Color::BrightGreen => 3, // "101"
+                Color::BrightBlack => 3, // "100"
+                Color::BrightRed => 3, // "101"
+                Color::BrightGreen => 3, // "103"
                 Color::BrightYellow => 3, // "103"
                 Color::BrightBlue => 3, // "104"
                 Color::BrightMagenta => 3, // "105"
@@ -475,7 +475,7 @@ impl<const N: usize> Buffer<N> {
                 self.separate();
                 self.push_digits(base + 7);
             },
-            Color::Gray => {
+            Color::BrightBlack => {
                 self.separate();
                 self.push_digits(bright_base + 8 - 8);
             },
@@ -689,7 +689,7 @@ mod tests {
     fn colors() -> Vec<Color> {
         const COLORS: [Color; 28] = [
                 Color::None,
-                Color::Black, Color::Red, Color::Green, Color::Yellow, Color::Blue, Color::Magenta, Color::Cyan, Color::White, Color::Gray, Color::BrightRed, Color::BrightGreen, Color::BrightYellow, Color::BrightBlue, Color::BrightMagenta, Color::BrightCyan, Color::BrightWhite,
+                Color::Black, Color::Red, Color::Green, Color::Yellow, Color::Blue, Color::Magenta, Color::Cyan, Color::White, Color::BrightBlack, Color::BrightRed, Color::BrightGreen, Color::BrightYellow, Color::BrightBlue, Color::BrightMagenta, Color::BrightCyan, Color::BrightWhite,
                 Color::Index(0),
                 Color::Index(9),
                 Color::Index(10),

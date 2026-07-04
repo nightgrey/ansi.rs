@@ -25,8 +25,14 @@ impl Cursor {
     }
 
     #[inline]
-    pub fn forget(&mut self) {
+    pub fn home(&mut self) {
         self.point = None;
+    }
+    
+    #[inline]
+    pub fn clear(&mut self) {
+        self.point = None;
+        self.style = Style::default();
     }
 }
 

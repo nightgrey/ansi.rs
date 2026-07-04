@@ -161,7 +161,7 @@ impl BufferIndex for Point {
     }
 }
 
-impl BufferIndex for PointLike {
+impl BufferIndex for PointLike<u16> {
     type Output = Cell;
     type SliceIndex = usize;
 
@@ -176,13 +176,28 @@ impl BufferIndex for PointLike {
     }
 }
 
+impl BufferIndex for PointLike<i32> {
+    type Output = Cell;
+    type SliceIndex = usize;
+
+    #[inline]
+    fn into_slice_index(self, context: &Buffer) -> usize {
+        BufferIndex::into_slice_index((self.0 as u16, self.1 as u16), context)
+    }
+
+    #[inline]
+    fn as_slice_index(&self, context: &Buffer) -> usize {
+        BufferIndex::into_slice_index(*self, context)
+    }
+}
+
 impl BufferIndex for PointLike<usize> {
     type Output = Cell;
     type SliceIndex = usize;
 
     #[inline]
     fn into_slice_index(self, context: &Buffer) -> usize {
-        context.resolve(self)
+        BufferIndex::into_slice_index((self.0 as u16, self.1 as u16), context)
     }
 
     #[inline]

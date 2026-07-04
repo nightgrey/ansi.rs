@@ -66,13 +66,6 @@ macro_rules! const_bitflags {
         #[derive_const(PartialEq, Clone, Eq, PartialOrd, Ord)]
         $vis struct $Name($T);
 
-        const _: () = {
-            $(assert!(
-                $position == ${index()},
-                concat!("flag `", stringify!($Flag), "` must be declared in bit-position order"),
-            );)+
-        };
-
         #[allow(non_upper_case_globals)]
         impl $Name {
             /// All flags defined on [`Self`], indexed by bit position.

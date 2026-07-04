@@ -29,7 +29,7 @@ fn named_styles() -> Vec<Style> {
         Color::Green,
         Color::BrightBlue,
         Color::White,
-        Color::Gray,
+        Color::BrightBlack,
         Color::BrightMagenta,
     ];
     let attrs = [

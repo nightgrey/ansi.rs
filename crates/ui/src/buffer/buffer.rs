@@ -226,6 +226,11 @@ impl Buffer {
         &self[Row(y)]
     }
 
+    #[inline]
+    pub fn get_col(&self, x: u16) -> impl Iterator<Item = &Cell> {
+        self.inner[x as usize..].iter().step_by(self.width as usize)
+    }
+
     /// Iterate over the cells covered by `index`.
     ///
     /// Out-of-bounds indices produce an empty iterator — no panic, no `None`
@@ -421,6 +426,32 @@ impl Buffer {
         )
     }
 
+    pub fn set_grapheme(
+        &mut self,
+        index: impl BufferIndexExt<Output = Cell>,
+        grapheme: &str,
+        width: usize,
+        style: Option<Style>,
+        arena: &mut Graphemes,
+    ) -> Option<usize> {
+        let position = self.point_of(index);
+        if width == 0 || position.y >= self.height {
+            return None;
+        }
+
+        let start_x = position.x;
+        let end_x = start_x.checked_add(width as u16)?;
+
+        if end_x > self.width {
+            return None;
+        }
+
+        let start = position.y * self.width + start_x;
+        Some(
+            Cells::write_grapheme(&mut self.inner[start as usize..(start + width as u16) as usize], grapheme, width, style, arena),
+        )
+    }
+
     /// Resize the buffer to new dimensions, preserving existing content.
     ///
     /// Cells that fall within the overlap of the old and new grids keep
@@ -507,6 +538,11 @@ impl Buffer {
     /// reclaim grapheme arena storage, call [`Graphemes::clear`] separately.
     pub fn clear(&mut self) {
         self.inner.fill(Cell::EMPTY);
+    }
+    
+    pub fn cleared(mut self) -> Self   {
+        self.clear();
+        self
     }
 }
 

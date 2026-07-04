@@ -7,64 +7,63 @@ use std::io;
 use std::io::{BufWriter, Write};
 use ansi::{Mode, Reset, Set, Write as _};
 use utils::CountingWriter;
-use crate::{Buffer, Cell};
-use crate::presenter::{detect_scroll, Coalesce, Command, Commands, DirtySpans};
+use crate::{Buffer};
+use crate::presenter::{detect_scroll,  Command, Commands};
 use crate::presenter::encoder::Encoder;
 
 pub struct Presenter<W: Write> {
-    prev: Buffer,
-    encoder: Encoder,
     writer: CountingWriter<BufWriter<W>>,
+    encoder: Encoder,
 }
 
 impl<W: Write> Presenter<W> {
     /// First frame diffs against an empty buffer ⇒ full paint. Resize:
     /// recreate the Presenter (or add a `resize()` that rebuilds prev
     /// and invalidates the encoder cursor).
-    pub fn new(width: u16, height: u16, w: W) -> Self {
+    pub fn new(width: u16, height: u16, writer: W) -> Self {
         Self {
-            prev: Buffer::new(width, height),
-            encoder: Encoder::new(height),
-            writer: CountingWriter::new(BufWriter::new(w)),
+            encoder: Encoder::new(width, height),
+            writer: CountingWriter::new(BufWriter::new(writer)),
         }
     }
 
     pub fn present(
         &mut self,
+        prev: &mut Buffer,
         next: &mut Buffer,
     ) -> io::Result<()> {
-        self.before_present()?;
+        self.writer.reset();
+        self.writer.write_escape(Set(Mode::SynchronizedOutput))?;
 
-        if let Some(scroll) = detect_scroll(&self.prev, next) {
-            self.encoder.reset_bg(&mut self.writer)?; // the BCE invariant
+        if let Some(scroll) = detect_scroll(prev, next) {
             self.encoder.encode(Command::Scroll { top: scroll.top, bottom: scroll.bottom, by: scroll.by }, &mut self.writer)?;
-            scroll.apply_to(&mut self.prev);
+            scroll.apply_to(prev);
         }
 
-        for cmd in Commands::from_coalesced_spans(&self.prev, next) {
+        for cmd in Commands::from_coalesced_spans(prev, next) {
             self.encoder.encode(cmd, &mut self.writer)?;
         }
 
-        self.after_present()?;
-
-        std::mem::swap(&mut self.prev, next); // reuses the allocation; if the
-        // render loop owns `next` per frame, mem::swap is the zero-copy
-        // version.
-        Ok(())
-    }
-
-    fn before_present(&mut self) -> io::Result<()> {
-        self.writer.reset();
-        self.writer.write_escape(Set(Mode::SynchronizedOutput))?;
-        Ok(())
-    }
-
-    fn after_present(&mut self) -> io::Result<()> {
         self.writer.write_escape(Reset(Mode::SynchronizedOutput))?;
-        self.writer.flush()?;
+
+
+        std::mem::swap(prev, next);
         Ok(())
     }
 
+    pub fn resize(&mut self, width: u16, height: u16) {
+        self.encoder.resize(width, height); // @TODO: Resize fn
+        self.writer.reset();
+    }
+    
+    pub fn flush(&mut self) -> io::Result<()> {
+        self.writer.flush()
+    }
+
+    pub fn clear(&mut self) {
+        self.encoder.clear();
+        self.writer.reset();
+    }
 }
 
 #[cfg(test)]
@@ -73,6 +72,7 @@ mod tests {
     use ansi::{Attribute, Color, SelectGraphicRendition, Style};
     use std::cell::RefCell;
     use std::rc::Rc;
+    use crate::Cell;
 
     const SYNC_ON: &str = "\x1b[?2026h";
     const SYNC_OFF: &str = "\x1b[?2026l";
@@ -120,7 +120,8 @@ mod tests {
         let sink = Sink::default();
         let mut presenter = Presenter::new(5, 1, sink.clone());
         let mut next = Buffer::from_grid([row("hello")]);
-        presenter.present(&mut next).unwrap();
+        let mut prev = Buffer::new(next.width, next.height);
+        presenter.present(&mut prev, &mut next).unwrap();
         assert_eq!(payload(&sink.take()), "\x1b[1;1Hhello");
     }
 
@@ -128,10 +129,14 @@ mod tests {
     fn identical_frame_emits_nothing() {
         let sink = Sink::default();
         let mut presenter = Presenter::new(5, 1, sink.clone());
-        presenter.present(&mut Buffer::from_grid([row("hello")])).unwrap();
-        sink.take();
+        let mut next = Buffer::from_grid([row("hello")]);
+        let mut prev = next.clone().cleared();
 
-        presenter.present(&mut Buffer::from_grid([row("hello")])).unwrap();
+        presenter.present(&mut prev, &mut next).unwrap();
+        sink.take();
+        let mut next = Buffer::from_grid([row("hello")]);
+        let mut prev = next.clone().cleared();
+        presenter.present(&mut prev, &mut next).unwrap();
         let frame = sink.take();
         assert_eq!(payload(&frame), "", "no-op frame must carry no payload");
         assert_eq!(frame, format!("{SYNC_ON}{SYNC_OFF}"));
@@ -141,10 +146,14 @@ mod tests {
     fn single_cell_change_repaints_only_that_cell() {
         let sink = Sink::default();
         let mut presenter = Presenter::new(5, 1, sink.clone());
-        presenter.present(&mut Buffer::from_grid([row("hello")])).unwrap();
+        let mut next = Buffer::from_grid([row("hello")]);
+        let mut prev = next.clone().cleared();
+        presenter.present(&mut prev, &mut next).unwrap();
         sink.take();
 
-        presenter.present(&mut Buffer::from_grid([row("hellO")])).unwrap();
+        let mut next = Buffer::from_grid([row("hellO")]);
+        let mut prev = next.clone().cleared();
+        presenter.present(&mut prev, &mut next).unwrap();
         // Encoder cursor sits one past the 'o' (x=5); a distance-1 move
         // left is a bare backspace.
         assert_eq!(payload(&sink.take()), "\x08O");
@@ -155,7 +164,8 @@ mod tests {
         let sink = Sink::default();
         let mut presenter = Presenter::new(2, 1, sink.clone());
         let mut next = Buffer::from_grid([row("hi")]);
-        presenter.present(&mut next).unwrap();
+        let mut prev = next.clone().cleared();
+        presenter.present(&mut prev, &mut next).unwrap();
 
         // The caller's buffer now holds the old (blank) prev — the
         // allocation-reuse contract.
@@ -163,9 +173,13 @@ mod tests {
 
         // And prev must hold the presented frame: repainting the same
         // content is free, restoring the first frame repaints it.
-        presenter.present(&mut Buffer::from_grid([row("hi")])).unwrap();
+        let mut next = Buffer::from_grid([row("hi")]);
+        let mut prev = next.clone().cleared();
+        presenter.present(&mut prev, &mut next).unwrap();
         sink.take();
-        presenter.present(&mut Buffer::from_grid([row("xy")])).unwrap();
+        let mut next = Buffer::from_grid([row("xy")]);
+        let mut prev = next.clone().cleared();
+        presenter.present(&mut prev, &mut next).unwrap();
         assert!(payload(&sink.take()).contains("xy"));
     }
 
@@ -173,7 +187,9 @@ mod tests {
     fn style_change_emits_sgr_before_the_grapheme() {
         let sink = Sink::default();
         let mut presenter = Presenter::new(2, 1, sink.clone());
-        presenter.present(&mut Buffer::from_grid([row("ab")])).unwrap();
+        let mut next = Buffer::from_grid([row("ab")]);
+        let mut prev = next.clone().cleared();
+        presenter.present(&mut prev, &mut next).unwrap();
         sink.take();
 
         let styled = Style {
@@ -185,7 +201,8 @@ mod tests {
             Cell::new('a').with_style(styled),
             Cell::new('b'),
         ]]);
-        presenter.present(&mut next).unwrap();
+        let mut prev = Buffer::new(next.width, next.height);
+        presenter.present(&mut prev, &mut next).unwrap();
 
         // Build the expected transition with the same SGR encoder the
         // pipeline uses — the diff logic itself is oracle-tested elsewhere.
@@ -210,14 +227,18 @@ mod tests {
         let mk = |i: usize| row(&format!("row{i}-"));
         let sink = Sink::default();
         let mut presenter = Presenter::new(5, 8, sink.clone());
-        presenter.present(&mut Buffer::from_grid((0..8).map(mk))).unwrap();
+        let mut next = Buffer::from_grid((0..8).map(mk));
+        let mut prev = next.clone().cleared();
+        presenter.present(&mut prev, &mut next).unwrap();
         sink.take();
 
         // next = prev scrolled up by 2, two fresh rows at the bottom
         let mut rows: Vec<Vec<Cell>> = (2..8).map(mk).collect();
         rows.push(row("aaaaa"));
         rows.push(row("bbbbb"));
-        presenter.present(&mut Buffer::from_grid(rows)).unwrap();
+        let mut next = Buffer::from_grid(rows);
+        let mut prev = next.clone().cleared();
+        presenter.present(&mut prev, &mut next).unwrap();
         let payload = payload(&sink.take());
 
         // DECSTBM over the full region, SU 2, margins reset — one unit.
@@ -240,13 +261,17 @@ mod tests {
         };
         let sink = Sink::default();
         let mut presenter = Presenter::new(5, 8, sink.clone());
-        presenter.present(&mut Buffer::from_grid((0..8).map(mk))).unwrap();
+        let mut next = Buffer::from_grid((0..8).map(mk));
+        let mut prev = next.clone().cleared();
+        presenter.present(&mut prev, &mut next).unwrap();
         sink.take();
 
         let mut rows: Vec<Vec<Cell>> = (2..8).map(mk).collect();
         rows.push(mk(8));
         rows.push(mk(9));
-        presenter.present(&mut Buffer::from_grid(rows)).unwrap();
+        let mut next = Buffer::from_grid(rows);
+        let mut prev = next.clone().cleared();
+        presenter.present(&mut prev, &mut next).unwrap();
         let payload = payload(&sink.take());
 
         assert!(
@@ -268,7 +293,9 @@ mod tests {
         }
 
         let mut presenter = Presenter::new(3, 1, FailingWriter);
-        let result = presenter.present(&mut Buffer::from_grid([row("abc")]));
+        let mut next = Buffer::from_grid([row("abc")]);
+        let mut prev = next.clone().cleared();
+        let result = presenter.present(&mut prev, &mut next);
         assert!(result.is_err());
     }
 }

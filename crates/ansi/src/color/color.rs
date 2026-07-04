@@ -23,8 +23,8 @@ pub enum Color {
     Cyan,
     /// RGB (192,192,192)
     White,
-    /// RGB (128,128,128)
-    Gray,
+    /// RGB (0,0,0)
+    BrightBlack,
     /// RGB (255,0,0)
     BrightRed,
     /// RGB (0,255,0)
@@ -538,7 +538,7 @@ const impl Color {
             Color::Magenta => Some(5),
             Color::Cyan => Some(6),
             Color::White => Some(7),
-            Color::Gray => Some(8),
+            Color::BrightBlack => Some(8),
             Color::BrightRed => Some(9),
             Color::BrightGreen => Some(10),
             Color::BrightYellow => Some(11),
@@ -642,7 +642,7 @@ const impl From<u8> for Color {
             5 => Color::Magenta,
             6 => Color::Cyan,
             7 => Color::White,
-            8 => Color::Gray,
+            8 => Color::BrightBlack,
             9 => Color::BrightRed,
             10 => Color::BrightGreen,
             11 => Color::BrightYellow,

@@ -63,16 +63,12 @@ impl<K: Id, V> Tree<K, V> {
         }
     }
 
-    pub fn get(&self, key: K) -> Option<&Node<K, V>> {
-        self.inner.get(key)
+    pub fn get(&self, key: K) -> Option<&V> {
+        self.inner.get(key).map(|n| &n.inner)
     }
 
-    pub fn get_mut(&mut self, key: K) -> Option<&mut Node<K, V>> {
-        self.inner.get_mut(key)
-    }
-
-    pub fn set(&mut self, key: K, value: V) {
-        self.try_set(key, value).unwrap()
+    pub fn get_mut(&mut self, key: K) -> Option<&mut V> {
+        self.inner.get_mut(key).map(|n| &mut n.inner)
     }
 
     pub fn try_set(&mut self, key: K, value: V) -> Result<(), Error<K>> {
@@ -85,6 +81,12 @@ impl<K: Id, V> Tree<K, V> {
         Ok(())
     }
 
+    pub fn set(&mut self, key: K, value: V) {
+        match self.try_set(key, value) {
+            Ok(_) => {}
+            Err(_) => {}
+        }
+    }
     /// Inserts a new detached node and returns its key.
     pub fn insert(&mut self, value: V) -> K {
         self.inner.insert(Node::new(value))

@@ -8,8 +8,8 @@ use std::io::{BufWriter, Write};
 use ansi::{Mode, Reset, Set, Write as _};
 use utils::CountingWriter;
 use crate::{Buffer, Cell};
-use crate::present::{detect_scroll, Coalesce, Command, Commands, DirtySpans};
-use crate::present::encoder::Encoder;
+use crate::presenter::{detect_scroll, Coalesce, Command, Commands, DirtySpans};
+use crate::presenter::encoder::Encoder;
 
 pub struct Presenter<W: Write> {
     prev: Buffer,

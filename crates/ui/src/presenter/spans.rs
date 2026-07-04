@@ -5,7 +5,7 @@
 
 use std::ops;
 use crate::{Buffer, Cell};
-use crate::present::cursor::Span;
+use crate::presenter::cursor::Span;
 
 pub struct DirtySpans<'a> {
     prev: &'a Buffer,

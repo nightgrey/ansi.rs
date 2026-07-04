@@ -3,8 +3,8 @@ use ansi::{Color, Control, CostModel, CursorBackward, CursorForward, CursorPosit
 use geometry::Point;
 use maybe::Maybe;
 use crate::Graphemes;
-use crate::present::{Command};
-use crate::present::cursor::Cursor;
+use crate::presenter::{Command};
+use crate::presenter::cursor::Cursor;
 
 pub struct Encoder {
     /// `None` = unknown (startup, resize, post-scroll, post-wrap) → next MoveTo is a

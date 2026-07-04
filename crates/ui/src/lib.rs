@@ -23,6 +23,6 @@
 extern crate core;
 
 pub mod buffer;
-pub mod present;
+pub mod presenter;
 
 pub use buffer::*;

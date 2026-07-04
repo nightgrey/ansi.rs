@@ -10,31 +10,6 @@
 //!     → Encoder           stateful: commands → bytes (cursor + SGR tracking)
 //!     → single write per frame, bracketed by synchronized output
 //!
-//! ── Assumed external API ────────────────────────────────────────────────
-//! These are the "common representations" — build them or alias to your
-//! ratatui/crossterm-flavored equivalents:
-//!
-//!   Buffer { width: u16, height: u16, content: Vec<Cell> }
-//!     fn row(&self, y: u16) -> &[Cell]          // &content[y*w..(y+1)*w]
-//!     fn empty(width: u16, height: u16) -> Self // filled with Cell::default()
-//!
-//!   Cell { grapheme: CompactString, style: Style }
-//!     : Clone + Default + PartialEq + Hash
-//!     fn is_continuation(&self) -> bool  // trailing cell of a wide glyph
-//!     fn continuation() -> Self          // constructor for the above
-//!
-//!   Style { fg: Color, bg: Color, attributes: Attribute }
-//!     : Copy + PartialEq + Default + Hash    (Default = Reset/Reset/empty)
-//!
-//!   Attribute: bitflags! (BOLD, DIM, ITALIC, UNDERLINED, BLINK, REVERSE,
-//!                         HIDDEN, CROSSED_OUT) : Copy + Hash
-//!
-//!   Color: ratatui-style enum : Copy + PartialEq + Hash
-//!     Reset, Black, Red, Green, Yellow, Blue, Magenta, Cyan, Gray,
-//!     DarkGray, LightRed, LightGreen, LightYellow, LightBlue,
-//!     LightMagenta, LightCyan, White, Indexed(u8), Rgb(u8, u8, u8)
-//! ────────────────────────────────────────────────────────────────────────
-//!
 mod spans;
 pub use spans::*;
 
@@ -49,6 +24,9 @@ mod presenter;
 pub use presenter::*;
 
 mod scroll_detection;
+pub mod cursor;
+pub use cursor::*;
+
 pub use scroll_detection::*;
 
 #[cfg(test)]
@@ -89,8 +67,8 @@ mod tests {
         assert_eq!(
             spans,
             vec![
-                Span { row: 0, cols: 1..2 },
-                Span { row: 0, cols: 3..4 },
+                Span::new(0, 1..2),
+                Span::new(0, 3..4),
             ]
         );
     }
@@ -108,25 +86,25 @@ mod tests {
         ]]);
         let next = Buffer::from_grid(vec![row_of("abXd")]);
         let spans: Vec<_> = DirtySpans::new(&prev, &next).collect();
-        assert_eq!(spans, vec![Span { row: 0, cols: 1..3 }]);
+        assert_eq!(spans, vec![Span::new(0, 1..3)]);
     }
 
     #[test]
     fn coalesce_merges_small_gaps_only() {
         let spans = vec![
-            Span { row: 0, cols: 0..2 },
-            Span { row: 0, cols: 4..6 }, // gap 2
-            Span { row: 0, cols: 9..10 }, // gap 3
-            Span { row: 1, cols: 0..1 },  // different row
+            Span::new(0, 0..2),
+            Span::new(0, 4..6), // gap 2
+            Span::new(0, 9..10), // gap 3
+            Span::new(1, 0..1),  // different row
         ];
         let out: Vec<_> =
-            Coalesce::new(spans.clone().into_iter(), 2).collect();
+            Coalesce::new(spans.clone().into_iter()).with_max_gap(2).collect();
         assert_eq!(
             out,
             vec![
-                Span { row: 0, cols: 0..6 },
-                Span { row: 0, cols: 9..10 },
-                Span { row: 1, cols: 0..1 },
+                Span::new(0, 0..6),
+                Span::new(0, 9..10),
+                Span::new(1, 0..1),
             ]
         );
     }
@@ -146,10 +124,8 @@ mod tests {
             Cell::CONTINUATION,
         ]]);
 
-        let cmds: Vec<_> = Commands::new(
-            &next,
-            Coalesce::new(DirtySpans::new(&prev, &next), 1),
-        )
+        let cmds: Vec<_> = Commands::from_coalesced_spans(&prev, &next)
+            .with_max_gap(1)
             .collect();
 
         assert_eq!(
@@ -239,7 +215,7 @@ mod tests {
 
         // residue must be confined to the exposed rows
         let dirty_rows: std::collections::HashSet<u16> =
-            DirtySpans::new(&model, &next).map(|s| s.row).collect();
+            DirtySpans::new(&model, &next).map(|s| s.y).collect();
         assert!(dirty_rows.iter().all(|&r| r >= 6), "{dirty_rows:?}");
     }
 

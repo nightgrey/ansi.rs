@@ -3,25 +3,26 @@
 // Encoder — the ONE stateful thing
 // ═══════════════════════════════════════════════════════════════════════
 
+use std::borrow::*;
 use std::{ascii, io};
-use ansi::{Color, Control, CostModel, CursorBackward, CursorForward, CursorPosition, ScrollDown, ScrollUp, SelectGraphicRendition, Style, Write, CUF, CUP, DECSTBM};
+use ansi::{Color, Control, CostModel, CursorBackward, CursorForward, CursorPosition, ScrollDown, ScrollUp, SelectGraphicRendition, Style, DECSTBM};
 use geometry::Point;
 use maybe::Maybe;
 use crate::Graphemes;
 use crate::present::{Command};
+use crate::present::cursor::Cursor;
 
 pub struct Encoder {
     /// What we believe the terminal believes. `None` = unknown
     /// (startup, resize, post-scroll, post-wrap) → next MoveTo is a
     /// full CUP. Four bytes buys us out of a compatibility swamp.
-    cursor: Option<Point>,
-    style: Style,
+    cursor: Cursor,
     height: u16,
 }
 
 impl Encoder {
     pub fn new(height: u16) -> Self {
-        Self { cursor: None, style: Style::default(), height }
+        Self { cursor: Cursor::default(), height }
     }
 
     pub fn encode(&mut self, cmd: Command, w: &mut (impl io::Write + ansi::Write)) -> io::Result<()> {
@@ -30,22 +31,22 @@ impl Encoder {
                 self.move_to(Point { x, y }, w)?;
             },
             Command::Style(style) => {
-                if self.style != style {
-                    w.write_escape(SelectGraphicRendition::Diff(self.style, style))?;
-                    self.style = style;
+                if self.cursor.style != style {
+                    w.write_escape(SelectGraphicRendition::Diff(self.cursor.style, style))?;
+                    self.cursor.style = style;
                 }
             }
             Command::Grapheme { grapheme, width } => {
                 // @TODO: Arena?
                 let arena = Graphemes::new();
                 w.write(grapheme.as_str(&arena).as_bytes())?;
-                if let Some(c) = &mut self.cursor {
+                if let Some(c) = self.cursor.as_mut() {
                     c.x += width;
                     // Delayed-wrap semantics differ across terminals once
                     // we've printed the last column — cheap insurance:
                     // forget the cursor, eat one CUP per full-width row.
                     if c.x >= u16::MAX || c.x >= self.width_guess() {
-                        self.cursor = None;
+                        self.cursor.forget();
                     }
                 }
             }
@@ -64,19 +65,18 @@ impl Encoder {
                 w.write_escape(DECSTBM::None)?;
                 // DECSTBM homes the cursor in some terminals; origin-mode
                 // semantics vary. Don't model the zoo:
-                self.cursor = None;
-
+                self.cursor.forget();
             }
         };
-        
+
         Ok(())
     }
 
     /// See BCE note on Cmd::Scroll.
     pub fn reset_bg(&mut self, w: &mut (impl io::Write + ansi::Write)) -> io::Result<()> {
-        if self.style.background.is_some() {
+        if self.cursor.style.background.is_some() {
             w.write(b"\x1b[49m")?;
-            self.style.background = Color::None;
+            self.cursor.style.background = Color::None;
         }
         Ok(())
     }
@@ -91,9 +91,9 @@ impl Encoder {
     /// print-through here — that decision was already made upstream by
     /// Coalesce's max_gap; two cost models would fight.
     fn move_to(&mut self, to: Point, w: &mut (impl io::Write + ansi::Write)) -> io::Result<()> {
-        let Some(from) = self.cursor else {
+        let Some(from) = self.cursor.point() else {
             w.write_escape(CursorPosition(to.x, to.y))?;
-            self.cursor = Some(to);
+            self.cursor.point = Some(to);
             return Ok(());
         };
         if from == to {
@@ -132,8 +132,8 @@ impl Encoder {
         } else {
             w.write_escape(CursorPosition(to.x, to.y))?;
         }
-        self.cursor = Some(to);
-        
+        self.cursor.point = Some(to);
+
         Ok(())
     }
 }

@@ -1,9 +1,27 @@
-use std::io::Write;
+use std::io;
 use itoaaa::{Integer, Unsigned};
 
 
 pub trait Itoa {
-    fn itoa(self, w: &mut dyn Write) -> std::io::Result<()>;
+    fn itoa(self, w: &mut dyn io::Write) -> std::io::Result<usize>;
+}
+
+pub trait Write {
+    fn write_itoa(&mut self, n: impl Itoa) -> std::io::Result<usize>;
+}
+
+impl<W: io::Write> Write for W {
+    #[inline]
+    fn write_itoa(&mut self, n: impl Itoa) -> std::io::Result<usize> {
+        n.itoa(self)
+    }
+}
+
+impl Write for dyn io::Write {
+    #[inline]
+    fn write_itoa(&mut self, n: impl Itoa) -> std::io::Result<usize> {
+        n.itoa(self)
+    }
 }
 
 /// Generate optimized implementations for one signed/unsigned pair.
@@ -14,7 +32,7 @@ macro_rules! impl_write_io {
        ($signed:ty, $unsigned:ty) => {
            impl Itoa for $signed {
                #[inline]
-               fn itoa(self, w: &mut dyn Write) -> std::io::Result<()> {
+               fn itoa(self, w: &mut dyn io::Write) -> std::io::Result<usize> {
                    // 1 byte for the optional '-' sign, plus digits for $unsigned::MAX
                    const MAX_LEN: usize = {
                        let digits = (<$unsigned>::MAX as u128).ilog10() as usize + 1;
@@ -29,13 +47,14 @@ macro_rules! impl_write_io {
                        }
                        itoaaa::Unsigned::unchecked_dump(abs, &mut buf[neg..len]);
                    }
-                   w.write_all(&buf[..len])
+                   w.write_all(&buf[..len])?;
+                   Ok(len)
                }
            }
 
            impl Itoa for $unsigned {
                #[inline]
-               fn itoa(self, w: &mut dyn Write) -> std::io::Result<()> {
+               fn itoa(self, w: &mut dyn io::Write) -> std::io::Result<usize> {
                    const MAX_LEN: usize = {
                        (<$unsigned>::MAX as u128).ilog10() as usize + 1
                    };
@@ -45,7 +64,8 @@ macro_rules! impl_write_io {
                    unsafe {
                        itoaaa::Unsigned::unchecked_dump(abs, &mut buf[..len]);
                    }
-                   w.write_all(&buf[..len])
+                   w.write_all(&buf[..len])?;
+                   Ok(len)
                }
            }
        };

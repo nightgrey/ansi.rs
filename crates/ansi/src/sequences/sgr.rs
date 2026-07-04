@@ -1,8 +1,8 @@
-use crate::{Attribute, Color, CostModel, Escape, Style, Write};
+use crate::{Attribute, Color, CostModel, Escape, Style};
 use maybe::Maybe;
-use std::fmt::Debug;
-use utils::separate_by;
 use std::io;
+use std::io::Write;
+
 /// [SGR] - Select Graphic Rendition
 ///
 /// Selects one or more character attributes at the same time.
@@ -65,7 +65,7 @@ impl SelectGraphicRendition {
 }
 
 impl Escape for SelectGraphicRendition {
-    fn escape(&self, mut w: &mut dyn io::Write) -> io::Result<()> {
+    fn escape(&self, w: &mut dyn io::Write) -> io::Result<()> {
         match self {
             Self::Reset => w.write_all(b"\x1B[0m"),
             Self::Set(style) => {
@@ -73,107 +73,86 @@ impl Escape for SelectGraphicRendition {
                     return Ok(());
                 }
 
-                w.write_all(b"\x1B[")?;
-
-                separate_by! {
-                    w.write_all(b";")?
-                };
+                let mut params = Buffer::new();
+                params.extend(b"\x1B[");
 
                 if style.background.is_some() {
-                    separate! {
-                        w.write_escape(Background::Set(style.background))?
-                    };
+                    params.push_background(style.background);
                 }
 
                 if style.foreground.is_some() {
-                    separate! {
-                        w.write_escape(Foreground::Set(style.foreground))?
-                    };
+                    params.push_foreground(style.foreground);
                 }
 
                 // Attributes (bold, underline, etc.)
                 for attr in style.attributes.iter_sgr() {
-                    separate! {
-                        w.write_all(attr.as_bytes())?
-                    };
+                    params.push_param(attr.as_bytes());
                 }
 
-                w.write_all(b"m")
+                params.push(b'm');
+                params.write_to(w)
             }
             Self::Unset(style) => {
                 if style.is_none() {
                     return Ok(());
                 }
-                w.write_all(b"\x1B[")?;
 
-                separate_by! {
-                    w.write_all(b";")?
-                };
+
+                let mut p = Buffer::new();
+                p.extend(b"\x1B[");
 
                 if style.background.is_some() {
-                    separate! {
-                        w.write_escape(Background::Reset)?
-                    };
+                    p.push_param(b"49");
                 }
 
                 if style.foreground.is_some() {
-                    separate! {
-                        w.write_escape(Foreground::Reset)?
-                    };
+                    p.push_param(b"39");
                 }
 
                 // Attributes (bold, underline, etc.)
                 for attr in style.attributes.iter_reset() {
-                    separate! {
-                        w.write_all(attr.as_bytes())?
-                    };
+                    p.push_param(attr.as_bytes());
                 }
 
-                w.write_all(b"m")
+                p.push(b'm');
+                p.write_to(w)
             }
             Self::Diff(from, to) => {
                 if from == to {
                     return Ok(());
                 }
 
-                w.write_all(b"\x1B[")?;
-
-                separate_by!(w.write_all(b";")?);
+                let mut p = Buffer::new();
+                p.extend(b"\x1B[");
 
                 let unset = from.attributes.difference(to.attributes);
                 let mut set = to.attributes.difference(from.attributes);
 
                 if unset.intersects(Attribute::Intensity) {
-                    separate!(w.write_all(Attribute::Bold.to_reset().as_bytes())?);
+                    // SGR 22 clears both intensity bits.
+                    p.push_param(b"22");
                     // survivors + additions of the pair, re-set after the clear
                     set |= to.attributes.intersection(Attribute::Intensity);
                 }
 
                 for attr in unset.difference(Attribute::Intensity).iter_reset() {
-                    separate!(w.write_all(attr.as_bytes())?);
+                    p.push_param(attr.as_bytes());
                 }
 
                 for attr in set.iter_sgr() {
-                    separate!(w.write_all(attr.as_bytes())?);
+                    p.push_param(attr.as_bytes());
                 }
 
                 if from.foreground != to.foreground {
-                    separate!(if to.foreground.is_some() {
-                        w.write_escape(Foreground::Set(to.foreground))?;
-                    } else {
-                        w.write_escape(Foreground::Reset)?;
-                    });
+                    p.push_foreground(to.foreground);
                 }
+
                 if from.background != to.background {
-                    separate!(if to.background.is_some() {
-                        w.write_escape(Background::Set(to.background))?;
-                    } else {
-                        w.write_escape(Background::Reset)?;
-                    });
+                    p.push_background(to.background);
                 }
 
-
-                w.write_all(b"m")
+                p.push(b'm');
+                p.write_to(w)
             }
         }
     }
@@ -182,8 +161,27 @@ impl Escape for SelectGraphicRendition {
 impl CostModel for SelectGraphicRendition {
     fn cost(self) -> usize {
         match self {
-            Self::Reset => {
-                3 // \x1B[ + m
+            Self::Reset => 4, // \x1B[0m
+            Self::Set(style) => {
+                if style.is_none() {
+                    return 4; // \x1B[0m
+                }
+
+                let mut cost = 3; // \x1B[ + m
+
+                if style.foreground.is_some() {
+                    cost += ColorAttribute::Foreground(style.foreground).cost();
+                }
+
+                if style.background.is_some() {
+                    cost += ColorAttribute::Background(style.background).cost();
+                }
+
+                for attr in style.attributes.iter_sgr() {
+                    cost += attr.len();
+                }
+
+                cost
             },
             Self::Unset(style) => {
                 if !style.is_none() {
@@ -197,32 +195,11 @@ impl CostModel for SelectGraphicRendition {
                 }
 
                 if style.foreground.is_some() {
-                    cost += Foreground::Reset.cost();
+                    cost += ColorAttribute::Foreground(Color::None).cost();
                 }
 
                 if style.background.is_some() {
-                    cost += Background::Reset.cost();
-                }
-
-                cost
-            },
-            Self::Set(style) => {
-                if style.is_none() {
-                    return 0;
-                }
-
-                let mut cost = 3; // \x1B[ + m
-
-                if style.foreground.is_some() {
-                    cost += Foreground::Set(style.foreground).cost();
-                }
-
-                if style.background.is_some() {
-                    cost += Background::Set(style.background).cost();
-                }
-
-                for attr in style.attributes.iter_sgr() {
-                    cost += attr.len();
+                    cost += ColorAttribute::Background(Color::None).cost();
                 }
 
                 cost
@@ -253,17 +230,17 @@ impl CostModel for SelectGraphicRendition {
 
                 if from.foreground != to.foreground {
                     if to.foreground.is_some() {
-                        cost += Foreground::Set(to.foreground).cost();
+                        cost += ColorAttribute::Foreground(to.foreground).cost();
                     } else {
-                        cost += Foreground::Reset.cost();
+                        cost += ColorAttribute::Foreground(Color::None).cost();
                     };
                 }
 
                 if from.background != to.background {
                     if to.background.is_some() {
-                        cost += Background::Set(to.background).cost();
+                        cost += ColorAttribute::Background(to.background).cost();
                     } else {
-                        cost += Background::Reset.cost();
+                        cost += ColorAttribute::Background(Color::None).cost();
                     }
                 }
 
@@ -273,191 +250,575 @@ impl CostModel for SelectGraphicRendition {
     }
 }
 
-/// [SGR] - Background attribute
-///
-/// ## Formats
-///
-/// 1. **b**
-/// 2. **r**;**g**;**b**
-///
-/// [`SGR`]: https://vt100.net/docs/vt510-rm/SGR.html
-#[derive(Copy, Clone, Debug, PartialEq)]
-pub enum Background {
-    Reset,
-    Set(Color),
-}
 
-impl Escape for Background {
-    fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
-        use Color::*;
-
-        match self {
-            Self::Reset => w.write_all(b"49"),
-            Self::Set(color) => match color {
-                None => Ok(()),
-                Black => w.write_all(b"40"),
-                Red => w.write_all(b"41"),
-                Green => w.write_all(b"42"),
-                Yellow => w.write_all(b"43"),
-                Blue => w.write_all(b"44"),
-                Magenta => w.write_all(b"45"),
-                Cyan => w.write_all(b"46"),
-                White => w.write_all(b"47"),
-                Gray => w.write_all(b"100"),
-                BrightRed => w.write_all(b"101"),
-                BrightGreen => w.write_all(b"102"),
-                BrightYellow => w.write_all(b"103"),
-                BrightBlue => w.write_all(b"104"),
-                BrightMagenta => w.write_all(b"105"),
-                BrightCyan => w.write_all(b"106"),
-                BrightWhite => w.write_all(b"107"),
-                Index(index) => {
-                    write!(w, "48;5;{}", index)
-                }
-                Rgb(r, g, b) => {
-                    write!(w, "48;2;{};{};{}", r, g, b)
-                }
-            },
-        }
-    }
-}
-
-impl CostModel for Background {
-    fn cost(self) -> usize {
-        match self {
-            Self::Reset => 2,
-            Self::Set(color) => match color {
-                Color::None => 0,
-                Color::Index(_) => 5,
-                Color::Rgb(_, _, _) => 13,
-                _ => 2,
-            },
-        }
-    }
-}
-
-/// [SGR] - Foreground attribute
+/// [SGR] - Color attribute
 ///
-/// ## Formats
+/// Selects a foreground, background, or underline color.
 ///
-/// 1. **b**
-/// 2. **r**;**g**;**b**
+/// ## Format
+///
+/// **Introducer** ; *C*
+///
+/// ## Parameters
+///
+/// - *C* is a [`Color`]. If *C* is [`Color::None`], the attribute is reset.
 ///
 /// [`SGR`]: https://vt100.net/docs/vt510-rm/SGR.html
 #[derive(Copy, Clone, Debug, PartialEq)]
-pub enum Foreground {
-    Reset,
-    Set(Color),
+pub enum ColorAttribute {
+    Background(Color),
+    Foreground(Color),
+    Underline(Color),
 }
 
-impl Escape for Foreground {
+impl Escape for ColorAttribute {
     fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
-        use Color::*;
+        let mut buffer = Buffer::new();
 
         match self {
-            Self::Reset => w.write_all(b"39"),
-            Self::Set(color) => match color {
-                None => Ok(()),
-                Black => w.write_all(b"30"),
-                Red => w.write_all(b"31"),
-                Green => w.write_all(b"32"),
-                Yellow => w.write_all(b"33"),
-                Blue => w.write_all(b"34"),
-                Magenta => w.write_all(b"35"),
-                Cyan => w.write_all(b"36"),
-                White => w.write_all(b"37"),
-                Gray => w.write_all(b"90"),
-                BrightRed => w.write_all(b"91"),
-                BrightGreen => w.write_all(b"92"),
-                BrightYellow => w.write_all(b"93"),
-                BrightBlue => w.write_all(b"94"),
-                BrightMagenta => w.write_all(b"95"),
-                BrightCyan => w.write_all(b"96"),
-                BrightWhite => w.write_all(b"97"),
-                Index(i) => {
-                    write!(w, "38;5;{}", i)
-                }
-                Rgb(r, g, b) => {
-                    write!(w, "38;2;{};{};{}", r, g, b)
-                }
-            },
+            Self::Background(color) => buffer.push_background(*color),
+            Self::Foreground(color) => buffer.push_foreground(*color),
+            Self::Underline(color) => buffer.push_underline(*color),
         }
+
+        buffer.write_to(w)
     }
 }
 
 
-impl CostModel for Foreground {
+impl CostModel for ColorAttribute {
     fn cost(self) -> usize {
         match self {
-            Self::Reset => 2,
-            Self::Set(color) => match color {
-                Color::None => 0,
-                Color::Index(_) => 5,
-                Color::Rgb(_, _, _) => 13,
-                _ => 2,
+            // Both background and foreground
+            Self::Foreground(color) => match color {
+                Color::None => 2, // "39"
+                Color::Black => 2, // "30"
+                Color::Red => 2, // "31"
+                Color::Green => 2, // "32"
+                Color::Yellow => 2, // "33"
+                Color::Blue => 2, // "34"
+                Color::Magenta => 2, // "35"
+                Color::Cyan => 2, // "36"
+                Color::White => 2, // "37"
+                Color::Gray => 2, // "38"
+                Color::BrightRed => 2, // "90"
+                Color::BrightGreen => 2, // "91"
+                Color::BrightYellow => 2, // "93"
+                Color::BrightBlue => 2, // "94"
+                Color::BrightMagenta => 2, // "95"
+                Color::BrightCyan => 2, // "96"
+                Color::BrightWhite => 2, // "97"
+                Color::Index(i) => 5 + i.cost(), // 38;5;<index>
+                Color::Rgb(r, g, b) => 5 + r.cost() + 1 + g.cost() + 1 + b.cost(), // 38;2;<r>;<g>;<b>
             },
+            Self::Background(color) => match color {
+                Color::None => 2, // "49"
+                Color::Black => 2, // "40"
+                Color::Red => 2, // "41"
+                Color::Green => 2, // "42"
+                Color::Yellow => 2, // "43"
+                Color::Blue => 2, // "44"
+                Color::Magenta => 2, // "45"
+                Color::Cyan => 2, // "46"
+                Color::White => 2, // "47"
+                Color::Gray => 2, // "48"
+                Color::BrightRed => 3, // "100"
+                Color::BrightGreen => 3, // "101"
+                Color::BrightYellow => 3, // "103"
+                Color::BrightBlue => 3, // "104"
+                Color::BrightMagenta => 3, // "105"
+                Color::BrightCyan => 3, // "106"
+                Color::BrightWhite => 3, // "107"
+                Color::Index(i) => 5 + i.cost(), // 48;5;<index>
+                Color::Rgb(r, g, b) => 5 + r.cost() + 1 + g.cost() + 1 + b.cost(), // 48;2;<r>;<g>;<b>
+            },
+            Self::Underline(color) => match color {
+                Color::None => 2, // "59"
+                Color::Index(i) => 5 + i.cost(), // 58;5;<index>
+                Color::Rgb(r, g, b) => 5 + r.cost() + 1 + g.cost() + 1 + b.cost(), // 58;2;<r>;<g>;<b>
+                _ => 5 + color.as_index().unwrap().cost(), // 58;5;<index>
+            }
         }
     }
 }
-/// [SGR] - Underline attribute
+/// Worst case is a `Diff` that resets every attribute while switching
+/// both colors to RGB: 2 (CSI) + 15 attribute params of ≤ 3 bytes incl.
+/// separator + 2 × 17 color bytes + 1 (`m`) < 96 bytes.
+const MAX_CAPACITY: usize = 128;
+
+/// Accumulates one full escape sequence on the stack so it reaches the
+/// writer in a single `write_all`.
 ///
-/// ## Formats
-///
-/// 1. **b**
-/// 2. **r**;**g**;**b**
-///
-/// [`SGR`]: https://vt100.net/docs/vt510-rm/SGR.html
-#[derive(Copy, Clone, Debug, PartialEq)]
-pub enum Underline {
-    Reset,
-    Set(Color),
+/// `Escape` writes through `&mut dyn io::Write`, so every call is virtual
+/// and can't be inlined — emitting a sequence as a dozen 2-byte fragments
+/// costs far more than encoding it. Batching into a stack buffer also lets
+/// numbers be formatted manually instead of through `core::fmt`.
+struct Buffer<const N: usize = MAX_CAPACITY> {
+    buf: [u8; N],
+    len: usize,
+    /// No parameter written yet — the next `sep()` is a no-op.
+    fresh: bool,
 }
 
-impl Escape for Underline {
-    fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
-        use Color::*;
-        match self {
-            Self::Reset => w.write_all(b"59"),
-            Self::Set(color) => match color {
-                None => Ok(()),
-                Black => w.write_all(b"58;5;0"),
-                Red => w.write_all(b"58;5;1"),
-                Green => w.write_all(b"58;5;2"),
-                Yellow => w.write_all(b"58;5;3"),
-                Blue => w.write_all(b"58;5;4"),
-                Magenta => w.write_all(b"58;5;5"),
-                Cyan => w.write_all(b"58;5;6"),
-                White => w.write_all(b"58;5;7"),
-                Gray => w.write_all(b"58;5;8"),
-                BrightRed => w.write_all(b"58;5;9"),
-                BrightGreen => w.write_all(b"58;5;10"),
-                BrightYellow => w.write_all(b"58;5;11"),
-                BrightBlue => w.write_all(b"58;5;12"),
-                BrightMagenta => w.write_all(b"58;5;13"),
-                BrightCyan => w.write_all(b"58;5;14"),
-                BrightWhite => w.write_all(b"58;5;15"),
-
-                Index(i) => {
-                    write!(w, "58;5;{}", i)
-                }
-                Rgb(r, g, b) => {
-                    write!(w, "58;2;{};{};{}", r, g, b)
-                }
-            },
+const impl Buffer {
+    #[inline]
+    fn new() -> Self {
+        Self {
+            buf: [0; MAX_CAPACITY],
+            len: 0,
+            fresh: true,
         }
     }
 }
 
-impl CostModel for Underline {
-    fn cost(self) -> usize {
-        match self {
-            Self::Reset => 2,
-            Self::Set(color) => match color {
-                Color::None => 0,
-                Color::Index(_) => 5,
-                Color::Rgb(_, _, _) => 13,
-                _ => 2,
+impl<const N: usize> Buffer<N> {
+
+
+    #[inline]
+    fn with_capacity() -> Buffer<N> {
+        Buffer {
+            buf: [0; N],
+            len: 0,
+            fresh: true,
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, byte: u8) {
+        self.buf[self.len] = byte;
+        self.len += 1;
+    }
+
+    #[inline]
+    fn extend(&mut self, bytes: &[u8]) {
+        self.buf[self.len..self.len + bytes.len()].copy_from_slice(bytes);
+        self.len += bytes.len();
+    }
+
+
+    #[inline]
+    fn push_separator(&mut self) {
+        self.push(b';');
+    }
+
+    #[inline]
+    fn separate(&mut self) {
+        if !self.fresh {
+            self.push(b';');
+        } else {
+            self.fresh = false;
+        };
+
+    }
+
+    #[inline]
+    fn push_param(&mut self, bytes: &[u8]) {
+        self.separate();
+        self.extend(bytes);
+    }
+
+    /// Decimal digits of `value`, bypassing `core::fmt`.
+    #[inline]
+    fn push_digits(&mut self, value: u8) {
+        match value {
+            0..10 => self.push(b'0' + value),
+            10..100 => {
+                self.push(b'0' + value / 10);
+                self.push(b'0' + value % 10);
+            }
+            _ => {
+                self.push(b'0' + value / 100);
+                self.push(b'0' + value / 10 % 10);
+                self.push(b'0' + value % 10);
+            }
+        }
+    }
+
+    /// A color parameter: `introducer` is `38`/`48`/`58`, named colors map
+    /// to `base`/`bright_base` plus their palette index.
+    #[inline]
+    fn push_color_inner(&mut self, color: Color, introducer: [u8; 2], reset: [u8; 2], base: u8, bright_base: u8) {
+        match color {
+            Color::None => {
+                self.separate();
+                self.extend(&reset);
             },
+            Color::Black => {
+                self.separate();
+                self.push_digits(base + 0);
+            },
+            Color::Red => {
+                self.separate();
+                self.push_digits(base + 1);
+            },
+            Color::Green => {
+                self.separate();
+                self.push_digits(base + 2);
+            },
+            Color::Yellow => {
+                self.separate();
+                self.push_digits(base + 3);
+            },
+            Color::Blue => {
+                self.separate();
+                self.push_digits(base + 4);
+            },
+            Color::Magenta => {
+                self.separate();
+                self.push_digits(base + 5);
+            },
+            Color::Cyan => {
+                self.separate();
+                self.push_digits(base + 6);
+            },
+            Color::White => {
+                self.separate();
+                self.push_digits(base + 7);
+            },
+            Color::Gray => {
+                self.separate();
+                self.push_digits(bright_base + 8 - 8);
+            },
+            Color::BrightRed => {
+                self.separate();
+                self.push_digits(bright_base + 9 - 8);
+            },
+            Color::BrightGreen => {
+                self.separate();
+                self.push_digits(bright_base + 10 - 8);
+            },
+            Color::BrightYellow => {
+                self.separate();
+                self.push_digits(bright_base + 11 - 8);
+            },
+            Color::BrightBlue => {
+                self.separate();
+                self.push_digits(bright_base + 12 - 8);
+            },
+            Color::BrightMagenta => {
+                self.separate();
+                self.push_digits(bright_base + 13 - 8);
+            },
+            Color::BrightCyan => {
+                self.separate();
+                self.push_digits(bright_base + 14 - 8);
+            },
+            Color::BrightWhite => {
+                self.separate();
+                self.push_digits(bright_base + 15 - 8);
+            },
+            Color::Index(i) => {
+                self.separate();
+                self.extend(&introducer);
+                self.extend(b";5;");
+                self.push_digits(i);
+            }
+            Color::Rgb(r, g, b) => {
+                self.separate();
+                self.extend(&introducer);
+                self.extend(b";2;");
+                self.push_digits(r);
+                self.push_separator();
+                self.push_digits(g);
+                self.push_separator();
+                self.push_digits(b);
+            }
+
+        }
+    }
+
+    #[inline]
+    fn push_foreground(&mut self, color: Color) {
+        self.push_color_inner(color, [b'3', b'8'], [b'3', b'9'], 30, 90);
+    }
+
+    #[inline]
+    fn push_background(&mut self, color: Color) {
+        self.push_color_inner(color, [b'4', b'8'], [b'4', b'9'], 40, 100);
+    }
+
+    #[inline]
+    fn push_underline(&mut self, color: Color) {
+        match color {
+            Color::None | Color::Index(_) | Color::Rgb(_, _, _) => self.push_color_inner(color, [b'5', b'8'], [b'5', b'9'], 0, 0),
+            _ => self.push_color_inner(Color::Index(color.as_index().unwrap()), [b'5', b'8'], [b'5', b'9'], 0, 0),
+        }
+    }
+
+    #[inline]
+    fn write_to(&self, w: &mut dyn io::Write) -> io::Result<()> {
+        w.write_all(&self.buf[..self.len])
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use crate::Fmt;
+    use super::*;
+
+    macro_rules! assert_escape(
+        ($sequence:expr, $expected:expr) => {
+            let mut actual = String::new();
+            actual.write_escape($sequence).unwrap();
+            let expected = &$expected;
+
+            assert_eq!(
+                &actual,
+                expected,
+                "failed to escape {}. actual: {actual:?} expected: {expected:?}",
+                stringify!($sequence)
+            );
+        }
+    );
+
+    mod reference {
+        use super::*;
+
+        pub fn fg(color: Color) -> String {
+            const FG: [&str; 16] = [
+                "30", "31", "32", "33", "34", "35", "36", "37", "90", "91", "92", "93", "94", "95", "96",
+                "97",
+            ];
+            match color {
+                Color::None => format!("39"),
+                Color::Index(i) => format!("38;5;{i}"),
+                Color::Rgb(r, g, b) => format!("38;2;{r};{g};{b}"),
+                named => FG[named.as_index().unwrap() as usize].to_string(),
+            }
+        }
+
+        pub fn bg(color: Color) -> String {
+            const BG: [&str; 16] = [
+                "40", "41", "42", "43", "44", "45", "46", "47", "100", "101", "102", "103", "104", "105",
+                "106", "107",
+            ];
+            match color {
+                Color::None => "49".to_string(),
+                Color::Index(i) => format!("48;5;{i}"),
+                Color::Rgb(r, g, b) => format!("48;2;{r};{g};{b}"),
+                named => BG[named.as_index().unwrap() as usize].to_string(),
+            }
+        }
+
+        pub fn underline(color: Color) -> String {
+            match color {
+                Color::None => "59".to_string(),
+                Color::Index(i) => format!("58;5;{i}"),
+                Color::Rgb(r, g, b) => format!("58;2;{r};{g};{b}"),
+                named => format!("58;5;{}", named.as_index().unwrap() as usize),
+            }
+        }
+
+        fn csi(params: Vec<String>) -> String {
+            format!("\x1B[{}m", params.join(";"))
+        }
+
+        pub fn set(style: Style) -> String {
+            if style.is_none() {
+                return String::new();
+            }
+            let mut params = Vec::new();
+            if style.background.is_some() {
+                params.push(bg(style.background));
+            }
+            if style.foreground.is_some() {
+                params.push(fg(style.foreground));
+            }
+            for attr in style.attributes.iter_sgr() {
+                params.push(attr.to_string());
+            }
+            csi(params)
+        }
+
+        pub fn unset(style: Style) -> String {
+            if style.is_none() {
+                return String::new();
+            }
+            let mut params = Vec::new();
+            if style.background.is_some() {
+                params.push("49".to_string());
+            }
+            if style.foreground.is_some() {
+                params.push("39".to_string());
+            }
+            for attr in style.attributes.iter_reset() {
+                params.push(attr.to_string());
+            }
+            csi(params)
+        }
+
+        pub fn diff(from: Style, to: Style) -> String {
+            if from == to {
+                return String::new();
+            }
+            let mut params = Vec::new();
+
+            let unset = from.attributes.difference(to.attributes);
+            let mut set = to.attributes.difference(from.attributes);
+
+            if unset.intersects(Attribute::Intensity) {
+                params.push("22".to_string());
+                set |= to.attributes.intersection(Attribute::Intensity);
+            }
+            for attr in unset.difference(Attribute::Intensity).iter_reset() {
+                params.push(attr.to_string());
+            }
+            for attr in set.iter_sgr() {
+                params.push(attr.to_string());
+            }
+
+            if from.foreground != to.foreground {
+                params.push(if to.foreground.is_some() {
+                    fg(to.foreground)
+                } else {
+                    "39".to_string()
+                });
+            }
+            if from.background != to.background {
+                params.push(if to.background.is_some() {
+                    bg(to.background)
+                } else {
+                    "49".to_string()
+                });
+            }
+            csi(params)
+        }
+    }
+
+    fn colors() -> Vec<Color> {
+        const COLORS: [Color; 28] = [
+                Color::None,
+                Color::Black, Color::Red, Color::Green, Color::Yellow, Color::Blue, Color::Magenta, Color::Cyan, Color::White, Color::Gray, Color::BrightRed, Color::BrightGreen, Color::BrightYellow, Color::BrightBlue, Color::BrightMagenta, Color::BrightCyan, Color::BrightWhite,
+                Color::Index(0),
+                Color::Index(9),
+                Color::Index(10),
+                Color::Index(42),
+                Color::Index(99),
+                Color::Index(100),
+                Color::Index(255),
+                Color::Rgb(0, 0, 0),
+                Color::Rgb(1, 22, 255),
+                Color::Rgb(200, 5, 99),
+                Color::Rgb(255, 255, 255)
+            ];
+
+        COLORS.into()
+    }
+
+    fn attribute_sets() -> Vec<Attribute> {
+        vec![
+            Attribute::None,
+            Attribute::Bold,
+            Attribute::Faint,
+            Attribute::Bold | Attribute::Faint,
+            Attribute::Italic | Attribute::Underline,
+            Attribute::Strikethrough | Attribute::Overline,
+            Attribute::UnderlineCurly | Attribute::Frame | Attribute::Blink,
+            Attribute::All,
+        ]
+    }
+
+    fn styles() -> Vec<Style> {
+        let colors = colors();
+        let mut styles = Vec::new();
+        for &foreground in &colors {
+            for &background in &colors {
+                for &attributes in &attribute_sets() {
+                    styles.push(Style {
+                        attributes,
+                        foreground,
+                        background,
+                    });
+                }
+            }
+        }
+        styles
+    }
+
+    #[test]
+    fn foreground_matches_reference() {
+        for color in colors() {
+            assert_escape!(
+                ColorAttribute::Foreground(color),
+                reference::fg(color)
+            );
+        }
+    }
+
+    #[test]
+    fn background_matches_reference() {
+        for color in colors() {
+            assert_escape!(
+                ColorAttribute::Background(color),
+                reference::bg(color)
+            );
+        }
+    }
+
+    #[test]
+    fn underline_matches_reference() {
+        for color in colors() {
+            dbg!(reference::underline(color));
+            assert_escape!(
+                ColorAttribute::Underline(color),
+                reference::underline(color)
+            );
+        };
+    }
+
+    #[test]
+    fn reset_escape() {
+        assert_escape!(SelectGraphicRendition::Reset, "\x1B[0m");
+    }
+
+    #[test]
+    fn set_matches_reference() {
+        for style in styles() {
+            assert_escape!(
+                SelectGraphicRendition::Set(style),
+                reference::set(style)
+            );
+        }
+    }
+
+    #[test]
+    fn unset_matches_reference() {
+        for style in styles() {
+            assert_escape!(
+                SelectGraphicRendition::Unset(style),
+                reference::unset(style)
+            );
+        }
+    }
+
+    #[test]
+    fn diff_matches_reference() {
+        let styles = styles();
+        // The full cross product is ~3.5M pairs; a strided subsample plus the
+        // None/identity edges keeps runtime sane without losing coverage.
+        let sample: Vec<Style> = styles.iter().copied().step_by(17).collect();
+        for &from in &sample {
+            for &to in &sample {
+                assert_escape!(
+                    SelectGraphicRendition::Diff(from, to),
+                    reference::diff(from, to)
+                );
+            }
+        }
+        for &style in &styles {
+            assert_escape!(
+                SelectGraphicRendition::Diff(style, style),
+                ""
+            );
+            assert_escape!(
+                SelectGraphicRendition::Diff(Style::None, style),
+                reference::diff(Style::None, style)
+            );
+            assert_escape!(
+               SelectGraphicRendition::Diff(style, Style::None),
+                reference::diff(style, Style::None)
+            );
         }
     }
 }

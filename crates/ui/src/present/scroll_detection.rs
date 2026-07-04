@@ -4,7 +4,9 @@
 // ═══════════════════════════════════════════════════════════════════════
 
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
+use rapidhash::HashMapExt;
 use crate::{Buffer, Cell};
 
 const MIN_VOTES: u32 = 3;
@@ -22,8 +24,8 @@ impl ScrollOp {
     /// contiguous in `content`, so the rotation is one slice op.
     pub fn apply_to(&self, buf: &mut Buffer) {
         let w = buf.width as usize;
-        let (top, bot) = (self.top as usize, self.bottom as usize);
-        let region = &mut buf[top * w..(bot + 1) * w];
+        let (top, bottom) = (self.top as usize, self.bottom as usize);
+        let region = &mut buf[top * w..(bottom + 1) * w];
         let k = self.by.unsigned_abs() as usize * w;
         if self.by > 0 {
             region.rotate_left(k);
@@ -37,13 +39,11 @@ impl ScrollOp {
 }
 
 fn hash_row(cells: &[Cell]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    // TODO(perf): swap for FxHasher/wyhash if this shows up in profiles.
-    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let mut hasher = rapidhash::fast::RapidHasher::default();
     for c in cells {
-        c.hash(&mut h);
+        c.hash(&mut hasher);
     }
-    h.finish()
+    hasher.finish()
 }
 
 fn row_hashes(buf: &Buffer) -> Vec<u64> {

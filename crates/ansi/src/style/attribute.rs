@@ -1,7 +1,7 @@
 use crate::Escape;
 use maybe::Maybe;
 use std::borrow::Cow;
-use utils::{const_bitflags};
+use utils::{const_bitflags, separate_by};
 
 const_bitflags! {
     pub struct Attribute(u16);
@@ -76,44 +76,16 @@ impl Attribute {
     pub const fn iter_reset(self) -> impl Iterator<Item = &'static str> {
         self.positions().map(|i| Attribute::RESET[i])
     }
-
-    /// Returns the semicolon-separated SGR parameters to set attributes.
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// use ansi::Attribute;
-    ///
-    /// let attrs = Attribute::Bold | Attribute::Italic;
-    /// assert_eq!(attrs.to_sgr(), "1;3");
-    /// ```
-    ///
-    /// See <https://en.wikipedia.org/wiki/ANSI_escape_code#SGR_parameters>
-    pub fn to_sgr(self) -> Cow<'static, str> {
-        self.iter_sgr().intersperse(";").collect()
-    }
-
-    /// Returns the semicolon-separated SGR parameters to reset attributes.
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// use ansi::Attribute;
-    ///
-    /// let attrs = Attribute::Bold | Attribute::Italic;
-    ///
-    /// assert_eq!(attrs.to_reset(), "22;23");
-    /// ```
-    ///
-    /// See <https://en.wikipedia.org/wiki/ANSI_escape_code#SGR_parameters>
-    pub fn to_reset(self) -> Cow<'static, str> {
-        self.iter_reset().intersperse(";").collect()
-    }
 }
 
 impl Escape for Attribute {
     fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
-        w.write_all(self.to_sgr().as_bytes())
+        separate_by!(w.write_all(b";")?);
+        for param in self.iter_sgr() {
+            separate!(w.write_all(param.as_bytes())?);
+        }
+
+        Ok(())
     }
 }
 

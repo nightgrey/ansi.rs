@@ -432,7 +432,7 @@ const impl Not for Style {
     }
 }
 
-impl Default for Style {
+const impl Default for Style {
     fn default() -> Self {
         Style::None
     }

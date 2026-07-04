@@ -44,5 +44,9 @@ utf8parse = "0.2.2"
 utf8-zero = "0.8.1"
 memspan = "0.1.0"
 
+[[bench]]
+name = "sgr"
+harness = false
+
 [lints]
 workspace = true

@@ -1,0 +1,106 @@
+use std::ops;
+use ansi::Style;
+use geometry::Point;
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Range {
+    pub start: u16,
+    pub end: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Span {
+    pub y: u16,
+    pub x: Range,
+}
+
+impl Span {
+    pub fn new(y: u16, x: ops::Range<u16>) -> Self {
+        Self { y, x: Range { start: x.start, end: x.end } }
+    }
+}
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Cursor {
+    pub point: Option<Point>,
+    pub style: Style,
+}
+
+impl Cursor {
+    #[inline]
+    pub fn is_known(&self) -> bool {
+        self.point.is_some()
+    }
+
+    #[inline]
+    pub fn is_unknown(&self) -> bool {
+        self.point.is_none()
+    }
+
+    #[inline]
+    pub fn point(&self) -> Option<Point> {
+        self.point
+    }
+
+    #[inline]
+    pub fn forget(&mut self) {
+        self.point = None;
+    }
+}
+
+impl AsMut<Option<Point>> for Cursor {
+    #[inline]
+    fn as_mut(&mut self) -> &mut Option<Point> {
+        &mut self.point
+    }
+}
+
+impl AsRef<Option<Point>> for Cursor {
+    #[inline]
+    fn as_ref(&self) -> &Option<Point> {
+        &self.point
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct RangedCursor {
+    pub span: Option<Span>,
+    pub style: Style,
+}
+
+impl RangedCursor {
+    #[inline]
+    pub fn is_known(&self) -> bool {
+        self.span.is_some()
+    }
+
+    #[inline]
+    pub fn is_unknown(&self) -> bool {
+        self.span.is_none()
+    }
+
+    #[inline]
+    pub fn span(&self) -> Option<Span> {
+        self.span
+    }
+
+    #[inline]
+    pub fn forget(&mut self) {
+        self.span = None;
+    }
+}
+
+impl AsMut<Option<Span>> for RangedCursor {
+    #[inline]
+    fn as_mut(&mut self) -> &mut Option<Span> {
+        &mut self.span
+    }
+}
+
+impl AsRef<Option<Span>> for RangedCursor {
+    #[inline]
+    fn as_ref(&self) -> &Option<Span> {
+        &self.span
+    }
+}

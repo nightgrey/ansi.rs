@@ -1,3 +1,5 @@
+use std::fmt::Display;
+
 pub const trait Escape {
     fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()>;
 }

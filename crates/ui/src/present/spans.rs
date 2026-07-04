@@ -3,18 +3,9 @@
 // Span
 // ═══════════════════════════════════════════════════════════════════════
 
-use std::ops::Range;
+use std::ops;
 use crate::{Buffer, Cell};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Span {
-    pub row: u16,
-    pub cols: Range<u16>,
-}
-
-// ═══════════════════════════════════════════════════════════════════════
-// Stage 1: DirtySpans — which cells changed?
-// ═══════════════════════════════════════════════════════════════════════
+use crate::present::cursor::Span;
 
 pub struct DirtySpans<'a> {
     prev: &'a Buffer,
@@ -36,7 +27,7 @@ impl<'a> DirtySpans<'a> {
     fn snap_to_clusters(
         prev: &[Cell],
         next: &[Cell],
-        raw: Range<usize>,
+        raw: ops::Range<usize>,
         row: u16,
     ) -> Span {
         let mut start = raw.start;
@@ -57,7 +48,7 @@ impl<'a> DirtySpans<'a> {
             end += 1;
         }
 
-        Span { row, cols: start as u16..end as u16 }
+        Span::new(row, start as u16..end as u16)
     }
 }
 
@@ -85,7 +76,7 @@ impl<'a> Iterator for DirtySpans<'a> {
             let span = DirtySpans::snap_to_clusters(prev, next, start..self.col, self.row);
             // snapping may extend past the scan cursor; keep it monotone
             // so spans never overlap
-            self.col = self.col.max(span.cols.end as usize);
+            self.col = self.col.max(span.x.end as usize);
             return Some(span);
         }
         None
@@ -97,6 +88,7 @@ impl<'a> Iterator for DirtySpans<'a> {
 // Stage 2: Coalesce — merge spans separated by small gaps
 // ═══════════════════════════════════════════════════════════════════════
 
+const DEFAULT_MAX_GAP: u16 = 4;
 /// Merging is always *correct* (gap cells are unchanged; reprinting them
 /// from `next` is a visual no-op) — `max_gap` is purely the cost model:
 /// below ~4 cells, overprinting beats a cursor-motion escape.
@@ -110,8 +102,13 @@ pub struct Coalesce<I: Iterator<Item = Span>> {
 }
 
 impl<I: Iterator<Item = Span>> Coalesce<I> {
-    pub fn new(inner: I, max_gap: u16) -> Self {
-        Self { inner, max_gap, pending: None }
+    pub fn new(inner: I) -> Self {
+        Self { inner, max_gap: DEFAULT_MAX_GAP, pending: None }
+    }
+
+    pub fn with_max_gap(mut self, max_gap: u16) -> Self {
+        self.max_gap = max_gap;
+        self
     }
 }
 
@@ -119,17 +116,17 @@ impl<I: Iterator<Item = Span>> Iterator for Coalesce<I> {
     type Item = Span;
 
     fn next(&mut self) -> Option<Span> {
-        let mut cur = self.pending.take().or_else(|| self.inner.next())?;
-        for s in self.inner.by_ref() {
-            let mergeable = s.row == cur.row
-                && s.cols.start.saturating_sub(cur.cols.end) <= self.max_gap;
+        let mut current = self.pending.take().or_else(|| self.inner.next())?;
+        for span in self.inner.by_ref() {
+            let mergeable = span.y == current.y
+                && span.x.start.saturating_sub(current.x.end) <= self.max_gap;
             if mergeable {
-                cur.cols.end = cur.cols.end.max(s.cols.end);
+                current.x.end = current.x.end.max(span.x.end);
             } else {
-                self.pending = Some(s);
+                self.pending = Some(span);
                 break;
             }
         }
-        Some(cur)
+        Some(current)
     }
 }

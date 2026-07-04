@@ -529,6 +529,30 @@ pub enum Color {
 }
 const impl Color {
     #[inline]
+    pub fn as_index(&self) -> Option<u8> {
+        match self {
+            Color::Black => Some(0),
+            Color::Red => Some(1),
+            Color::Green => Some(2),
+            Color::Yellow => Some(3),
+            Color::Blue => Some(4),
+            Color::Magenta => Some(5),
+            Color::Cyan => Some(6),
+            Color::White => Some(7),
+            Color::Gray => Some(8),
+            Color::BrightRed => Some(9),
+            Color::BrightGreen => Some(10),
+            Color::BrightYellow => Some(11),
+            Color::BrightBlue => Some(12),
+            Color::BrightMagenta => Some(13),
+            Color::BrightCyan => Some(14),
+            Color::BrightWhite => Some(15),
+            Color::Index(i) => Some(*i),
+            _ => None,
+        }
+    }
+
+    #[inline]
     #[must_use]
     pub fn intersection(self, other: Self) -> Self {
         match (self, other) {

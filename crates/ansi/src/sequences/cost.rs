@@ -28,6 +28,17 @@ impl<T: CostModel> CostModel for Cost<T> {
     }
 }
 
+
+impl CostModel for u8 {
+    #[inline]
+    fn cost(self) -> usize {
+        match self {
+            0..10 => 1,
+            10..100 => 2,
+            _ => 3,
+        }
+    }
+}
 impl CostModel for u16 {
     #[inline]
     fn cost(self) -> usize {

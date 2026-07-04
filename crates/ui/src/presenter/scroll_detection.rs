@@ -6,7 +6,6 @@
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
-use rapidhash::HashMapExt;
 use crate::{Buffer, Cell};
 
 const MIN_VOTES: u32 = 3;

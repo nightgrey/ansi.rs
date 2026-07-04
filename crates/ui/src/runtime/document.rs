@@ -16,7 +16,7 @@ impl<'a> Document<'a> {
         let mut elements = Tree::default();
         let mut layouts = Secondary::default();
 
-        let root_id = elements.insert(Element::Div());
+        let root_id = elements.insert(Element::Div().size(Size::new(Length::MAX, Length::MAX)));
         layouts.insert(root_id, Computed::default());
 
         Self {
@@ -124,18 +124,21 @@ impl<'a> Document<'a> {
         context.compute_layout(self.root_id, space.into());
     }
 
-    pub fn paint<C: DrawingContext>(&mut self, ctx: &mut C) -> Result<(), C::Error> {
-        let root_id = self.root_id;
-
-        ctx.resize(self.layouts[root_id].border_bounds().size())?;
-        self.paint_node(ctx, root_id, Layout::DEFAULT)?;
+    /// Paints the laid-out document into the drawing context. The context's
+    /// size is the caller's business — content outside its clip is dropped.
+    pub fn paint<C: DrawingContext>(&self, ctx: &mut C) -> Result<(), C::Error> {
+        self.paint_node(ctx, self.root_id, Layout::DEFAULT)?;
         ctx.finish()?;
         Ok(())
     }
 
+    /// Discards all cached layout results; the next
+    /// [`compute_layout`](Self::compute_layout) starts from scratch.
     pub fn invalidate(&mut self) {
         for id in self.elements.keys() {
-            self.layouts[id].mark(Dirty::All);
+            let computed = &mut self.layouts[id];
+            computed.cache.clear();
+            computed.mark(Dirty::All);
         }
     }
 

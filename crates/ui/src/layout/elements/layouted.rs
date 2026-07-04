@@ -15,6 +15,26 @@ pub trait Layouted: Sized {
         self
     }
 
+    /// Sets the width and height of the element.
+    fn size(mut self, size: impl Into<Size>) -> Self {
+        self.layout().size = size.into();
+        self
+    }
+
+    /// Sets the width of the element.
+    /// [Docs](https://tailwindcss.com/docs/width)
+    fn width(mut self, width: impl Into<Length>) -> Self {
+        self.layout().size.width = width.into();
+        self
+    }
+
+    /// Sets the height of the element.
+    /// [Docs](https://tailwindcss.com/docs/height)
+    fn height(mut self, height: impl Into<Length>) -> Self {
+        self.layout().size.height = height.into();
+        self
+    }
+
     fn display(mut self, display: Display) -> Self {
         self.layout().display = display;
         self

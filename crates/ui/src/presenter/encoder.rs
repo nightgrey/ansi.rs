@@ -1,18 +1,22 @@
 use std::{io};
-use ansi::{Color, ColorAttribute, Control, CostModel, CursorBackward, CursorForward, CursorPosition, ScrollDown, ScrollUp, SelectGraphicRendition, Style, DECSTBM};
+use ansi::{Color, Control, CostModel, CursorBackward, CursorForward, CursorPosition, ScrollDown, ScrollUp, SelectGraphicRendition, Style, DECSTBM};
 use geometry::Point;
 use maybe::Maybe;
 use crate::Graphemes;
-use crate::presenter::{Command};
+use crate::presenter::{Command, ScrollOp};
 use crate::presenter::cursor::Cursor;
 
+/// Turns [`Command`]s into the cheapest escape sequences that realize them,
+/// tracking the terminal state (cursor position, SGR) needed to do so.
+///
+/// It models the terminal's screen, so it knows the screen's geometry:
+/// `height` decides when `\r\n` would scroll, `width` when printing reaches
+/// the delayed-wrap column.
 pub struct Encoder {
     /// `None` = unknown (startup, resize, post-scroll, post-wrap) → next MoveTo is a
     /// full CUP. Four bytes buys us out of a compatibility swamp.
     cursor: Cursor,
     height: u16,
-    // Encoder doesn't strictly need width; the wrap-insurance above only
-    // fires via the Presenter knowing better. Conservative placeholder:
     width: u16,
 }
 
@@ -21,7 +25,12 @@ impl Encoder {
         Self { cursor: Cursor::default(), height, width }
     }
 
-    pub fn encode(&mut self, cmd: Command, w: &mut (impl io::Write + ansi::Write)) -> io::Result<()> {
+    pub fn encode(
+        &mut self,
+        cmd: Command,
+        arena: &Graphemes,
+        w: &mut (impl io::Write + ansi::Write),
+    ) -> io::Result<()> {
         match cmd {
             Command::MoveTo { x, y } => {
                 // Cheapest *true* sentence that moves the cursor. Deliberately no
@@ -30,7 +39,8 @@ impl Encoder {
                 let to = Point { x, y };
 
                 let Some(from) = self.cursor.point() else {
-                    w.write_escape(CursorPosition(to.x, to.y))?;
+                    // NB: CUP is row;column — y first.
+                    w.write_escape(CursorPosition(to.y, to.x))?;
                     self.cursor.point = Some(to);
                     return Ok(());
                 };
@@ -40,7 +50,7 @@ impl Encoder {
                 }
 
                 if from.y == to.y {
-                    let cup = CursorPosition(to.x, to.y);
+                    let cup = CursorPosition(to.y, to.x);
                     let cup_cost = cup.cost();
                     if to.x > from.x {
                         let cuf = CursorForward(to.x - from.x);
@@ -69,7 +79,7 @@ impl Encoder {
                 {
                     w.write(b"\r\n")?;
                 } else {
-                    w.write_escape(CursorPosition(to.x, to.y))?;
+                    w.write_escape(CursorPosition(to.y, to.x))?;
                 }
                 self.cursor.point = Some(to);
 
@@ -81,9 +91,7 @@ impl Encoder {
                 }
             }
             Command::Grapheme { grapheme, width } => {
-                // @TODO: Arena?
-                let arena = Graphemes::new();
-                w.write(grapheme.as_str(&arena).as_bytes())?;
+                w.write(grapheme.as_str(arena).as_bytes())?;
                 if let Some(c) = self.cursor.as_mut() {
                     c.x += width;
                     // Delayed-wrap semantics differ across terminals once
@@ -94,14 +102,15 @@ impl Encoder {
                     }
                 }
             }
-            Command::Scroll { top, bottom: bot, by } => {
+            Command::Scroll(ScrollOp { top, bottom: bot, by }) => {
                 // Invariant (BCE): terminal bg must be default when this
                 // executes — exposed lines are erased with the *current*
                 // background color, and our rewritten prev assumes
                 // Cell::default(). Presenter calls reset_bg() first.
                 if self.cursor.style.background.is_some() {
-                    w.write_escape(ColorAttribute::Background(Color::None))?;
-                    self.cursor.style.background = Color::None;
+                    let reset = Style { background: Color::None, ..self.cursor.style };
+                    w.write_escape(SelectGraphicRendition::Diff(self.cursor.style, reset))?;
+                    self.cursor.style = reset;
                 }
 
 
@@ -124,6 +133,9 @@ impl Encoder {
     pub fn resize(&mut self, width: u16, height: u16) {
         self.width = width;
         self.height = height;
+        // A resize reflows/moves screen content in terminal-specific ways;
+        // the tracked position is no longer trustworthy.
+        self.cursor.home();
     }
 
     pub fn clear(&mut self) {

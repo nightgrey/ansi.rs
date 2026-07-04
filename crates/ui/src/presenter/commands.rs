@@ -1,21 +1,56 @@
-use derive_more::Display;
-use ansi::Style;
+use std::fmt;
+use ansi::{Attribute, Color, Style};
 use crate::{Buffer, Cell, Grapheme};
-use super::{RangedCursor, Coalesce, DirtySpans, Span};
+use super::{RangedCursor, Coalesce, DirtySpans, ScrollOp, Span};
 
-#[derive(Debug, Clone, PartialEq, Display)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    #[display("MoveTo({x}, {y})")]
     MoveTo { x: u16, y: u16 },
-    #[display("Style({_0:?})")]
     Style(Style),
     /// One grapheme cluster. `width` = cells it occupies (head +
     /// continuations) — handed over so the encoder's cursor tracking is
     /// guaranteed consistent with the buffer's width accounting.
-    #[display("Grapheme {{ grapheme: {grapheme:?}, width: {width} }}")]
     Grapheme { grapheme: Grapheme, width: u16 },
-    #[display("Scroll({top}..={bottom} by {by})")]
-    Scroll { top: u16, bottom: u16, by: i16 },
+    Scroll(ScrollOp),
+}
+
+impl fmt::Display for Command {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MoveTo { x, y } => write!(f, "MoveTo({x}, {y})"),
+            Self::Style(style) => {
+                write!(f, "Style(")?;
+                let mut sep = "";
+                if style.attributes != Attribute::None {
+                    write!(f, "{}", style.attributes)?;
+                    sep = ", ";
+                }
+                if style.foreground != Color::None {
+                    write!(f, "{sep}{}", style.foreground)?;
+                    sep = ", ";
+                }
+                if style.background != Color::None {
+                    write!(f, "{sep}on {}", style.background)?;
+                }
+                write!(f, ")")
+            }
+            Self::Grapheme { grapheme, width } => {
+                match grapheme.try_as_inline_str() {
+                    Some(s) => write!(f, "{s:?}")?,
+                    // Arena-backed clusters can't be resolved without the
+                    // arena — show the raw handle.
+                    None => write!(f, "{grapheme:?}")?,
+                }
+                if *width > 1 {
+                    write!(f, " (w{width})")?;
+                }
+                Ok(())
+            }
+            Self::Scroll(ScrollOp { top, bottom, by }) => {
+                write!(f, "Scroll({top}..={bottom} by {by})")
+            }
+        }
+    }
 }
 
 pub struct Commands<'a, I> {
@@ -115,7 +150,7 @@ mod tests {
             "\"世\" (w2)"
         );
         assert_eq!(
-            Command::Scroll { top: 0, bottom: 7, by: 2 }.to_string(),
+            Command::Scroll(ScrollOp { top: 0, bottom: 7, by: 2 }).to_string(),
             "Scroll(0..=7 by 2)"
         );
         let style = Style {

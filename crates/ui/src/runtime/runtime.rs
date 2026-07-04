@@ -1,7 +1,13 @@
 use crate::{Graphemes, Buffer, BufferDrawingContext, Document, Presenter};
-use geometry::{Bounded, Size};
+use geometry::Size;
 use std::io;
 
+/// Owns the frame pipeline: `Document` (what to show) → `Buffer` (painted
+/// cells) → `Presenter` (diffed escape codes on the wire).
+///
+/// The Runtime is the single owner of the viewport size. The document may
+/// lay out smaller than the viewport (it shrink-wraps unless the root is
+/// sized); the buffers and the presenter always stay viewport-sized.
 pub struct Runtime<'a, W: io::Write> {
     size: Size,
     document: Document<'a>,
@@ -23,66 +29,77 @@ impl<'a, W: io::Write> Runtime<'a, W> {
         }
     }
 
+    pub fn size(&self) -> Size {
+        self.size
+    }
+
+    pub fn document(&self) -> &Document<'a> {
+        &self.document
+    }
+
     pub fn document_mut(&mut self) -> &mut Document<'a> {
         &mut self.document
     }
 
-    pub fn layout(&mut self) {
+    /// Lays out the document against the current viewport size.
+    pub fn compute_layout(&mut self) {
         self.document.compute_layout(self.size);
     }
 
+    /// Paints the laid-out document into the back buffer.
     pub fn paint(&mut self) -> io::Result<()> {
         self.buffer.back.clear();
-        self.document.paint(&mut BufferDrawingContext::new(&mut self.buffer.back, &mut self.arena))
+        self.document
+            .paint(&mut BufferDrawingContext::new(&mut self.buffer.back, &mut self.arena))
     }
 
+    /// Diffs the back buffer against the front, writes the frame to the
+    /// terminal, and swaps — afterwards the front holds what is on screen.
     pub fn present(&mut self) -> io::Result<()> {
-        let back = &mut self.buffer.back;
-        let front = &mut self.buffer.front;
-        let arena = &mut self.arena;
-
-        self.presenter.present(back, front)?;
-        self.presenter.flush()?;
+        self.presenter
+            .present(&mut self.buffer.front, &self.buffer.back, &self.arena)?;
+        self.buffer.swap();
         Ok(())
     }
 
+    /// One full frame: layout → paint → present.
     pub fn render(&mut self) -> io::Result<()> {
         if self.invalidated {
             self.document.invalidate();
+            self.invalidated = false;
         }
-        self.layout();
+
+        self.compute_layout();
         self.paint()?;
-        self.present()?;
-
-        self.buffer.swap();
-
-        Ok(())
+        self.present()
     }
 
+    /// Forces a full relayout on the next [`render`](Self::render).
     pub fn invalidate(&mut self) {
         self.invalidated = true;
     }
 
     pub fn resize(&mut self, width: u16, height: u16) {
-        if self.size.width != width || self.size.height != height {
-            self.size.width = width;
-            self.size.height = height;
-
+        let size = Size::new(width, height);
+        if self.size != size {
+            self.size = size;
             self.buffer.resize(width, height);
             self.presenter.resize(width, height);
+            self.invalidate();
         }
     }
 
+    /// Resets everything to the post-construction state: empty document,
+    /// blank buffers, presenter state forgotten.
     pub fn clear(&mut self) {
-        self.buffer.clear();
-        self.presenter.clear();
         self.document.clear();
         self.buffer.clear();
+        self.presenter.clear();
+        self.invalidate();
     }
 }
 
-
-// A double-buffered [`Buffer`]. The front holds the last rendered frame
+/// A double-buffered [`Buffer`]. The front holds the last rendered frame
 /// (what the terminal is assumed to be showing); the back is where the next
 /// frame is painted. Call [`swap`](Self::swap) after the frame has been
 /// applied to the terminal.
@@ -114,4 +131,3 @@ impl DoubleBuffer {
         self.back.clear();
     }
 }
-

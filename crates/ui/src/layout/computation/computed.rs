@@ -75,7 +75,7 @@ impl Computed {
         !self.dirty.is_empty()
     }
 
-    pub(crate) fn clear(&mut self) {
+    pub(crate) fn clean(&mut self) {
         self.dirty = Dirty::empty();
     }
 }

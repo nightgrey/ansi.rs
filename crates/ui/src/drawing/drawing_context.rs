@@ -1,6 +1,5 @@
 use crate::{Border, Layout};
 use bon::Builder;
-use unicode_width::UnicodeWidthChar;
 use geometry::{Bounded, Outer, Point, Rect, Size};
 
 /// Per-call overrides for drawing operations.

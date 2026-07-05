@@ -3,6 +3,7 @@ use rustix::termios::{OptionalActions, Termios, tcgetattr, tcsetattr};
 use utils::slot;
 
 use std::io;
+use std::os::fd::AsFd;
 
 slot!(pub RawModeSlot, Termios);
 
@@ -28,12 +29,7 @@ impl RawModeGuard {
 
     /// Enter raw mode on a specific terminal file (e.g., a PTY slave for testing).
     pub fn with(file: std::fs::File) -> io::Result<Self> {
-        let original = tcgetattr(&file).map_err(io::Error::other)?;
-
-        let mut raw = original.clone();
-        raw.make_raw();
-        tcsetattr(&file, OptionalActions::Flush, &raw).map_err(io::Error::other)?;
-
+        let original = enable_raw(&file)?;
         RawModeSlot::set(original.clone());
 
         Ok(Self { original, file })
@@ -43,7 +39,19 @@ impl RawModeGuard {
 impl Drop for RawModeGuard {
     fn drop(&mut self) {
         // Best-effort restore — ignore errors during cleanup.
-        let _ = tcsetattr(&self.file, OptionalActions::Flush, &self.original);
+        let _ = disable_raw(&self.file, &self.original);
         RawModeSlot::clear();
     }
+}
+
+pub fn enable_raw(fd: impl AsFd) -> io::Result<Termios> {
+    let original = tcgetattr(&fd)?;
+    let mut raw = original.clone();
+    raw.make_raw();
+    tcsetattr(&fd, OptionalActions::Now, &raw)?;
+    Ok(original)
+}
+
+pub fn disable_raw(fd: impl AsFd, termios: &Termios) -> io::Result<()> {
+    tcsetattr(&fd, OptionalActions::Now, termios).map_err(|e| e.into())
 }

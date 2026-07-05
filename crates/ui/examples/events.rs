@@ -12,7 +12,7 @@ fn main() -> io::Result<()> {
     let mut stdout = &mut io::stdout();
 
     // Hide the cursor while the demo runs; the cleanup block restores it.
-    escape!(&mut stdout, Reset(Mode::TextCursorEnable), EraseDisplay)?;
+    escape!(&mut stdout, Reset(Mode::TextCursor), EraseDisplay)?;
 
     let mut engine = DocumentRuntime::new(55, 20, stdout);
 

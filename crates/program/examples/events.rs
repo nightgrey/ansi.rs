@@ -7,10 +7,11 @@ use ansi::events::{Event, KeyKind};
 use ansi::{Code, Color, Meta};
 use program::{DocumentProgram, Flow};
 use std::io;
+use terminal::SessionOptions;
 use ui::*;
 
 fn main() -> io::Result<()> {
-    let mut program = DocumentProgram::enter()?;
+    let mut program = DocumentProgram::new(SessionOptions::default().alternate_screen(true).mouse_tracking(true).focus_tracking(true).bracketed_paste(true))?;
 
     let document = program.runtime().document_mut();
     document.map(document.root_id(), |mut div| {

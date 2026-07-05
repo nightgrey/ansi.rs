@@ -4,7 +4,7 @@ use ui::*;
 
 fn main() -> io::Result<()> {
     let mut stdout = io::stdout();
-    escape!(&mut stdout, Reset(Mode::TextCursorEnable))?;
+    escape!(&mut stdout, Reset(Mode::TextCursor))?;
 
     let mut engine = DocumentRuntime::new(55, 20, &mut stdout);
     let document = engine.document_mut();

@@ -1,6 +1,7 @@
 pub mod capabilities;
 pub mod raw_mode;
-pub mod session;
-
+pub mod terminal;
+pub mod tty;
+pub use tty::*;
 pub use capabilities::*;
-pub use session::*;
+pub use terminal::*;

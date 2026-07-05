@@ -94,12 +94,12 @@ pub enum Mode {
     /// home position or the margin position.
     ///
     /// See https://vt100.net/docs/vt510-rm/DECOM.html
-    OriginMode,
+    Origin,
     /// \[DEC\] \[7\] Auto Wrap Mode (DECAWM) is a mode that determines whether the cursor wraps
     /// to the next line when it reaches the right margin.
     ///
     /// See https://vt100.net/docs/vt510-rm/DECAWM.html
-    AutoWrapMode,
+    AutoWrap,
     /// \[DEC\] \[8\] Auto Repeat Keys Mode (DECARM)
     AutoRepeatKeys,
     /// \[DEC\] \[9\] X10 Mouse Mode is a mode that determines whether the mouse reports on button
@@ -129,7 +129,7 @@ pub enum Mode {
     /// \[DEC\] \[25\] Text Cursor Enable Mode (DECTCEM) is a mode that shows/hides the cursor.
     ///
     /// See https://vt100.net/docs/vt510-rm/DECTCEM.html
-    TextCursorEnable,
+    TextCursor,
     /// \[DEC\] \[30\] Show Scrollbar Mode
     ShowScrollbar,
     /// \[DEC\] \[34\] Cursor Direction Right to Left Mode (DECRLM)
@@ -208,7 +208,7 @@ pub enum Mode {
     ///
     /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking
     HighlightMouseTracking,
-    /// \[DEC\] \[1002\] Button Event Mouse Tracking is essentially the same as NormalMouseMode,
+    /// \[DEC\] \[1002\] Button Event Mouse Tracking is essentially the same as NormalMouse,
     /// but it also reports button-motion events when a button is pressed.
     ///
     /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking
@@ -302,13 +302,13 @@ pub enum Mode {
     /// This is equivalent to SaveCursor and RestoreCursor.
     ///
     /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-The-Alternate-Screen-Buffer
-    SaveCursorMode,
+    SaveCursor,
     /// \[DEC\] \[1049\] Alternate Screen Save Cursor Mode is a mode that saves the cursor position as in
-    /// SaveCursorMode, switches to the alternate screen buffer as in AltScreenMode,
+    /// SaveCursorMode, switches to the alternate screen buffer as in AltScreen,
     /// and clears the screen on switch.
     ///
     /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-The-Alternate-Screen-Buffer
-    SaveCursorAndAlternate,
+    AlternateScreenSaveCursor,
     /// \[DEC\] \[1050\] Terminfo Function Keys Mode
     TerminfoFunctionKeys,
     /// \[DEC\] \[1051\] Sun Function Keys Mode
@@ -399,8 +399,8 @@ impl Display for Mode {
                 Mode::Column132 => 3,
                 Mode::Scrolling => 4,
                 Mode::ReverseVideo => 5,
-                Mode::OriginMode => 6,
-                Mode::AutoWrapMode => 7,
+                Mode::Origin => 6,
+                Mode::AutoWrap => 7,
                 Mode::AutoRepeatKeys => 8,
                 Mode::MouseX10 => 9,
                 Mode::ShowToolbar => 10,
@@ -408,7 +408,7 @@ impl Display for Mode {
                 Mode::BlinkingCursorXOR => 14,
                 Mode::PrintFormFeed => 18,
                 Mode::PrintExtentFull => 19,
-                Mode::TextCursorEnable => 25,
+                Mode::TextCursor => 25,
                 Mode::ShowScrollbar => 30,
                 Mode::CursorDirectionRtl => 34,
                 Mode::HebrewKeyboardMapping => 35,
@@ -462,8 +462,8 @@ impl Display for Mode {
                 Mode::ExtendedReverseWrap => 1045,
                 Mode::AlternateScreenTite => 1046,
                 Mode::AlternateScreen => 1047,
-                Mode::SaveCursorMode => 1048,
-                Mode::SaveCursorAndAlternate => 1049,
+                Mode::SaveCursor => 1048,
+                Mode::AlternateScreenSaveCursor => 1049,
                 Mode::TerminfoFunctionKeys => 1050,
                 Mode::SunFunctionKeys => 1051,
                 Mode::HPFunctionKeys => 1052,

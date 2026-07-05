@@ -2,14 +2,10 @@
 //! `SESSION_PANIC=1` (to watch the panic hook restore the terminal).
 
 use std::io::{self, Write};
-use terminal::Terminal;
+use terminal::{SessionOptions, TerminalSession};
 
 fn main() -> io::Result<()> {
-    let mut terminal = Terminal::options()
-        .mouse(true)
-        .focus(true)
-        .bracketed_paste(true)
-        .enter()?;
+    let mut terminal = TerminalSession::new(SessionOptions::default().alternate_screen(true).mouse_tracking(true).focus_tracking(true).bracketed_paste(true))?;
 
     let size = terminal.size()?;
     write!(terminal, "session up: {}x{}\r\n", size.width, size.height)?;

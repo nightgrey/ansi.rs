@@ -7,7 +7,7 @@ fn main() -> io::Result<()> {
     let mut stdout = io::stdout();
     escape!(
         &mut stdout,
-        Reset(Mode::TextCursorEnable),
+        Reset(Mode::TextCursor),
         EraseDisplay,
         Home
     )?;

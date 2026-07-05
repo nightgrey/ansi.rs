@@ -11,7 +11,7 @@ use ansi::events::{Event, Listener, Waker};
 use std::fs::File;
 use std::io::{self, BufWriter};
 use std::time::Duration;
-use terminal::{Options, Terminal};
+use terminal::{SessionOptions, TerminalSession};
 use ui::runtime::{Canvas, Runtime, RuntimeContext};
 use ui::Document;
 
@@ -71,7 +71,7 @@ impl<W: io::Write> Render for Runtime<Canvas, W> {
 /// # use program::{DocumentProgram, Flow};
 /// # use ansi::events::Event;
 /// # fn main() -> std::io::Result<()> {
-/// let mut program = DocumentProgram::enter()?;
+/// let mut program = DocumentProgram::new()?;
 /// program.run(|runtime, event| match event {
 ///     Event::Key(_) => Flow::Quit,
 ///     _ => Flow::Continue,
@@ -84,28 +84,23 @@ pub struct Program<Context: RuntimeContext> {
     // buffered frame would splatter onto the primary screen.
     runtime: ProgramRuntime<Context>,
     listener: Listener,
-    terminal: Terminal,
+    terminal: TerminalSession,
 }
 
 impl<Context: RuntimeContext> Program<Context>
 where
     ProgramRuntime<Context>: Render,
 {
-    /// Enters a session with default [`Options`] (raw mode, alternate
+    /// Enters a session with default [`SessionOptions`] (raw mode, alternate
     /// screen, hidden cursor).
-    pub fn enter() -> io::Result<Self> {
-        Self::with(Terminal::options())
-    }
-
-    /// Enters a session with the given [`Options`].
-    pub fn with(options: Options) -> io::Result<Self> {
-        let terminal = options.enter()?;
+    pub fn new(options: SessionOptions) -> io::Result<Self> {
+        let terminal = TerminalSession::new(options)?;
         let size = terminal.size()?;
         let listener = Listener::new()?;
         let runtime = Runtime::new(
             size.width,
             size.height,
-            BufWriter::new(terminal.writer()?),
+            BufWriter::new(terminal.as_inner()?),
         );
         Ok(Self {
             runtime,
@@ -118,7 +113,7 @@ where
         &mut self.runtime
     }
 
-    pub fn terminal(&self) -> &Terminal {
+    pub fn terminal(&self) -> &TerminalSession {
         &self.terminal
     }
 

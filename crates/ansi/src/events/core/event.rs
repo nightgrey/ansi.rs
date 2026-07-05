@@ -1,9 +1,9 @@
 use derive_more::From;
 use geometry::{Point, Size};
 use crate::{Code, ColorScheme};
-use crate::events::events::key::KeyEvent;
-use crate::events::events::pointer::{PointerButton, PointerEvent};
-use crate::events::events::scroll::ScrollEvent;
+use crate::events::core::key::KeyEvent;
+use crate::events::core::pointer::{PointerButton, PointerEvent};
+use crate::events::core::scroll::ScrollEvent;
 use crate::models::sequences::Sequence;
 
 #[derive(Debug, Clone, PartialEq, Eq, From)]

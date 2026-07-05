@@ -40,7 +40,7 @@ mod style;
 mod escape;
 mod control;
 pub use control::*;
-mod events;
+pub mod events;
 pub use events::*;
 
 mod models;

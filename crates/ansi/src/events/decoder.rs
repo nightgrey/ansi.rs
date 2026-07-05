@@ -33,7 +33,7 @@ use super::*;
 ///
 /// ```
 /// # use ansi::events::*;
-/// use ansi::events::events::event::Event;
+/// use ansi::events::core::event::Event;
 /// # let _ = || {
 /// for event in Events::new(b"\x1b[Aa") {
 ///     let _event: Event = event;

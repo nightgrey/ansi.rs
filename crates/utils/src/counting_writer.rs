@@ -92,7 +92,6 @@ impl<W: Write> Borrow<W> for CountingWriter<W> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

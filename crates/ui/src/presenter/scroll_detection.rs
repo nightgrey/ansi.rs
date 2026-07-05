@@ -1,12 +1,11 @@
-
 // ═══════════════════════════════════════════════════════════════════════
 // Scroll detection — hash, vote, verify
 // ═══════════════════════════════════════════════════════════════════════
 
+use crate::{Buffer, Cell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
-use crate::{Buffer, Cell};
 
 const MIN_VOTES: u32 = 3;
 
@@ -14,7 +13,7 @@ const MIN_VOTES: u32 = 3;
 pub struct ScrollOp {
     pub top: u16,
     pub bottom: u16, // inclusive region [top, bot]
-    pub by: i16,  // >0: content moved up (SU), <0: down (SD)
+    pub by: i16,     // >0: content moved up (SU), <0: down (SD)
 }
 
 impl ScrollOp {
@@ -81,17 +80,14 @@ fn vote_shifts(ph: &[u64], nh: &[u64], blank: u64) -> HashMap<i16, u32> {
     votes
 }
 
-fn longest_true_run(
-    range: Range<u16>,
-    pred: impl Fn(u16) -> bool,
-) -> Option<Range<u16>> {
+fn longest_true_run(range: Range<u16>, pred: impl Fn(u16) -> bool) -> Option<Range<u16>> {
     let mut best: Option<Range<u16>> = None;
     let mut start: Option<u16> = None;
     for y in range.clone() {
         match (pred(y), start) {
             (true, None) => start = Some(y),
             (false, Some(s)) => {
-                if best.as_ref().map_or(true, |b| y - s > b.end - b.start) {
+                if best.as_ref().is_none_or(|b| y - s > b.end - b.start) {
                     best = Some(s..y);
                 }
                 start = None;
@@ -101,7 +97,7 @@ fn longest_true_run(
     }
     if let Some(s) = start {
         let y = range.end;
-        if best.as_ref().map_or(true, |b| y - s > b.end - b.start) {
+        if best.as_ref().is_none_or(|b| y - s > b.end - b.start) {
             best = Some(s..y);
         }
     }
@@ -153,5 +149,9 @@ pub fn detect_scroll(prev: &Buffer, next: &Buffer) -> Option<ScrollOp> {
     };
     debug_assert!(bot < h);
 
-    Some(ScrollOp { top, bottom: bot, by: k })
+    Some(ScrollOp {
+        top,
+        bottom: bot,
+        by: k,
+    })
 }

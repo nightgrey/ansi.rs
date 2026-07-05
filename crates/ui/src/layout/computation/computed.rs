@@ -1,13 +1,12 @@
-use geometry::{Bounded, Edges,  Rect};
+use geometry::{Bounded, Edges, Rect};
 use utils::const_bitflags;
 
 const_bitflags! {
-    pub struct Dirty(u16);
-    pub struct DirtyIter;
-
-    Layout = 0,
-    Measure = 1,
-    Computation = 2
+    pub struct Dirty(u16) {
+        Layout = 0,
+        Measure = 1,
+        Computation = 2,
+    }
 }
 
 #[derive(Debug, Clone)]

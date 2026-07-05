@@ -1,7 +1,7 @@
 use super::Slot;
+use super::{ExtendedSource, Graphemes, GraphemesError, InlineSource, Source};
 use std::fmt;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
-use super::{ExtendedSource, InlineSource, Graphemes, GraphemesError, Source};
 
 /// A compact grapheme-cluster handle stored in 4 bytes.
 ///
@@ -125,7 +125,8 @@ impl Grapheme {
     #[inline]
     pub fn try_as_inline_str(&self) -> Option<&str> {
         // SAFETY: every inline grapheme is constructed from valid UTF-8.
-        self.is_inline().then(|| unsafe { str::from_utf8_unchecked(&self.inner[..self.len_utf8()]) })
+        self.is_inline()
+            .then(|| unsafe { str::from_utf8_unchecked(&self.inner[..self.len_utf8()]) })
     }
 
     #[inline]
@@ -158,7 +159,6 @@ impl Grapheme {
         const MAX_3: u8 = 0xEF;
         const MIN_4: u8 = 0xF0;
         const MAX_4: u8 = 0xF4;
-
 
         let byte = self.inner[0];
 
@@ -194,8 +194,8 @@ impl fmt::Debug for Grapheme {
 
 #[cfg(test)]
 mod tests {
-    use crate::ExtendedBy;
     use super::*;
+    use crate::ExtendedBy;
 
     const FAMILY: &str = "👨\u{200D}👩\u{200D}👧\u{200D}👦"; // 25 bytes, extended
 

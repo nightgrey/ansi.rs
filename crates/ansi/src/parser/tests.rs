@@ -1,4 +1,3 @@
-use std::char::EscapeDefault;
 use super::*;
 use crate::{Intermediates, Parameters, Params};
 use derive_more::{Deref, DerefMut};
@@ -22,19 +21,18 @@ pub enum Record {
 
 impl std::fmt::Debug for Record {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-
         match self {
             Record::Char(c) => write!(f, "Char({})", c.escape_default()),
             Record::Print(b) => write!(f, "Print({})", String::from_utf8_lossy(b)),
             Record::Execute(b) => write!(f, "Execute({})", (*b as char).escape_default()),
             Record::Esc(i, b) => {
                 write!(f, "Esc({}{})", i, *b as char)
-            },
+            }
             Record::Csi(p, i, c) => {
                 write!(f, "Csi({}{}{})", p, i, c)
             }
             Record::Dcs(p, i, c) => {
-                write!(f, "Dcs({}{}{})", p, i, (*c as char).escape_default())
+                write!(f, "Dcs({}{}{})", p, i, (*c).escape_default())
             }
             Record::DcsData(b) => write!(f, "DcsData({})", String::from_utf8_lossy(b)),
             Record::DcsEnd(b) => {
@@ -105,7 +103,6 @@ impl Handler for Recorder {
     }
 }
 
-
 impl Debug for Recorder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_list().entries(&self.records).finish()
@@ -118,12 +115,12 @@ impl PartialEq<Vec<Record>> for Recorder {
 }
 impl PartialEq<[Record]> for Recorder {
     fn eq(&self, other: &[Record]) -> bool {
-        &self.records == other
+        self.records == other
     }
 }
 impl<const N: usize> PartialEq<[Record; N]> for Recorder {
     fn eq(&self, other: &[Record; N]) -> bool {
-        &self.records == other
+        self.records == other
     }
 }
 
@@ -174,7 +171,10 @@ pub fn fmt_byte(byte: u8) -> String {
     format!("{YELLOW}[0x{byte:02X}]{RESET}")
 }
 pub fn debug_advance(bytes: &[u8]) {
-    eprintln!("\n{GREEN}{s:?}{RESET} ", s = String::from_utf8_lossy(&bytes));
+    eprintln!(
+        "\n{GREEN}{s:?}{RESET} ",
+        s = String::from_utf8_lossy(bytes)
+    );
 }
 
 pub fn debug_transition(

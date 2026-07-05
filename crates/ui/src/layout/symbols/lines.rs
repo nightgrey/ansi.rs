@@ -1,4 +1,3 @@
-
 /// Line
 ///
 /// Defines symbols for edges, junctions, crosses and diagonal segments.

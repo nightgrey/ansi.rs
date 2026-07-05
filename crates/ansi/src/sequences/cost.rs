@@ -16,7 +16,7 @@ impl<T: CostModel + Copy + PartialEq> PartialEq for Cost<T> {
         if self.0 == other.0 {
             return true;
         }
-        
+
         self.0.cost() == other.0.cost()
     }
 }
@@ -27,7 +27,6 @@ impl<T: CostModel> CostModel for Cost<T> {
         self.0.cost()
     }
 }
-
 
 impl CostModel for u8 {
     #[inline]
@@ -125,7 +124,7 @@ impl CostModel for VerticalPositionAbsolute {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::escape::{Escape,Fmt, Write};
+    use crate::escape::{Escape, Fmt, Write};
 
     macro_rules! assert_cost {
         (@$sequence:expr) => {

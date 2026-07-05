@@ -29,12 +29,12 @@ pub enum ParseFlagsError {
 ///
 /// ```ignore
 /// utils::const_bitflags! {
-///     /// Docs for the flags type.
-///     pub struct Flags(u8);
-///     pub struct Iter;
-///
-///     A = 0,
-///     B = 1,
+///     /// Docs
+///     #[derive(Debug)]
+///     pub Flags(u8) {
+///         A = 0,
+///         B = 1,
+///     }
 /// }
 /// ```
 ///
@@ -47,19 +47,22 @@ pub enum ParseFlagsError {
 /// - an iterator struct over set bit positions (the second declared struct)
 #[macro_export]
 macro_rules! const_bitflags {
+    // Convenience arm: derive the iterator name as `${Name}Iter`, so callers
+    // don't have to declare the second struct manually.
+    //
+
     (
-        $(#[$meta:meta])*
-        $vis:vis struct $Name:ident($T:ty);
-
-        $(#[$iter_meta:meta])*
-        $iter_vis:vis struct $Iter:ident;
-
-        $(
-            $(#[$flag_meta:meta])*
-            $Flag:ident = $position:expr
-        ),+
-        $(,)?
+        $(#[$meta:meta])* $vis:vis struct $Name:ident($T:ty) {
+            $(
+                $(#[$flag_meta:meta])*
+                $Flag:ident = $position:expr
+            ),+
+            $(,)?
+        }
     ) => {
+        use paste::paste;
+
+
         $(#[$meta])*
         #[repr(transparent)]
         #[derive(Copy, Hash)]
@@ -257,18 +260,6 @@ macro_rules! const_bitflags {
                 self.known().count_ones() as usize
             }
 
-            /// Returns an iterator over the flags.
-            #[inline]
-            $vis const fn iter(self) -> ::std::iter::Map<$Iter, fn(usize) -> $Name> {
-                self.positions().map(|position| Self::from_position(position))
-            }
-
-            /// Returns an iterator over the bit positions of the set flags.
-            #[inline]
-            $vis const fn positions(self) -> $Iter {
-                $Iter::new(self.into_inner())
-            }
-
             /// Returns an iterator over the names of the set flags.
             #[inline]
             $vis const fn names(self) -> impl Iterator<Item = &'static str> {
@@ -415,15 +406,7 @@ macro_rules! const_bitflags {
                 self.complement()
             }
         }
-        const impl ::std::iter::IntoIterator for $Name {
-            type Item = $Name;
-            type IntoIter = ::std::iter::Map<$Iter, fn(usize) -> $Name>;
 
-            #[inline]
-            fn into_iter(self) -> Self::IntoIter {
-                self.iter()
-            }
-        }
         impl ::std::iter::Extend<$Name> for $Name {
             fn extend<T: IntoIterator<Item = $Name>>(&mut self, iter: T) {
                 for flag in iter {
@@ -439,113 +422,138 @@ macro_rules! const_bitflags {
             }
         }
 
-        $(#[$iter_meta])*
-        /// Iterator over the bit positions set in the underlying value,
-        /// lowest bit first.
-        #[derive(Debug, Clone)]
-        #[repr(transparent)]
-        $iter_vis struct $Iter($T);
+        paste! {
+            const impl ::std::iter::IntoIterator for $Name {
+                type Item = $Name;
+                type IntoIter = ::std::iter::Map<[< $Name Iter >], fn(usize) -> $Name>;
 
-        const impl $Iter {
-            #[inline]
-            $iter_vis fn new(value: $T) -> Self {
-                Self(value)
-            }
-
-            #[inline]
-            fn lowest_bit(&self) -> usize {
-                self.0.trailing_zeros() as usize
-            }
-
-            #[inline]
-            fn highest_bit(&self) -> usize {
-                (<$T>::BITS - 1 - self.0.leading_zeros()) as usize
-            }
-
-            #[inline]
-            fn count_ones(&self) -> usize {
-                self.0.count_ones() as usize
-            }
-
-            #[inline]
-            fn clear_lowest(&mut self) {
-                self.0 &= self.0.wrapping_sub(1);
-            }
-        }
-
-        const impl ::std::iter::Iterator for $Iter {
-            type Item = usize;
-
-            fn next(&mut self) -> Option<Self::Item> {
-                if self.0 != 0 {
-                    let position = self.lowest_bit();
-                    self.clear_lowest();
-                    Some(position)
-                } else {
-                    None
+                #[inline]
+                fn into_iter(self) -> Self::IntoIter {
+                    self.iter()
                 }
             }
 
-            #[inline]
-            fn size_hint(&self) -> (usize, Option<usize>) {
-                let sz = self.count_ones();
-                (sz, Some(sz))
-            }
+            impl $Name {
+                /// Returns an iterator over the flags.
+                #[inline]
+                $vis const fn iter(self) -> ::std::iter::Map<[<$Name Iter>], fn(usize) -> $Name> {
+                    self.positions().map(|position| Self::from_position(position))
+                }
 
-            #[inline]
-            fn count(self) -> usize {
-                self.count_ones()
+                /// Returns an iterator over the bit positions of the set flags.
+                #[inline]
+                $vis const fn positions(self) -> [<$Name Iter>] {
+                    [<$Name Iter>]::new(self.into_inner())
+                }
             }
+            /// Iterator over the bit positions set in the underlying value,
+            /// lowest bit first.
+            #[derive(Debug, Clone)]
+            #[repr(transparent)]
 
-            #[inline]
-            fn last(self) -> Option<Self::Item> {
-                if self.0 != 0 {
-                    Some(self.highest_bit())
-                } else {
-                    None
+            $vis struct [< $Name Iter >]($T);
+
+            const impl [< $Name Iter >] {
+                #[inline]
+                $vis fn new(value: $T) -> Self {
+                    Self(value)
+                }
+
+                #[inline]
+                fn lowest_bit(&self) -> usize {
+                    self.0.trailing_zeros() as usize
+                }
+
+                #[inline]
+                fn highest_bit(&self) -> usize {
+                    (<$T>::BITS - 1 - self.0.leading_zeros()) as usize
+                }
+
+                #[inline]
+                fn count_ones(&self) -> usize {
+                    self.0.count_ones() as usize
+                }
+
+                #[inline]
+                fn clear_lowest(&mut self) {
+                    self.0 &= self.0.wrapping_sub(1);
                 }
             }
 
-            #[inline]
-            fn nth(&mut self, n: usize) -> Option<Self::Item> {
-                let mut i = 0;
-                while self.0 != 0 && i < n {
-                    self.clear_lowest();
-                    i += 1;
+            const impl ::std::iter::Iterator for [< $Name Iter >] {
+                type Item = usize;
+
+                fn next(&mut self) -> Option<Self::Item> {
+                    if self.0 != 0 {
+                        let position = self.lowest_bit();
+                        self.clear_lowest();
+                        Some(position)
+                    } else {
+                        None
+                    }
                 }
-                self.next()
-            }
 
-            #[inline]
-            fn fold<B, F>(mut self, init: B, mut f: F) -> B
-            where
-                F: [const] FnMut(B, Self::Item) -> B + [const] ::std::marker::Destruct,
-            {
-                let mut accum = init;
-                while self.0 != 0 {
-                    accum = f(accum, self.lowest_bit());
-                    self.clear_lowest();
+                #[inline]
+                fn size_hint(&self) -> (usize, Option<usize>) {
+                    let sz = self.count_ones();
+                    (sz, Some(sz))
                 }
-                accum
-            }
 
-            #[inline]
-            fn max(self) -> Option<Self::Item> {
-                self.last()
-            }
+                #[inline]
+                fn count(self) -> usize {
+                    self.count_ones()
+                }
 
-            #[inline]
-            fn min(mut self) -> Option<Self::Item> {
-                self.next()
-            }
+                #[inline]
+                fn last(self) -> Option<Self::Item> {
+                    if self.0 != 0 {
+                        Some(self.highest_bit())
+                    } else {
+                        None
+                    }
+                }
 
-            fn is_sorted(self) -> bool {
-                true
+                #[inline]
+                fn nth(&mut self, n: usize) -> Option<Self::Item> {
+                    let mut i = 0;
+                    while self.0 != 0 && i < n {
+                        self.clear_lowest();
+                        i += 1;
+                    }
+                    self.next()
+                }
+
+                #[inline]
+                fn fold<B, F>(mut self, init: B, mut f: F) -> B
+                where
+                    F: [const] FnMut(B, Self::Item) -> B + [const] ::std::marker::Destruct,
+                {
+                    let mut accum = init;
+                    while self.0 != 0 {
+                        accum = f(accum, self.lowest_bit());
+                        self.clear_lowest();
+                    }
+                    accum
+                }
+
+                #[inline]
+                fn max(self) -> Option<Self::Item> {
+                    self.last()
+                }
+
+                #[inline]
+                fn min(mut self) -> Option<Self::Item> {
+                    self.next()
+                }
+
+                fn is_sorted(self) -> bool {
+                    true
+                }
             }
-        }
-        impl ::std::iter::ExactSizeIterator for $Iter {
-            fn len(&self) -> usize {
-                self.count_ones()
+            impl ::std::iter::ExactSizeIterator for [< $Name Iter >] {
+                fn len(&self) -> usize {
+                    self.count_ones()
+                }
             }
         }
     };

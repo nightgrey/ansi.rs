@@ -31,7 +31,12 @@ fn main() {
     // rows 2..=4: blank
     rows.extend((0..3).map(|_| vec![Cell::EMPTY; 11]));
     // row 5: wide graphemes + a rule
-    let mut row5 = vec![Cell::new('世'), Cell::CONTINUATION, Cell::new('界'), Cell::CONTINUATION];
+    let mut row5 = vec![
+        Cell::new('世'),
+        Cell::CONTINUATION,
+        Cell::new('界'),
+        Cell::CONTINUATION,
+    ];
     row5.extend("─".repeat(7).chars().map(|c| Cell::new(c)));
     rows.push(row5);
 

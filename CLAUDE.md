@@ -2,7 +2,19 @@
 
 A living document that documents the project's modules as they get worked on.
 
-## `ui::runtime` (`Runtime`, `Document`)
+## `ansi`
+
+### `ansi::events`
+
+Terminal *input*: bytes → `Event` decoding plus the TTY/signal listener.
+
+- `events.rs` — the `Event` model: `Key(KeyEvent)` (`Code` + `KeyKind::{Up,Down}` + `Meta` bitflags + `repeat`), `Pointer`, `Scroll`, `Resize`, `Focus`/`Blur`, `ColorScheme`, and a not-yet-finalized `Sequence` variant. Key codes use nested enums for groups: `Code::Media(MediaCode)`, `Code::Keypad(KeypadCode)`, `Code::Modifier(ModifierCode)`. `KeyEvent` deliberately has no `text` field.
+- `parse.rs` — `Decoder::decode(&[u8]) -> (usize, Option<Event>)`, translated from charm's `ultraviolet` Go decoder (`parse.reference.go`, kept in-tree for diffing). Presses are `KeyKind::Down`; kitty "release"/"repeat" map to `KeyKind::Up` / `repeat: true`. Sequences we recognize but have no `Event` variant for (cursor-position reports, device attributes, mode reports, paste markers, OSC color/clipboard replies, DCS capability/version replies, kitty graphics, window ops) are consumed but yield `(n, None)`; their translated decode logic is preserved under `#[cfg(any())]` blocks tagged `@RESTORE(...)` so restoring a variant is a matter of deleting the attribute. Truncated input is currently also consumed-and-dropped — needs an `Incomplete` outcome once the streaming `Events` iterator exists.
+- `listener.rs` — poll-based TTY + SIGWINCH listener; not yet wired to `Decoder`.
+
+## `ui`
+
+### `runtime` (`Runtime`, `Document`)
 
 `Runtime` is the single owner of viewport size (`Runtime::size: Size`, in
 cells) and the frame pipeline: `Document` (tree of styled elements) →
@@ -87,7 +99,7 @@ Gotchas worth knowing before touching this again:
   cluster too large for `Grapheme`'s inline storage silently resolves to
   `""`.
 
-## Layout: `Space` / `Available` (`layout/core/values.rs`)
+#### Layout: `Space` / `Available` (`layout/core/values.rs`)
 
 `Available` is a 1:1 mirror of `taffy::AvailableSpace`: `Pixel(u32)`
 (definite), `Min` (min-content), `Max` (max-content). `Space` is

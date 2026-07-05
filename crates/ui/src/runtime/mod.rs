@@ -1,11 +1,15 @@
 mod document;
 pub use document::*;
 
-mod document_runtime;
-pub mod canvas_runtime;
-pub mod runtime;
+mod runtime;
+pub use runtime::*;
 
+mod document_runtime;
 pub use document_runtime::*;
+
+mod canvas_runtime;
+pub use canvas_runtime::*;
+
 use crate::Buffer;
 
 /// A double-buffered [`Buffer`]. The front holds the last rendered frame

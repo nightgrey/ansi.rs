@@ -1,4 +1,4 @@
-use crate::{Error, Id};
+use crate::Id;
 use derive_more::{Index, IndexMut};
 use std::fmt::Debug;
 

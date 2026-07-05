@@ -16,7 +16,7 @@ signal-hook = "0.4.4"
 signal-hook-sys = "0.1.0"
 unicode-segmentation = "1.13.3"
 compact_str = "0.9.1"
-
+paste = "1.0.15"
 arrayvec = { workspace = true }
 filedescriptor = "*"
 rustix = { version = "1.1.4", features = ["stdio", "all-apis"] }

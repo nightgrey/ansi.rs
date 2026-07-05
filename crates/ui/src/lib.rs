@@ -22,7 +22,6 @@
 #![feature(ascii_char)]
 #![feature(const_destruct)]
 #![feature(const_iter)]
-
 #![feature(const_result_trait_fn)]
 extern crate core;
 

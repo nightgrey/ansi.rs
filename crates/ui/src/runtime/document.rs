@@ -1,8 +1,8 @@
-use std::ops::{Index, IndexMut};
-use geometry::{Bounded, Rect};
-use tree::{At, Secondary, Tree};
-use crate::layout::*;
 use crate::drawing::*;
+use crate::layout::*;
+use geometry::{Bounded, Rect};
+use std::ops::{Index, IndexMut};
+use tree::{At, Secondary, Tree};
 
 #[derive(Debug, Clone)]
 pub struct Document<'a> {
@@ -102,16 +102,16 @@ impl<'a> Document<'a> {
         self.mark_computed(id, Dirty::All);
     }
 
-    pub fn children(&self, id: ElementId) -> impl Iterator<Item=ElementId> + '_ {
+    pub fn children(&self, id: ElementId) -> impl Iterator<Item = ElementId> + '_ {
         self.elements.children(id)
     }
 
     pub fn mark_computed(&mut self, id: ElementId, flags: Dirty) {
-        self.computed_mut(id).map(|c| c.mark(flags));
+        if let Some(c) = self.computed_mut(id) { c.mark(flags) }
     }
 
     pub fn unmark_computed(&mut self, id: ElementId, flags: Dirty) {
-        self.computed_mut(id).map(|c| c.unmark(flags));
+        if let Some(c) = self.computed_mut(id) { c.unmark(flags) }
     }
 
     pub fn compute_layout(&mut self, space: impl Into<Space>) {

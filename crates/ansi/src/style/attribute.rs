@@ -1,12 +1,8 @@
 use crate::Escape;
 use maybe::Maybe;
-use std::borrow::Cow;
 use utils::{const_bitflags, separate_by};
 
-const_bitflags! {
-    pub struct Attribute(u16);
-    pub struct AttributeIter;
-
+const_bitflags!(pub struct Attribute(u16) {
     Bold = 0,
     Faint = 1,
     Italic = 2,
@@ -21,7 +17,7 @@ const_bitflags! {
     Frame = 11,
     Encircle = 12,
     Overline = 13,
-}
+});
 
 macro_rules! sgr {
     (

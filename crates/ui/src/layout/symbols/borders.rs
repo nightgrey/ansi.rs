@@ -1,7 +1,7 @@
-use unicode_width::UnicodeWidthChar;
-use super::{Block, LineSymbols, };
+use super::{Block, LineSymbols};
 use geometry::Edges;
 use maybe::Maybe;
+use unicode_width::UnicodeWidthChar;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct BorderSymbols {

@@ -1,12 +1,12 @@
 use crate::{Mode, ModeSetting};
-use derive_more::{Deref, DerefMut, From};
+use derive_more::From;
 use std::collections::HashMap;
 
 /// Modes
 ///
 /// Manages multiple terminal modes and their settings, providing a convenient
 /// interface to query, modify, and generate sequences for multiple modes at once.
-#[derive(Debug,Clone, Eq, PartialEq, Default, From, )]
+#[derive(Debug, Clone, Eq, PartialEq, Default, From)]
 #[repr(transparent)]
 pub struct Modes(HashMap<Mode, ModeSetting>);
 
@@ -23,28 +23,32 @@ impl Modes {
 
     #[inline]
     pub fn set(&mut self, mode: Mode) -> &'_ mut ModeSetting {
-        self.0.entry(mode)
+        self.0
+            .entry(mode)
             .and_modify(|setting| *setting = ModeSetting::Set)
             .or_insert(ModeSetting::Set)
     }
 
     #[inline]
     pub fn set_permanently(&mut self, mode: Mode) -> &'_ mut ModeSetting {
-        self.0.entry(mode)
+        self.0
+            .entry(mode)
             .and_modify(|setting| *setting = ModeSetting::PermanentlySet)
             .or_insert(ModeSetting::PermanentlySet)
     }
 
     #[inline]
     pub fn reset(&mut self, mode: Mode) -> &'_ mut ModeSetting {
-        self.0.entry(mode)
+        self.0
+            .entry(mode)
             .and_modify(|setting| *setting = ModeSetting::Reset)
             .or_insert(ModeSetting::Reset)
     }
 
     #[inline]
     pub fn reset_permanently(&mut self, mode: Mode) -> &'_ mut ModeSetting {
-        self.0.entry(mode)
+        self.0
+            .entry(mode)
             .and_modify(|setting| *setting = ModeSetting::PermanentlyReset)
             .or_insert(ModeSetting::PermanentlyReset)
     }
@@ -61,7 +65,9 @@ impl Modes {
 
     #[inline]
     pub fn is_permanently_set(&self, mode: &Mode) -> bool {
-        self.0.get(mode).is_some_and(ModeSetting::is_permanently_set)
+        self.0
+            .get(mode)
+            .is_some_and(ModeSetting::is_permanently_set)
     }
 
     #[inline]
@@ -71,7 +77,9 @@ impl Modes {
 
     #[inline]
     pub fn is_permanently_reset(&self, mode: &Mode) -> bool {
-        self.0.get(mode).is_some_and(ModeSetting::is_permanently_reset)
+        self.0
+            .get(mode)
+            .is_some_and(ModeSetting::is_permanently_reset)
     }
 
     #[inline]

@@ -9,4 +9,3 @@ pub use index_many::*;
 
 mod index_iter;
 pub use index_iter::*;
-

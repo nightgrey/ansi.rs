@@ -2,7 +2,7 @@ use ansi::{Color, Mode, escape, Reset, EraseDisplay, Home, Style};
 use std::io::{self};
 use geometry::Rect;
 use ui::*;
-use ui::canvas_runtime::CanvasRuntime;
+use ui::CanvasRuntime;
 
 fn main() -> io::Result<()> {
     let mut stdout = io::stdout();

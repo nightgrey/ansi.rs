@@ -1,4 +1,3 @@
-
 /// Creates an ANSI sequence.
 ///
 /// You can use this macro to create your own ANSI sequence. All sequences are
@@ -15,11 +14,11 @@ macro_rules! sequence {
         $(#[$meta:meta])*
         $vis:vis struct $name:ident => |$this:ident, $w:ident| $write:block
     ) => {
-        
+
         $(#[$meta])*
             #[derive(Copy, Clone, Debug,  PartialEq)]
         $vis struct $name;
-        
+
         impl $crate::Escape for $name {
             #[allow(unused_mut)]
             #[allow(unused_variables)]

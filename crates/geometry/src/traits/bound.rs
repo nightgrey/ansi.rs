@@ -1,4 +1,4 @@
-use crate::{Point, Rect, Resolve, Size, Steps};
+use crate::{Point, Rect, Size};
 
 /// A geometry with an axis-aligned min/max bounding rectangle in half-open
 /// `[min, max)` coordinates.

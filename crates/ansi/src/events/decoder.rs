@@ -23,27 +23,30 @@
 use std::io::Read;
 use std::iter::FusedIterator;
 use crate::Control::*;
+use crate::events::Event;
+use crate::events::{KeyEvent, KeyKind};
 use super::*;
 
 /// A borrowing [`Iterator`] over the [`Event`]s decoded from a byte buffer.
 ///
-/// Construct with [`Decoded::new`]
+/// Construct with [`Events::new`]
 ///
 /// ```
 /// # use ansi::events::*;
+/// use ansi::events::events::event::Event;
 /// # let _ = || {
-/// for event in Decoded::new(b"\x1b[Aa") {
+/// for event in Events::new(b"\x1b[Aa") {
 ///     let _event: Event = event;
 /// }
 /// # };
 /// ```
 #[derive(Debug)]
-pub struct Decoded<'a> {
+pub struct Events<'a> {
     flags: DecoderFlags,
     buf: &'a [u8],
 }
 
-impl<'a> Decoded<'a> {
+impl<'a> Events<'a> {
     /// Iterates the events decoded from `buf`, using default [`DecoderFlags`].
     pub fn new(slice: &'a [u8]) -> Self {
         Self {
@@ -59,12 +62,12 @@ impl<'a> Decoded<'a> {
     }
 }
 
-impl<'a> Iterator for Decoded<'a> {
+impl<'a> Iterator for Events<'a> {
     type Item = Event;
 
     fn next(&mut self) -> Option<Event> {
         while !self.buf.is_empty() {
-            let (n, event) = self.buf.decode_events_with(self.flags);
+            let (n, event) = self.buf.events_with(self.flags);
             // `decode` promises progress on non-empty input; guard against a
             // stall so a contract violation can't infinite-loop the iterator.
             if n == 0 {
@@ -79,7 +82,7 @@ impl<'a> Iterator for Decoded<'a> {
     }
 }
 
-impl<'a> FusedIterator for Decoded<'a> {}
+impl<'a> FusedIterator for Events<'a> {}
 
 
 /// Decodes terminal input events from a byte buffer. Terminal input events
@@ -87,8 +90,8 @@ impl<'a> FusedIterator for Decoded<'a> {}
 /// ANSI escape sequences.
 ///
 /// Returns the length of the decoded byte sequence along with an recognized event.
-pub fn decode_events(buf: &[u8]) -> (usize, Option<Event>) {
-    decode_events_with(buf, DecoderFlags::None)
+pub fn events(buf: &[u8]) -> (usize, Option<Event>) {
+    events_with(buf, DecoderFlags::None)
 }
 
 /// Decodes terminal input events from a byte buffer with the given [`DecoderFlags`].
@@ -97,7 +100,7 @@ pub fn decode_events(buf: &[u8]) -> (usize, Option<Event>) {
 /// control codes, or ANSI escape sequences.
 ///
 /// Returns the length of the decoded byte sequence along with an recognized event.
-pub fn decode_events_with(buf: &[u8], flags: DecoderFlags) -> (usize, Option<Event>) {
+pub fn events_with(buf: &[u8], flags: DecoderFlags) -> (usize, Option<Event>) {
     if buf.is_empty() {
         return (0, None);
     }
@@ -118,7 +121,7 @@ pub fn decode_events_with(buf: &[u8], flags: DecoderFlags) -> (usize, Option<Eve
                 b'^' => parse_st_terminated(PM, b'^', None, buf, flags),
                 b'X' => parse_st_terminated(SOS, b'X', None, buf, flags),
                 _ => {
-                    let (n, event) = decode_events_with(&buf[1..], flags);
+                    let (n, event) = events_with(&buf[1..], flags);
                     if let Some(Event::Key(mut key_event)) = event
                         && key_event.kind == KeyKind::Down
                     {
@@ -161,16 +164,16 @@ pub fn decode_events_with(buf: &[u8], flags: DecoderFlags) -> (usize, Option<Eve
 }
 
 pub trait DecodeExt {
-    fn decode_events(&self) -> (usize, Option<Event>);
-    fn decode_events_with(&self, flags: DecoderFlags) -> (usize, Option<Event>);
+    fn events(&self) -> (usize, Option<Event>);
+    fn events_with(&self, flags: DecoderFlags) -> (usize, Option<Event>);
 }
 
 impl<T: AsRef<[u8]>> DecodeExt for T {
-    fn decode_events(&self) -> (usize, Option<Event>) {
-        decode_events(self.as_ref())
+    fn events(&self) -> (usize, Option<Event>) {
+        events(self.as_ref())
     }
-    fn decode_events_with(&self, flags: DecoderFlags) -> (usize, Option<Event>) {
-        decode_events_with(self.as_ref(), flags)
+    fn events_with(&self, flags: DecoderFlags) -> (usize, Option<Event>) {
+        events_with(self.as_ref(), flags)
     }
 }
 
@@ -178,15 +181,17 @@ impl<T: AsRef<[u8]>> DecodeExt for T {
 mod tests {
     use super::*;
     use geometry::{Point, Size};
+    use crate::{PointerButton, PointerEvent, PointerKind};
+    use crate::{ScrollButton, ScrollEvent, ScrollKind};
 
     /// Decodes the whole buffer, asserting the decoder always makes
     /// progress. `None` results (unknown/ignored sequences) are dropped.
     fn decode_all(input: &[u8]) -> Vec<Event> {
-        Decoded::new(input).collect::<Vec<_>>()
+        Events::new(input).collect::<Vec<_>>()
     }
 
     fn decode_one(input: &[u8]) -> Event {
-        input.decode_events().1.unwrap()
+        input.events().1.unwrap()
     }
 
     #[test]

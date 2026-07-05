@@ -1,6 +1,7 @@
 use crate::Control::*;
-use crate::events::decoder::*;
 use crate::events::*;
+use crate::events::Event;
+use crate::events::KeyEvent;
 
 pub fn parse_apc(b: &[u8], flags: DecoderFlags) -> (usize, Option<Event>) {
     if b.len() == 2 && b[0] == ESC {

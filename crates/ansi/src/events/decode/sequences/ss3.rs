@@ -1,6 +1,8 @@
 use crate::Control::*;
-use crate::events::decoder::*;
 use crate::events::*;
+use crate::events::Event;
+use crate::events::KeyEvent;
+
 /// Parses an SS3 sequence.
 ///
 /// See <https://vt100.net/docs/vt220-rm/chapter4.html#S4.4.4.2>

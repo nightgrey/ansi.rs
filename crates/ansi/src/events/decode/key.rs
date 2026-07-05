@@ -1,7 +1,8 @@
-use crate::Control::ESC;
 use crate::events::{
-    Code, Event, KeyEvent, KeyKind, KeypadCode, MediaCode, Meta, ModifierCode, Params,
+    Code, KeypadCode, MediaCode, Meta, ModifierCode, Params,
 };
+use crate::events::Event;
+use crate::events::{KeyEvent, KeyKind};
 
 /// Legacy function-key final bytes shared by several CSI forms (arrows,
 /// Home/End, F1-F4, shift+Tab, ...), including the Kitty keyboard protocol

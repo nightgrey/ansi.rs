@@ -1,4 +1,4 @@
-use super::Event;
+use crate::events::Event;
 use crate::parser::{Handler, Parser};
 use filedescriptor::FileDescriptor;
 use geometry::Size;

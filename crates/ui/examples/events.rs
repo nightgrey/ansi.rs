@@ -1,11 +1,11 @@
-use std::cell::RefCell;
-use ansi::{Code, Decoded, Event, KeyKind, Meta, Mode, Reset, Set, escape, Color, EraseDisplay};
+use ansi::{escape, Code, Color, EraseDisplay, Events, Meta, Mode, Reset};
 use std::io::{self, Read};
-use std::rc::Rc;
 use std::sync::mpsc;
 use std::thread;
 use std::thread::sleep;
 use std::time::Duration;
+use ansi::events::Event;
+use ansi::events::KeyKind;
 use ui::*;
 
 fn main() -> io::Result<()> {
@@ -48,7 +48,7 @@ fn main() -> io::Result<()> {
         }
 
         if !input.is_empty() {
-            for event in Decoded::new(&input) {
+            for event in Events::new(&input) {
                 e.document_mut().set(text_id, Element::Span(format!("{:?}", event)).background(Color::Rgb(0, 0, 255)));
                 if is_exit(&event) {
                     break;

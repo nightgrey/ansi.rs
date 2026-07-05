@@ -3,8 +3,8 @@ pub use events::*;
 
 mod listener;
 
-mod decoding;
-pub(self) use decoding::*;
+mod decode;
+pub(self) use decode::*;
 
 mod decoder;
 pub use decoder::*;

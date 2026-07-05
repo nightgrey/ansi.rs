@@ -3,8 +3,12 @@ use crate::events::Event;
 use crate::events::KeyEvent;
 use crate::events::*;
 
-pub fn parse_apc(b: &[u8], flags: DecoderFlags) -> (usize, Option<Event>) {
+pub fn parse_apc(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if b.len() == 2 && b[0] == ESC {
+        if more {
+            // More input may turn this into a full APC sequence.
+            return (0, None);
+        }
         // Shortcut if this is an alt+_ key.
         return (
             2,
@@ -30,5 +34,5 @@ pub fn parse_apc(b: &[u8], flags: DecoderFlags) -> (usize, Option<Event>) {
     //         _ => None,
     //     }
     // }), b)
-    parse_st_terminated(APC, b'_', None, b, flags)
+    parse_st_terminated(APC, b'_', None, b, flags, more)
 }

@@ -12,6 +12,7 @@ members = [
     "crates/ui",
     "crates/terminal",
     "crates/number", "crates/utils-derive",
+    "crates/program",
 ]
 
 [workspace.dependencies]
@@ -23,6 +24,7 @@ utils-derive = { path = "crates/utils-derive" }
 tree = { path = "crates/utils/crates/tree" }
 ui = { path = "crates/ui" }
 terminal = { path = "crates/terminal" }
+program = { path = "crates/program" }
 number = { path = "crates/number" }
 
 tagged = { path = "crates/utils/crates/tagged/core" }

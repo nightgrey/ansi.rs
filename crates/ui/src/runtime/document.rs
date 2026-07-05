@@ -43,7 +43,8 @@ impl<'a> Document<'a> {
     pub fn map_root(&mut self, f: impl FnOnce(Element<'a>) -> Element<'a>) -> &mut Element<'a> {
         let root = self.root_mut();
         *root = f(root.clone());
-        root
+        self.mark_dirty(self.root_id);
+        self.root_mut()
     }
 
     pub fn root_id(&self) -> ElementId {
@@ -69,6 +70,7 @@ impl<'a> Document<'a> {
     /// Sets the node at the given id.
     pub fn set(&mut self, id: ElementId, node: Element<'a>) {
         self.elements.set(id, node);
+        self.mark_dirty(id);
     }
 
     /// Applies a function to the element with the given id.
@@ -77,12 +79,10 @@ impl<'a> Document<'a> {
         id: ElementId,
         f: impl FnOnce(Element<'a>) -> Element<'a>,
     ) -> Option<&mut Element<'a>> {
-        if let Some(element) = self.element_mut(id) {
-            *element = f(element.clone());
-            Some(element)
-        } else {
-            None
-        }
+        let element = self.element_mut(id)?;
+        *element = f(element.clone());
+        self.mark_dirty(id);
+        self.element_mut(id)
     }
 
     /// Inserts a node as the last child of the root.
@@ -94,12 +94,32 @@ impl<'a> Document<'a> {
     pub fn insert_at(&mut self, node: Element<'a>, at: At<ElementId>) -> ElementId {
         let id = self.elements.insert_at(node, at);
         self.layouts.insert(id, Computed::default());
+        self.mark_dirty(id);
         id
     }
 
     pub fn move_to(&mut self, id: ElementId, at: At<ElementId>) {
+        let source = self.elements.parent(id);
         self.elements.move_to(id, at);
-        self.mark_computed(id, Dirty::All);
+        self.mark_dirty(id);
+        if let Some(source) = source {
+            self.mark_dirty(source);
+        }
+    }
+
+    /// Discards cached layout for `id` and its ancestors. Every mutation
+    /// that can change a node's geometry must come through here: taffy
+    /// caches by subtree, so the ancestors' caches embed this node's old
+    /// measurements and would otherwise serve them stale.
+    pub fn mark_dirty(&mut self, id: ElementId) {
+        let mut next = Some(id);
+        while let Some(id) = next {
+            if let Some(computed) = self.layouts.get_mut(id) {
+                computed.cache.clear();
+                computed.mark(Dirty::All);
+            }
+            next = self.elements.parent(id);
+        }
     }
 
     pub fn children(&self, id: ElementId) -> impl Iterator<Item = ElementId> + '_ {

@@ -10,11 +10,14 @@
 //! `Event` variants can be restored without re-translating; search for
 //! `@RESTORE`.
 //!
-//! The same "consume, no event" shape covers unknown and truncated
-//! sequences. For a future `Events<R: Read>` iterator, the truncation paths
-//! (the `(i, unknown(..))` returns right after an end-of-buffer check) want
-//! to become an explicit `Incomplete` outcome instead, plus a "more input
-//! may reinterpret this" flag for the lone-ESC case.
+//! The same "consume, no event" shape covers unknown sequences. Truncation
+//! is handled by [`decode`]'s `more` flag: while further input may still
+//! arrive, a buffer that ends mid-sequence — including a lone ESC or an
+//! `ESC <intro>` pair, which more input may reinterpret — yields
+//! [`Decoded::Incomplete`] instead of a guess. Decoding with `more = false`
+//! (the buffer is final) restores the eager behavior everywhere, and is
+//! what [`events`]/[`events_with`]/[`Events`] do. [`Decoder`] wraps this
+//! into a streaming feed/drain interface with a carry buffer.
 //!
 //! Omitted from the reference: `UseTerminfo` and everything Windows/Win32
 //! (`CSI _` input mode, control-key-state translation), and all `text`
@@ -100,6 +103,46 @@ pub fn events(buf: &[u8]) -> (usize, Option<Event>) {
 ///
 /// Returns the length of the decoded byte sequence along with an recognized event.
 pub fn events_with(buf: &[u8], flags: DecoderFlags) -> (usize, Option<Event>) {
+    decode_inner(buf, flags, false)
+}
+
+/// The outcome of decoding one event from the front of a byte buffer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decoded {
+    /// `len` bytes decoded into `event`.
+    Event { len: usize, event: Event },
+    /// `len` bytes were recognized and consumed but decode to no event —
+    /// dropped replies, unknown or cancelled sequences.
+    Consumed { len: usize },
+    /// The buffer ends inside what may still become a valid sequence (or
+    /// a lone ESC that more input may reinterpret). Nothing was consumed;
+    /// feed more input and decode again — with `more = false` once no
+    /// continuation can arrive, which decodes the tail eagerly instead.
+    Incomplete,
+}
+
+/// Decodes one event from the front of `buf`.
+///
+/// `more` says whether further input may still arrive — a streaming read
+/// can split an escape sequence (or a code point) across chunks. While it
+/// is true, a buffer ending mid-sequence yields [`Decoded::Incomplete`]
+/// rather than a guess; with `more = false` the tail is decoded eagerly
+/// (a lone ESC is the Escape key, `ESC [` is alt+[), matching
+/// [`events_with`].
+pub fn decode(buf: &[u8], flags: DecoderFlags, more: bool) -> Decoded {
+    match decode_inner(buf, flags, more) {
+        (0, None) => Decoded::Incomplete,
+        (len, Some(event)) => Decoded::Event { len, event },
+        (len, None) => Decoded::Consumed { len },
+    }
+}
+
+/// Worker shared by the batch API ([`events_with`]) and [`decode`].
+///
+/// Contract: on non-empty input, `(0, None)` means the buffer ends
+/// mid-sequence and is only ever returned when `more` is true; every
+/// other return consumes at least one byte.
+fn decode_inner(buf: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if buf.is_empty() {
         return (0, None);
     }
@@ -107,20 +150,29 @@ pub fn events_with(buf: &[u8], flags: DecoderFlags) -> (usize, Option<Event>) {
     match buf[0] {
         ESC => {
             if buf.len() == 1 {
+                if more {
+                    // More input may turn this into an escape sequence
+                    // or an alt-chord.
+                    return (0, None);
+                }
                 // Escape key
                 return (1, Some(Event::Key(KeyEvent::Down(Code::Escape))));
             }
 
             match buf[1] {
-                b'O' => parse_ss3(buf, flags), // Esc-prefixed SS3
-                b'P' => parse_dcs(buf, flags), // Esc-prefixed DCS
-                b'[' => parse_csi(buf, flags), // Esc-prefixed CSI
-                b']' => parse_osc(buf, flags), // Esc-prefixed OSC
-                b'_' => parse_apc(buf, flags), // Esc-prefixed APC
-                b'^' => parse_st_terminated(PM, b'^', None, buf, flags),
-                b'X' => parse_st_terminated(SOS, b'X', None, buf, flags),
+                b'O' => parse_ss3(buf, flags, more), // Esc-prefixed SS3
+                b'P' => parse_dcs(buf, flags, more), // Esc-prefixed DCS
+                b'[' => parse_csi(buf, flags, more), // Esc-prefixed CSI
+                b']' => parse_osc(buf, flags, more), // Esc-prefixed OSC
+                b'_' => parse_apc(buf, flags, more), // Esc-prefixed APC
+                b'^' => parse_st_terminated(PM, b'^', None, buf, flags, more),
+                b'X' => parse_st_terminated(SOS, b'X', None, buf, flags, more),
                 _ => {
-                    let (n, event) = events_with(&buf[1..], flags);
+                    let (n, event) = decode_inner(&buf[1..], flags, more);
+                    if n == 0 && event.is_none() {
+                        // The alt-prefixed tail is itself incomplete.
+                        return (0, None);
+                    }
                     if let Some(Event::Key(mut key_event)) = event
                         && key_event.kind == KeyKind::Down
                     {
@@ -135,13 +187,13 @@ pub fn events_with(buf: &[u8], flags: DecoderFlags) -> (usize, Option<Event>) {
                 }
             }
         }
-        SS3 => parse_ss3(buf, flags),
-        DCS => parse_dcs(buf, flags),
-        CSI => parse_csi(buf, flags),
-        OSC => parse_osc(buf, flags),
-        APC => parse_apc(buf, flags),
-        PM => parse_st_terminated(PM, b'^', None, buf, flags),
-        SOS => parse_st_terminated(SOS, b'X', None, buf, flags),
+        SS3 => parse_ss3(buf, flags, more),
+        DCS => parse_dcs(buf, flags, more),
+        CSI => parse_csi(buf, flags, more),
+        OSC => parse_osc(buf, flags, more),
+        APC => parse_apc(buf, flags, more),
+        PM => parse_st_terminated(PM, b'^', None, buf, flags, more),
+        SOS => parse_st_terminated(SOS, b'X', None, buf, flags, more),
         b => {
             if b <= US || b == DEL || b == b' ' {
                 (1, Some(parse_control(b, flags)))
@@ -156,9 +208,71 @@ pub fn events_with(buf: &[u8], flags: DecoderFlags) -> (usize, Option<Event>) {
                     )),
                 )
             } else {
-                parse_utf8(buf, flags)
+                parse_utf8(buf, flags, more)
             }
         }
+    }
+}
+
+/// A streaming bytes → [`Event`] decoder: [`feed`](Self::feed) it raw
+/// input chunks as they arrive, drain events with
+/// [`decode`](Self::decode). Bytes that end mid-sequence are held back
+/// and re-decoded once the next chunk arrives — or decoded eagerly on
+/// `decode(false)` once the caller knows no continuation is coming (e.g.
+/// an escape-key timeout expired).
+#[derive(Debug, Default)]
+pub struct Decoder {
+    buf: Vec<u8>,
+    flags: DecoderFlags,
+}
+
+impl Decoder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A decoder using the given legacy key-encoding flags.
+    pub fn with_flags(flags: DecoderFlags) -> Self {
+        Self {
+            buf: Vec::new(),
+            flags,
+        }
+    }
+
+    /// Appends a chunk of raw input.
+    pub fn feed(&mut self, bytes: &[u8]) {
+        self.buf.extend_from_slice(bytes);
+    }
+
+    /// Whether bytes are held back awaiting more input.
+    pub fn has_pending(&self) -> bool {
+        !self.buf.is_empty()
+    }
+
+    /// Decodes the next event out of the buffered input. `more` says
+    /// whether further input may still arrive; see [`decode`](self::decode).
+    ///
+    /// `None` means the buffered input is exhausted — either empty, or
+    /// (when `more` is true) a held-back tail that needs more input;
+    /// distinguish via [`has_pending`](Self::has_pending).
+    pub fn decode(&mut self, more: bool) -> Option<Event> {
+        let mut consumed = 0;
+        let mut out = None;
+        loop {
+            match decode(&self.buf[consumed..], self.flags, more) {
+                Decoded::Event { len, event } => {
+                    consumed += len;
+                    out = Some(event);
+                    break;
+                }
+                // The zero guard protects against a stalled contract
+                // violation, same as in `Events`.
+                Decoded::Consumed { len } if len > 0 => consumed += len,
+                Decoded::Consumed { .. } | Decoded::Incomplete => break,
+            }
+        }
+        self.buf.drain(..consumed);
+        out
     }
 }
 
@@ -449,5 +563,91 @@ mod tests {
         // ... and decoding resumes cleanly right after them.
         let code = Code::Char('x');
         assert_eq!(decode_all(b"\x1b[201~x"), vec![KeyEvent::Down(code)]);
+    }
+
+    /// Feeds `input` to a streaming [`Decoder`] one byte at a time,
+    /// draining with `more = true` after every byte, then flushes the
+    /// tail with `more = false`. Split-anywhere must decode the same as
+    /// one batch.
+    fn decode_streaming(input: &[u8]) -> Vec<Event> {
+        let mut decoder = Decoder::new();
+        let mut out = Vec::new();
+        for byte in input {
+            decoder.feed(&[*byte]);
+            while let Some(event) = decoder.decode(true) {
+                out.push(event);
+            }
+        }
+        while let Some(event) = decoder.decode(false) {
+            out.push(event);
+        }
+        out
+    }
+
+    #[test]
+    fn streaming_matches_batch() {
+        for input in [
+            b"a\x1b[Ab".as_slice(),
+            b"\x1b[1;5C",                          // ctrl+right
+            "肏字x".as_bytes(),                    // multi-byte UTF-8
+            b"\x1b[<0;33;44M",                     // SGR mouse
+            b"\x1b[M #!",                          // X10 mouse (raw payload)
+            b"\x1bOP",                             // SS3 F1
+            b"\x1b]11;rgb:1e1e/2e2e/3e3e\x1b\\x",  // dropped OSC reply + key
+            b"\x1bP>|kitty(0.32.2)\x1b\\x",        // dropped DCS reply + key
+            b"\x1b[200~hi\x1b[201~",               // paste markers
+            b"\x1bx",                              // alt+x
+            b"\x1b\x1b",                           // alt+escape
+        ] {
+            assert_eq!(
+                decode_streaming(input),
+                decode_all(input),
+                "input: {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn streaming_splits_clusters_at_codepoints() {
+        // Codepoint splits heal (each char is held until complete), but a
+        // multi-codepoint grapheme split across reads is reported in
+        // pieces — the trade-off documented in `parse_utf8`: batch mode
+        // sees Extended("🇩🇪"), streaming sees the two halves.
+        let flag = "🇩🇪".as_bytes(); // two 4-byte regional indicators
+        assert_eq!(
+            decode_all(flag),
+            vec![KeyEvent::Down(Code::Extended("🇩🇪".into()))]
+        );
+        assert_eq!(
+            decode_streaming(flag),
+            vec![
+                Event::Key(KeyEvent::Down(Code::Char('🇩'))),
+                Event::Key(KeyEvent::Down(Code::Char('🇪'))),
+            ]
+        );
+    }
+
+    #[test]
+    fn streaming_holds_back_ambiguous_tails() {
+        // A lone ESC is only the Escape key once no more input can come.
+        let mut decoder = Decoder::new();
+        decoder.feed(b"\x1b");
+        assert_eq!(decoder.decode(true), None);
+        assert!(decoder.has_pending());
+        assert_eq!(
+            decoder.decode(false),
+            Some(Event::Key(KeyEvent::Down(Code::Escape)))
+        );
+        assert!(!decoder.has_pending());
+
+        // `ESC [` flushed as final input is alt+[, same as the batch API.
+        decoder.feed(b"\x1b[");
+        assert_eq!(decoder.decode(true), None);
+        assert_eq!(
+            decoder.decode(false),
+            Some(Event::Key(
+                KeyEvent::Down(Code::Char('[')).with_meta(Meta::Alt)
+            ))
+        );
     }
 }

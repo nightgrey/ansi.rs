@@ -11,6 +11,7 @@ pub fn parse_st_terminated(
     parse_data: Option<&dyn Fn(&[u8]) -> Option<Event>>,
     b: &[u8],
     _flags: DecoderFlags,
+    more: bool,
 ) -> (usize, Option<Event>) {
     let default_key = |b: &[u8]| -> (usize, Option<Event>) {
         match intro8 {
@@ -34,6 +35,10 @@ pub fn parse_st_terminated(
     };
 
     if b.len() == 2 && b[0] == ESC {
+        if more {
+            // More input may turn this into a full sequence.
+            return (0, None);
+        }
         return default_key(b);
     }
 
@@ -52,6 +57,10 @@ pub fn parse_st_terminated(
     }
 
     if i >= b.len() {
+        if more {
+            // Truncated: the terminator may still arrive.
+            return (0, None);
+        }
         return (i, unknown(&b[..i]));
     }
 
@@ -62,6 +71,10 @@ pub fn parse_st_terminated(
     match b[i - 1] {
         CAN | SUB => return (i, ignored(&b[..i])),
         ESC => {
+            if more && i >= b.len() {
+                // Truncated: the `\` of a 7-bit ST may still arrive.
+                return (0, None);
+            }
             if i >= b.len() || b[i] != b'\\' {
                 if start == end {
                     return default_key(b);

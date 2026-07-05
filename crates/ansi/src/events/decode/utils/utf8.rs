@@ -4,7 +4,7 @@ use crate::events::KeyEvent;
 use crate::events::*;
 use unicode_segmentation::UnicodeSegmentation;
 
-pub fn parse_utf8(b: &[u8], flags: DecoderFlags) -> (usize, Option<Event>) {
+pub fn parse_utf8(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if b.is_empty() {
         return (0, None);
     }
@@ -34,6 +34,10 @@ pub fn parse_utf8(b: &[u8], flags: DecoderFlags) -> (usize, Option<Event>) {
     let prefix = &b[..b.len().min(MAX_CLUSTER)];
     let valid = match str::from_utf8(prefix) {
         Ok(s) => s,
+        // `error_len() == None` means the buffer ends inside a code
+        // point — with more input coming, hold it back instead of
+        // mangling the split character into a dropped byte.
+        Err(e) if e.valid_up_to() == 0 && e.error_len().is_none() && more => return (0, None),
         Err(e) if e.valid_up_to() == 0 => return (1, unknown(&b[..1])),
         Err(e) => str::from_utf8(&prefix[..e.valid_up_to()]).unwrap(),
     };

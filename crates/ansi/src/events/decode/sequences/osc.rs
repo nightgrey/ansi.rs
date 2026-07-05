@@ -3,10 +3,14 @@ use crate::events::Event;
 use crate::events::KeyEvent;
 use crate::events::*;
 
-pub fn parse_osc(b: &[u8], _flags: DecoderFlags) -> (usize, Option<Event>) {
+pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     let default_key =
         |b: &[u8]| Event::Key(KeyEvent::Down(Code::Char(b[1] as char)).with_meta(Meta::Alt));
     if b.len() == 2 && b[0] == ESC {
+        if more {
+            // More input may turn this into a full OSC sequence.
+            return (0, None);
+        }
         // Shortcut if this is an alt+] key.
         return (2, Some(default_key(b)));
     }
@@ -45,6 +49,10 @@ pub fn parse_osc(b: &[u8], _flags: DecoderFlags) -> (usize, Option<Event>) {
     }
 
     if i >= b.len() {
+        if more {
+            // Truncated: the terminator may still arrive.
+            return (0, None);
+        }
         return (i, unknown(&b[..i]));
     }
 
@@ -55,6 +63,10 @@ pub fn parse_osc(b: &[u8], _flags: DecoderFlags) -> (usize, Option<Event>) {
     match b[i - 1] {
         CAN | SUB => return (i, ignored(&b[..i])),
         ESC => {
+            if more && i >= b.len() {
+                // Truncated: the `\` of a 7-bit ST may still arrive.
+                return (0, None);
+            }
             if i >= b.len() || b[i] != b'\\' {
                 if cmd == -1 || (start == 0 && end == 2) {
                     return (2, Some(default_key(b)));

@@ -4,8 +4,12 @@ use crate::events::KeyEvent;
 use crate::events::*;
 use geometry::Size;
 
-pub fn parse_csi(b: &[u8], flags: DecoderFlags) -> (usize, Option<Event>) {
+pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if b.len() == 2 && b[0] == ESC {
+        if more {
+            // More input may turn this into a full CSI sequence.
+            return (0, None);
+        }
         // Shortcut if this is an alt+[ key.
         return (
             2,
@@ -73,12 +77,17 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags) -> (usize, Option<Event>) {
 
     // Scan the final byte in the range 0x40..=0x7E.
     if i >= b.len() || !(0x40..=0x7E).contains(&b[i]) {
+        if more && i >= b.len() {
+            // Truncated: the final byte may still arrive.
+            return (0, None);
+        }
         // Special case for URxvt keys: CSI <number> $ is an invalid
         // sequence, but URxvt uses it for shift modified keys.
         if intermed == b'$' && i > 0 && b[i - 1] == b'$' {
             let mut buf = b[..i - 1].to_vec();
             buf.push(b'~');
-            let (n, ev) = parse_csi(&buf, flags);
+            // The reconstructed buffer is complete by construction.
+            let (n, ev) = parse_csi(&buf, flags, false);
             if let Some(Event::Key(mut k)) = ev {
                 k.meta |= Meta::Shift;
                 return (n, Some(Event::Key(k)));
@@ -216,6 +225,10 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags) -> (usize, Option<Event>) {
             // X10 mouse encoding: CSI M followed by three raw payload
             // bytes (Cb Cx Cy).
             if i + 3 > b.len() {
+                if more {
+                    // Truncated: the payload may still arrive.
+                    return (0, None);
+                }
                 return (i, unknown_csi(&b[..i]));
             }
             return (i + 3, Some(parse_x10_mouse(&b[i..i + 3])));

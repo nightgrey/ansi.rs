@@ -8,13 +8,65 @@ A living document that documents the project's modules as they get worked on.
 
 Terminal *input*: bytes → `Event` decoding plus the TTY/signal listener.
 
-- `events.rs` — the `Event` model: `Key(KeyEvent)` (`Code` + `KeyKind::{Up,Down}` + `Meta` bitflags + `repeat`), `Pointer`, `Scroll`, `Resize`, `Focus`/`Blur`, `ColorScheme`, and a not-yet-finalized `Sequence` variant. Key codes use nested enums for groups: `Code::Media(MediaCode)`, `Code::Keypad(KeypadCode)`, `Code::Modifier(ModifierCode)`. `KeyEvent` deliberately has no `text` field.
-- `parse.rs` — `Decoder::decode(&[u8]) -> (usize, Option<Event>)`, translated from charm's `ultraviolet` Go decoder (`parse.reference.go`, kept in-tree for diffing). Presses are `KeyKind::Down`; kitty "release"/"repeat" map to `KeyKind::Up` / `repeat: true`. Sequences we recognize but have no `Event` variant for (cursor-position reports, device attributes, mode reports, paste markers, OSC color/clipboard replies, DCS capability/version replies, kitty graphics, window ops) are consumed but yield `(n, None)`; their translated decode logic is preserved under `#[cfg(any())]` blocks tagged `@RESTORE(...)` so restoring a variant is a matter of deleting the attribute. Truncated input is currently also consumed-and-dropped — needs an `Incomplete` outcome once the streaming `Events` iterator exists.
-- `listener.rs` — poll-based TTY + SIGWINCH listener; not yet wired to `Decoder`.
+- `core/` — the `Event` model: `Key(KeyEvent)` (`Code` + `KeyKind::{Up,Down}` + `Meta` bitflags + `repeat`), `Pointer`, `Scroll`, `Resize`, `Focus`/`Blur`, `ColorScheme`, and a not-yet-finalized `Sequence` variant. Key codes use nested enums for groups: `Code::Media(MediaCode)`, `Code::Keypad(KeypadCode)`, `Code::Modifier(ModifierCode)`. `KeyEvent` deliberately has no `text` field.
+- `decoder.rs` + `decode/` — translated from charm's `ultraviolet` Go decoder (the `.go` reference file is no longer in-tree). Presses are `KeyKind::Down`; kitty "release"/"repeat" map to `KeyKind::Up` / `repeat: true`. Sequences we recognize but have no `Event` variant for (cursor-position reports, device attributes, mode reports, paste markers, OSC color/clipboard replies, DCS capability/version replies, kitty graphics, window ops) are consumed but yield no event; their translated decode logic is preserved under `#[cfg(any())]` blocks tagged `@RESTORE(...)` so restoring a variant is a matter of deleting the attribute.
+
+  Three API tiers: `decode(buf, flags, more) -> Decoded` (`Event {len, event}` / `Consumed {len}` / `Incomplete`) is the primitive; `events`/`events_with`/`Events<'a>` are the batch tier (`more = false`, never `Incomplete` — a lone ESC is the Escape key, `ESC [` is alt+[); `Decoder` is the streaming tier (feed/`decode(more)`, carry buffer holds a mid-sequence tail until more input or an eager `decode(false)` flush). Internally the parsers keep the reference's `(usize, Option<Event>)` tuple shape and thread `more: bool`; on non-empty input `(0, None)` is the incomplete signal, only ever returned when `more` is true (documented on `decode_inner`). Known accepted trade-off: a *multi-codepoint* grapheme (ZWJ/flag) split across feeds decodes in pieces; codepoint splits heal (see `streaming_splits_clusters_at_codepoints`).
+- `listener.rs` — poll-based TTY + SIGWINCH listener driving a streaming `Decoder`. Two gotchas learned the hard way: the `polling` crate is **one-shot** (re-arm each fd with `poller.modify` after delivery or the next wait blocks forever), and a held-back tail is flushed as final input after `ESCAPE_GRACE` (50ms) — that's how a lone ESC becomes the Escape key without misreading split sequences arriving over slow transports. `Waker` (from `listener.waker()`) wakes a blocked `poll` from another thread; `poll` returning `Ok(false)` means timeout-or-waker (spurious-wake semantics, callers re-check their own state). Verified end-to-end under a Python PTY harness (split CSI, split UTF-8, lone ESC, quit).
+
+## `terminal`
+
+### `session.rs` (`Terminal`, `Options`)
+
+The terminal *session*: `Terminal::options()…enter()` applies raw mode +
+the mode stack (alt screen 1049, cursor visibility, mouse 1002+1006, focus
+1004, bracketed paste 2004) on stdout-if-tty (fallback `/dev/tty`), and the
+RAII `Terminal` undoes it all in reverse order on drop **and** via a
+process-wide panic hook that restores the screen *before* the default hook
+prints — so panic messages land on the primary screen, which `Drop` alone
+can't guarantee (it runs after the print, and never under `panic =
+"abort"`). Teardown state lives in an `Arc<Mutex<Restore>>` shared by both
+paths; `restore()` is idempotent. `Terminal` is also the session's
+`io::Write`; `writer()` hands out an independent dup'd-fd handle for a
+`Runtime`. Capability detection/negotiation is deliberately **not** wired
+in yet (open decision — the query replies are exactly the sequences the
+event decoder currently consumes-and-drops under `@RESTORE`).
+
+`raw_mode.rs` note: `RawModeGuard` historically saved-and-restored termios
+but never actually called `make_raw()` — fixed; if raw mode "suddenly"
+changes behavior somewhere, that's why.
+
+## `program` (`Program<Context>`, `Flow`, `Render`)
+
+The composition layer above `ui::Runtime`: `Program` owns `Terminal`
+(session) + `Listener` (events) + `ProgramRuntime<Context>`
+(= `Runtime<Context, BufWriter<File>>`). Field order **is** drop order:
+runtime (flushes its writer) before terminal (leaves the alt screen), or a
+buffered frame splatters onto the primary screen.
+
+`run(update)` is the damage-driven loop: block on events, drain the whole
+burst through `update` (a paste is one frame, not hundreds), render once
+if any event returned `Flow::Draw`, exit on `Flow::Quit`. `Resize` is
+applied to the runtime *before* the app sees the event and always redraws
+(`dispatch` merges an implicit `Draw`). The `Render` trait exists only
+because each mode's `render()` is an inherent method on a concrete
+`Runtime` impl — a program-local trait keeps `Program` generic over
+`RuntimeContext`. `wait()` + `waker()` are the manual-loop/injection seam
+(app-level messages, and later the Elm-style command executor).
+
+`examples/events.rs` is the port of `ui/examples/events.rs` — same demo,
+minus the stdin thread, the 33ms sleep cadence, and the manual cleanup.
 
 ## `ui`
 
 ### `runtime` (`Runtime`, `Document`)
+
+`Document` mutations that can change geometry (`set`, `map`, `map_root`,
+`insert_at`, `move_to`) must call `mark_dirty(id)`, which clears the taffy
+cache and marks `Dirty::All` for the node *and its ancestors* (taffy
+caches by subtree, so parents embed a child's old measurements — `set`
+without it repaints new text clipped to the old layout box; `move_to` also
+dirties the old parent chain).
 
 `Runtime<Context, W>` is generic over the *retained* per-mode state
 (`RuntimeContext`): `Document<'a>` for retained mode, the unit marker

@@ -6,8 +6,12 @@ use crate::events::*;
 /// Parses an SS3 sequence.
 ///
 /// See <https://vt100.net/docs/vt220-rm/chapter4.html#S4.4.4.2>
-pub fn parse_ss3(b: &[u8], _flags: DecoderFlags) -> (usize, Option<Event>) {
+pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if b.len() == 2 && b[0] == ESC {
+        if more {
+            // More input may turn this into a full SS3 sequence.
+            return (0, None);
+        }
         // Shortcut if this is an alt+O key.
         let c = (b[1] as char).to_ascii_lowercase();
         return (
@@ -36,6 +40,10 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderFlags) -> (usize, Option<Event>) {
     // Scan a GL character: a single byte in the range 0x21..=0x7E.
     // See <https://vt100.net/docs/vt220-rm/chapter2.html#S2.3.2>
     if i >= b.len() || !(0x21..=0x7E).contains(&b[i]) {
+        if more && i >= b.len() {
+            // Truncated: the GL byte may still arrive.
+            return (0, None);
+        }
         return (i, unknown(&b[..i]));
     }
 

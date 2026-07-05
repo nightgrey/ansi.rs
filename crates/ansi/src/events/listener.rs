@@ -1,5 +1,4 @@
-use crate::events::Event;
-use crate::parser::{Handler, Parser};
+use crate::events::{Decoder, Event};
 use filedescriptor::FileDescriptor;
 use geometry::Size;
 use polling::{Event as PollingEvent, Events as PollingEvents, Poller};
@@ -10,18 +9,46 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::net::UnixStream;
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 const TTY: usize = 1;
 const SIGWINCH: usize = 2;
 
+/// How long a tail that ends mid-sequence (most often a lone ESC — the
+/// user's Escape key) is held back waiting for its continuation before it
+/// is decoded as final input. Terminals write escape sequences atomically,
+/// so a split only ever comes from a slow transport (SSH, a saturated
+/// PTY); the grace period is imperceptible on an Escape press but long
+/// enough for a straggling continuation to arrive.
+const ESCAPE_GRACE: Duration = Duration::from_millis(50);
+
+/// Wakes a [`Listener`] blocked in [`poll`](Listener::poll)/
+/// [`read`](Listener::read) from another thread, making `poll` return
+/// even though no terminal event arrived. The seam for injecting
+/// app-level messages: put the message somewhere, then `wake()`.
+#[derive(Clone)]
+pub struct Waker(Arc<Poller>);
+
+impl Waker {
+    pub fn wake(&self) -> io::Result<()> {
+        self.0.notify()
+    }
+}
+
+/// Poll-based TTY + SIGWINCH listener: owns the input side of the
+/// terminal and turns raw bytes into [`Event`]s via a streaming
+/// [`Decoder`].
 pub struct Listener {
-    poller: Poller,
+    poller: Arc<Poller>,
     events: PollingEvents,
     tty: FileDescriptor,
     signals: UnixStream,
     queue: VecDeque<Event>,
-    parser: Parser,
+    decoder: Decoder,
+    /// When a held-back tail becomes final ([`ESCAPE_GRACE`] after the
+    /// read that produced it) and is decoded eagerly.
+    flush_at: Option<Instant>,
 }
 
 impl Listener {
@@ -55,71 +82,86 @@ impl Listener {
         }
 
         Ok(Self {
-            poller,
+            poller: Arc::new(poller),
             tty,
             signals,
-            parser: Parser::new(),
+            decoder: Decoder::new(),
             events: PollingEvents::new(),
             queue: Default::default(),
+            flush_at: None,
         })
     }
 
-    /// Wait for events up to `timeout`. Returns `Ok(true)` if events are ready.
-    pub fn poll(&mut self, timeout: Option<Duration>) -> io::Result<bool> {
-        struct InputReaderHandler;
-        impl Handler for InputReaderHandler {}
+    /// A handle that wakes [`poll`](Self::poll) from another thread.
+    pub fn waker(&self) -> Waker {
+        Waker(self.poller.clone())
+    }
 
-        // Drain already‑parsed events first
+    /// Wait for events up to `timeout` (`None` blocks indefinitely).
+    /// Returns `Ok(true)` if events are ready; `Ok(false)` on timeout or
+    /// a [`Waker`] wake-up.
+    pub fn poll(&mut self, timeout: Option<Duration>) -> io::Result<bool> {
+        // Drain already-parsed events first.
         if !self.queue.is_empty() {
             return Ok(true);
         }
 
-        self.events.clear();
-        self.poller.wait(&mut self.events, timeout)?;
+        let deadline = timeout.map(|t| Instant::now() + t);
+        loop {
+            // While a tail is held back, don't out-wait its grace period.
+            let wait = match (until(deadline), until(self.flush_at)) {
+                (Some(user), Some(grace)) => Some(user.min(grace)),
+                (user, grace) => user.or(grace),
+            };
 
-        for ev in self.events.iter() {
-            match ev.key {
-                TTY => {
-                    // Read all available bytes without blocking
-                    let mut buf = [0u8; 1024];
-                    loop {
-                        match self.tty.read(&mut buf) {
-                            Ok(0) => break,
-                            Ok(n) => self.parser.advance(&mut InputReaderHandler, &buf[..n]),
-                            Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => break,
-                            Err(e) => return Err(e),
-                        };
-                    }
-                }
-                SIGWINCH => {
-                    // Drain the pipe (consume the byte that was written)
-                    let mut buf = [0u8; 16];
-                    while let Ok(n) = self.signals.read(&mut buf) {
-                        if n == 0 {
-                            break;
-                        }
-                    }
+            self.events.clear();
+            self.poller.wait(&mut self.events, wait)?;
 
-                    match rustix::termios::tcgetwinsize(&self.tty) {
-                        Ok(size) => {
-                            self.queue
-                                .push_back(Event::Resize(Size::new(size.ws_col, size.ws_row)));
-                        }
-                        Err(e) => {
-                            return Err(e.into());
-                        }
-                    }
+            let (mut tty, mut winch) = (false, false);
+            for ev in self.events.iter() {
+                tty |= ev.key == TTY;
+                winch |= ev.key == SIGWINCH;
+            }
+            // The poller is one-shot: delivering an event drops the fd's
+            // interest, so re-arm after handling or the next wait blocks
+            // forever.
+            if tty {
+                self.read_tty()?;
+                self.poller
+                    .modify(fd(&self.tty), PollingEvent::readable(TTY))?;
+            }
+            if winch {
+                self.read_winch()?;
+                self.poller
+                    .modify(&self.signals, PollingEvent::readable(SIGWINCH))?;
+            }
+
+            if !self.queue.is_empty() {
+                return Ok(true);
+            }
+
+            // The grace period expired without a continuation: the
+            // held-back tail is final input (a lone ESC becomes the
+            // Escape key).
+            if self.flush_at.is_some_and(|at| Instant::now() >= at) {
+                self.flush_at = None;
+                while let Some(event) = self.decoder.decode(false) {
+                    self.queue.push_back(event);
                 }
-                _ => {}
+                if !self.queue.is_empty() {
+                    return Ok(true);
+                }
+            }
+
+            // Timed out, or a wake-up with no fd events (a Waker, or a
+            // grace expiry that flushed nothing): hand control back to
+            // the caller. Callers treat `false` like a spurious condvar
+            // wake — an armed grace deadline stays armed for re-polls.
+            let expired = deadline.is_some_and(|d| Instant::now() >= d);
+            if expired || self.events.is_empty() {
+                return Ok(false);
             }
         }
-
-        // Convert parsed bytes into events
-        // while let Some(event) = self.parser.try_pop() {
-        //     self.queue.push_back(event);
-        // }
-
-        Ok(!self.queue.is_empty())
     }
 
     /// Block until an event is available.
@@ -131,8 +173,59 @@ impl Listener {
             self.poll(None)?;
         }
     }
+
+    /// Drains the TTY without blocking, decoding as much as possible; a
+    /// tail that ends mid-sequence stays in the decoder with its grace
+    /// deadline armed.
+    fn read_tty(&mut self) -> io::Result<()> {
+        let mut buf = [0u8; 1024];
+        loop {
+            match self.tty.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => self.decoder.feed(&buf[..n]),
+                Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) => return Err(e),
+            };
+        }
+
+        while let Some(event) = self.decoder.decode(true) {
+            self.queue.push_back(event);
+        }
+        self.flush_at = self
+            .decoder
+            .has_pending()
+            .then(|| Instant::now() + ESCAPE_GRACE);
+        Ok(())
+    }
+
+    fn read_winch(&mut self) -> io::Result<()> {
+        // Drain the pipe (consume the byte that was written).
+        let mut buf = [0u8; 16];
+        while let Ok(n) = self.signals.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+        }
+
+        let size = rustix::termios::tcgetwinsize(&self.tty)?;
+        self.queue
+            .push_back(Event::Resize(Size::new(size.ws_col, size.ws_row)));
+        Ok(())
+    }
 }
-// Iterator ergonomics: non‑blocking, “give me an event if you have one now”
+
+/// Time remaining until `at`, saturating at zero; `None` if unbounded.
+fn until(at: Option<Instant>) -> Option<Duration> {
+    at.map(|at| at.saturating_duration_since(Instant::now()))
+}
+
+/// A borrowed fd for [`Poller::modify`] — [`FileDescriptor`] exposes only
+/// the raw fd. The fd is owned by the listener and outlives the borrow.
+fn fd(tty: &FileDescriptor) -> std::os::fd::BorrowedFd<'_> {
+    unsafe { std::os::fd::BorrowedFd::borrow_raw(tty.as_raw_fd()) }
+}
+
+// Iterator ergonomics: non-blocking, "give me an event if you have one now"
 impl Iterator for Listener {
     type Item = io::Result<Event>;
 

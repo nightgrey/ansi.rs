@@ -3,8 +3,12 @@ use crate::events::Event;
 use crate::events::KeyEvent;
 use crate::events::*;
 
-pub fn parse_dcs(b: &[u8], _flags: DecoderFlags) -> (usize, Option<Event>) {
+pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if b.len() == 2 && b[0] == ESC {
+        if more {
+            // More input may turn this into a full DCS sequence.
+            return (0, None);
+        }
         // Shortcut if this is an alt+P key.
         let c = (b[1] as char).to_ascii_lowercase();
         return (
@@ -73,6 +77,10 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags) -> (usize, Option<Event>) {
 
     // Scan the final byte in the range 0x40..=0x7E.
     if i >= b.len() || !(0x40..=0x7E).contains(&b[i]) {
+        if more && i >= b.len() {
+            // Truncated: the final byte may still arrive.
+            return (0, None);
+        }
         return (i, unknown(&b[..i]));
     }
 
@@ -85,6 +93,10 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags) -> (usize, Option<Event>) {
     }
 
     if i >= b.len() {
+        if more {
+            // Truncated: the terminator may still arrive.
+            return (0, None);
+        }
         return (i, unknown(&b[..i]));
     }
 
@@ -92,6 +104,10 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags) -> (usize, Option<Event>) {
     i += 1;
 
     // Check the 7-bit ST (string terminator) character.
+    if more && i >= b.len() && b[i - 1] == ESC {
+        // Truncated: the `\` of a 7-bit ST may still arrive.
+        return (0, None);
+    }
     if i < b.len() && b[i - 1] == ESC && b[i] == b'\\' {
         i += 1;
     }

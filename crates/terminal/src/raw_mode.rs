@@ -30,7 +30,8 @@ impl RawModeGuard {
     pub fn with(file: std::fs::File) -> io::Result<Self> {
         let original = tcgetattr(&file).map_err(io::Error::other)?;
 
-        let raw = original.clone();
+        let mut raw = original.clone();
+        raw.make_raw();
         tcsetattr(&file, OptionalActions::Flush, &raw).map_err(io::Error::other)?;
 
         RawModeSlot::set(original.clone());

@@ -1,5 +1,6 @@
 use super::{Buffer, Cell};
 use ansi::{Attribute, Color};
+use ansi::styled::Styled;
 use geometry::{Point, Resolve, Size};
 
 /// A zero-allocation iterator over the differences between two buffers of the same width.
@@ -145,8 +146,8 @@ impl<'next> Iterator for BufferDiff<'_, 'next> {
             if cell_width > 1 {
                 self.pos += cell_width.saturating_sub(1);
             } else if previous_width > cell_width
-                && (previous.style.background != Color::None
-                    || previous.style.attributes.intersects(VISIBLE_ON_BLANK))
+                && (previous.style().background != Color::None
+                    || previous.style().attributes.intersects(VISIBLE_ON_BLANK))
             {
                 // The previous wide character's style is visible on blank cells, so the
                 // terminal may still show it on the trailing columns even after the

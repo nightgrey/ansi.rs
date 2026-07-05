@@ -11,6 +11,7 @@
 
 use crate::{Buffer, Cell};
 use ansi::{Attribute, Color, Style};
+use ansi::styled::Styled;
 
 /// A procedural buffer pattern used for demos, testing, and benchmarking.
 ///
@@ -57,7 +58,7 @@ impl Buffer {
     pub fn from_procedural(routine: Routine, width: u16, height: u16) -> Self {
         match routine {
             Routine::Solid(color) => {
-                Self::from_fn(width, height, |_, _| Cell::empty().with_background(color))
+                Self::from_fn(width, height, |_, _| Cell::empty().background(color))
             }
             Routine::Chessboard => {
                 // Predefined board for 8×8 – top row (index 0) is black pieces, bottom row (7) white
@@ -113,8 +114,8 @@ impl Buffer {
                     ],
                 ];
 
-                const WHITE: Cell = Cell::default().with_background(Color::Rgb(245, 245, 220));
-                const BLACK: Cell = Cell::default().with_background(Color::Rgb(50, 50, 50));
+                const WHITE: Cell = Cell::default().background(Color::Rgb(245, 245, 220));
+                const BLACK: Cell = Cell::default().background(Color::Rgb(50, 50, 50));
                 Buffer::from_fn(width, height, |row, col| {
                     let is_light = (row + col) % 2 == 0;
                     if width == 8 && height == 8 && row < 8 && col < 8 {
@@ -128,12 +129,12 @@ impl Buffer {
                                 Color::Rgb(240, 240, 240)
                             };
                             let mut cell =
-                                Cell::new(ch).with_style(Style::None.foreground(piece_color));
+                                Cell::new(ch).replaced(Style::None.foreground(piece_color));
                             // Apply square background
                             if is_light {
-                                cell = cell.with_background(Color::Rgb(245, 245, 220));
+                                cell = cell.background(Color::Rgb(245, 245, 220));
                             } else {
-                                cell = cell.with_background(Color::Rgb(50, 50, 50));
+                                cell = cell.background(Color::Rgb(50, 50, 50));
                             }
                             cell
                         } else {
@@ -151,9 +152,9 @@ impl Buffer {
                 background,
             } => Buffer::from_fn(width, height, |row, col| {
                 if row == col || row == height - col - 1 {
-                    Cell::default().with_background(foreground.unwrap_or_default())
+                    Cell::default().background(foreground.unwrap_or_default())
                 } else {
-                    Cell::default().with_background(background.unwrap_or_default())
+                    Cell::default().background(background.unwrap_or_default())
                 }
             }),
             Routine::Random(seed) => {
@@ -309,12 +310,12 @@ impl Buffer {
                             let gi = weighted_pick(&mut state, GLYPH_WEIGHTS, glyph_total);
                             let fg = random_fg_color(&mut state);
                             let sty = random_style(&mut state, Style::None.foreground(fg));
-                            Cell::new(GLYPHS[gi]).with_style(sty)
+                            Cell::new(GLYPHS[gi]).replaced(sty)
                         }
                         1 => {
                             // Tinted empty cell
                             let bg = random_bg_color(&mut state);
-                            Cell::default().with_background(bg)
+                            Cell::default().background(bg)
                         }
                         _ => Cell::default(),
                     }

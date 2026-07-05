@@ -21,6 +21,7 @@ mod tests {
     use super::*;
     use crate::{Buffer, Cell, CellGrapheme, Grapheme};
     use ansi::{Attribute, Color, SelectGraphicRendition, Style};
+    use ansi::styled::Styled;
 
     /// "ab cd" → row of single-width cells; '世' as a marker for
     /// wide-head + continuation would need a custom builder — done
@@ -93,7 +94,7 @@ mod tests {
         let prev = Buffer::from_grid(vec![row("ab cd ")]);
         let next = Buffer::from_grid(vec![vec![
             Cell::new("a"),
-            Cell::new("X").with_attributes(Attribute::Bold),
+            Cell::new("X").with(Attribute::Bold),
             Cell::new(" "),
             Cell::new("c"),
             Cell::new("世"),

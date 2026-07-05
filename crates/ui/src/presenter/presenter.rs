@@ -68,6 +68,7 @@ mod tests {
     use ansi::{Attribute, Color, SelectGraphicRendition, Style};
     use std::cell::RefCell;
     use std::rc::Rc;
+    use ansi::styled::Styled;
 
     const SYNC_ON: &str = "\x1b[?2026h";
     const SYNC_OFF: &str = "\x1b[?2026l";
@@ -224,7 +225,7 @@ mod tests {
             background: Color::None,
         };
         let frame = rig.frame(Buffer::from_grid([vec![
-            Cell::new('a').with_style(styled),
+            Cell::new('a').replaced(styled),
             Cell::new('b'),
         ]]));
 
@@ -276,7 +277,7 @@ mod tests {
         let mk = |i: usize| {
             format!("row{i}-")
                 .chars()
-                .map(|c| Cell::new(c).with_background(Color::Red))
+                .map(|c| Cell::new(c).background(Color::Red))
                 .collect::<Vec<_>>()
         };
         let mut rig = Rig::new(5, 8);

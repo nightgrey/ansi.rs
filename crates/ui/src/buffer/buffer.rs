@@ -34,6 +34,7 @@ use std::borrow::{Borrow, BorrowMut};
 use std::fmt::{Debug, Display, Formatter, Write};
 use std::ops;
 use unicode_width::UnicodeWidthStr;
+use ansi::styled::Styled;
 
 #[derive(Deref, DerefMut, IntoIterator, Clone, PartialEq)]
 /// A styled 2D grid of terminal cells — the framebuffer.
@@ -103,7 +104,7 @@ impl Buffer {
         let mut buffer = Self::new(width, height);
         for (index, ch, style) in elements {
             for cell in buffer.get_iter_mut(index.clone()) {
-                *cell = Cell::new(*ch).with_style(*style);
+                *cell = Cell::new(*ch).replaced(*style);
             }
         }
         buffer

@@ -2,6 +2,7 @@ use super::{Coalesce, DirtySpans, RangedCursor, ScrollOp, Span};
 use crate::{Buffer, Cell, Grapheme};
 use ansi::{Attribute, Color, Style};
 use std::fmt;
+use ansi::styled::Styled;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
@@ -123,9 +124,10 @@ impl<'a, I: Iterator<Item = Span>> Iterator for Commands<'a, I> {
                     // Style change? Emit it *without* advancing — the text for
                     // this cell comes on the following pull. This two-step keeps
                     // the machine at one command per next() with no queue.
-                    if self.cursor.style != cell.style {
-                        self.cursor.style = cell.style;
-                        return Some(Command::Style(cell.style));
+                    let style = cell.style();
+                    if self.cursor.style != style {
+                        self.cursor.style = style;
+                        return Some(Command::Style(style));
                     }
 
                     // Consume head + its continuation cells.

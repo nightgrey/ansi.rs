@@ -1,6 +1,7 @@
 //! Eyeball the `Buffer::debug()` view: `cargo run -p ui --example debug_view`
 
 use ansi::{Attribute, Color, Style};
+use ansi::styled::Styled;
 use ui::{Buffer, Cell};
 
 fn main() {
@@ -20,12 +21,12 @@ fn main() {
     rows.push(
         "Hello World"
             .chars()
-            .map(|c| Cell::new(c).with_style(title))
+            .map(|c| Cell::new(c).replaced(title))
             .collect(),
     );
     // row 1: an x, then a styled blank span
     let mut row1 = vec![Cell::new('x')];
-    row1.extend(vec![Cell::EMPTY.with_style(accent); 6]);
+    row1.extend(vec![Cell::EMPTY.replaced(accent); 6]);
     row1.extend(vec![Cell::EMPTY; 4]);
     rows.push(row1);
     // rows 2..=4: blank

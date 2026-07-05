@@ -228,7 +228,7 @@ const impl Style {
 
     /// Unsets: [`Attribute::Bold`]
     #[inline]
-    pub fn normal_intensity(mut self) -> Self {
+    pub fn normal(mut self) -> Self {
         self.remove(Attribute::Bold | Attribute::Italic);
         self
     }
@@ -279,8 +279,15 @@ const impl Style {
 
     /// Unsets: [`Attribute::Frame`] [`Attribute::Encircle`]
     #[inline]
-    pub fn no_frame_or_encircle(mut self) -> Self {
-        self.remove(Attribute::Frame | Attribute::Encircle);
+    pub fn no_frame(mut self) -> Self {
+        self.remove(Attribute::Frame);
+        self
+    }
+
+    /// Unsets: [`Attribute::Encircle`]
+    #[inline]
+    pub fn no_encircle(mut self) -> Self {
+        self.remove(Attribute::Encircle);
         self
     }
 
@@ -343,9 +350,27 @@ const impl Style {
     /// Clears the style.
     #[inline]
     pub fn clear(&mut self) {
-        self.attributes.clear();
-        self.background = Color::None;
-        self.foreground = Color::None;
+        *self = Self::None;
+    }
+
+    #[inline]
+    pub fn reset(&mut self) {
+        *self = Self::None;
+    }
+}
+
+const impl From<Attribute> for Style {
+    fn from(value: Attribute) -> Self {
+        Self {
+            attributes: value,
+            ..Self::None
+        }
+    }
+}
+
+const impl From<Style> for Attribute {
+    fn from(value: Style) -> Self {
+        value.attributes
     }
 }
 

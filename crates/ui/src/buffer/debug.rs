@@ -33,6 +33,7 @@ use maybe::Maybe;
 use std::fmt::{self, Debug, Display, Formatter, Write as _};
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
+use ansi::styled::Styled;
 
 const RESET: &str = "\x1b[0m";
 const MAX_REGIONS: usize = 8;
@@ -230,13 +231,13 @@ fn runs(row: &[Cell]) -> Vec<Run> {
             continue;
         }
         match runs.last_mut() {
-            Some(run) if run.grapheme == cell.grapheme() && run.style == cell.style => {
+            Some(run) if run.grapheme == cell.grapheme() && run.style == cell.style() => {
                 run.count += 1;
                 run.x.end = x + 1;
             }
             _ => runs.push(Run {
                 grapheme: cell.grapheme(),
-                style: cell.style,
+                style: cell.style(),
                 count: 1,
                 x: x..x + 1,
             }),
@@ -365,12 +366,12 @@ Buffer 5×4
         };
         let buf = Buffer::from_grid([
             vec![
-                Cell::new('a').with_style(styled),
-                Cell::new('b').with_style(styled),
+                Cell::new('a').replaced(styled),
+                Cell::new('b').replaced(styled),
             ],
             vec![
-                Cell::new('c').with_style(styled),
-                Cell::new('d').with_style(styled),
+                Cell::new('c').replaced(styled),
+                Cell::new('d').replaced(styled),
             ],
             row("ef"),
         ]);
@@ -386,7 +387,7 @@ Buffer 5×4
     #[test]
     fn colored_view_styles_the_cells() {
         let buf = Buffer::from_grid([vec![
-            Cell::new('a').with_foreground(Color::Red),
+            Cell::new('a').foreground(Color::Red),
             Cell::new('b'),
         ]]);
         let out = buf.debug().to_string();
@@ -415,7 +416,7 @@ Buffer 5×4
             foreground: Color::None,
             background: Color::Red,
         };
-        let mut cells = vec![Cell::EMPTY.with_style(bg); 4];
+        let mut cells = vec![Cell::EMPTY.replaced(bg); 4];
         cells.push(Cell::new('x'));
         let buf = Buffer::from_grid([cells]);
         let out = buf.debug().plain().to_string();

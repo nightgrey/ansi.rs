@@ -44,7 +44,10 @@ impl<'a> Element<'a> {
 }
 
 impl Layouted for Element<'_> {
-    fn layout(&mut self) -> &mut Layout {
+    fn layout(&self) -> &Layout {
+        &self.layout
+    }
+    fn layout_mut(&mut self) -> &mut Layout {
         &mut self.layout
     }
 }

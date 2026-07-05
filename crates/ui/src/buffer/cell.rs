@@ -4,6 +4,7 @@ use ansi::{Attribute, Color, Style};
 use maybe::Maybe;
 use std::fmt::{Debug, from_fn};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use ansi::styled::Styled;
 
 // Compile-time size check
 const _: () = assert!(size_of::<Cell>() == 16);
@@ -30,7 +31,7 @@ pub struct Cell {
     width: u8,
 
     /// Visual style: text attributes, foreground and background colors.
-    pub style: Style,
+    style: Style,
 }
 
 impl Cell {
@@ -109,12 +110,6 @@ impl Cell {
         self.width.max(1) as usize
     }
 
-    /// The cell's visual style (attributes, foreground, background).
-    #[inline]
-    pub const fn style(&self) -> Style {
-        self.style
-    }
-
     /// Returns `true` if this is a continuation cell (width 0, empty grapheme).
     ///
     /// Continuation cells are the trailing positions of a wide character.
@@ -149,59 +144,11 @@ impl Cell {
         self
     }
 
-    /// Create a new cell with the given grapheme and width (builder pattern).
-    pub fn with(mut self, grapheme: impl Source, width: usize) -> Self {
-        self.set(grapheme, width);
-        self
-    }
-
-    /// Replace the cell's full style in-place. Returns `self` for chaining.
-    pub const fn set_style(&mut self, style: Style) -> &mut Self {
-        self.style = style;
-        self
-    }
-
-    /// Builder: set the full style.
-    pub const fn with_style(mut self, style: Style) -> Self {
-        self.set_style(style);
-        self
-    }
-
-    /// Set the foreground colour in-place. Returns `self` for chaining.
-    pub const fn set_foreground(&mut self, color: Color) -> &mut Self {
-        self.style.foreground = color;
-        self
-    }
-
-    /// Builder: set the foreground colour.
-    pub const fn with_foreground(mut self, color: Color) -> Self {
-        self.set_foreground(color);
-        self
-    }
-
-    /// Set the background colour in-place. Returns `self` for chaining.
-    pub const fn set_background(&mut self, color: Color) -> &mut Self {
-        self.style.background = color;
-        self
-    }
-
-    /// Builder: set the background colour.
-    pub const fn with_background(mut self, color: Color) -> Self {
-        self.set_background(color);
-        self
-    }
-
-    /// Set text attributes in-place. Returns `self` for chaining.
-    pub const fn set_attributes(&mut self, attribute: Attribute) -> &mut Self {
-        self.style.attributes = attribute;
-        self
-    }
-
-    /// Builder: set text attributes.
-    pub const fn with_attributes(mut self, attribute: Attribute) -> Self {
-        self.set_attributes(attribute);
-        self
-    }
+    // /// Create a new cell with the given grapheme and width (builder pattern).
+    // pub fn with(mut self, grapheme: impl Source, width: usize) -> Self {
+    //     self.set(grapheme, width);
+    //     self
+    // }
 
     /// Resolve the cell's grapheme to a `&str`.
     ///
@@ -293,6 +240,15 @@ impl Debug for Cell {
     }
 }
 
+const impl Styled for Cell {
+    fn style(&self) -> Style {
+        self.style
+    }
+
+    fn style_mut(&mut self) -> &mut Style {
+        &mut self.style
+    }
+}
 pub trait CellGrapheme: Source {
     fn width(&self) -> u8;
 }
@@ -339,8 +295,8 @@ mod tests {
     #[test]
     fn cell_from_char() {
         let cell = Cell::new('A')
-            .with_attributes(Attribute::Bold)
-            .with_foreground(Color::Rgb(255, 0, 0));
+            .bold()
+            .foreground(Color::Rgb(255, 0, 0));
         assert!(!cell.is_blank());
         assert_eq!(cell.display_width(), 1);
         assert_eq!(cell.style().foreground, Color::Rgb(255, 0, 0));
@@ -358,7 +314,7 @@ mod tests {
 
     #[test]
     fn cell_clear() {
-        let cell_before = Cell::new('Z').with_foreground(Color::Index(1));
+        let cell_before = Cell::new('Z').foreground(Color::Index(1));
         let mut cell = cell_before;
         cell.clear();
         assert!(cell.is_blank());

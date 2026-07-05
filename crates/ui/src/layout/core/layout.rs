@@ -160,7 +160,10 @@ impl Default for Layout {
 }
 
 impl Layouted for Layout {
-    fn layout(&mut self) -> &mut Layout {
+    fn layout(&self) -> &Layout {
+        self
+    }
+    fn layout_mut(&mut self) -> &mut Layout {
         self
     }
 }

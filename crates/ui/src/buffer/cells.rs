@@ -18,6 +18,7 @@ use crate::{Cell, Grapheme, Graphemes};
 use ansi::Style;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
+use ansi::styled::Styled;
 
 /// A stateless namespace of row-level operations on cell slices.
 ///
@@ -81,7 +82,7 @@ impl Cells {
         if let Some((cell, rest)) = cells.split_first_mut() {
             cell.set(Grapheme::new((grapheme, graphemes)), width);
             if let Some(style) = style {
-                cell.set_style(style);
+                cell.replace(style);
             }
             for cell in rest.iter_mut().take(span - 1) {
                 *cell = Cell::CONTINUATION;

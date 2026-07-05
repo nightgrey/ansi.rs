@@ -1,11 +1,15 @@
-use crate::{Graphemes, layout::Border, Buffer, drawing::{DrawingContext, DrawingOptions}, Layouted};
+use crate::layout::Layout;
+use crate::{
+    Buffer, Graphemes,
+    drawing::{DrawingContext, DrawingOptions},
+    layout::Border,
+};
 use ansi::Style;
 use geometry::{Bounded, Intersect, Outer, Point, Rect, Size, Translate};
 use smallvec::SmallVec;
 use std::io;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
-use crate::layout::Layout;
 
 /// Snapshot of all context state, pushed/popped via save/restore.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -72,7 +76,10 @@ impl<'buf> BufferDrawingContext<'buf> {
         value.translate(&self.state.origin)
     }
 
-    fn intersect<T: Bounded, O: Bounded>(&self, rect: T) -> Option<O> where Rect: Intersect<T, Output = O> {
+    fn intersect<T: Bounded, O: Bounded>(&self, rect: T) -> Option<O>
+    where
+        Rect: Intersect<T, Output = O>,
+    {
         let result = self.state.clip.intersect(&rect);
         (!result.is_empty()).then_some(result)
     }

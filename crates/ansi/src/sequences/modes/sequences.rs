@@ -1,7 +1,7 @@
-use std::io;
-use derive_more::Deref;
 use super::*;
 use crate::Escape;
+use derive_more::Deref;
+use std::io;
 
 /// [SM] - Set Mode
 ///
@@ -29,7 +29,7 @@ const impl Set {
 }
 
 impl Escape for Set {
-    fn escape(&self, w: &mut dyn  io::Write) -> io::Result<()> {
+    fn escape(&self, w: &mut dyn io::Write) -> io::Result<()> {
         match self.kind() {
             ModeKind::Ansi => write!(w, "\x1B[{}h", self.0),
             ModeKind::Dec => write!(w, "\x1B[?{}h", self.0),
@@ -74,7 +74,6 @@ pub type SM = Set;
 #[repr(transparent)]
 pub struct Reset(pub Mode);
 
-
 impl Escape for Reset {
     fn escape(&self, w: &mut dyn io::Write) -> io::Result<()> {
         match self.kind() {
@@ -83,7 +82,6 @@ impl Escape for Reset {
         }
     }
 }
-
 
 pub type RM = Reset;
 

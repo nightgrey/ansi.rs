@@ -1,4 +1,3 @@
-
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct Block {
     pub one_eighth: char,

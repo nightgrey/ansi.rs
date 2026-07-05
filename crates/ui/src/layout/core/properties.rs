@@ -52,8 +52,8 @@ pub enum Display {
     Flex,
 }
 
-pub use crate::layout::{BorderStyle as Border};
-pub use taffy::{FlexWrap, FlexDirection};
+pub use crate::layout::BorderStyle as Border;
+pub use taffy::{FlexDirection, FlexWrap};
 
 #[derive(Default, Copy, Clone, PartialEq, Eq, Debug)]
 pub enum ItemAlignment {
@@ -123,6 +123,6 @@ pub use AlignItems as AlignSelf;
 pub use ContentAlignment as AlignContent;
 pub use ItemAlignment as AlignItems;
 
-pub use JustifyItems as JustifySelf;
 pub use ContentAlignment as JustifyContent;
 pub use ItemAlignment as JustifyItems;
+pub use JustifyItems as JustifySelf;

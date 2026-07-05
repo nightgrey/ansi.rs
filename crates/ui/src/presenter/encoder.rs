@@ -1,10 +1,13 @@
-use std::{io};
-use ansi::{Color, Control, CostModel, CursorBackward, CursorForward, CursorPosition, ScrollDown, ScrollUp, SelectGraphicRendition, Style, DECSTBM};
+use crate::Graphemes;
+use crate::presenter::cursor::Cursor;
+use crate::presenter::{Command, ScrollOp};
+use ansi::{
+    Color, Control, CostModel, CursorBackward, CursorForward, CursorPosition, DECSTBM, ScrollDown,
+    ScrollUp, SelectGraphicRendition, Style,
+};
 use geometry::Point;
 use maybe::Maybe;
-use crate::Graphemes;
-use crate::presenter::{Command, ScrollOp};
-use crate::presenter::cursor::Cursor;
+use std::io;
 
 /// Turns [`Command`]s into the cheapest escape sequences that realize them,
 /// tracking the terminal state (cursor position, SGR) needed to do so.
@@ -22,7 +25,11 @@ pub struct Encoder {
 
 impl Encoder {
     pub fn new(width: u16, height: u16) -> Self {
-        Self { cursor: Cursor::default(), height, width }
+        Self {
+            cursor: Cursor::default(),
+            height,
+            width,
+        }
     }
 
     pub fn encode(
@@ -62,7 +69,7 @@ impl Encoder {
                     } else {
                         let d = from.x - to.x;
                         if d == 1 {
-                            w.write(&[Control::BS as u8])?;
+                            w.write(&[Control::BS])?;
                         } else {
                             let cub = CursorBackward(d);
                             if cub.cost() < cup_cost {
@@ -72,9 +79,7 @@ impl Encoder {
                             }
                         }
                     }
-                } else if to.x == 0
-                    && to.y == from.y + 1
-                    && to.y < self.height - 1
+                } else if to.x == 0 && to.y == from.y + 1 && to.y < self.height - 1
                 // ^ \n at the bottom row scrolls — CUP instead
                 {
                     w.write(b"\r\n")?;
@@ -82,8 +87,7 @@ impl Encoder {
                     w.write_escape(CursorPosition(to.y, to.x))?;
                 }
                 self.cursor.point = Some(to);
-
-            },
+            }
             Command::Style(style) => {
                 if self.cursor.style != style {
                     w.write_escape(SelectGraphicRendition::Diff(self.cursor.style, style))?;
@@ -102,20 +106,26 @@ impl Encoder {
                     }
                 }
             }
-            Command::Scroll(ScrollOp { top, bottom: bot, by }) => {
+            Command::Scroll(ScrollOp {
+                top,
+                bottom: bot,
+                by,
+            }) => {
                 // Invariant (BCE): terminal bg must be default when this
                 // executes — exposed lines are erased with the *current*
                 // background color, and our rewritten prev assumes
                 // Cell::default(). Presenter calls reset_bg() first.
                 if self.cursor.style.background.is_some() {
-                    let reset = Style { background: Color::None, ..self.cursor.style };
+                    let reset = Style {
+                        background: Color::None,
+                        ..self.cursor.style
+                    };
                     w.write_escape(SelectGraphicRendition::Diff(self.cursor.style, reset))?;
                     self.cursor.style = reset;
                 }
 
-
                 w.write_escape(DECSTBM::Some(top, bot))?;
-                let _ = if by > 0 {
+                if by > 0 {
                     w.write_escape(ScrollUp(by as usize))?
                 } else {
                     w.write_escape(ScrollDown((-by) as usize))?
@@ -142,4 +152,3 @@ impl Encoder {
         self.cursor.clear();
     }
 }
-

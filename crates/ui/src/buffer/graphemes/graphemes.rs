@@ -112,7 +112,8 @@ impl Graphemes {
             self.try_resolve(Slot::try_from(grapheme).ok()?)
                 .map(|meta| unsafe {
                     std::str::from_utf8_unchecked(self.inner.get_unchecked(meta.start..meta.end))
-                }).ok()
+                })
+                .ok()
         } else {
             Some(grapheme.as_inline_str())
         }
@@ -127,7 +128,6 @@ impl Graphemes {
     pub fn get_or<'a>(&'a self, grapheme: &'a Grapheme, default: &'a str) -> &'a str {
         self.get(grapheme).unwrap_or(default)
     }
-
 
     /// Returns `true` if the arena contains the given slot.
     #[inline]
@@ -427,8 +427,8 @@ pub enum GraphemesError {
 
 #[cfg(test)]
 mod tests {
-    use crate::Source;
     use super::*;
+    use crate::Source;
 
     /// Cross-check the two free indexes and the `free_bytes == len - count`
     /// invariant after an operation.

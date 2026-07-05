@@ -1,16 +1,22 @@
-use std::fmt;
-use ansi::{Attribute, Color, Style};
+use super::{Coalesce, DirtySpans, RangedCursor, ScrollOp, Span};
 use crate::{Buffer, Cell, Grapheme};
-use super::{RangedCursor, Coalesce, DirtySpans, ScrollOp, Span};
+use ansi::{Attribute, Color, Style};
+use std::fmt;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    MoveTo { x: u16, y: u16 },
+    MoveTo {
+        x: u16,
+        y: u16,
+    },
     Style(Style),
     /// One grapheme cluster. `width` = cells it occupies (head +
     /// continuations) — handed over so the encoder's cursor tracking is
     /// guaranteed consistent with the buffer's width accounting.
-    Grapheme { grapheme: Grapheme, width: u16 },
+    Grapheme {
+        grapheme: Grapheme,
+        width: u16,
+    },
     Scroll(ScrollOp),
 }
 
@@ -65,7 +71,11 @@ pub struct Commands<'a, I> {
 
 impl<'a, I: Iterator<Item = Span>> Commands<'a, I> {
     pub fn new(buf: &'a Buffer, spans: I) -> Self {
-        Self { buf, spans, cursor: RangedCursor::default() }
+        Self {
+            buf,
+            spans,
+            cursor: RangedCursor::default(),
+        }
     }
 }
 
@@ -92,7 +102,10 @@ impl<'a, I: Iterator<Item = Span>> Iterator for Commands<'a, I> {
                     // Emitted unconditionally; the *encoder* elides it when
                     // its tracked cursor already matches. Cost knowledge
                     // stays in one place.
-                    return Some(Command::MoveTo { y: span.y, x: span.x.start });
+                    return Some(Command::MoveTo {
+                        y: span.y,
+                        x: span.x.start,
+                    });
                 }
                 Some(ref mut span) => {
                     if span.x.start >= span.x.end {
@@ -128,7 +141,7 @@ impl<'a, I: Iterator<Item = Span>> Iterator for Commands<'a, I> {
                         width: span.x.start - start,
                     })
                 }
-            }
+            };
         }
     }
 }
@@ -142,15 +155,28 @@ mod tests {
     fn command_display_is_compact() {
         assert_eq!(Command::MoveTo { x: 4, y: 0 }.to_string(), "MoveTo(4, 0)");
         assert_eq!(
-            Command::Grapheme { grapheme: Grapheme::new("X"), width: 1 }.to_string(),
+            Command::Grapheme {
+                grapheme: Grapheme::new("X"),
+                width: 1
+            }
+            .to_string(),
             "\"X\""
         );
         assert_eq!(
-            Command::Grapheme { grapheme: Grapheme::new("世"), width: 2 }.to_string(),
+            Command::Grapheme {
+                grapheme: Grapheme::new("世"),
+                width: 2
+            }
+            .to_string(),
             "\"世\" (w2)"
         );
         assert_eq!(
-            Command::Scroll(ScrollOp { top: 0, bottom: 7, by: 2 }).to_string(),
+            Command::Scroll(ScrollOp {
+                top: 0,
+                bottom: 7,
+                by: 2
+            })
+            .to_string(),
             "Scroll(0..=7 by 2)"
         );
         let style = Style {

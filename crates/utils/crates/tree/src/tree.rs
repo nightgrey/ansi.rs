@@ -71,7 +71,6 @@ impl<K: Id, V> Tree<K, V> {
         }
     }
 
-
     /// Inserts a node at the specified position, returning an error on failure.
     pub fn try_insert_at(&mut self, value: V, at: At<K>) -> Result<K, Error<K>> {
         let id = self.insert(value);
@@ -142,8 +141,10 @@ impl<K: Id, V> Tree<K, V> {
         if !self.inner.contains_key(key) {
             return None;
         }
-        
-        self.inner.get_mut(key).map(|n| std::mem::replace(&mut n.inner, value))
+
+        self.inner
+            .get_mut(key)
+            .map(|n| std::mem::replace(&mut n.inner, value))
     }
 
     /// Inserts a node at the specified position.
@@ -303,11 +304,10 @@ impl<K: Id, V> Tree<K, V> {
 
         Ok(())
     }
-    
+
     pub fn replace_children(&mut self, id: K, children: &[K]) {
         self.try_replace_children(id, children).unwrap()
     }
-
 
     /// Removes a node **and all of its descendants** from the tree.
     ///
@@ -323,7 +323,9 @@ impl<K: Id, V> Tree<K, V> {
         self.detach(id);
 
         // Remove itself and all descendants
-        let descendants = Descendants::new(self, id).chain(std::iter::once(id)).collect::<SmallVec<_, 4>>();
+        let descendants = Descendants::new(self, id)
+            .chain(std::iter::once(id))
+            .collect::<SmallVec<_, 4>>();
         for k in &descendants {
             self.inner.remove(*k);
         }

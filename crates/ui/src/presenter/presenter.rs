@@ -1,10 +1,10 @@
+use crate::presenter::encoder::Encoder;
+use crate::presenter::{Command, Commands, detect_scroll};
+use crate::{Buffer, Graphemes};
+use ansi::{Mode, Reset, Set, Write as _};
 use std::io;
 use std::io::{BufWriter, Write};
-use ansi::{Mode, Reset, Set, Write as _};
 use utils::CountingWriter;
-use crate::{Buffer, Graphemes};
-use crate::presenter::{detect_scroll, Command, Commands};
-use crate::presenter::encoder::Encoder;
 
 pub struct Presenter<W: Write> {
     writer: CountingWriter<BufWriter<W>>,
@@ -37,7 +37,8 @@ impl<W: Write> Presenter<W> {
         self.writer.write_escape(Set(Mode::SynchronizedOutput))?;
 
         if let Some(scroll) = detect_scroll(prev, next) {
-            self.encoder.encode(Command::Scroll(scroll), arena, &mut self.writer)?;
+            self.encoder
+                .encode(Command::Scroll(scroll), arena, &mut self.writer)?;
             scroll.apply_to(prev);
         }
 
@@ -63,10 +64,10 @@ impl<W: Write> Presenter<W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Cell, Graphemes};
     use ansi::{Attribute, Color, SelectGraphicRendition, Style};
     use std::cell::RefCell;
     use std::rc::Rc;
-    use crate::{Cell, Graphemes};
 
     const SYNC_ON: &str = "\x1b[?2026h";
     const SYNC_OFF: &str = "\x1b[?2026l";
@@ -262,7 +263,10 @@ mod tests {
         // Only the exposed rows are repainted; the six surviving rows ride
         // the terminal's scroll.
         assert!(payload.contains("aaaaa") && payload.contains("bbbbb"));
-        assert!(!payload.contains("row"), "moved rows must not repaint: {payload:?}");
+        assert!(
+            !payload.contains("row"),
+            "moved rows must not repaint: {payload:?}"
+        );
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use  super::{Buffer, Cell, Routine};
+use super::{Buffer, Cell};
 use ansi::{Attribute, Color};
 use geometry::{Point, Resolve, Size};
 
@@ -70,8 +70,8 @@ impl<'prev, 'next> BufferDiff<'prev, 'next> {
         let height = prev.height().min(next.height());
 
         Self {
-            next: &next,
-            prev: &prev,
+            next: next,
+            prev: prev,
             size: Size {
                 width: prev.width(),
                 height,
@@ -85,7 +85,7 @@ impl<'prev, 'next> BufferDiff<'prev, 'next> {
     ///
     /// Uses the stored width and origin offset (`area.x`, `area.y`).
     fn point_of(&self, index: usize) -> Point {
-        (&self.size).resolve(index)
+        self.size.resolve(index)
     }
 }
 
@@ -110,8 +110,7 @@ impl<'next> Iterator for BufferDiff<'_, 'next> {
                 *next_index += cell_width;
                 *end = (*end).max(*next_index).min(len);
 
-                if (*force || self.prev[j].grapheme() != self.next[j].grapheme())
-                {
+                if *force || self.prev[j].grapheme() != self.next[j].grapheme()  {
                     return Some((self.point_of(j), &self.next[j]));
                 }
             }
@@ -146,7 +145,8 @@ impl<'next> Iterator for BufferDiff<'_, 'next> {
             if cell_width > 1 {
                 self.pos += cell_width.saturating_sub(1);
             } else if previous_width > cell_width
-                && (previous.style.background != Color::None || previous.style.attributes.intersects(VISIBLE_ON_BLANK))
+                && (previous.style.background != Color::None
+                    || previous.style.attributes.intersects(VISIBLE_ON_BLANK))
             {
                 // The previous wide character's style is visible on blank cells, so the
                 // terminal may still show it on the trailing columns even after the
@@ -170,12 +170,12 @@ impl<'next> Iterator for BufferDiff<'_, 'next> {
 
 #[cfg(test)]
 mod tests {
-    use core::num::NonZeroU16;
-    use ansi::Style;
-    use geometry::Rect;
     use super::*;
+    use crate::{Graphemes, Routine};
     use crate::buffer::Buffer;
-    use crate::Graphemes;
+    use ansi::Style;
+    use core::num::NonZeroU16;
+    use geometry::Rect;
 
     #[test]
     fn empty_buffers_yield_no_diffs() {
@@ -215,14 +215,22 @@ mod tests {
     #[test]
     fn test() {
         let graphemes = &mut Graphemes::new();
-        let prev = Buffer::from_procedural(Routine::Diagonals {
-            foreground: Some(Color::Red),
-            background: Some(Color::Blue),
-        }, 10, 10);
-        let next = Buffer::from_procedural(Routine::Diagonals {
-            foreground: Some(Color::Red),
-            background: Some(Color::Yellow),
-        }, 10, 10);
+        let prev = Buffer::from_procedural(
+            Routine::Diagonals {
+                foreground: Some(Color::Red),
+                background: Some(Color::Blue),
+            },
+            10,
+            10,
+        );
+        let next = Buffer::from_procedural(
+            Routine::Diagonals {
+                foreground: Some(Color::Red),
+                background: Some(Color::Yellow),
+            },
+            10,
+            10,
+        );
         let diff: Vec<_> = BufferDiff::new(&prev, &next).collect();
         dbg!(diff);
     }

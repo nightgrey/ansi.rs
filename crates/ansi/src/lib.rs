@@ -33,16 +33,18 @@
 extern crate core;
 
 mod color;
-pub mod parser;
+mod parser;
 mod style;
 
 #[macro_use]
 mod escape;
 mod control;
 pub use control::*;
-pub mod events;
-pub mod models;
-pub mod sequences;
+mod events;
+pub use events::*;
+
+mod models;
+mod sequences;
 
 pub use color::*;
 pub use escape::*;

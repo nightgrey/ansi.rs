@@ -1,5 +1,5 @@
-use ansi::Color;
 use crate::layout::core::*;
+use ansi::Color;
 
 pub trait Layouted: Sized {
     /// Returns a reference to the style memory of this element.

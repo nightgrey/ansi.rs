@@ -27,13 +27,12 @@
 //! resolve extended graphemes.
 
 use super::{Buffer, Cell, Grapheme, Graphemes};
-use ansi::{Color, Fmt, SelectGraphicRendition, Style};
+use crate::CellGrapheme;
+use ansi::{Fmt, SelectGraphicRendition, Style};
 use maybe::Maybe;
 use std::fmt::{self, Debug, Display, Formatter, Write as _};
 use std::ops::Range;
-use std::str::EscapeDefault;
 use unicode_width::UnicodeWidthStr;
-use crate::CellGrapheme;
 
 const RESET: &str = "\x1b[0m";
 const MAX_REGIONS: usize = 8;
@@ -46,7 +45,11 @@ impl Buffer {
     /// A compact, human-oriented view of the buffer — see the
     /// [module docs](self) for the format.
     pub fn debug(&self) -> BufferDebug<'_> {
-        BufferDebug { buffer: self, arena: None, color: true }
+        BufferDebug {
+            buffer: self,
+            arena: None,
+            color: true,
+        }
     }
 }
 
@@ -55,7 +58,6 @@ pub struct BufferDebug<'a> {
     arena: Option<&'a Graphemes>,
     color: bool,
 }
-
 
 impl<'a> BufferDebug<'a> {
     /// Resolve extended graphemes through `arena`. Without one they render
@@ -89,9 +91,7 @@ impl<'a> BufferDebug<'a> {
             }
             let sgr = |text: &mut String| {
                 if styled && self.color {
-                    let _ = text.write_escape(
-                        SelectGraphicRendition::Diff(Style::None, run.style),
-                    );
+                    let _ = text.write_escape(SelectGraphicRendition::Diff(Style::None, run.style));
                 }
             };
             let reset = |text: &mut String| {
@@ -120,7 +120,10 @@ impl<'a> BufferDebug<'a> {
             }
             text.push(SEPARATOR);
         }
-        Line { text, gutter: format!("{y}") }
+        Line {
+            text,
+            gutter: format!("{y}"),
+        }
     }
 }
 
@@ -280,7 +283,11 @@ fn merge_regions(ranges: &[(u16, Range<u16>)]) -> Vec<(u16, u16, Range<u16>)> {
 }
 
 fn format_region((y0, y1, x): &(u16, u16, Range<u16>), width: u16) -> String {
-    let ys = if y0 == y1 { format!("{y0}") } else { format!("{y0}..={y1}") };
+    let ys = if y0 == y1 {
+        format!("{y0}")
+    } else {
+        format!("{y0}..={y1}")
+    };
     let xs = if x.start == 0 && x.end == width {
         "..".into()
     } else {
@@ -322,7 +329,7 @@ pub fn style_summary(style: &Style) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ansi::Attribute;
+    use ansi::{Attribute, Color};
 
     fn row(s: &str) -> Vec<Cell> {
         s.chars().map(|c| Cell::new(c)).collect()
@@ -370,7 +377,10 @@ Buffer 5×4
         let out = buf.debug().plain().to_string();
         // adjacent runs merge horizontally, equal rows merge vertically
         assert!(out.contains("Bold, Red  [0..=1, ..]"), "{out}");
-        assert!(!out.contains('\x1b'), "plain mode must not emit SGR:\n{out}");
+        assert!(
+            !out.contains('\x1b'),
+            "plain mode must not emit SGR:\n{out}"
+        );
     }
 
     #[test]

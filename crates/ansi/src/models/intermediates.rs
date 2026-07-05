@@ -1,10 +1,8 @@
+use arrayvec::ArrayVec;
 use core::ascii;
 use derive_more::{AsMut, Deref, DerefMut, Index, IndexMut, IntoIterator};
-use smallvec::SmallVec;
 use std::borrow::{Borrow, BorrowMut};
 use std::fmt;
-use std::mem::MaybeUninit;
-use arrayvec::ArrayVec;
 
 pub type Intermediate = ascii::Char;
 
@@ -116,9 +114,9 @@ impl<const N: usize> FromIterator<Intermediate> for Intermediates<N> {
 
 impl<const N: usize> FromIterator<u8> for Intermediates<N> {
     fn from_iter<__T: IntoIterator<Item = u8>>(iter: __T) -> Self {
-        Self(ArrayVec::from_iter(iter.into_iter().filter_map(|b| {
-            Intermediate::from_u8(b)
-        })))
+        Self(ArrayVec::from_iter(
+            iter.into_iter().filter_map(Intermediate::from_u8),
+        ))
     }
 }
 impl<const N: usize> Extend<Intermediate> for Intermediates<N> {
@@ -149,14 +147,14 @@ impl<const N: usize> PartialEq<Intermediates<N>> for [u8] {
     }
 }
 
- impl<const N: usize> PartialEq<&[u8]> for Intermediates<N> {
+impl<const N: usize> PartialEq<&[u8]> for Intermediates<N> {
     #[inline]
     fn eq(&self, other: &&[u8]) -> bool {
         self.as_bytes() == *other
     }
 }
 
- impl<const N: usize> PartialEq<Intermediates<N>> for &[u8] {
+impl<const N: usize> PartialEq<Intermediates<N>> for &[u8] {
     #[inline]
     fn eq(&self, other: &Intermediates<N>) -> bool {
         *self == other.as_bytes()

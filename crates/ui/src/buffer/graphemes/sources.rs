@@ -34,7 +34,7 @@ const impl Source for char {
     fn try_into(self) -> Result<Grapheme, GraphemesError> {
         Ok(Source::into(self))
     }
-    
+
     fn into(self) -> Grapheme {
         let mut bytes = [0; Grapheme::MAX_LEN];
         self.encode_utf8(&mut bytes);
@@ -50,7 +50,7 @@ const impl Source for &str {
                 let mut bytes = [0; Grapheme::MAX_LEN];
                 bytes[..self.len()].copy_from_slice(self.as_bytes());
                 Ok(Grapheme::from_bytes_unchecked(bytes))
-            },
+            }
             len => Err(GraphemesError::RequiresArena { len }),
         }
     }
@@ -65,12 +65,11 @@ impl<'a> Source for Extended<'a, &str> {
                 let mut bytes = [0; Grapheme::MAX_LEN];
                 bytes[..str.len()].copy_from_slice(str.as_bytes());
                 Ok(Grapheme::from_bytes_unchecked(bytes))
-            },
+            }
             _ => arena.try_insert(str),
         }
     }
 }
-
 
 /// A source value that can be converted into an inline [`Grapheme`].
 ///
@@ -82,8 +81,7 @@ impl<'a> Source for Extended<'a, &str> {
 /// let grapheme = Grapheme::new('a');
 /// assert_eq!(grapheme.as_char(), 'a');
 /// ```
-pub const trait InlineSource: [const] Source {
-}
+pub const trait InlineSource: [const] Source {}
 const impl InlineSource for Grapheme {}
 const impl InlineSource for char {}
 const impl InlineSource for &str {}
@@ -118,5 +116,3 @@ const impl<'a> ExtendedBy<'a> for &'a str {
         (self, graphemes)
     }
 }
-
-

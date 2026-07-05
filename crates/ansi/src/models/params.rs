@@ -1,9 +1,9 @@
 use crate::parser::State;
+use smallvec::SmallVec;
 use std::borrow::{Borrow, BorrowMut};
 use std::fmt;
 use std::fmt::{Debug, Display};
 use std::iter::FusedIterator;
-use std::marker::Destruct;
 use std::ops::{Deref, DerefMut};
 use std::str::FromStr;
 use thiserror::Error;
@@ -321,7 +321,7 @@ impl ToOwned for Params {
 
     #[inline]
     fn to_owned(&self) -> Parameters {
-        Parameters(self.0.to_vec())
+        Parameters(self.0.into())
     }
 }
 
@@ -339,7 +339,7 @@ impl From<Box<Params>> for Parameters {
     fn from(boxed: Box<Params>) -> Self {
         // SAFETY: transparent layout; recover the `Box<[Param]>` we started from.
         let slice: Box<[Param]> = unsafe { Box::from_raw(Box::into_raw(boxed) as *mut [Param]) };
-        Parameters(slice.into_vec())
+        Parameters(SmallVec::from_slice_copy(&slice))
     }
 }
 
@@ -434,22 +434,22 @@ impl FromStr for Box<Params> {
 /// 16:5:10;2;9;3:4
 /// ```
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
-pub struct Parameters(Vec<Param>);
+pub struct Parameters<const N: usize = 8>(SmallVec<Param, N>);
 
-impl Parameters {
+impl<const N: usize> Parameters<N> {
     #[inline]
     pub const fn new() -> Self {
-        Self(Vec::new())
+        Self(SmallVec::new())
     }
 
     #[inline]
-    pub const fn with_capacity(capacity: usize) -> Self {
-        Self(Vec::with_capacity(capacity))
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self(SmallVec::with_capacity(capacity))
     }
 
     #[inline]
-    pub const fn from_vec(vec: Vec<Param>) -> Self {
-        Self(vec)
+    pub fn from_vec(vec: Vec<Param>) -> Self {
+        Self(SmallVec::from_vec(vec))
     }
 
     /// Borrows as the unsized [`Params`] view.
@@ -473,22 +473,22 @@ impl Parameters {
     }
 
     #[inline]
-    pub fn into_vec(self) -> Vec<Param> {
-        self.0
+    pub fn to_vec(self) -> Vec<Param> {
+        self.0.to_vec()
     }
 
     #[inline]
-    pub const fn as_vec(&self) -> &Vec<Param> {
-        &self.0
+    pub const fn as_slice(&self) -> &[Param] {
+        self.0.as_slice()
     }
 
     #[inline]
-    pub const fn as_mut_vec(&mut self) -> &mut Vec<Param> {
-        &mut self.0
+    pub fn as_mut_slice(&mut self) -> &mut [Param] {
+        self.0.as_mut_slice()
     }
 
     #[inline]
-    pub const fn get(&self, index: usize) -> Option<&u16> {
+    pub fn get(&self, index: usize) -> Option<&u16> {
         self.0.get(index).map(Param::as_ref)
     }
 
@@ -520,16 +520,14 @@ impl Parameters {
     #[inline]
     pub fn push_many(&mut self, iter: impl IntoIterator<Item = u16>) {
         self.extend(
-            iter.into_iter().enumerate().map(|(i, p)| if i > 0 {
-                Param::Sub(p)
-            } else {
-                Param::Main(p)
-            }),
+            iter.into_iter()
+                .enumerate()
+                .map(|(i, p)| if i > 0 { Param::Sub(p) } else { Param::Main(p) }),
         );
     }
 }
 
-const impl Deref for Parameters {
+const impl<const N: usize> Deref for Parameters<N> {
     type Target = Params;
 
     #[inline]
@@ -538,63 +536,76 @@ const impl Deref for Parameters {
     }
 }
 
-const impl DerefMut for Parameters {
+const impl<const N: usize> DerefMut for Parameters<N> {
     #[inline]
     fn deref_mut(&mut self) -> &mut Params {
         self.as_mut_params()
     }
 }
 
-const impl AsRef<Params> for Parameters {
+const impl<const N: usize> AsRef<Params> for Parameters<N> {
     #[inline]
     fn as_ref(&self) -> &Params {
         self.as_params()
     }
 }
 
-const impl AsRef<[Param]> for Parameters {
+const impl<const N: usize> AsRef<[Param]> for Parameters<N> {
     #[inline]
     fn as_ref(&self) -> &[Param] {
         self.0.as_slice()
     }
 }
 
-const impl AsMut<[Param]> for Parameters {
+const impl<const N: usize> AsMut<[Param]> for Parameters<N> {
     #[inline]
     fn as_mut(&mut self) -> &mut [Param] {
         self.0.as_mut_slice()
     }
 }
 
-const impl Borrow<Params> for Parameters {
+const impl<const N: usize> Borrow<[Param]> for Parameters<N> {
+    #[inline]
+    fn borrow(&self) -> &[Param] {
+        self.0.as_slice()
+    }
+}
+
+const impl<const N: usize> BorrowMut<[Param]> for Parameters<N> {
+    #[inline]
+    fn borrow_mut(&mut self) -> &mut [Param] {
+        self.0.as_mut_slice()
+    }
+}
+const impl<const N: usize> Borrow<Params> for Parameters<N> {
     #[inline]
     fn borrow(&self) -> &Params {
         self.as_params()
     }
 }
 
-const impl BorrowMut<Params> for Parameters {
+const impl<const N: usize> BorrowMut<Params> for Parameters<N> {
     #[inline]
     fn borrow_mut(&mut self) -> &mut Params {
         self.as_mut_params()
     }
 }
 
-impl Display for Parameters {
+impl<const N: usize> Display for Parameters<N> {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         Display::fmt(&**self, f)
     }
 }
 
-impl Debug for Parameters {
+impl<const N: usize> Debug for Parameters<N> {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         Debug::fmt(&**self, f)
     }
 }
 
-impl Extend<Param> for Parameters {
+impl<const N: usize> Extend<Param> for Parameters<N> {
     #[inline]
     fn extend<T>(&mut self, iter: T)
     where
@@ -604,7 +615,7 @@ impl Extend<Param> for Parameters {
     }
 }
 
-impl Extend<u16> for Parameters {
+impl<const N: usize> Extend<u16> for Parameters<N> {
     #[inline]
     fn extend<T>(&mut self, iter: T)
     where
@@ -614,7 +625,7 @@ impl Extend<u16> for Parameters {
     }
 }
 
-impl FromIterator<Param> for Parameters {
+impl<const N: usize> FromIterator<Param> for Parameters<N> {
     #[inline]
     fn from_iter<T>(iter: T) -> Self
     where
@@ -624,7 +635,7 @@ impl FromIterator<Param> for Parameters {
     }
 }
 
-impl FromIterator<u16> for Parameters {
+impl<const N: usize> FromIterator<u16> for Parameters<N> {
     #[inline]
     fn from_iter<T>(iter: T) -> Self
     where
@@ -634,32 +645,29 @@ impl FromIterator<u16> for Parameters {
     }
 }
 
-const impl From<Vec<Param>> for Parameters {
+impl<const N: usize> From<Vec<Param>> for Parameters<N> {
     #[inline]
     fn from(value: Vec<Param>) -> Self {
-        Self(value)
+        Self(SmallVec::from_vec(value))
     }
 }
 
-impl<const N: usize> From<[Param; N]> for Parameters {
+impl<const N: usize> From<[Param; N]> for Parameters<N> {
     #[inline]
     fn from(value: [Param; N]) -> Self {
-        Self(value.to_vec())
+        Self(SmallVec::from_buf(value))
     }
 }
-const impl From<Parameters> for Vec<Param>
-where
-    Parameters: [const] Destruct,
-{
+impl<const N: usize> From<Parameters<N>> for Vec<Param> {
     #[inline]
-    fn from(value: Parameters) -> Self {
-        value.0
+    fn from(value: Parameters<N>) -> Self {
+        value.0.to_vec()
     }
 }
 
-impl IntoIterator for Parameters {
+impl<const N: usize> IntoIterator for Parameters<N> {
     type Item = Param;
-    type IntoIter = std::vec::IntoIter<Param>;
+    type IntoIter = smallvec::IntoIter<Param, N>;
 
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
@@ -667,7 +675,7 @@ impl IntoIterator for Parameters {
     }
 }
 
-impl<'a> IntoIterator for &'a Parameters {
+impl<'a, const N: usize> IntoIterator for &'a Parameters<N> {
     type Item = &'a Param;
     type IntoIter = std::slice::Iter<'a, Param>;
 
@@ -677,7 +685,7 @@ impl<'a> IntoIterator for &'a Parameters {
     }
 }
 
-impl<'a> IntoIterator for &'a mut Parameters {
+impl<'a, const N: usize> IntoIterator for &'a mut Parameters<N> {
     type Item = &'a mut Param;
     type IntoIter = std::slice::IterMut<'a, Param>;
 
@@ -987,7 +995,7 @@ mod tests {
         let owned: Parameters = "16:5:10;2;9;3:4".parse().unwrap();
         let view: &Params = &owned; // Deref<Target = Params>
 
-        assert_eq!(view.len(), owned.as_vec().len());
+        assert_eq!(view.len(), owned.len());
         assert_eq!(view.to_string(), "16:5:10;2;9;3:4");
         assert_eq!(view, &*owned);
         assert_eq!(owned, *view); // cross-type PartialEq

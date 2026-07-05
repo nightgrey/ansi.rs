@@ -1,4 +1,4 @@
-use crate::{ByteString, Intermediates, Parameters, Params};
+use crate::{ByteString, Intermediates, Parameters};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Esc {

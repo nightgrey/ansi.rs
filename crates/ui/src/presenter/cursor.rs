@@ -1,6 +1,6 @@
-use std::ops;
 use ansi::Style;
 use geometry::Point;
+use std::ops;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Cursor {
@@ -28,7 +28,7 @@ impl Cursor {
     pub fn home(&mut self) {
         self.point = None;
     }
-    
+
     #[inline]
     pub fn clear(&mut self) {
         self.point = None;
@@ -64,10 +64,15 @@ pub struct Span {
 
 impl Span {
     pub fn new(x: ops::Range<u16>, y: u16) -> Self {
-        Self { y, x: Range { start: x.start, end: x.end } }
+        Self {
+            y,
+            x: Range {
+                start: x.start,
+                end: x.end,
+            },
+        }
     }
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct RangedCursor {

@@ -169,17 +169,27 @@ impl Buffer {
     /// Rows shorter than the widest row are padded with [`Cell::EMPTY`], so
     /// the buffer always holds exactly `width * height` cells.
     pub fn from_grid(iter: impl IntoIterator<Item = impl IntoIterator<Item = Cell>>) -> Self {
-        let rows = iter.into_iter().map(|row| row.into_iter().collect::<Vec<_>>()).collect::<Vec<_>>();
+        let rows = iter
+            .into_iter()
+            .map(|row| row.into_iter().collect::<Vec<_>>())
+            .collect::<Vec<_>>();
         let height = rows.len() as u16;
-        let width = rows.iter().map(|row| row.len() as u16).max().unwrap_or_default();
+        let width = rows
+            .iter()
+            .map(|row| row.len() as u16)
+            .max()
+            .unwrap_or_default();
         let mut inner = Vec::with_capacity(width as usize * height as usize);
         for mut row in rows {
             row.resize(width as usize, Cell::EMPTY);
             inner.append(&mut row);
         }
-        Self { inner, width, height }
+        Self {
+            inner,
+            width,
+            height,
+        }
     }
-
 
     /// The width of the buffer in terminal columns.
     #[inline]
@@ -253,10 +263,7 @@ impl Buffer {
     ///
     /// See [`get_iter`](Self::get_iter) for the borrowing equivalent.
     #[inline]
-    pub fn get_iter_mut(
-        &mut self,
-        index: impl BufferIndexExt,
-    ) -> impl Iterator<Item = &mut Cell> {
+    pub fn get_iter_mut(&mut self, index: impl BufferIndexExt) -> impl Iterator<Item = &mut Cell> {
         index.iter_mut(self)
     }
 
@@ -395,7 +402,7 @@ impl Buffer {
         Some(Cells::write(
             self.get_many_mut(index)?,
             text.as_ref(),
-            style.into()    ,
+            style.into(),
             arena,
         ))
     }
@@ -447,9 +454,13 @@ impl Buffer {
         }
 
         let start = position.y * self.width + start_x;
-        Some(
-            Cells::write_grapheme(&mut self.inner[start as usize..(start + width as u16) as usize], grapheme, width, style, arena),
-        )
+        Some(Cells::write_grapheme(
+            &mut self.inner[start as usize..(start + width as u16) as usize],
+            grapheme,
+            width,
+            style,
+            arena,
+        ))
     }
 
     /// Resize the buffer to new dimensions, preserving existing content.
@@ -508,7 +519,6 @@ impl Buffer {
         self.height = height as u16;
     }
 
-
     /// Iterate over each row, yielding an iterator over the row's cells.
     ///
     /// The outer iterator yields one inner iterator per row; each inner
@@ -539,8 +549,8 @@ impl Buffer {
     pub fn clear(&mut self) {
         self.inner.fill(Cell::EMPTY);
     }
-    
-    pub fn cleared(mut self) -> Self   {
+
+    pub fn cleared(mut self) -> Self {
         self.clear();
         self
     }

@@ -1,4 +1,4 @@
-use crate::{Id};
+use crate::Id;
 
 const trait TreeLike<K: Id, V> {
     /// Creates a new secondary map with a default capacity of 16.
@@ -32,19 +32,29 @@ const trait TreeLike<K: Id, V> {
     fn clear(&mut self);
 
     /// Iterates over all `(key, &value)` pairs.
-    fn iter<'a>(&'a self) -> impl Iterator<Item = (K, &'a V)> where V: 'a;
+    fn iter<'a>(&'a self) -> impl Iterator<Item = (K, &'a V)>
+    where
+        V: 'a;
 
     /// Mutably iterates over all `(key, &mut value)` pairs.
-    fn iter_mut<'a>(&'a mut self) -> impl Iterator<Item = (K, &'a mut V)> where V: 'a;
+    fn iter_mut<'a>(&'a mut self) -> impl Iterator<Item = (K, &'a mut V)>
+    where
+        V: 'a;
 
     /// Iterates over all keys.
-    fn keys<'a>(&'a self) -> impl Iterator<Item = K> where V: 'a;
+    fn keys<'a>(&'a self) -> impl Iterator<Item = K>
+    where
+        V: 'a;
 
     /// Iterates over all values.
-    fn values<'a>(&'a self) -> impl Iterator<Item = &'a V> where V: 'a;
+    fn values<'a>(&'a self) -> impl Iterator<Item = &'a V>
+    where
+        V: 'a;
 
     /// Mutably iterates over all values.
-    fn values_mut<'a>(&'a mut self) -> impl Iterator<Item = &'a mut V> where V: 'a;
+    fn values_mut<'a>(&'a mut self) -> impl Iterator<Item = &'a mut V>
+    where
+        V: 'a;
 
     /// Removes all entries, yielding them as `(key, value)` pairs.
     fn drain(&mut self) -> impl Iterator<Item = (K, V)>;

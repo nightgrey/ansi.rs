@@ -253,19 +253,23 @@ impl Buffer {
                 fn random_style(state: &mut u64, style: Style) -> Style {
                     let mut style = style;
                     // Order doesn't matter; we just try each flag independently.
-                    if xorshift_next(state) % 10 < 2 {        // 20 % chance
+                    if xorshift_next(state) % 10 < 2 {
+                        // 20 % chance
                         style = style.with(Attribute::Bold);
                     }
                     if xorshift_next(state) % 10 < 2 {
                         style = style.with(Attribute::Faint);
                     }
-                    if xorshift_next(state) % 20 < 2 {        // 10 % chance
+                    if xorshift_next(state) % 20 < 2 {
+                        // 10 % chance
                         style = style.with(Attribute::Italic);
                     }
-                    if xorshift_next(state) % 50 < 1 {        // 2 % chance
+                    if xorshift_next(state) % 50 < 1 {
+                        // 2 % chance
                         style = style.with(Attribute::Underline);
                     }
-                    if xorshift_next(state) % 100 < 1 {       // 1 % chance
+                    if xorshift_next(state) % 100 < 1 {
+                        // 1 % chance
                         style = style.with(Attribute::Strikethrough);
                     }
                     style
@@ -273,18 +277,16 @@ impl Buffer {
 
                 // Extended glyph table – ASCII + a few emoji (single codepoints).
                 const GLYPHS: &[char] = &[
-                    ' ', 'a', 'b', 'c', 'd', 'e', 'f', 'g',
-                    'A', 'B', 'C', 'D', 'E', 'F', 'G',
-                    '0', '1', '2', '3',
-                    '.', '#', '@',
-                    '🚀', '🦀', '🎉', '🔥', '✨', '🌟', '🧪', '🔧', '💻', '🎨',
+                    ' ', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'A', 'B', 'C', 'D', 'E', 'F', 'G', '0',
+                    '1', '2', '3', '.', '#', '@', '🚀', '🦀', '🎉', '🔥', '✨', '🌟', '🧪', '🔧',
+                    '💻', '🎨',
                 ];
                 const GLYPH_WEIGHTS: &[u32] = &[
-                    500,                     // ' '
+                    500, // ' '
                     40, 30, 30, 28, 45, 25, 22, // a b c d e f g
                     18, 14, 14, 12, 16, 10, 10, // A B C D E F G
-                    10, 10, 8, 8,            // 0 1 2 3
-                    12, 6, 4,                // . # @
+                    10, 10, 8, 8, // 0 1 2 3
+                    12, 6, 4, // . # @
                     5, 5, 5, 5, 5, 5, 3, 3, 3, 3,
                 ];
                 debug_assert_eq!(GLYPHS.len(), GLYPH_WEIGHTS.len());

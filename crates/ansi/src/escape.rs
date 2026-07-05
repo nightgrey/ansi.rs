@@ -76,7 +76,6 @@ impl<W: std::fmt::Write> Fmt for W {
     }
 }
 
-
 /// Writes escaped content to a writer, handling multiple arguments with short-circuit error handling.
 ///
 /// This macro accepts a 'writer' and a list of values to be escaped. Values will be

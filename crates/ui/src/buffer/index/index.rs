@@ -136,10 +136,10 @@ impl BufferIndex for u16 {
     type SliceIndex = usize;
 
     #[inline]
-    fn into_slice_index(self, context: &Buffer) -> usize {
+    fn into_slice_index(self, _context: &Buffer) -> usize {
         self as usize
     }
-    
+
     #[inline]
     fn as_slice_index(&self, context: &Buffer) -> usize {
         BufferIndex::into_slice_index(*self, context)

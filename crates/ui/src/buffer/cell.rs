@@ -1,5 +1,5 @@
 use super::{Grapheme, Graphemes};
-use crate::{Extended, GraphemesError, Source};
+use crate::{Extended, Source};
 use ansi::{Attribute, Color, Style};
 use maybe::Maybe;
 use std::fmt::{Debug, from_fn};
@@ -218,7 +218,6 @@ impl Cell {
     pub const fn clear(&mut self) {
         *self = Self::EMPTY;
     }
-
 }
 
 const impl Default for Cell {
@@ -305,7 +304,7 @@ impl CellGrapheme for char {
 }
 
 impl CellGrapheme for &str {
-    fn width(&  self) -> u8 {
+    fn width(&self) -> u8 {
         UnicodeWidthStr::width(*self) as u8
     }
 }

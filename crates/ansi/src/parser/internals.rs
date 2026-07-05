@@ -1,9 +1,9 @@
-use crate::params::{Param, Parameters, Params};
+use crate::params::Param;
+use arrayvec::ArrayVec;
 use derive_more::{Deref, DerefMut};
 use std::borrow::Borrow;
 use std::ops::{Deref, DerefMut};
-use arrayvec::ArrayVec;
-use utils::{NestedMut};
+use utils::NestedMut;
 
 /// Which separator was encountered in the parameter string.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -69,7 +69,6 @@ pub struct ParametersAccumulator {
     /// (no separator → stay empty).
     is_pending: bool,
 }
-
 
 // --- Core API --------------------------------------------------------------
 
@@ -203,8 +202,6 @@ impl Borrow<[Param]> for ParametersAccumulator {
         self.as_slice()
     }
 }
-
-
 
 const UTF8_CONTINUATION_MASK: u8 = 0b0011_1111;
 

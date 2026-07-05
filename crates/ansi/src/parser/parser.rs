@@ -37,9 +37,12 @@ impl Parser {
 
         while i < bytes.len() {
             match self.state {
-                State::Ground => batch_and_then!(skip_ascii_graphic_and_utf8, |start| self.action_print(handler, &bytes[start..i])),
-                State::OscData => batch_and_then!(skip_osc_data, |start| self.action_osc_data(handler, &bytes[start..i])),
-                State::DcsData => batch_and_then!(skip_dcs_data, |start| self.action_dcs_data(handler, &bytes[start..i])),
+                State::Ground => batch_and_then!(skip_ascii_graphic_and_utf8, |start| self
+                    .action_print(handler, &bytes[start..i])),
+                State::OscData => batch_and_then!(skip_osc_data, |start| self
+                    .action_osc_data(handler, &bytes[start..i])),
+                State::DcsData => batch_and_then!(skip_dcs_data, |start| self
+                    .action_dcs_data(handler, &bytes[start..i])),
                 _ => i += self.advance_byte(handler, bytes[i]),
             }
         }
@@ -91,7 +94,7 @@ impl Parser {
     #[inline]
     fn action(&mut self, handler: &mut dyn Handler, action: Action, byte: u8) {
         match action {
-            Action::None | Action::Ignore => {},
+            Action::None | Action::Ignore => {}
 
             Action::Clear => self.action_clear(),
             Action::Print => self.action_print(handler, &[byte]),
@@ -132,12 +135,12 @@ impl Parser {
     }
 
     #[inline]
-    fn action_collect(&mut self, handler: &mut dyn Handler, byte: u8) {
+    fn action_collect(&mut self, _handler: &mut dyn Handler, byte: u8) {
         self.intermediates.push(byte);
     }
 
     #[inline]
-    fn action_param(&mut self, handler: &mut dyn Handler, byte: u8) {
+    fn action_param(&mut self, _handler: &mut dyn Handler, byte: u8) {
         match byte {
             b'0'..=b'9' => self.params.push_digit(byte),
             b':' => self.params.push_sub(),

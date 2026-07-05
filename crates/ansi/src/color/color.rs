@@ -1,8 +1,8 @@
 use crate::ColorSpace;
-use maybe::{Maybe, MaybeConst};
-use std::fmt::{Debug, Display};
-use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, Sub, SubAssign};
 use derive_more::Display;
+use maybe::{Maybe, MaybeConst};
+use std::fmt::Debug;
+use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, Sub, SubAssign};
 
 #[derive_const(Eq, Clone, PartialEq, MaybeConst)]
 #[derive(Copy, Default, Display, Hash)]

@@ -1,23 +1,23 @@
+use super::Event;
+use crate::parser::{Handler, Parser};
+use filedescriptor::FileDescriptor;
+use geometry::Size;
+use polling::{Event as PollingEvent, Events as PollingEvents, Poller};
+use rustix::termios::isatty;
+use signal_hook::low_level::pipe;
 use std::collections::VecDeque;
 use std::fs::File;
-use polling::{Event as PollingEvent, Events, Poller};
 use std::io::{self, Read};
 use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::net::UnixStream;
-use rustix::{termios::isatty};
-use std::time::{Duration};
-use filedescriptor::FileDescriptor;
-use crate::parser::{Handler, Parser};
-use super::Event;
-use signal_hook::low_level::pipe;
-use geometry::Size;
+use std::time::Duration;
 
 const TTY: usize = 1;
 const SIGWINCH: usize = 2;
 
 pub struct Listener {
     poller: Poller,
-    events: Events,
+    events: PollingEvents,
     tty: FileDescriptor,
     signals: UnixStream,
     queue: VecDeque<Event>,
@@ -36,16 +36,18 @@ impl Listener {
             let dev_tty = File::options().read(true).write(true).open("/dev/tty")?;
             dev_tty.as_raw_fd()
         });
-        tty.set_non_blocking(true).map_err(|_| io::ErrorKind::WouldBlock)?;
-
+        tty.set_non_blocking(true)
+            .map_err(|_| io::ErrorKind::WouldBlock)?;
 
         // SIGWINCH
         let (signals, signals_tx) = UnixStream::pair()?;
         signals.set_nonblocking(true)?;
 
-        pipe::register_raw(signal_hook::consts::signal::SIGWINCH, signals_tx.as_fd().try_clone_to_owned()?)?;
+        pipe::register_raw(
+            signal_hook::consts::signal::SIGWINCH,
+            signals_tx.as_fd().try_clone_to_owned()?,
+        )?;
         drop(signals_tx);
-
 
         unsafe {
             poller.add(&tty, PollingEvent::readable(TTY))?;
@@ -57,7 +59,7 @@ impl Listener {
             tty,
             signals,
             parser: Parser::new(),
-            events: Events::new(),
+            events: PollingEvents::new(),
             queue: Default::default(),
         })
     }
@@ -68,7 +70,9 @@ impl Listener {
         impl Handler for InputReaderHandler {}
 
         // Drain already‑parsed events first
-        if !self.queue.is_empty() { return Ok(true); }
+        if !self.queue.is_empty() {
+            return Ok(true);
+        }
 
         self.events.clear();
         self.poller.wait(&mut self.events, timeout)?;
@@ -91,18 +95,21 @@ impl Listener {
                     // Drain the pipe (consume the byte that was written)
                     let mut buf = [0u8; 16];
                     while let Ok(n) = self.signals.read(&mut buf) {
-                        if n == 0 { break; }
+                        if n == 0 {
+                            break;
+                        }
                     }
 
                     match rustix::termios::tcgetwinsize(&self.tty) {
                         Ok(size) => {
-                            self.queue.push_back(Event::Resize(Size::new(size.ws_col, size.ws_row)));
-                        },
+                            self.queue
+                                .push_back(Event::Resize(Size::new(size.ws_col, size.ws_row)));
+                        }
                         Err(e) => {
                             return Err(e.into());
                         }
                     }
-                },
+                }
                 _ => {}
             }
         }
@@ -124,7 +131,6 @@ impl Listener {
             self.poll(None)?;
         }
     }
-
 }
 // Iterator ergonomics: non‑blocking, “give me an event if you have one now”
 impl Iterator for Listener {

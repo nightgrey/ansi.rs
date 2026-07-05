@@ -1,6 +1,5 @@
-
-use crate::{Buffer, Cell};
 use crate::presenter::cursor::Span;
+use crate::{Buffer, Cell};
 
 pub struct DirtySpans<'a> {
     prev: &'a Buffer,
@@ -12,33 +11,30 @@ pub struct DirtySpans<'a> {
 impl<'a> DirtySpans<'a> {
     pub fn new(prev: &'a Buffer, next: &'a Buffer) -> Self {
         debug_assert_eq!((prev.width, prev.height), (next.width, next.height));
-        Self { prev, next, y: 0, x: 0 }
+        Self {
+            prev,
+            next,
+            y: 0,
+            x: 0,
+        }
     }
 
     /// Invariant enforced: a span boundary never splits a head/continuation
     /// pair — in *either* buffer. (Prev matters too: overprinting only half
     /// of a wide glyph that used to be there leaves the terminal free to
     /// render garbage in the other half.)
-    fn snap_to_clusters(
-        prev: &[Cell],
-        next: &[Cell],
-        span: Span,
-    ) -> Span {
+    fn snap_to_clusters(prev: &[Cell], next: &[Cell], span: Span) -> Span {
         let mut start = span.x.start as usize;
         let mut end = span.x.end as usize;
 
         // Starting on anyone's continuation cell? Back up to its head.
         // (Loops, not ifs: cheap, and future-proof for width > 2 clusters.)
-        while start > 0
-            && (prev[start].is_continuation() || next[start].is_continuation())
-        {
+        while start > 0 && (prev[start].is_continuation() || next[start].is_continuation()) {
             start -= 1;
         }
         // Cell *at* the end boundary is a continuation? The pair straddles
         // the boundary — extend to swallow it.
-        while end < next.len()
-            && (prev[end].is_continuation() || next[end].is_continuation())
-        {
+        while end < next.len() && (prev[end].is_continuation() || next[end].is_continuation()) {
             end += 1;
         }
 
@@ -77,7 +73,6 @@ impl<'a> Iterator for DirtySpans<'a> {
     }
 }
 
-
 // ═══════════════════════════════════════════════════════════════════════
 // Stage 2: Coalesce — merge spans separated by small gaps
 // ═══════════════════════════════════════════════════════════════════════
@@ -97,7 +92,11 @@ pub struct Coalesce<I: Iterator<Item = Span>> {
 
 impl<I: Iterator<Item = Span>> Coalesce<I> {
     pub fn new(inner: I) -> Self {
-        Self { inner, max_gap: DEFAULT_MAX_GAP, pending: None }
+        Self {
+            inner,
+            max_gap: DEFAULT_MAX_GAP,
+            pending: None,
+        }
     }
 
     pub fn with_max_gap(mut self, max_gap: u16) -> Self {
@@ -112,8 +111,8 @@ impl<I: Iterator<Item = Span>> Iterator for Coalesce<I> {
     fn next(&mut self) -> Option<Span> {
         let mut current = self.pending.take().or_else(|| self.inner.next())?;
         for span in self.inner.by_ref() {
-            let mergeable = span.y == current.y
-                && span.x.start.saturating_sub(current.x.end) <= self.max_gap;
+            let mergeable =
+                span.y == current.y && span.x.start.saturating_sub(current.x.end) <= self.max_gap;
             if mergeable {
                 current.x.end = current.x.end.max(span.x.end);
             } else {

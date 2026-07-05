@@ -1,8 +1,8 @@
-use crate::layout::{Layouted};
+use crate::layout::Layouted;
+use crate::layout::{Display, Layout};
 use derive_more::{Deref, DerefMut};
 use std::borrow::Cow;
 use tree::id;
-use crate::layout::{Display, Layout};
 
 #[derive(Clone, Debug)]
 pub enum ElementKind<'a> {

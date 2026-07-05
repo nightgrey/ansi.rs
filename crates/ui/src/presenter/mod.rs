@@ -1,7 +1,6 @@
 mod spans;
 pub use spans::*;
 
-
 mod commands;
 pub use commands::*;
 
@@ -11,17 +10,17 @@ pub use encoder::*;
 mod presenter;
 pub use presenter::*;
 
-mod scroll_detection;
 pub mod cursor;
+mod scroll_detection;
 pub use cursor::*;
 
 pub use scroll_detection::*;
 
 #[cfg(test)]
 mod tests {
-    use ansi::{Attribute, Color, SelectGraphicRendition, Style};
-    use crate::{Buffer, Cell, Grapheme, CellGrapheme};
     use super::*;
+    use crate::{Buffer, Cell, CellGrapheme, Grapheme};
+    use ansi::{Attribute, Color, SelectGraphicRendition, Style};
 
     /// "ab cd" → row of single-width cells; '世' as a marker for
     /// wide-head + continuation would need a custom builder — done
@@ -50,13 +49,7 @@ mod tests {
         let prev = Buffer::from_grid(vec![row("abcde")]);
         let next = Buffer::from_grid(vec![row("aXcYe")]);
         let spans: Vec<_> = DirtySpans::new(&prev, &next).collect();
-        assert_eq!(
-            spans,
-            vec![
-                Span::new(1..2, 0),
-                Span::new(3..4, 0),
-            ]
-        );
+        assert_eq!(spans, vec![Span::new(1..2, 0), Span::new(3..4, 0),]);
     }
 
     #[test]
@@ -79,19 +72,16 @@ mod tests {
     fn coalesce_merges_small_gaps_only() {
         let spans = vec![
             Span::new(0..2, 0),
-            Span::new(4..6, 0), // gap 2
+            Span::new(4..6, 0),  // gap 2
             Span::new(9..10, 0), // gap 3
             Span::new(0..1, 1),  // different row
         ];
-        let out: Vec<_> =
-            Coalesce::new(spans.clone().into_iter()).with_max_gap(2).collect();
+        let out: Vec<_> = Coalesce::new(spans.clone().into_iter())
+            .with_max_gap(2)
+            .collect();
         assert_eq!(
             out,
-            vec![
-                Span::new(0..6, 0),
-                Span::new(9..10, 0),
-                Span::new(0..1, 1),
-            ]
+            vec![Span::new(0..6, 0), Span::new(9..10, 0), Span::new(0..1, 1),]
         );
     }
 
@@ -119,10 +109,16 @@ mod tests {
             vec![
                 Command::MoveTo { y: 0, x: 1 },
                 Command::Style(Style::Bold),
-                Command::Grapheme { grapheme: Grapheme::new("X"), width: 1 },
+                Command::Grapheme {
+                    grapheme: Grapheme::new("X"),
+                    width: 1
+                },
                 Command::MoveTo { y: 0, x: 4 },
                 Command::Style(Style::default()),
-                Command::Grapheme { grapheme: Grapheme::new("世"), width: 2 },
+                Command::Grapheme {
+                    grapheme: Grapheme::new("世"),
+                    width: 2
+                },
             ]
         );
     }
@@ -174,8 +170,10 @@ mod tests {
             attributes: Attribute::Bold | Attribute::Faint,
             ..Style::default()
         };
-        let to =
-            Style { attributes: Attribute::Faint, ..Style::default() };
+        let to = Style {
+            attributes: Attribute::Faint,
+            ..Style::default()
+        };
         assert_eq!(apply(from, [SelectGraphicRendition::Diff(from, to)]), to);
     }
 
@@ -208,14 +206,7 @@ mod tests {
     #[test]
     fn blank_rows_do_not_hallucinate_scrolls() {
         let blank = || row("       ");
-        let prev = Buffer::from_grid([
-            row("headerA"),
-            blank(),
-            blank(),
-            blank(),
-            blank(),
-            blank(),
-        ]);
+        let prev = Buffer::from_grid([row("headerA"), blank(), blank(), blank(), blank(), blank()]);
         let next = Buffer::from_grid(vec![
             row("headerB"),
             blank(),

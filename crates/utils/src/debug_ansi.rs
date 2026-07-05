@@ -58,7 +58,7 @@ impl fmt::Display for DebugAnsi<'_> {
 
 impl fmt::Debug for DebugAnsi<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-       fmt::Display::fmt(self, f)
+        fmt::Display::fmt(self, f)
     }
 }
 
@@ -116,7 +116,7 @@ fn ascii_control_name(byte: u8) -> Option<&'static str> {
         0x18 => "Cancel",
         0x19 => "EndOfMedium",
         0x1A => "Substitute",
-        0x1B => "Escape",          // ← matches your request
+        0x1B => "Escape", // ← matches your request
         0x1C => "InformationSeparatorFour",
         0x1D => "InformationSeparatorThree",
         0x1E => "InformationSeparatorTwo",
@@ -136,45 +136,49 @@ impl fmt::Display for DebugAnsiNamed<'_> {
                 // Only the control block (0x00‑0x1F) and DELETE (0x7F) get a name.
                 if !byte.is_ascii_control() {
                     // 0x20‑0x7E are printable, no name needed.
-                        f.write_char(byte as char)? ;
+                    f.write_char(byte as char)?;
                 }
 
-                write!(f, "{{{}}}", match byte {
-                    0x00 => "Null",
-                    0x01 => "StartOfHeading",
-                    0x02 => "StartOfText",
-                    0x03 => "EndOfText",
-                    0x04 => "EndOfTransmission",
-                    0x05 => "Enquiry",
-                    0x06 => "Acknowledge",
-                    0x07 => "Bell",
-                    0x08 => "Backspace",
-                    0x09 => "CharacterTabulation",
-                    0x0A => "LineFeed",
-                    0x0B => "LineTabulation",
-                    0x0C => "FormFeed",
-                    0x0D => "CarriageReturn",
-                    0x0E => "ShiftOut",
-                    0x0F => "ShiftIn",
-                    0x10 => "DataLinkEscape",
-                    0x11 => "DeviceControlOne",
-                    0x12 => "DeviceControlTwo",
-                    0x13 => "DeviceControlThree",
-                    0x14 => "DeviceControlFour",
-                    0x15 => "NegativeAcknowledge",
-                    0x16 => "SynchronousIdle",
-                    0x17 => "EndOfTransmissionBlock",
-                    0x18 => "Cancel",
-                    0x19 => "EndOfMedium",
-                    0x1A => "Substitute",
-                    0x1B => "Escape",          // ← matches your request
-                    0x1C => "InformationSeparatorFour",
-                    0x1D => "InformationSeparatorThree",
-                    0x1E => "InformationSeparatorTwo",
-                    0x1F => "InformationSeparatorOne",
-                    0x7F => "Delete",
-                    _ => unreachable!("all ASCII control bytes are covered"),
-                })?;
+                write!(
+                    f,
+                    "{{{}}}",
+                    match byte {
+                        0x00 => "Null",
+                        0x01 => "StartOfHeading",
+                        0x02 => "StartOfText",
+                        0x03 => "EndOfText",
+                        0x04 => "EndOfTransmission",
+                        0x05 => "Enquiry",
+                        0x06 => "Acknowledge",
+                        0x07 => "Bell",
+                        0x08 => "Backspace",
+                        0x09 => "CharacterTabulation",
+                        0x0A => "LineFeed",
+                        0x0B => "LineTabulation",
+                        0x0C => "FormFeed",
+                        0x0D => "CarriageReturn",
+                        0x0E => "ShiftOut",
+                        0x0F => "ShiftIn",
+                        0x10 => "DataLinkEscape",
+                        0x11 => "DeviceControlOne",
+                        0x12 => "DeviceControlTwo",
+                        0x13 => "DeviceControlThree",
+                        0x14 => "DeviceControlFour",
+                        0x15 => "NegativeAcknowledge",
+                        0x16 => "SynchronousIdle",
+                        0x17 => "EndOfTransmissionBlock",
+                        0x18 => "Cancel",
+                        0x19 => "EndOfMedium",
+                        0x1A => "Substitute",
+                        0x1B => "Escape", // ← matches your request
+                        0x1C => "InformationSeparatorFour",
+                        0x1D => "InformationSeparatorThree",
+                        0x1E => "InformationSeparatorTwo",
+                        0x1F => "InformationSeparatorOne",
+                        0x7F => "Delete",
+                        _ => unreachable!("all ASCII control bytes are covered"),
+                    }
+                )?;
                 i += 1;
             } else {
                 // Multi‑byte UTF‑8 sequence handling.

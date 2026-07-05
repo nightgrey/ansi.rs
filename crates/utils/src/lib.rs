@@ -24,6 +24,7 @@
 #![feature(const_try)]
 #![feature(const_option_ops)]
 #![feature(macro_metavar_expr)]
+#![feature(macro_metavar_expr_concat)]
 extern crate core;
 
 #[macro_use]
@@ -43,8 +44,8 @@ pub mod byte_string;
 pub use byte_string::*;
 pub mod ansi;
 pub mod counting_writer;
-pub mod itoa;
 pub mod debug_ansi;
+pub mod itoa;
 
 pub use itoa::*;
 

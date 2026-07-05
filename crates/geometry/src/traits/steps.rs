@@ -1,5 +1,5 @@
 use crate::Bounded;
-use crate::{Point, Rect, Resolve};
+use crate::{Point, Resolve};
 use std::iter::FusedIterator;
 
 pub const trait Step<T> {
@@ -67,7 +67,7 @@ impl<B: Bounded> Step<Point> for B {
         // Fast path for single step (Iterator usage).
         if count == 1 {
             let mut next = start;
-            next.x = (next.x + 1);
+            next.x += 1;
 
             if next.x >= self.max_x() {
                 next.x = self.min_x();

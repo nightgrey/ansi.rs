@@ -97,7 +97,6 @@ impl Escape for SelectGraphicRendition {
                     return Ok(());
                 }
 
-
                 let mut p = Buffer::new();
                 p.extend(b"\x1B[");
 
@@ -182,7 +181,7 @@ impl CostModel for SelectGraphicRendition {
                 }
 
                 cost
-            },
+            }
             Self::Unset(style) => {
                 if !style.is_none() {
                     return 0;
@@ -203,7 +202,7 @@ impl CostModel for SelectGraphicRendition {
                 }
 
                 cost
-            },
+            }
             Self::Diff(from, to) => {
                 if from == to {
                     return 0;
@@ -245,11 +244,10 @@ impl CostModel for SelectGraphicRendition {
                 }
 
                 cost
-            },
+            }
         }
     }
 }
-
 
 /// [SGR] - Color attribute
 ///
@@ -285,59 +283,58 @@ impl Escape for ColorAttribute {
     }
 }
 
-
 impl CostModel for ColorAttribute {
     fn cost(self) -> usize {
         match self {
             // Both background and foreground
             Self::Foreground(color) => match color {
-                Color::None => 2, // "39"
-                Color::Black => 2, // "30"
-                Color::Red => 2, // "31"
-                Color::Green => 2, // "32"
-                Color::Yellow => 2, // "33"
-                Color::Blue => 2, // "34"
-                Color::Magenta => 2, // "35"
-                Color::Cyan => 2, // "36"
-                Color::White => 2, // "37"
-                Color::BrightRed => 2, // "90"
-                Color::BrightGreen => 2, // "91"
-                Color::BrightYellow => 2, // "93"
-                Color::BrightBlue => 2, // "94"
-                Color::BrightMagenta => 2, // "95"
-                Color::BrightCyan => 2, // "96"
-                Color::BrightWhite => 2, // "97"
-                Color::BrightBlack => 2, // "98"
-                Color::Index(i) => 5 + i.cost(), // 38;5;<index>
+                Color::None => 2,                                                  // "39"
+                Color::Black => 2,                                                 // "30"
+                Color::Red => 2,                                                   // "31"
+                Color::Green => 2,                                                 // "32"
+                Color::Yellow => 2,                                                // "33"
+                Color::Blue => 2,                                                  // "34"
+                Color::Magenta => 2,                                               // "35"
+                Color::Cyan => 2,                                                  // "36"
+                Color::White => 2,                                                 // "37"
+                Color::BrightRed => 2,                                             // "90"
+                Color::BrightGreen => 2,                                           // "91"
+                Color::BrightYellow => 2,                                          // "93"
+                Color::BrightBlue => 2,                                            // "94"
+                Color::BrightMagenta => 2,                                         // "95"
+                Color::BrightCyan => 2,                                            // "96"
+                Color::BrightWhite => 2,                                           // "97"
+                Color::BrightBlack => 2,                                           // "98"
+                Color::Index(i) => 5 + i.cost(),                                   // 38;5;<index>
                 Color::Rgb(r, g, b) => 5 + r.cost() + 1 + g.cost() + 1 + b.cost(), // 38;2;<r>;<g>;<b>
             },
             Self::Background(color) => match color {
-                Color::None => 2, // "49"
-                Color::Black => 2, // "40"
-                Color::Red => 2, // "41"
-                Color::Green => 2, // "42"
-                Color::Yellow => 2, // "43"
-                Color::Blue => 2, // "44"
-                Color::Magenta => 2, // "45"
-                Color::Cyan => 2, // "46"
-                Color::White => 2, // "47"
-                Color::BrightBlack => 3, // "100"
-                Color::BrightRed => 3, // "101"
-                Color::BrightGreen => 3, // "103"
-                Color::BrightYellow => 3, // "103"
-                Color::BrightBlue => 3, // "104"
-                Color::BrightMagenta => 3, // "105"
-                Color::BrightCyan => 3, // "106"
-                Color::BrightWhite => 3, // "107"
-                Color::Index(i) => 5 + i.cost(), // 48;5;<index>
+                Color::None => 2,                                                  // "49"
+                Color::Black => 2,                                                 // "40"
+                Color::Red => 2,                                                   // "41"
+                Color::Green => 2,                                                 // "42"
+                Color::Yellow => 2,                                                // "43"
+                Color::Blue => 2,                                                  // "44"
+                Color::Magenta => 2,                                               // "45"
+                Color::Cyan => 2,                                                  // "46"
+                Color::White => 2,                                                 // "47"
+                Color::BrightBlack => 3,                                           // "100"
+                Color::BrightRed => 3,                                             // "101"
+                Color::BrightGreen => 3,                                           // "103"
+                Color::BrightYellow => 3,                                          // "103"
+                Color::BrightBlue => 3,                                            // "104"
+                Color::BrightMagenta => 3,                                         // "105"
+                Color::BrightCyan => 3,                                            // "106"
+                Color::BrightWhite => 3,                                           // "107"
+                Color::Index(i) => 5 + i.cost(),                                   // 48;5;<index>
                 Color::Rgb(r, g, b) => 5 + r.cost() + 1 + g.cost() + 1 + b.cost(), // 48;2;<r>;<g>;<b>
             },
             Self::Underline(color) => match color {
-                Color::None => 2, // "59"
-                Color::Index(i) => 5 + i.cost(), // 58;5;<index>
+                Color::None => 2,                                                  // "59"
+                Color::Index(i) => 5 + i.cost(),                                   // 58;5;<index>
                 Color::Rgb(r, g, b) => 5 + r.cost() + 1 + g.cost() + 1 + b.cost(), // 58;2;<r>;<g>;<b>
-                _ => 5 + color.as_index().unwrap().cost(), // 58;5;<index>
-            }
+                _ => 5 + color.as_index().unwrap().cost(),                         // 58;5;<index>
+            },
         }
     }
 }
@@ -372,8 +369,6 @@ const impl Buffer {
 }
 
 impl<const N: usize> Buffer<N> {
-
-
     #[inline]
     fn with_capacity() -> Buffer<N> {
         Buffer {
@@ -395,7 +390,6 @@ impl<const N: usize> Buffer<N> {
         self.len += bytes.len();
     }
 
-
     #[inline]
     fn push_separator(&mut self) {
         self.push(b';');
@@ -408,7 +402,6 @@ impl<const N: usize> Buffer<N> {
         } else {
             self.fresh = false;
         };
-
     }
 
     #[inline]
@@ -437,76 +430,83 @@ impl<const N: usize> Buffer<N> {
     /// A color parameter: `introducer` is `38`/`48`/`58`, named colors map
     /// to `base`/`bright_base` plus their palette index.
     #[inline]
-    fn push_color_inner(&mut self, color: Color, introducer: [u8; 2], reset: [u8; 2], base: u8, bright_base: u8) {
+    fn push_color_inner(
+        &mut self,
+        color: Color,
+        introducer: [u8; 2],
+        reset: [u8; 2],
+        base: u8,
+        bright_base: u8,
+    ) {
         match color {
             Color::None => {
                 self.separate();
                 self.extend(&reset);
-            },
+            }
             Color::Black => {
                 self.separate();
-                self.push_digits(base + 0);
-            },
+                self.push_digits(base);
+            }
             Color::Red => {
                 self.separate();
                 self.push_digits(base + 1);
-            },
+            }
             Color::Green => {
                 self.separate();
                 self.push_digits(base + 2);
-            },
+            }
             Color::Yellow => {
                 self.separate();
                 self.push_digits(base + 3);
-            },
+            }
             Color::Blue => {
                 self.separate();
                 self.push_digits(base + 4);
-            },
+            }
             Color::Magenta => {
                 self.separate();
                 self.push_digits(base + 5);
-            },
+            }
             Color::Cyan => {
                 self.separate();
                 self.push_digits(base + 6);
-            },
+            }
             Color::White => {
                 self.separate();
                 self.push_digits(base + 7);
-            },
+            }
             Color::BrightBlack => {
                 self.separate();
                 self.push_digits(bright_base + 8 - 8);
-            },
+            }
             Color::BrightRed => {
                 self.separate();
                 self.push_digits(bright_base + 9 - 8);
-            },
+            }
             Color::BrightGreen => {
                 self.separate();
                 self.push_digits(bright_base + 10 - 8);
-            },
+            }
             Color::BrightYellow => {
                 self.separate();
                 self.push_digits(bright_base + 11 - 8);
-            },
+            }
             Color::BrightBlue => {
                 self.separate();
                 self.push_digits(bright_base + 12 - 8);
-            },
+            }
             Color::BrightMagenta => {
                 self.separate();
                 self.push_digits(bright_base + 13 - 8);
-            },
+            }
             Color::BrightCyan => {
                 self.separate();
                 self.push_digits(bright_base + 14 - 8);
-            },
+            }
             Color::BrightWhite => {
                 self.separate();
                 self.push_digits(bright_base + 15 - 8);
-            },
+            }
             Color::Index(i) => {
                 self.separate();
                 self.extend(&introducer);
@@ -523,25 +523,32 @@ impl<const N: usize> Buffer<N> {
                 self.push_separator();
                 self.push_digits(b);
             }
-
         }
     }
 
     #[inline]
     fn push_foreground(&mut self, color: Color) {
-        self.push_color_inner(color, [b'3', b'8'], [b'3', b'9'], 30, 90);
+        self.push_color_inner(color, *b"38", *b"39", 30, 90);
     }
 
     #[inline]
     fn push_background(&mut self, color: Color) {
-        self.push_color_inner(color, [b'4', b'8'], [b'4', b'9'], 40, 100);
+        self.push_color_inner(color, *b"48", *b"49", 40, 100);
     }
 
     #[inline]
     fn push_underline(&mut self, color: Color) {
         match color {
-            Color::None | Color::Index(_) | Color::Rgb(_, _, _) => self.push_color_inner(color, [b'5', b'8'], [b'5', b'9'], 0, 0),
-            _ => self.push_color_inner(Color::Index(color.as_index().unwrap()), [b'5', b'8'], [b'5', b'9'], 0, 0),
+            Color::None | Color::Index(_) | Color::Rgb(_, _, _) => {
+                self.push_color_inner(color, *b"58", *b"59", 0, 0)
+            }
+            _ => self.push_color_inner(
+                Color::Index(color.as_index().unwrap()),
+                *b"58",
+                *b"59",
+                0,
+                0,
+            ),
         }
     }
 
@@ -551,11 +558,10 @@ impl<const N: usize> Buffer<N> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
-    use crate::Fmt;
     use super::*;
+    use crate::Fmt;
 
     macro_rules! assert_escape(
         ($sequence:expr, $expected:expr) => {
@@ -577,8 +583,8 @@ mod tests {
 
         pub fn fg(color: Color) -> String {
             const FG: [&str; 16] = [
-                "30", "31", "32", "33", "34", "35", "36", "37", "90", "91", "92", "93", "94", "95", "96",
-                "97",
+                "30", "31", "32", "33", "34", "35", "36", "37", "90", "91", "92", "93", "94", "95",
+                "96", "97",
             ];
             match color {
                 Color::None => format!("39"),
@@ -590,8 +596,8 @@ mod tests {
 
         pub fn bg(color: Color) -> String {
             const BG: [&str; 16] = [
-                "40", "41", "42", "43", "44", "45", "46", "47", "100", "101", "102", "103", "104", "105",
-                "106", "107",
+                "40", "41", "42", "43", "44", "45", "46", "47", "100", "101", "102", "103", "104",
+                "105", "106", "107",
             ];
             match color {
                 Color::None => "49".to_string(),
@@ -688,20 +694,35 @@ mod tests {
 
     fn colors() -> Vec<Color> {
         const COLORS: [Color; 28] = [
-                Color::None,
-                Color::Black, Color::Red, Color::Green, Color::Yellow, Color::Blue, Color::Magenta, Color::Cyan, Color::White, Color::BrightBlack, Color::BrightRed, Color::BrightGreen, Color::BrightYellow, Color::BrightBlue, Color::BrightMagenta, Color::BrightCyan, Color::BrightWhite,
-                Color::Index(0),
-                Color::Index(9),
-                Color::Index(10),
-                Color::Index(42),
-                Color::Index(99),
-                Color::Index(100),
-                Color::Index(255),
-                Color::Rgb(0, 0, 0),
-                Color::Rgb(1, 22, 255),
-                Color::Rgb(200, 5, 99),
-                Color::Rgb(255, 255, 255)
-            ];
+            Color::None,
+            Color::Black,
+            Color::Red,
+            Color::Green,
+            Color::Yellow,
+            Color::Blue,
+            Color::Magenta,
+            Color::Cyan,
+            Color::White,
+            Color::BrightBlack,
+            Color::BrightRed,
+            Color::BrightGreen,
+            Color::BrightYellow,
+            Color::BrightBlue,
+            Color::BrightMagenta,
+            Color::BrightCyan,
+            Color::BrightWhite,
+            Color::Index(0),
+            Color::Index(9),
+            Color::Index(10),
+            Color::Index(42),
+            Color::Index(99),
+            Color::Index(100),
+            Color::Index(255),
+            Color::Rgb(0, 0, 0),
+            Color::Rgb(1, 22, 255),
+            Color::Rgb(200, 5, 99),
+            Color::Rgb(255, 255, 255),
+        ];
 
         COLORS.into()
     }
@@ -739,20 +760,14 @@ mod tests {
     #[test]
     fn foreground_matches_reference() {
         for color in colors() {
-            assert_escape!(
-                ColorAttribute::Foreground(color),
-                reference::fg(color)
-            );
+            assert_escape!(ColorAttribute::Foreground(color), reference::fg(color));
         }
     }
 
     #[test]
     fn background_matches_reference() {
         for color in colors() {
-            assert_escape!(
-                ColorAttribute::Background(color),
-                reference::bg(color)
-            );
+            assert_escape!(ColorAttribute::Background(color), reference::bg(color));
         }
     }
 
@@ -764,7 +779,7 @@ mod tests {
                 ColorAttribute::Underline(color),
                 reference::underline(color)
             );
-        };
+        }
     }
 
     #[test]
@@ -775,10 +790,7 @@ mod tests {
     #[test]
     fn set_matches_reference() {
         for style in styles() {
-            assert_escape!(
-                SelectGraphicRendition::Set(style),
-                reference::set(style)
-            );
+            assert_escape!(SelectGraphicRendition::Set(style), reference::set(style));
         }
     }
 
@@ -807,16 +819,13 @@ mod tests {
             }
         }
         for &style in &styles {
-            assert_escape!(
-                SelectGraphicRendition::Diff(style, style),
-                ""
-            );
+            assert_escape!(SelectGraphicRendition::Diff(style, style), "");
             assert_escape!(
                 SelectGraphicRendition::Diff(Style::None, style),
                 reference::diff(Style::None, style)
             );
             assert_escape!(
-               SelectGraphicRendition::Diff(style, Style::None),
+                SelectGraphicRendition::Diff(style, Style::None),
                 reference::diff(style, Style::None)
             );
         }

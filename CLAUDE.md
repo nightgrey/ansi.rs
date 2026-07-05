@@ -4,6 +4,19 @@ A living document that documents the project's modules as they get worked on.
 
 ## `ui::runtime` (`Runtime`, `Document`)
 
+`Runtime<Context, W>` is generic over the *retained* per-mode state
+(`RuntimeContext`): `Document<'a>` for retained mode, the unit marker
+`Canvas` for immediate mode (aliases `DocumentRuntime`/`CanvasRuntime`).
+The generic slot holds what survives between frames — never a
+`BufferDrawingContext`, which is a per-frame borrow of the runtime's own
+back buffer + arena and is minted fresh from `&mut self`
+(`Runtime<Canvas, _>::context() -> BufferDrawingContext<'_>`); storing one
+would make the struct self-referential. Each mode has its own `render()`
+on its concrete impl block (document: validate → layout → paint → present;
+canvas: validate → present); `validation()` on invalidate does both
+`context.invalidate()` and `front.clear()` so a full relayout also forces
+a full redraw on the wire.
+
 `Runtime` is the single owner of viewport size (`Runtime::size: Size`, in
 cells) and the frame pipeline: `Document` (tree of styled elements) →
 `DoubleBuffer` (painted cells) → `Presenter` (diffed escape codes on the

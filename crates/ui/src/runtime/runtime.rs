@@ -2,25 +2,47 @@ use crate::{Graphemes, BufferDrawingContext, Presenter, DoubleBuffer, Document};
 use geometry::Size;
 use std::io;
 
-pub trait RuntimeContext: Sized {
-    fn new(width: u16, height: u16) -> Self;
+/// The state a [`Runtime`] retains for its content between frames — not the
+/// drawing context, which is a per-frame borrow of the runtime's own buffer
+/// and arena and therefore can never be stored inside it.
+pub trait RuntimeContext {
+    fn new() -> Self;
+    /// Resets to the post-construction state.
     fn clear(&mut self);
-    fn resize(&mut self, width: u16, height: u16);
+    /// Drops any cached layout so the next frame recomputes from scratch.
     fn invalidate(&mut self);
 }
+
+/// Immediate mode: nothing is retained between frames. Callers draw
+/// straight into the back buffer via [`Runtime::context`].
+pub struct Canvas;
+
+impl RuntimeContext for Canvas {
+    fn new() -> Self {
+        Canvas
+    }
+    fn clear(&mut self) {}
+    fn invalidate(&mut self) {}
+}
+
 impl RuntimeContext for Document<'_> {
-    fn new(width: u16, height: u16) -> Self {
+    fn new() -> Self {
         Document::new()
     }
     fn clear(&mut self) {
         Document::clear(self)
     }
-    fn resize(&mut self, width: u16, height: u16) {}
-    fn invalidate(&mut self) {}
+    fn invalidate(&mut self) {
+        Document::invalidate(self)
+    }
 }
 
-/// Owns the frame pipeline: `Document` (what to show) → `Buffer` (painted
-/// cells) → `Presenter` (diffed escape codes on the wire).
+pub type CanvasRuntime<W> = Runtime<Canvas, W>;
+pub type DocumentRuntime<'a, W> = Runtime<Document<'a>, W>;
+
+/// Owns the frame pipeline: content (a retained [`Document`] or an
+/// immediate-mode [`Canvas`]) → `Buffer` (painted cells) → `Presenter`
+/// (diffed escape codes on the wire).
 ///
 /// The Runtime is the single owner of the viewport size. The document may
 /// lay out smaller than the viewport (it shrink-wraps unless the root is
@@ -42,7 +64,7 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
             arena: Graphemes::new(),
             presenter: Presenter::new(width, height, writer),
             invalidated: true,
-            context: Context::new(width, height),
+            context: Context::new(),
         }
     }
 
@@ -50,6 +72,8 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
         self.size
     }
 
+    /// Diffs the back buffer against the front, writes the frame to the
+    /// terminal, and swaps — afterwards the front holds what is on screen.
     pub fn present(&mut self) -> io::Result<()> {
         self.presenter
             .present(&mut self.buffer.front, &self.buffer.back, &self.arena)?;
@@ -57,8 +81,7 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
         Ok(())
     }
 
-
-    /// Forces a full relayout on the next [`render`](Self::render).
+    /// Forces a full relayout and redraw on the next [`render`](Self::render).
     pub fn invalidate(&mut self) {
         self.invalidated = true;
     }
@@ -81,7 +104,7 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
         }
     }
 
-    /// Resets everything to the post-construction state: empty document,
+    /// Resets everything to the post-construction state: empty content,
     /// blank buffers, presenter state forgotten.
     pub fn clear(&mut self) {
         self.context.clear();
@@ -90,7 +113,16 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
         self.invalidate();
     }
 }
+
 impl<'a, W: io::Write> Runtime<Document<'a>, W> {
+    pub fn document(&self) -> &Document<'a> {
+        &self.context
+    }
+
+    pub fn document_mut(&mut self) -> &mut Document<'a> {
+        &mut self.context
+    }
+
     /// Lays out the document against the current viewport size.
     pub fn compute_layout(&mut self) {
         self.context.compute_layout(self.size);
@@ -102,10 +134,26 @@ impl<'a, W: io::Write> Runtime<Document<'a>, W> {
             .paint(&mut BufferDrawingContext::new(&mut self.buffer.back, &mut self.arena))
     }
 
+    /// One full frame: layout → paint → present.
     pub fn render(&mut self) -> io::Result<()> {
         self.validation();
         self.compute_layout();
         self.paint()?;
+        self.present()
+    }
+}
+
+impl<W: io::Write> Runtime<Canvas, W> {
+    /// A drawing context over the back buffer, valid until the next call
+    /// that touches the runtime.
+    pub fn context(&mut self) -> BufferDrawingContext<'_> {
+        BufferDrawingContext::new(&mut self.buffer.back, &mut self.arena)
+    }
+
+    /// One full frame: whatever was drawn via [`context`](Self::context),
+    /// presented.
+    pub fn render(&mut self) -> io::Result<()> {
+        self.validation();
         self.present()
     }
 }

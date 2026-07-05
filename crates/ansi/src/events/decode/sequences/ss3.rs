@@ -1,7 +1,7 @@
 use crate::Control::*;
-use crate::events::*;
 use crate::events::Event;
 use crate::events::KeyEvent;
+use crate::events::*;
 
 /// Parses an SS3 sequence.
 ///

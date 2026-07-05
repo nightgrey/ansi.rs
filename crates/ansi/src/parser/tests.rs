@@ -171,10 +171,7 @@ pub fn fmt_byte(byte: u8) -> String {
     format!("{YELLOW}[0x{byte:02X}]{RESET}")
 }
 pub fn debug_advance(bytes: &[u8]) {
-    eprintln!(
-        "\n{GREEN}{s:?}{RESET} ",
-        s = String::from_utf8_lossy(bytes)
-    );
+    eprintln!("\n{GREEN}{s:?}{RESET} ", s = String::from_utf8_lossy(bytes));
 }
 
 pub fn debug_transition(

@@ -356,7 +356,7 @@ pub enum ModeKind {
 
 impl Mode {
     pub fn kind(&self) -> ModeKind {
-        match *self as u8  {
+        match *self as u8 {
             ..=17 => ModeKind::Ansi,
             _ => ModeKind::Dec,
         }

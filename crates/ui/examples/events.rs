@@ -1,11 +1,11 @@
-use ansi::{escape, Code, Color, EraseDisplay, Events, Meta, Mode, Reset};
+use ansi::events::Event;
+use ansi::events::KeyKind;
+use ansi::{Code, Color, EraseDisplay, Events, Meta, Mode, Reset, escape};
 use std::io::{self, Read};
 use std::sync::mpsc;
 use std::thread;
 use std::thread::sleep;
 use std::time::Duration;
-use ansi::events::Event;
-use ansi::events::KeyKind;
 use ui::*;
 
 fn main() -> io::Result<()> {
@@ -18,7 +18,9 @@ fn main() -> io::Result<()> {
 
     let mut e = &mut engine;
 
-    let mut text_id = e.document_mut().insert(Element::Span("Waiting for input..."));
+    let mut text_id = e
+        .document_mut()
+        .insert(Element::Span("Waiting for input..."));
     // Pump stdin on a background thread so the render loop can keep its
     // 30fps cadence without blocking on a read. Each chunk of raw input
     // bytes is forwarded to the main loop, where `Decoded` turns them
@@ -49,7 +51,10 @@ fn main() -> io::Result<()> {
 
         if !input.is_empty() {
             for event in Events::new(&input) {
-                e.document_mut().set(text_id, Element::Span(format!("{:?}", event)).background(Color::Rgb(0, 0, 255)));
+                e.document_mut().set(
+                    text_id,
+                    Element::Span(format!("{:?}", event)).background(Color::Rgb(0, 0, 255)),
+                );
                 if is_exit(&event) {
                     break;
                 }
@@ -59,7 +64,6 @@ fn main() -> io::Result<()> {
         e.render()?;
         sleep(Duration::from_millis(33));
     }
-
 
     Ok(())
 }

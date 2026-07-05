@@ -20,12 +20,12 @@
 //! (`CSI _` input mode, control-key-state translation), and all `text`
 //! synthesis — [`KeyEvent`] carries no text.
 
-use std::io::Read;
-use std::iter::FusedIterator;
+use super::*;
 use crate::Control::*;
 use crate::events::Event;
 use crate::events::{KeyEvent, KeyKind};
-use super::*;
+use std::io::Read;
+use std::iter::FusedIterator;
 
 /// A borrowing [`Iterator`] over the [`Event`]s decoded from a byte buffer.
 ///
@@ -83,7 +83,6 @@ impl<'a> Iterator for Events<'a> {
 }
 
 impl<'a> FusedIterator for Events<'a> {}
-
 
 /// Decodes terminal input events from a byte buffer. Terminal input events
 /// are typically encoded as Unicode or ASCII characters, control codes, or
@@ -180,9 +179,9 @@ impl<T: AsRef<[u8]>> DecodeExt for T {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use geometry::{Point, Size};
     use crate::{PointerButton, PointerEvent, PointerKind};
     use crate::{ScrollButton, ScrollEvent, ScrollKind};
+    use geometry::{Point, Size};
 
     /// Decodes the whole buffer, asserting the decoder always makes
     /// progress. `None` results (unknown/ignored sequences) are dropped.

@@ -1,10 +1,10 @@
-use derive_more::From;
-use geometry::{Point, Size};
-use crate::{Code, ColorScheme};
 use crate::events::core::key::KeyEvent;
 use crate::events::core::pointer::{PointerButton, PointerEvent};
 use crate::events::core::scroll::ScrollEvent;
 use crate::models::sequences::Sequence;
+use crate::{Code, ColorScheme};
+use derive_more::From;
+use geometry::{Point, Size};
 
 #[derive(Debug, Clone, PartialEq, Eq, From)]
 pub enum Event {

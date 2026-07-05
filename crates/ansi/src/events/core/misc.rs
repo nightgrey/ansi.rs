@@ -1,5 +1,3 @@
-
-
 #[derive(Debug, Clone)]
 #[derive_const(PartialEq, Eq)]
 /// A color scheme change event.

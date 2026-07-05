@@ -39,7 +39,6 @@ pub enum KeyKind {
     Down,
 }
 
-
 #[derive(Default, Debug, Clone, PartialEq, Eq)]
 pub enum Code {
     #[default]

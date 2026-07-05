@@ -107,11 +107,15 @@ impl<'a> Document<'a> {
     }
 
     pub fn mark_computed(&mut self, id: ElementId, flags: Dirty) {
-        if let Some(c) = self.computed_mut(id) { c.mark(flags) }
+        if let Some(c) = self.computed_mut(id) {
+            c.mark(flags)
+        }
     }
 
     pub fn unmark_computed(&mut self, id: ElementId, flags: Dirty) {
-        if let Some(c) = self.computed_mut(id) { c.unmark(flags) }
+        if let Some(c) = self.computed_mut(id) {
+            c.unmark(flags)
+        }
     }
 
     pub fn compute_layout(&mut self, space: impl Into<Space>) {

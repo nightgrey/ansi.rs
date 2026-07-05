@@ -1,4 +1,4 @@
-use crate::{Graphemes, BufferDrawingContext, Presenter, DoubleBuffer, Document};
+use crate::{BufferDrawingContext, Document, DoubleBuffer, Graphemes, Presenter};
 use geometry::Size;
 use std::io;
 
@@ -130,8 +130,10 @@ impl<'a, W: io::Write> Runtime<Document<'a>, W> {
 
     /// Paints the laid-out document into the back buffer.
     pub fn paint(&mut self) -> io::Result<()> {
-        self.context
-            .paint(&mut BufferDrawingContext::new(&mut self.buffer.back, &mut self.arena))
+        self.context.paint(&mut BufferDrawingContext::new(
+            &mut self.buffer.back,
+            &mut self.arena,
+        ))
     }
 
     /// One full frame: layout → paint → present.

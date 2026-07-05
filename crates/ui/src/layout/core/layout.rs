@@ -1,7 +1,7 @@
 use super::*;
+use crate::Layouted;
 use ansi::Color;
 use compact_str::CompactString;
-use crate::Layouted;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Layout {
@@ -68,7 +68,7 @@ impl Layout {
         flex_basis: Length::Auto,
         font_style: None,
     };
-    
+
     pub const fn new() -> Self {
         Self::DEFAULT
     }

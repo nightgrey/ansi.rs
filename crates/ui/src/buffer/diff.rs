@@ -70,8 +70,8 @@ impl<'prev, 'next> BufferDiff<'prev, 'next> {
         let height = prev.height().min(next.height());
 
         Self {
-            next: next,
-            prev: prev,
+            next,
+            prev,
             size: Size {
                 width: prev.width(),
                 height,
@@ -110,7 +110,7 @@ impl<'next> Iterator for BufferDiff<'_, 'next> {
                 *next_index += cell_width;
                 *end = (*end).max(*next_index).min(len);
 
-                if *force || self.prev[j].grapheme() != self.next[j].grapheme()  {
+                if *force || self.prev[j].grapheme() != self.next[j].grapheme() {
                     return Some((self.point_of(j), &self.next[j]));
                 }
             }
@@ -171,8 +171,8 @@ impl<'next> Iterator for BufferDiff<'_, 'next> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Graphemes, Routine};
     use crate::buffer::Buffer;
+    use crate::{Graphemes, Routine};
     use ansi::Style;
     use core::num::NonZeroU16;
     use geometry::Rect;

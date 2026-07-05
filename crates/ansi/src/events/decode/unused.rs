@@ -23,7 +23,6 @@ fn printable_char(code: i32) -> Option<char> {
     (!c.is_control()).then_some(c)
 }
 
-
 // ---- Device attributes ---------------------------------------------------
 // @RESTORE(Event::{Primary,Secondary,Tertiary}DeviceAttributes)
 

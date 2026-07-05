@@ -1,12 +1,10 @@
 // ---- Mouse -----------------------------------------------------------------
 
-use crate::events::{
-    Meta, Params,
-};
-use geometry::Point;
 use crate::events::Event;
+use crate::events::{Meta, Params};
 use crate::events::{PointerButton, PointerEvent, PointerKind};
 use crate::events::{ScrollButton, ScrollEvent, ScrollKind};
+use geometry::Point;
 
 /// Decodes the button bitfield shared by the X10 and SGR encodings.
 /// `sgr_release` is the SGR `m` (as opposed to `M`) final byte; X10 encodes

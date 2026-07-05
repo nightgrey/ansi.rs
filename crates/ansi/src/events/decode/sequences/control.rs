@@ -1,7 +1,7 @@
 use crate::Control::*;
-use crate::events::*;
 use crate::events::Event;
 use crate::events::KeyEvent;
+use crate::events::*;
 
 pub fn parse_control(b: u8, flags: DecoderFlags) -> Event {
     let k = match b {

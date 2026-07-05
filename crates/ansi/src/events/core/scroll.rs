@@ -1,5 +1,5 @@
-use geometry::Point;
 use crate::Meta;
+use geometry::Point;
 
 #[derive(Default, Debug, Copy)]
 #[derive_const(Clone, PartialEq, Eq)]

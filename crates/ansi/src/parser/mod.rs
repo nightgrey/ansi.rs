@@ -11,6 +11,6 @@ pub mod state;
 pub use state::*;
 
 mod internals;
- use internals::*;
+use internals::*;
 
 pub mod tests;

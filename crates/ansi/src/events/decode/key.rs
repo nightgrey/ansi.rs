@@ -1,7 +1,5 @@
-use crate::events::{
-    Code, KeypadCode, MediaCode, Meta, ModifierCode, Params,
-};
 use crate::events::Event;
+use crate::events::{Code, KeypadCode, MediaCode, Meta, ModifierCode, Params};
 use crate::events::{KeyEvent, KeyKind};
 
 /// Legacy function-key final bytes shared by several CSI forms (arrows,
@@ -242,7 +240,6 @@ pub fn parse_xterm_modify_other_keys(pa: Params) -> Event {
 
     Event::Key(KeyEvent::Down(key).with_meta(meta))
 }
-
 
 pub fn arrow(n: u8) -> Code {
     match n {

@@ -1,7 +1,7 @@
 use crate::Control::*;
-use crate::events::*;
 use crate::events::Event;
 use crate::events::KeyEvent;
+use crate::events::*;
 
 pub fn parse_dcs(b: &[u8], _flags: DecoderFlags) -> (usize, Option<Event>) {
     if b.len() == 2 && b[0] == ESC {

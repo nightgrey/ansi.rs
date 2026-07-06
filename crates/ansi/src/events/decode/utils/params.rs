@@ -33,7 +33,6 @@ impl Default for Param {
         Self::NONE
     }
 }
-pub type Parameters = ArrayVec<[Param; 32]>;
 
 /// A borrowed slice of accumulated parameters.
 #[derive(Debug, Clone, Copy)]

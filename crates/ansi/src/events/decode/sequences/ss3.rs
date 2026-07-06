@@ -17,7 +17,7 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
         return (
             2,
             Some(Event::Key(
-                KeyEvent::Down(Code::Char(c)).with_meta(Meta::Shift | Meta::Alt),
+                KeyEvent::Down(Code::Char(c)).and(Meta::Shift | Meta::Alt),
             )),
         );
     }
@@ -51,7 +51,7 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
     i += 1;
 
     let mut k = match gl {
-        b'a'..=b'd' => KeyEvent::Down(arrow(gl - b'a')).with_meta(Meta::Ctrl),
+        b'a'..=b'd' => KeyEvent::Down(arrow(gl - b'a')).and(Meta::Ctrl),
         b'A'..=b'D' => KeyEvent::Down(arrow(gl - b'A')),
         b'E' => KeyEvent::Down(Code::Begin),
         b'F' => KeyEvent::Down(Code::End),

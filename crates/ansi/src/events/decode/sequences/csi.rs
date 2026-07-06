@@ -14,7 +14,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
         return (
             2,
             Some(Event::Key(
-                KeyEvent::Down(Code::Char(b[1] as char)).with_meta(Meta::Alt),
+                KeyEvent::Down(Code::Char(b[1] as char)).and(Meta::Alt),
             )),
         );
     }
@@ -205,7 +205,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
                 // let m = Event::CursorPosition(Point::new(col - 1, row - 1));
                 if row == 1 && col - 1 <= 0b1111 {
                     break 'arm Some(Event::Key(
-                        KeyEvent::Down(Code::F(3)).with_meta(Meta::from_xterm(col - 1)),
+                        KeyEvent::Down(Code::F(3)).and(Meta::from_xterm(col - 1)),
                     ));
                 }
                 break 'arm None;

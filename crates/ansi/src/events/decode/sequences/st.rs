@@ -20,14 +20,14 @@ pub fn parse_st_terminated(
                 (
                     2,
                     Some(Event::Key(
-                        KeyEvent::Down(Code::Char(c)).with_meta(Meta::Shift | Meta::Alt),
+                        KeyEvent::Down(Code::Char(c)).and(Meta::Shift | Meta::Alt),
                     )),
                 )
             }
             PM | APC => (
                 2,
                 Some(Event::Key(
-                    KeyEvent::Down(Code::Char(b[1] as char)).with_meta(Meta::Alt),
+                    KeyEvent::Down(Code::Char(b[1] as char)).and(Meta::Alt),
                 )),
             ),
             _ => (0, None),

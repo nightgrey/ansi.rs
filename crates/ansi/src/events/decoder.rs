@@ -204,7 +204,7 @@ fn decode_inner(buf: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<E
                 (
                     1,
                     Some(Event::Key(
-                        KeyEvent::Down(key).with_meta(Meta::Ctrl | Meta::Alt),
+                        KeyEvent::Down(key).and(Meta::Ctrl | Meta::Alt),
                     )),
                 )
             } else {
@@ -314,13 +314,13 @@ mod tests {
         // Upper case letters decode as lower case + shift.
         let code = Code::Char('a');
         let meta = Meta::Shift;
-        assert_eq!(decode_one(b"A"), (KeyEvent::Down(code).with_meta(meta)));
+        assert_eq!(decode_one(b"A"), (KeyEvent::Down(code).and(meta)));
         let code = Code::Char('a');
         let meta = Meta::Ctrl;
-        assert_eq!(decode_one(b"\x01"), (KeyEvent::Down(code).with_meta(meta)));
+        assert_eq!(decode_one(b"\x01"), (KeyEvent::Down(code).and(meta)));
         let code = Code::Space;
         let meta = Meta::Ctrl;
-        assert_eq!(decode_one(b"\x00"), (KeyEvent::Down(code).with_meta(meta)));
+        assert_eq!(decode_one(b"\x00"), (KeyEvent::Down(code).and(meta)));
         let code1 = Code::Space;
         assert_eq!(decode_one(b" "), KeyEvent::Down(code1));
         let code1 = Code::Enter;
@@ -337,7 +337,7 @@ mod tests {
         let meta = Meta::Ctrl | Meta::Alt;
         assert_eq!(
             decode_one(b"\x80"),
-            Event::Key(KeyEvent::Down(code).with_meta(meta))
+            Event::Key(KeyEvent::Down(code).and(meta))
         );
     }
 
@@ -362,13 +362,13 @@ mod tests {
         let meta = Meta::Alt;
         assert_eq!(
             decode_one(b"\x1ba"),
-            Event::Key(KeyEvent::Down(code).with_meta(meta))
+            Event::Key(KeyEvent::Down(code).and(meta))
         );
         let code = Code::Enter;
         let meta = Meta::Alt;
         assert_eq!(
             decode_one(b"\x1b\r"),
-            Event::Key(KeyEvent::Down(code).with_meta(meta))
+            Event::Key(KeyEvent::Down(code).and(meta))
         );
     }
 
@@ -383,19 +383,19 @@ mod tests {
         let meta = Meta::Ctrl;
         assert_eq!(
             decode_one(b"\x1b[1;5A"),
-            Event::Key(KeyEvent::Down(code).with_meta(meta))
+            Event::Key(KeyEvent::Down(code).and(meta))
         );
         let code = Code::Right;
         let meta = Meta::Shift;
         assert_eq!(
             decode_one(b"\x1b[1;2C"),
-            Event::Key(KeyEvent::Down(code).with_meta(meta))
+            Event::Key(KeyEvent::Down(code).and(meta))
         );
         let code = Code::Tab;
         let meta = Meta::Shift;
         assert_eq!(
             decode_one(b"\x1b[Z"),
-            Event::Key(KeyEvent::Down(code).with_meta(meta))
+            Event::Key(KeyEvent::Down(code).and(meta))
         );
         let code1 = Code::Home;
         assert_eq!(decode_one(b"\x1b[H"), KeyEvent::Down(code1));
@@ -408,14 +408,14 @@ mod tests {
         let meta = Meta::Ctrl;
         assert_eq!(
             decode_one(b"\x1b[3;5~"),
-            Event::Key(KeyEvent::Down(code).with_meta(meta))
+            Event::Key(KeyEvent::Down(code).and(meta))
         );
         // Modified F3 (ambiguous with a cursor position report on row 1).
         let code = Code::F(3);
         let meta = Meta::Ctrl;
         assert_eq!(
             decode_one(b"\x1b[1;5R"),
-            Event::Key(KeyEvent::Down(code).with_meta(meta))
+            Event::Key(KeyEvent::Down(code).and(meta))
         );
         // SS3 function keys.
         let code1 = Code::F(1);
@@ -431,7 +431,7 @@ mod tests {
         let meta = Meta::Ctrl;
         assert_eq!(
             decode_one(b"\x1b[97;5u"),
-            Event::Key(KeyEvent::Down(code).with_meta(meta))
+            Event::Key(KeyEvent::Down(code).and(meta))
         );
         // Event types: repeat and release.
         assert_eq!(
@@ -646,7 +646,7 @@ mod tests {
         assert_eq!(
             decoder.decode(false),
             Some(Event::Key(
-                KeyEvent::Down(Code::Char('[')).with_meta(Meta::Alt)
+                KeyEvent::Down(Code::Char('[')).and(Meta::Alt)
             ))
         );
     }

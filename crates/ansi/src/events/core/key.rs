@@ -25,8 +25,58 @@ impl KeyEvent {
         }
     }
 
-    pub fn with_meta(mut self, meta: Meta) -> Self {
+    pub fn and(mut self, meta: Meta) -> Self {
         self.meta = meta;
+        self
+    }
+
+    pub fn and_ctrl(mut self) -> Self {
+        self.meta |= Meta::Ctrl;
+        self
+    }
+
+    pub fn and_alt(mut self) -> Self {
+        self.meta |= Meta::Alt;
+        self
+    }
+
+    pub fn and_shift(mut self) -> Self {
+        self.meta |= Meta::Shift;
+        self
+    }
+
+    pub fn and_super(mut self) -> Self {
+        self.meta |= Meta::Super;
+        self
+    }
+
+    pub fn and_hyper(mut self) -> Self {
+        self.meta |= Meta::Hyper;
+        self
+    }
+
+    pub fn and_meta(mut self) -> Self {
+        self.meta |= Meta::Meta;
+        self
+    }
+
+    pub fn and_caps_lock(mut self) -> Self {
+        self.meta |= Meta::CapsLock;
+        self
+    }
+
+    pub fn and_num_lock(mut self) -> Self {
+        self.meta |= Meta::NumLock;
+        self
+    }
+
+    pub fn and_scroll_lock(mut self) -> Self {
+        self.meta |= Meta::ScrollLock;
+        self
+    }
+
+    pub fn and_keypad(mut self) -> Self {
+        self.meta |= Meta::Keypad;
         self
     }
 }

@@ -5,7 +5,7 @@ use crate::events::*;
 
 pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     let default_key =
-        |b: &[u8]| Event::Key(KeyEvent::Down(Code::Char(b[1] as char)).with_meta(Meta::Alt));
+        |b: &[u8]| Event::Key(KeyEvent::Down(Code::Char(b[1] as char)).and(Meta::Alt));
     if b.len() == 2 && b[0] == ESC {
         if more {
             // More input may turn this into a full OSC sequence.

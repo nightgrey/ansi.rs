@@ -14,5 +14,6 @@ utils-derive = { workspace = true }
 log = "0.4.32"
 paste = "1.0.15"
 itoaaa = "0.1.1"
+parking_lot = "0.12.5"
 [lints]
 workspace = true

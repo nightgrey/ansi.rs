@@ -2586,6 +2586,7 @@ dependencies = [
  "itoaaa",
  "log",
  "number",
+ "parking_lot",
  "paste",
  "smallvec 2.0.0-alpha.12",
  "thiserror 2.0.18",

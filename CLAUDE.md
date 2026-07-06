@@ -16,29 +16,59 @@ Terminal *input*: bytes → `Event` decoding plus the TTY/signal listener.
 
 ## `terminal`
 
-### `session.rs` (`Terminal`, `Options`)
+### `terminal.rs` (`TerminalSession`, `SessionOptions`)
 
-The terminal *session*: `Terminal::options()…enter()` applies raw mode +
+The terminal *session*: `TerminalSession::new(options)` applies raw mode +
 the mode stack (alt screen 1049, cursor visibility, mouse 1002+1006, focus
-1004, bracketed paste 2004) on stdout-if-tty (fallback `/dev/tty`), and the
-RAII `Terminal` undoes it all in reverse order on drop **and** via a
-process-wide panic hook that restores the screen *before* the default hook
-prints — so panic messages land on the primary screen, which `Drop` alone
-can't guarantee (it runs after the print, and never under `panic =
-"abort"`). Teardown state lives in an `Arc<Mutex<Restore>>` shared by both
-paths; `restore()` is idempotent. `Terminal` is also the session's
-`io::Write`; `writer()` hands out an independent dup'd-fd handle for a
-`Runtime`. Capability detection/negotiation is deliberately **not** wired
-in yet (open decision — the query replies are exactly the sequences the
-event decoder currently consumes-and-drops under `@RESTORE`).
+1004, bracketed paste 2004) via `tty()` (stdout-if-tty, fallback
+`/dev/tty`, in `tty.rs`), and the RAII `TerminalSession` undoes it all in
+reverse order on drop **and** via a process-wide panic hook that restores
+the screen *before* the default hook prints — so panic messages land on
+the primary screen, which `Drop` alone can't guarantee (it runs after the
+print, and never under `panic = "abort"`).
 
-`raw_mode.rs` note: `RawModeGuard` historically saved-and-restored termios
-but never actually called `make_raw()` — fixed; if raw mode "suddenly"
-changes behavior somewhere, that's why.
+Exclusivity (only one session at a time) is a `SessionLock` guarding a
+static `AtomicBool`, acquired in `new` and released in `Drop`. It is
+**deliberately not `Clone`**: an earlier revision derived `Clone` on it (and
+on `TerminalSession` as a whole, to stash a copy in the panic-hook slot),
+which silently breaks exclusivity — a cloned guard is a second guard that
+independently flips the atomic back to unlocked when *it* drops, so
+opening a second session after the first legitimately ended could trigger
+a stray drop of the first session's stale clone, re-running its teardown
+escape codes over the second session's freshly-applied state. (Caught via
+a Python PTY test that opens two sessions back-to-back in one process and
+asserts each mode is toggled exactly once — see
+`examples/sequential.rs`.)
+
+The data the panic hook actually needs (the original termios + which modes
+were set — not reconstructible statelessly, unlike the mode-reset escape
+codes themselves) lives in `PanicRestore`, published to a static `PanicSlot`
+on every `new()`. `restore_now()` — called from `Drop`, an explicit
+`cleanup()`, and the panic hook — does `PanicSlot::lock().take()`, so
+whichever caller gets there first performs the restore and every other
+caller sees `None`: idempotent by construction, no separate `done` flag
+needed. `PanicRestore` deliberately holds no `SessionLock`, so publishing it
+never grants a second exclusivity claim. (`utils::slot!` gained a `no_get`
+macro arm for this — `PanicRestore` holds a `File`, which isn't `Clone`, and
+the macro's default `get()` method requires `$t: Clone` unconditionally
+even if never called, since Rust checks `where` bounds on non-generic
+inherent methods eagerly.)
+
+`TerminalSession` is also the session's `io::Write`; `as_inner()` hands out
+an independent dup'd-fd handle for a `Runtime`. Capability detection/
+negotiation is deliberately **not** wired in yet (open decision — the query
+replies are exactly the sequences the event decoder currently
+consumes-and-drops under `@RESTORE`).
+
+`raw_mode.rs` exposes free `enable_raw`/`disable_raw` functions (used by
+`TerminalSession`) plus the lower-level standalone `RawModeGuard`; historically
+`RawModeGuard` saved-and-restored termios but never actually called
+`make_raw()` — fixed; if raw mode "suddenly" changes behavior somewhere,
+that's why.
 
 ## `program` (`Program<Context>`, `Flow`, `Render`)
 
-The composition layer above `ui::Runtime`: `Program` owns `Terminal`
+The composition layer above `ui::Runtime`: `Program` owns `TerminalSession`
 (session) + `Listener` (events) + `ProgramRuntime<Context>`
 (= `Runtime<Context, BufWriter<File>>`). Field order **is** drop order:
 runtime (flushes its writer) before terminal (leaves the alt screen), or a

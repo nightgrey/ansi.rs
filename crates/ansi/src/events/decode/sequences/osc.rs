@@ -3,18 +3,16 @@ use crate::events::Event;
 use crate::events::KeyEvent;
 use crate::events::*;
 
-pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
-    let default_key =
-        |b: &[u8]| Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt));
-    if b.len() == 2 && b[0] == ESC {
-        if more {
-            // More input may turn this into a full OSC sequence.
-            return (0, None);
-        }
-        // Shortcut if this is an alt+] key.
-        return (2, Some(default_key(b)));
-    }
 
+pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
+    let default_key = |b: &[u8]| Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt));
+    if let Some(is_alt) = parse_maybe_alt(b, more) {
+        return if is_alt {
+            (2, Some(default_key(b)))
+        } else {
+            (0, None)
+        }
+    }
     let mut i = 0;
     if b[i] == OSC || b[i] == ESC {
         i += 1;

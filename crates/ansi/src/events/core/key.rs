@@ -27,6 +27,16 @@ impl KeyEvent {
             ..Default::default()
         }
     }
+    
+    pub fn map(mut self, f: impl FnOnce(Key) -> Key) -> Self {
+        self.code = f(self.code);
+        self
+    }
+    
+    pub fn with(mut self, c: char) -> Self {
+        self.code = Key::Char(c);
+        self
+    }
 }
 
 impl GeneralEvent for KeyEvent {

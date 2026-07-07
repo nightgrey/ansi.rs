@@ -3,6 +3,7 @@ use crate::events::Event;
 use crate::events::KeyEvent;
 use crate::events::*;
 
+
 pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if b.len() == 2 && b[0] == ESC {
         if more {
@@ -18,7 +19,13 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
             )),
         );
     }
-
+    if let Some(is_alt) = parse_maybe_alt(b, more) {
+        return if is_alt {
+            (2, Some(KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase())).and(Meta::Alt | Meta::Shift).into()))
+        } else {
+            (0, None)
+        }
+    }
     // DCS sequences are introduced by DCS (0x90) or ESC P.
     let mut i = 0;
     if b[i] == DCS || b[i] == ESC {

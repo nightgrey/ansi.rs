@@ -1,7 +1,21 @@
+use crate::Control::ESC;
 use crate::events::Event;
 use crate::events::{Key, KeypadKey, MediaKey, Meta, ModifierKey, Params};
 use crate::events::{KeyEvent, KeyKind};
 use crate::MetaEvent;
+
+pub fn parse_maybe_alt(b: &[u8], more: bool) -> Option<bool> {
+    if b.len() == 2 && b[0] == ESC {
+        if more {
+            // More input may turn this into a full CSI sequence.
+            return Some(false)
+        }
+        // Shortcut if this is an alt+[ key.
+        return Some(true)
+    } else {
+        None
+    }
+}
 
 /// Legacy function-key final bytes shared by several CSI forms (arrows,
 /// Home/End, F1-F4, shift+Tab, ...), including the Kitty keyboard protocol

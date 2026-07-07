@@ -4,18 +4,12 @@ use crate::events::KeyEvent;
 use crate::events::*;
 
 pub fn parse_apc(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
-    if b.len() == 2 && b[0] == ESC {
-        if more {
-            // More input may turn this into a full APC sequence.
-            return (0, None);
+    if let Some(is_alt) = parse_maybe_alt(b, more) {
+        return if is_alt {
+            (2, Some(KeyEvent::Down(Key::Char(b[1] as char)).and_alt().into()))
+        } else {
+            (0, None)
         }
-        // Shortcut if this is an alt+_ key.
-        return (
-            2,
-            Some(Event::Key(
-                KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt),
-            )),
-        );
     }
 
     // APC sequences are introduced by APC (0x9F) or ESC _. The only

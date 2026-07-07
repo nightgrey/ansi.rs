@@ -3,23 +3,19 @@ use crate::events::Event;
 use crate::events::KeyEvent;
 use crate::events::*;
 
+
 /// Parses an SS3 sequence.
 ///
 /// See <https://vt100.net/docs/vt220-rm/chapter4.html#S4.4.4.2>
 pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
-    if b.len() == 2 && b[0] == ESC {
-        if more {
-            // More input may turn this into a full SS3 sequence.
-            return (0, None);
+    if let Some(is_alt) = parse_maybe_alt(b, more) {
+        return if is_alt {
+            (2, Some(Event::Key(
+                KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase())).and(Meta::Shift | Meta::Alt),
+            )))
+        } else {
+            (0, None)
         }
-        // Shortcut if this is an alt+O key.
-        let c = (b[1] as char).to_ascii_lowercase();
-        return (
-            2,
-            Some(Event::Key(
-                KeyEvent::Down(Key::Char(c)).and(Meta::Shift | Meta::Alt),
-            )),
-        );
     }
 
     let mut i = 0;

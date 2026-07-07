@@ -18,14 +18,13 @@ pub fn parse_legacy_key(cmd: u8, pa: Params) -> Option<Event> {
         _ => return None,
     };
 
-    let id = pa.param(0, 1).unwrap_or(1);
-    let m = pa.param(1, 1).unwrap_or(1);
-    if (pa.len() > 2 && !pa.0[1].subs) || id != 1 {
+    let id = pa.get_or(0, 1);
+    if (pa.len() > 2 && !pa[1].subs) || id != 1 {
         return None;
     }
-    if pa.len() > 1 && id == 1 && m != -1 {
+    if pa.len() > 1 {
         // CSI 1 ; <modifiers> <cmd>
-        k.meta |= Meta::from_xterm(m - 1);
+        k.meta |= Meta::from_xterm(pa.get_or(1, 1) - 1);
     }
 
     // Don't forget to handle Kitty keyboard protocol.
@@ -143,15 +142,13 @@ pub fn parse_kitty_key(pa: Params) -> Event {
 
     let mut event = KeyEvent::Down(Key::Char(char::REPLACEMENT_CHARACTER));
 
-    // Parameters are separated by ';', subparameters by ':'.
-    let mut param_idx = 0;
-    let mut sub_idx = 0;
-    for p in pa.0 {
-        // The protocol has 3 optional components.
-        match (param_idx, sub_idx) {
-            (0, 0) => {
+    // The protocol has 3 optional components ("groups"), each with
+    // `:`-separated subparameters.
+    for (component, group) in pa.groups().enumerate() {
+        match component {
+            0 => {
                 // CSI u has a default value of 1.
-                let code = p.get_or(1) as u32;
+                let code = group.get_or(0, 1) as u32;
                 match map_kitty_key(code) {
                     Some((key, meta)) => {
                         event.code = key;
@@ -162,45 +159,39 @@ pub fn parse_kitty_key(pa: Params) -> Event {
                             Key::Char(char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER));
                     }
                 }
-            }
-            // Shifted key (0, 1) and base key (0, 2): the alternate key
-            // codes of the pressed key. KeyEvent carries no shifted/base
-            // codes, so they are skipped. (The reference decoder also
-            // overwrites the shifted key from the base-key subparam via a
-            // fallthrough — an upstream quirk, not reproduced.)
-            // @RESTORE(KeyEvent::{shifted_key,base_key}):
-            #[cfg(any())]
-            (0, 1) => {
-                if let Some(s) = printable_char(p.get_or(1)) {
-                    event.shifted_key = Some(s);
+
+                // Shifted key (group[1]) and base key (group[2]): the
+                // alternate key codes of the pressed key. KeyEvent carries
+                // no shifted/base codes, so they are skipped. (The
+                // reference decoder also overwrites the shifted key from
+                // the base-key subparam via a fallthrough — an upstream
+                // quirk, not reproduced.)
+                // @RESTORE(KeyEvent::{shifted_key,base_key}):
+                #[cfg(any())]
+                {
+                    if let Some(s) = group.get(1).and_then(|p| printable_char(p.get_or(1))) {
+                        event.shifted_key = Some(s);
+                    }
+                    if let Some(c) = group.get(2).and_then(|p| printable_char(p.get_or(1))) {
+                        event.base_key = Some(c);
+                    }
                 }
             }
-            #[cfg(any())]
-            (0, 2) => {
-                if let Some(c) = printable_char(p.get_or(1)) {
-                    event.base_key = Some(c);
-                }
-            }
-            (1, 0) => {
-                let m = p.get_or(1);
+            1 => {
+                let m = group.get_or(0, 1);
                 if m > 1 {
                     event.meta = Meta::from_kitty(m - 1);
                 }
+                // The event type (defaults to a press).
+                match group.get(1).map(|p| p.get_or(1)) {
+                    Some(2) => event.repeat = true,
+                    Some(3) => event.kind = KeyKind::Up,
+                    _ => {}
+                }
             }
-            (1, 1) => match p.get_or(1) {
-                2 => event.repeat = true,
-                3 => event.kind = KeyKind::Up,
-                _ => {}
-            },
-            // Associated text as codepoints (2, _): KeyEvent carries no
-            // text, so the component is skipped.
+            // Associated text as codepoints (component 2): KeyEvent
+            // carries no text, so the component is skipped.
             _ => {}
-        }
-
-        sub_idx += 1;
-        if !p.subs {
-            param_idx += 1;
-            sub_idx = 0;
         }
     }
 
@@ -211,11 +202,11 @@ pub fn parse_kitty_key(pa: Params) -> Event {
 /// (`CSI A`, `SS3 A`, `CSI ~`, ...).
 pub fn parse_kitty_key_ext(pa: Params, mut k: KeyEvent) -> Event {
     if pa.len() > 2 // at least 3 parameters
-        && pa.0[1].subs
+        && pa[1].subs
     // the second parameter has a ':' subparameter
     {
         // The third parameter is the event type (defaults to 1).
-        match pa.param(2, 1).unwrap_or(1) {
+        match pa[2].get_or(1) {
             2 => k.repeat = true,
             3 => k.kind = KeyKind::Up,
             _ => {}
@@ -226,8 +217,8 @@ pub fn parse_kitty_key_ext(pa: Params, mut k: KeyEvent) -> Event {
 
 /// XTerm modifyOtherKeys: `CSI 27 ; <modifier> ; <code> ~`
 pub fn parse_xterm_modify_other_keys(pa: Params) -> Event {
-    let xmod = pa.param(1, 1).unwrap_or(1);
-    let xcode = pa.param(2, 1).unwrap_or(1);
+    let xmod = pa.get_or(1, 1);
+    let xcode = pa.get_or(2, 1);
     let meta = Meta::from_xterm(xmod - 1);
 
     let key = match xcode as u32 {
@@ -253,15 +244,15 @@ pub fn arrow(n: u8) -> Key {
 
 impl Meta {
     // Kitty keyboard protocol modifier bits.
-    pub fn from_kitty(bits: i32) -> Self {
-        const KITTY_SHIFT: i32 = 1 << 0;
-        const KITTY_ALT: i32 = 1 << 1;
-        const KITTY_CTRL: i32 = 1 << 2;
-        const KITTY_SUPER: i32 = 1 << 3;
-        const KITTY_HYPER: i32 = 1 << 4;
-        const KITTY_META: i32 = 1 << 5;
-        const KITTY_CAPS_LOCK: i32 = 1 << 6;
-        const KITTY_NUM_LOCK: i32 = 1 << 7;
+    pub fn from_kitty(bits: u16) -> Self {
+        const KITTY_SHIFT: u16 = 1 << 0;
+        const KITTY_ALT: u16 = 1 << 1;
+        const KITTY_CTRL: u16 = 1 << 2;
+        const KITTY_SUPER: u16 = 1 << 3;
+        const KITTY_HYPER: u16 = 1 << 4;
+        const KITTY_META: u16 = 1 << 5;
+        const KITTY_CAPS_LOCK: u16 = 1 << 6;
+        const KITTY_NUM_LOCK: u16 = 1 << 7;
 
         let mut meta = Meta::empty();
         if bits & KITTY_SHIFT != 0 {
@@ -293,7 +284,7 @@ impl Meta {
     }
     /// Converts an xterm `1 + bitfield` modifier parameter (already decremented
     /// by one) into [`Meta`]. Bits: 1 shift, 2 alt, 4 ctrl, 8 meta.
-    pub fn from_xterm(bits: i32) -> Meta {
+    pub fn from_xterm(bits: u16) -> Meta {
         let mut meta = Meta::empty();
         if bits & 1 != 0 {
             meta |= Meta::Shift;

@@ -11,17 +11,17 @@ use geometry::Point;
 /// releases in the button bits instead.
 ///
 /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Extended-coordinates>
-pub fn parse_x10_sgr_mouse_event(param: i32, x: i32, y: i32, sgr_release: bool) -> Event {
+pub fn parse_x10_sgr_mouse_event(param: u16, x: u16, y: u16, sgr_release: bool) -> Event {
     let position = Point::new(x.max(0) as u16, y.max(0) as u16);
 
     // Mouse bit shifts.
-    const BIT_SHIFT: i32 = 0b0000_0100;
-    const BIT_ALT: i32 = 0b0000_1000;
-    const BIT_CTRL: i32 = 0b0001_0000;
-    const BIT_MOTION: i32 = 0b0010_0000;
-    const BIT_WHEEL: i32 = 0b0100_0000;
-    const BIT_ADD: i32 = 0b1000_0000; // additional buttons 8-11
-    const BITS_MASK: i32 = 0b0000_0011;
+    const BIT_SHIFT: u16 = 0b0000_0100;
+    const BIT_ALT: u16 = 0b0000_1000;
+    const BIT_CTRL: u16 = 0b0001_0000;
+    const BIT_MOTION: u16 = 0b0010_0000;
+    const BIT_WHEEL: u16 = 0b0100_0000;
+    const BIT_ADD: u16 = 0b1000_0000; // additional buttons 8-11
+    const BITS_MASK: u16 = 0b0000_0011;
 
     // Modifiers
     let mut meta = Meta::empty();
@@ -101,11 +101,11 @@ pub fn parse_x10_sgr_mouse_event(param: i32, x: i32, y: i32, sgr_release: bool) 
 ///
 /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Extended-coordinates>
 pub fn parse_sgr_mouse(final_byte: u8, pa: Params) -> Event {
-    let x = pa.param(1, 1).unwrap_or(1);
-    let y = pa.param(2, 1).unwrap_or(1);
+    let x = pa.get_or(1, 1);
+    let y = pa.get_or(2, 1);
     let release = final_byte == b'm';
     // (1,1) is the upper left; normalize to (0,0).
-    parse_x10_sgr_mouse_event(pa.param(0, 0).unwrap_or(0), x - 1, y - 1, release)
+    parse_x10_sgr_mouse_event(pa.get_or(0, 0), x - 1, y - 1, release)
 }
 
 /// Parses X10-encoded mouse events, the simplest kind. (The last release of
@@ -120,16 +120,16 @@ pub fn parse_sgr_mouse(final_byte: u8, pa: Params) -> Event {
 ///
 /// See <http://www.xfree86.org/current/ctlseqs.html#Mouse%20Tracking>
 pub fn parse_x10_mouse(v: &[u8]) -> Event {
-    const X10_MOUSE_BYTE_OFFSET: i32 = 32;
+    const X10_MOUSE_BYTE_OFFSET: u16 = 32;
 
-    let mut b = v[0] as i32;
+    let mut b = v[0] as u16;
     if b >= X10_MOUSE_BYTE_OFFSET {
         // b < 32 should be impossible, but be defensive.
         b -= X10_MOUSE_BYTE_OFFSET;
     }
     // (1,1) is the upper left; normalize to (0,0).
-    let x = v[1] as i32 - X10_MOUSE_BYTE_OFFSET - 1;
-    let y = v[2] as i32 - X10_MOUSE_BYTE_OFFSET - 1;
+    let x = v[1] as u16 - X10_MOUSE_BYTE_OFFSET - 1;
+    let y = v[2] as u16 - X10_MOUSE_BYTE_OFFSET - 1;
 
     parse_x10_sgr_mouse_event(b, x, y, false)
 }

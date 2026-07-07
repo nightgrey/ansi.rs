@@ -25,14 +25,14 @@ pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
 
     // Parse the OSC command number. An OSC sequence is terminated by a
     // BEL, ESC, or ST character.
-    let mut cmd: i32 = -1;
+    let mut cmd: i8 = -1;
     while i < b.len() && b[i].is_ascii_digit() {
         if cmd == -1 {
             cmd = 0;
         } else {
             cmd *= 10;
         }
-        cmd += (b[i] - b'0') as i32;
+        cmd += (b[i] - b'0') as i8;
         i += 1;
     }
 

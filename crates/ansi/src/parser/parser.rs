@@ -37,12 +37,9 @@ impl Parser {
 
         while i < bytes.len() {
             match self.state {
-                State::Ground => batch_and_then!(skip_ascii_graphic_and_utf8, |start| self
-                    .action_print(handler, &bytes[start..i])),
-                State::OscData => batch_and_then!(skip_osc_data, |start| self
-                    .action_osc_data(handler, &bytes[start..i])),
-                State::DcsData => batch_and_then!(skip_dcs_data, |start| self
-                    .action_dcs_data(handler, &bytes[start..i])),
+                State::Ground => batch_and_then!(skip_ascii_graphic_and_utf8, |start| handler.print(&bytes[start..i])),
+                State::OscData => batch_and_then!(skip_osc_data, |start| handler.osc_data(&bytes[start..i])),
+                State::DcsData => batch_and_then!(skip_dcs_data, |start| handler.dcs_data(&bytes[start..i])),
                 _ => i += self.advance_byte(handler, bytes[i]),
             }
         }
@@ -96,107 +93,71 @@ impl Parser {
         match action {
             Action::None | Action::Ignore => {}
 
-            Action::Clear => self.action_clear(),
-            Action::Print => self.action_print(handler, &[byte]),
-            Action::Execute => self.action_execute(handler, byte),
+            Action::Clear => {
+                self.clear();
+            }
+            Action::Print => {
+                let bytes = &[byte];
+                handler.print(bytes);
+            }
+            Action::Execute => {
+                handler.control(byte);
+            }
 
-            Action::Collect => self.action_collect(handler, byte),
+            Action::Collect => {
+                self.intermediates.push(byte);
+            }
 
-            Action::Param => self.action_param(handler, byte),
+            Action::Param => {
+                match byte {
+                    b'0'..=b'9' => self.params.push_digit(byte),
+                    b':' => self.params.push_sub(),
+                    b';' => self.params.push_main(),
+                    _ => {}
+                }
+            }
 
-            Action::EscDispatch => self.action_esc_dispatch(handler, byte),
-            Action::CsiDispatch => self.action_csi_dispatch(handler, byte),
+            Action::EscDispatch => {
+                handler.esc(self.intermediates.as_ref(), byte);
+            }
+            Action::CsiDispatch => {
+                self.params.flush();
+                handler.csi(
+                    Params::new(self.params.as_slice()),
+                    &self.intermediates,
+                    byte as char,
+                );
+            }
 
-            Action::Dcs => self.action_dcs(handler, byte),
-            Action::DcsData => self.action_dcs_data(handler, &[byte]),
-            Action::DcsEnd => self.action_dcs_end(handler, byte),
+            Action::Dcs => {
+                self.params.flush();
+                handler.dcs(
+                    Params::new(self.params.as_slice()),
+                    &self.intermediates,
+                    byte as char,
+                );
+            }
+            Action::DcsData => {
+                let bytes = &[byte];
+                handler.dcs_data(bytes);
+            }
+            Action::DcsEnd => {
+                handler.dcs_end(byte);
+            }
 
-            Action::Osc => self.action_osc(handler, byte),
-            Action::OscData => self.action_osc_data(handler, &[byte]),
-            Action::OscEnd => self.action_osc_end(handler, byte),
+            Action::Osc => {
+                handler.osc();
+            }
+            Action::OscData => {
+                let bytes = &[byte];
+                handler.osc_data(bytes);
+            }
+            Action::OscEnd => {
+                handler.osc_end(byte);
+            }
 
             _ => {}
         }
-    }
-
-    #[inline]
-    fn action_clear(&mut self) {
-        self.clear();
-    }
-
-    #[inline]
-    fn action_print(&mut self, handler: &mut dyn Handler, bytes: &[u8]) {
-        handler.print(bytes);
-    }
-
-    #[inline]
-    fn action_execute(&mut self, handler: &mut dyn Handler, byte: u8) {
-        handler.control(byte);
-    }
-
-    #[inline]
-    fn action_collect(&mut self, _handler: &mut dyn Handler, byte: u8) {
-        self.intermediates.push(byte);
-    }
-
-    #[inline]
-    fn action_param(&mut self, _handler: &mut dyn Handler, byte: u8) {
-        match byte {
-            b'0'..=b'9' => self.params.push_digit(byte),
-            b':' => self.params.push_sub(),
-            b';' => self.params.push_main(),
-            _ => {}
-        }
-    }
-
-    #[inline]
-    fn action_esc_dispatch(&mut self, handler: &mut dyn Handler, byte: u8) {
-        handler.esc(self.intermediates.as_ref(), byte);
-    }
-
-    #[inline]
-    fn action_csi_dispatch(&mut self, handler: &mut dyn Handler, byte: u8) {
-        self.params.flush();
-        handler.csi(
-            Params::new(self.params.as_slice()),
-            &self.intermediates,
-            byte as char,
-        );
-    }
-
-    #[inline]
-    fn action_dcs(&mut self, handler: &mut dyn Handler, byte: u8) {
-        self.params.flush();
-        handler.dcs(
-            Params::new(self.params.as_slice()),
-            &self.intermediates,
-            byte as char,
-        );
-    }
-
-    #[inline]
-    fn action_dcs_data(&mut self, handler: &mut dyn Handler, bytes: &[u8]) {
-        handler.dcs_data(bytes);
-    }
-
-    #[inline]
-    fn action_dcs_end(&mut self, handler: &mut dyn Handler, byte: u8) {
-        handler.dcs_end(byte);
-    }
-
-    #[inline]
-    fn action_osc(&mut self, handler: &mut dyn Handler, _byte: u8) {
-        handler.osc();
-    }
-
-    #[inline]
-    fn action_osc_data(&mut self, handler: &mut dyn Handler, bytes: &[u8]) {
-        handler.osc_data(bytes);
-    }
-
-    #[inline]
-    fn action_osc_end(&mut self, handler: &mut dyn Handler, byte: u8) {
-        handler.osc_end(byte);
     }
 }
 

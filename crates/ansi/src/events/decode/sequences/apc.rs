@@ -28,5 +28,5 @@ pub fn parse_apc(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
     //         _ => None,
     //     }
     // }), b)
-    parse_st_terminated(APC, b'_', None, b, flags, more)
+    parse_st_terminated(b, APC, b'_', None, more)
 }

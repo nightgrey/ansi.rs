@@ -138,6 +138,10 @@ impl Parameters {
     pub fn groups(&self) -> impl Iterator<Item = Params<'_>> {
         self.0.split_inclusive(|p| !p.subs).map(Params)
     }
+    
+    pub fn as_params(&self) -> Params<'_> {
+        Params(self.0.as_slice())
+    }
 }
 
 /// A borrowed view of accumulated parameters. Derefs to `[Param]` for

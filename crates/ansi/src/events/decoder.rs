@@ -165,8 +165,8 @@ fn decode_inner(buf: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<E
                 b'[' => parse_csi(buf, flags, more), // Esc-prefixed CSI
                 b']' => parse_osc(buf, flags, more), // Esc-prefixed OSC
                 b'_' => parse_apc(buf, flags, more), // Esc-prefixed APC
-                b'^' => parse_st_terminated(PM, b'^', None, buf, flags, more),
-                b'X' => parse_st_terminated(SOS, b'X', None, buf, flags, more),
+                b'^' => parse_st_terminated(buf, PM, b'^', None, more),
+                b'X' => parse_st_terminated(buf, SOS, b'X', None, more),
                 _ => {
                     let (n, event) = decode_inner(&buf[1..], flags, more);
                     if n == 0 && event.is_none() {
@@ -192,8 +192,8 @@ fn decode_inner(buf: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<E
         CSI => parse_csi(buf, flags, more),
         OSC => parse_osc(buf, flags, more),
         APC => parse_apc(buf, flags, more),
-        PM => parse_st_terminated(PM, b'^', None, buf, flags, more),
-        SOS => parse_st_terminated(SOS, b'X', None, buf, flags, more),
+        PM => parse_st_terminated(buf, PM, b'^', None, more),
+        SOS => parse_st_terminated(buf, SOS, b'X', None, more),
         b => {
             if b <= US || b == DEL || b == b' ' {
                 (1, Some(parse_control(b, flags)))

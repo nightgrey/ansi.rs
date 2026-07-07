@@ -35,7 +35,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
     }
 
     // Scan parameter bytes in the range 0x30..=0x3F.
-    let (n, params) = ParamsNext::from_scan(&b[i..]);
+    let (n, params) = Parameters::from_scan(&b[i..]);
     i += n;
 
     // Scan intermediate bytes in the range 0x20..=0x2F.

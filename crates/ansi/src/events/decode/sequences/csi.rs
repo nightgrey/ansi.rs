@@ -35,7 +35,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
     }
 
     // Scan parameter bytes in the range 0x30..=0x3F.
-    let (n, params) = ParamsNext::from_scan(&b[i..]);
+    let (n, params) = Parameters::from_scan(&b[i..]);
     i += n;
 
     // Scan intermediate bytes in the range 0x20..=0x2F.
@@ -69,7 +69,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
     let final_byte = b[i];
     i += 1;
 
-    let pa = Params::new(&params);
+    let parameters = Params::new(&params);
 
     // (prefix, intermediate, final). Arms yield `None` to fall through to
     // an unknown sequence (the reference decoder's `break`).
@@ -78,10 +78,10 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
         // @RESTORE(Event::ModeReport):
         #[cfg(any())]
         (b'?', b'$', b'y') => 'arm: {
-            let Some(mode) = pa.get_value(0) else {
+            let Some(mode) = parameters.get_value(0) else {
                 break 'arm None;
             };
-            let value = pa.get_or(1, 0) as u16;
+            let value = parameters.get_or(1, 0) as u16;
             Some(Event::ModeReport {
                 mode: Mode::Dec(mode),
                 value,
@@ -90,16 +90,16 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
         // Primary Device Attributes.
         // @RESTORE(Event::PrimaryDeviceAttributes):
         #[cfg(any())]
-        (b'?', 0, b'c') => Some(parse_primary_dev_attrs(pa)),
+        (b'?', 0, b'c') => Some(parse_primary_dev_attrs(parameters)),
         // Secondary Device Attributes.
         // @RESTORE(Event::SecondaryDeviceAttributes):
         #[cfg(any())]
-        (b'>', 0, b'c') => Some(parse_secondary_dev_attrs(pa)),
+        (b'>', 0, b'c') => Some(parse_secondary_dev_attrs(parameters)),
         // Kitty keyboard enhancement flags query reply.
         // @RESTORE(Event::KeyEnhancements):
         #[cfg(any())]
         (b'?', 0, b'u') => {
-            let flags = pa.get_value(0).map_or(-1, i32::from);
+            let flags = parameters.get_value(0).map_or(-1, i32::from);
             Some(Event::KeyEnhancements(flags))
         }
         // DECXCPR cursor position report. This report may include a
@@ -107,16 +107,16 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
         // @RESTORE(Event::CursorPosition):
         #[cfg(any())]
         (b'?', 0, b'R') => 'arm: {
-            let row = pa.get_or(0, 1);
-            let Some(col) = pa.get(1).map(|p| p.get_or(1)) else {
+            let row = parameters.get_or(0, 1);
+            let Some(col) = parameters.get(1).map(|p| p.get_or(1)) else {
                 break 'arm None;
             };
             Some(Event::CursorPosition(Point::new(col - 1, row - 1)))
         }
         (b'<', 0, b'm' | b'M') => {
             // SGR mouse
-            if pa.len() == 3 {
-                Some(parse_sgr_mouse(final_byte, pa))
+            if parameters.len() == 3 {
+                Some(parse_sgr_mouse(final_byte, parameters))
             } else {
                 None
             }
@@ -125,17 +125,17 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
         // @RESTORE(Event::ModifyOtherKeys):
         #[cfg(any())]
         (b'>', 0, b'm') => 'arm: {
-            if pa.get(0).map(|p| p.get_or(0)) != Some(4) {
+            if parameters.get(0).map(|p| p.get_or(0)) != Some(4) {
                 break 'arm None;
             }
-            let Some(val) = pa.get_value(1) else {
+            let Some(val) = parameters.get_value(1) else {
                 break 'arm None;
             };
             Some(Event::ModifyOtherKeys(val as u8))
         }
         (b'?', 0, b'n') => {
             // Light/dark color scheme report (CSI ? 997 ; 1/2 n)
-            match (pa.get_or_int(0, -1), pa.get_or_int(1, -1)) {
+            match (parameters.get_or_int(0, -1), parameters.get_or_int(1, -1)) {
                 (997, 1) => Some(Event::ColorScheme(ColorScheme::Dark)),
                 (997, 2) => Some(Event::ColorScheme(ColorScheme::Light)),
                 _ => None,
@@ -145,9 +145,9 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
         (0, 0, b'O') => Some(Event::Blur),
         (0, 0, b'R') => 'arm: {
             // Cursor position report OR modified F3.
-            if pa.len() == 2 {
-                let row = pa.get_or(0, 1);
-                let col = pa.get_or(1, 1);
+            if parameters.len() == 2 {
+                let row = parameters.get_or(0, 1);
+                let col = parameters.get_or(1, 1);
                 // We cannot differentiate between a cursor position
                 // report and CSI 1 ; <mod> R (modified F3) when the
                 // cursor is on row 1. The reference reports both
@@ -164,15 +164,15 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
                 break 'arm None;
             }
 
-            if !pa.is_empty() {
+            if !parameters.is_empty() {
                 break 'arm None;
             }
 
             // Unmodified F3 key (CSI R)
-            parse_legacy_key(final_byte, pa)
+            parse_legacy_key(final_byte, parameters)
         }
         (0, 0, b'a'..=b'd' | b'A'..=b'F' | b'H' | b'P'..=b'S' | b'Z') => {
-            parse_legacy_key(final_byte, pa)
+            parse_legacy_key(final_byte, parameters)
         }
         (0, 0, b'M') => {
             // X10 mouse encoding: CSI M followed by three raw payload
@@ -190,13 +190,13 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
         // @RESTORE(Event::ModeReport):
         #[cfg(any())]
         (0, b'$', b'y') => 'arm: {
-            let Some(mode) = pa.param(0, -1) else {
+            let Some(mode) = parameters.param(0, -1) else {
                 break 'arm None;
             };
             if mode == -1 {
                 break 'arm None;
             }
-            let Some(value) = pa.param(1, 0) else {
+            let Some(value) = parameters.param(1, 0) else {
                 break 'arm None;
             };
             Some(Event::ModeReport {
@@ -206,26 +206,26 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
         }
         (0, 0, b'u') => {
             // Kitty keyboard protocol & CSI u (fixterms)
-            if pa.is_empty() {
+            if parameters.is_empty() {
                 return (i, unknown_csi(&b[..i]));
             }
-            Some(parse_kitty_key(pa))
+            Some(parse_kitty_key(parameters))
         }
         // NOTE: CSI _ (Win32 Input Mode) intentionally not supported.
         (0, 0, b'@' | b'^' | b'~') => 'arm: {
-            if pa.is_empty() {
+            if parameters.is_empty() {
                 break 'arm unknown_csi(&b[..i]);
             }
 
-            let param = pa.get_or(0, 0);
+            let param = parameters.get_or(0, 0);
             if final_byte == b'~' {
                 match param {
                     27 => {
                         // XTerm modifyOtherKeys 2
-                        if pa.len() != 3 {
+                        if parameters.len() != 3 {
                             break 'arm unknown_csi(&b[..i]);
                         }
-                        break 'arm Some(parse_xterm_modify_other_keys(pa));
+                        break 'arm Some(parse_xterm_modify_other_keys(parameters));
                     }
                     // Bracketed paste markers.
                     // @RESTORE(Event::Paste{Start,End}):
@@ -257,14 +257,14 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
             let mut k = KeyEvent::Down(key);
 
             // Modifiers
-            if let Some(m ) = pa.get_value(1) {
+            if let Some(m ) = parameters.get_value(1) {
                 k.meta |= Meta::from_xterm(m - 1);
             }
 
             // Handle URxvt weird keys.
             match final_byte {
                 // Don't forget to handle Kitty keyboard protocol.
-                b'~' => break 'arm Some(parse_kitty_key_ext(pa, k)),
+                b'~' => break 'arm Some(parse_kitty_key_ext(parameters, k)),
                 b'^' => k.meta |= Meta::Ctrl,
                 b'@' => k.meta |= Meta::Ctrl | Meta::Shift,
                 _ => {}
@@ -273,39 +273,39 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
             Some(Event::Key(k))
         }
         (0, 0, b't') => 'arm: {
-            let Some(param) = pa.get(0).map(|p| p.get_or(0)) else {
+            let Some(param) = parameters.get(0).map(|p| p.get_or(0)) else {
                 break 'arm None;
             };
 
-            match (param, pa.len()) {
+            match (param, parameters.len()) {
                 // Report terminal window size in pixels.
                 // @RESTORE(Event::PixelSize):
                 #[cfg(any())]
                 (4, 3) => {
-                    let height = pa.get_or(1, 0);
-                    let width = pa.get_or(2, 0);
+                    let height = parameters.get_or(1, 0);
+                    let width = parameters.get_or(2, 0);
                     break 'arm Some(Event::PixelSize(Size::new(width, height)));
                 }
                 // Report terminal character cell size.
                 // @RESTORE(Event::CellSize):
                 #[cfg(any())]
                 (6, 3) => {
-                    let height = pa.get_or(1, 0);
-                    let width = pa.get_or(2, 0);
+                    let height = parameters.get_or(1, 0);
+                    let width = parameters.get_or(2, 0);
                     break 'arm Some(Event::CellSize(Size::new(width, height)));
                 }
                 (8, 3) => {
                     // Report terminal window size in cells.
-                    let height = pa.get_or(1, 0);
-                    let width = pa.get_or(2, 0);
+                    let height = parameters.get_or(1, 0);
+                    let width = parameters.get_or(2, 0);
                     break 'arm Some(Event::Resize(Size::new(width as u16, height as u16)));
                 }
                 (48, 5) => {
                     // In-band terminal size report: cells + pixels. The
                     // pixel part has no Event variant and is dropped.
                     // @RESTORE(Event::PixelSize): report both (Multi).
-                    let cell_height = pa.get_or(1, 0);
-                    let cell_width = pa.get_or(2, 0);
+                    let cell_height = parameters.get_or(1, 0);
+                    let cell_width = parameters.get_or(2, 0);
                     break 'arm Some(Event::Resize(Size::new(
                         cell_width as u16,
                         cell_height as u16,

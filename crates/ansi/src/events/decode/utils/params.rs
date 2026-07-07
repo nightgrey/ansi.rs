@@ -1,6 +1,6 @@
 use std::ops::Deref;
 use derive_more::{Deref, DerefMut, From, Index, IndexMut, Into, IntoIterator};
-use tinyvec::ArrayVec;
+use tinyvec::{ArrayVec, SliceVec};
 
 /// A CSI/DCS numeric parameter of the *input decoder*. `none` marks a
 /// parameter that was omitted, `subs` one that is followed by a `:`
@@ -53,8 +53,8 @@ impl Default for Param {
 /// sequence, capped at 32 entries — the ECMA-48 maximum.
 #[derive(Debug, Clone, Copy, Default, Deref, DerefMut, Index, IndexMut, IntoIterator, From, Into)]
 #[repr(transparent)]
-pub struct ParamsNext(ArrayVec<[Param; 32]>);
-impl ParamsNext {
+pub struct Parameters(ArrayVec<[Param; 32]>);
+impl Parameters {
     pub fn new() -> Self {
         Self(ArrayVec::new())
     }
@@ -75,7 +75,7 @@ impl ParamsNext {
     /// has no parameters, `CSI ? u` has one omitted one), and scanning stops
     /// early once the list is full, mirroring the reference decoder.
     pub fn from_scan(bytes: &[u8]) -> (usize, Self) {
-        let mut params = ParamsNext::new();
+        let mut params = Parameters::new();
         let mut param = Param::NONE;
 
         let mut i = 0;
@@ -106,12 +106,44 @@ impl ParamsNext {
 
         (i, params)
     }
+
+
+    /// The parameter at `i`, or `None` when out of range.
+    pub fn get(self, i: usize) -> Option<Param> {
+        self.0.get(i).copied()
+    }
+
+    /// The value at `i`; `default` when the parameter was omitted *or* is
+    /// out of range.
+    pub fn get_or(self, i: usize, default: u16) -> u16 {
+        self.get(i).map_or(default, |p| p.get_or(default))
+    }
+
+    pub fn get_or_int(self, i: i16, default: i16) -> i16 {
+        self.get(i as usize).map_or(default, |p| p.get_or(default as u16) as i16)
+    }
+
+    /// The explicitly given value at `i`: `None` when the parameter was
+    /// omitted or is out of range.
+    pub fn get_value(self, i: usize) -> Option<u16> {
+        self.get(i).filter(|p| !p.none).map(|p| p.value)
+    }
+
+    pub fn get_value_int(self, i: i16) -> Option<i16> {
+        self.get(i as usize).filter(|p| !p.none).map(|p| p.value as i16)
+    }
+
+    /// Iterates over `;`-separated parameter groups: each group is a main
+    /// parameter followed by its `:` subparameters.
+    pub fn groups(&self) -> impl Iterator<Item = Params<'_>> {
+        self.0.split_inclusive(|p| !p.subs).map(Params)
+    }
 }
 
 /// A borrowed view of accumulated parameters. Derefs to `[Param]` for
 /// `len`/`is_empty`/`iter`/indexing.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Params<'a>(pub &'a [Param]);
+#[derive(Debug, Clone, Copy, Default, Deref, DerefMut, Index, IndexMut, IntoIterator, From, Into)]
+pub struct Params<'a>(&'a [Param]);
 
 impl<'a> Params<'a> {
     pub fn new(params: &'a [Param]) -> Self {
@@ -128,7 +160,7 @@ impl<'a> Params<'a> {
     pub fn get_or(self, i: usize, default: u16) -> u16 {
         self.get(i).map_or(default, |p| p.get_or(default))
     }
-    
+
     pub fn get_or_int(self, i: i16, default: i16) -> i16 {
         self.get(i as usize).map_or(default, |p| p.get_or(default as u16) as i16)
     }
@@ -138,7 +170,7 @@ impl<'a> Params<'a> {
     pub fn get_value(self, i: usize) -> Option<u16> {
         self.get(i).filter(|p| !p.none).map(|p| p.value)
     }
-    
+
     pub fn get_value_int(self, i: i16) -> Option<i16> {
         self.get(i as usize).filter(|p| !p.none).map(|p| p.value as i16)
     }
@@ -150,20 +182,12 @@ impl<'a> Params<'a> {
     }
 }
 
-impl Deref for Params<'_> {
-    type Target = [Param];
-
-    fn deref(&self) -> &[Param] {
-        self.0
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn scan(b: &[u8]) -> (usize, Vec<Param>) {
-        let (n, params) = ParamsNext::from_scan(b);
+        let (n, params) = Parameters::from_scan(b);
         (n, params.to_vec())
     }
 
@@ -202,7 +226,7 @@ mod tests {
         assert_eq!(scan(b"1;~"), (2, vec![p(1), Param::NONE]));
 
         // ...and stay distinguishable from an explicit 0.
-        let (_, params) = ParamsNext::from_scan(b";0~");
+        let (_, params) = Parameters::from_scan(b";0~");
         let pa = Params::new(&params);
         assert_eq!(pa.get_or(0, 7), 7);
         assert_eq!(pa.get_value(0), None);
@@ -225,7 +249,7 @@ mod tests {
 
     #[test]
     fn groups() {
-        let (_, params) = ParamsNext::from_scan(b"97:65;2:3u");
+        let (_, params) = Parameters::from_scan(b"97:65;2:3u");
         let groups: Vec<_> = Params::new(&params).groups().map(|g| g.to_vec()).collect();
         assert_eq!(groups, vec![vec![ps(97), p(65)], vec![ps(2), p(3)]]);
     }

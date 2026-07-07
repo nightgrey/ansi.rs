@@ -1,6 +1,6 @@
 use ansi::events::Event;
 use ansi::events::KeyKind;
-use ansi::{Code, Color, EraseDisplay, Events, Meta, Mode, Reset, escape};
+use ansi::{Key, Color, EraseDisplay, Events, Meta, Mode, Reset, escape};
 use std::io::{self, Read};
 use std::sync::mpsc;
 use std::thread;
@@ -72,9 +72,9 @@ fn main() -> io::Result<()> {
 fn is_exit(event: &Event) -> bool {
     match event {
         Event::Key(k) if k.kind == KeyKind::Down => match &k.code {
-            Code::Escape => true,
-            Code::Char('c') if k.meta.contains(Meta::Ctrl) => true,
-            Code::Char('d') if k.meta.contains(Meta::Ctrl) => true,
+            Key::Escape => true,
+            Key::Char('c') if k.meta.contains(Meta::Ctrl) => true,
+            Key::Char('d') if k.meta.contains(Meta::Ctrl) => true,
             _ => false,
         },
         _ => false,

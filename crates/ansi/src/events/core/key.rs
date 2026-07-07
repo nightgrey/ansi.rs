@@ -1,83 +1,43 @@
 use compact_str::CompactString;
-use utils::const_bitflags;
+use crate::{GeneralEvent, Meta, MetaEvent};
 
 #[derive(Default, Debug, Clone, PartialEq, Eq)]
 pub struct KeyEvent {
-    pub code: Code,
+    pub code: Key,
     pub kind: KeyKind,
     pub meta: Meta,
     pub repeat: bool,
 }
 
 impl KeyEvent {
-    pub fn Up(code: Code) -> Self {
+    #[allow(non_snake_case)]
+    pub fn Up(code: Key) -> Self {
         Self {
             code,
             kind: KeyKind::Up,
             ..Default::default()
         }
     }
-    pub fn Down(code: Code) -> Self {
+
+    #[allow(non_snake_case)]
+    pub fn Down(code: Key) -> Self {
         Self {
             code,
             kind: KeyKind::Down,
             ..Default::default()
         }
     }
+}
 
-    pub fn and(mut self, meta: Meta) -> Self {
-        self.meta = meta;
-        self
+impl GeneralEvent for KeyEvent {
+}
+
+impl MetaEvent for KeyEvent {
+    fn meta(&self) -> Meta {
+        self.meta
     }
-
-    pub fn and_ctrl(mut self) -> Self {
-        self.meta |= Meta::Ctrl;
-        self
-    }
-
-    pub fn and_alt(mut self) -> Self {
-        self.meta |= Meta::Alt;
-        self
-    }
-
-    pub fn and_shift(mut self) -> Self {
-        self.meta |= Meta::Shift;
-        self
-    }
-
-    pub fn and_super(mut self) -> Self {
-        self.meta |= Meta::Super;
-        self
-    }
-
-    pub fn and_hyper(mut self) -> Self {
-        self.meta |= Meta::Hyper;
-        self
-    }
-
-    pub fn and_meta(mut self) -> Self {
-        self.meta |= Meta::Meta;
-        self
-    }
-
-    pub fn and_caps_lock(mut self) -> Self {
-        self.meta |= Meta::CapsLock;
-        self
-    }
-
-    pub fn and_num_lock(mut self) -> Self {
-        self.meta |= Meta::NumLock;
-        self
-    }
-
-    pub fn and_scroll_lock(mut self) -> Self {
-        self.meta |= Meta::ScrollLock;
-        self
-    }
-
-    pub fn and_keypad(mut self) -> Self {
-        self.meta |= Meta::Keypad;
-        self
+    fn meta_mut(&mut self) -> &mut Meta {
+        &mut self.meta
     }
 }
 
@@ -90,7 +50,7 @@ pub enum KeyKind {
 }
 
 #[derive(Default, Debug, Clone, PartialEq, Eq)]
-pub enum Code {
+pub enum Key {
     #[default]
     Null,
     Char(char),
@@ -117,9 +77,9 @@ pub enum Code {
 
     Home,
     Insert,
-    Media(MediaCode),
-    Keypad(KeypadCode),
-    Modifier(ModifierCode),
+    Media(MediaKey),
+    Keypad(KeypadKey),
+    Modifier(ModifierKey),
     Menu,
 
     NumLock,
@@ -129,9 +89,10 @@ pub enum Code {
     PrintScreen,
     ScrollLock,
 }
+
 #[derive(Default, Debug, Copy)]
 #[derive_const(Clone, PartialEq, Eq)]
-pub enum MediaCode {
+pub enum MediaKey {
     #[default]
     None,
 
@@ -153,7 +114,7 @@ pub enum MediaCode {
 #[derive(Debug, Copy)]
 #[derive_const(Clone, PartialEq, Eq)]
 /// A key on the numeric keypad.
-pub enum KeypadCode {
+pub enum KeypadKey {
     /// A keypad digit, `0`-`9`.
     Digit(u8),
 
@@ -179,11 +140,12 @@ pub enum KeypadCode {
     Begin,
 }
 
-#[derive(Debug, Copy)]
-#[derive_const(Clone, PartialEq, Eq)]
+
 /// A modifier key reported as a key event of its own (Kitty keyboard
 /// protocol with "report all keys as escape codes" enabled).
-pub enum ModifierCode {
+#[derive(Debug, Copy)]
+#[derive_const(Clone, PartialEq, Eq)]
+pub enum ModifierKey {
     LeftShift,
     LeftCtrl,
     LeftAlt,
@@ -199,16 +161,3 @@ pub enum ModifierCode {
     IsoLevel3Shift,
     IsoLevel5Shift,
 }
-
-const_bitflags!(pub struct Meta(u16) {
-    Shift = 0,
-    Ctrl = 1,
-    Alt = 2,
-    Super = 3,
-    Hyper = 4,
-    Meta = 5,
-    CapsLock = 6,
-    NumLock = 7,
-    ScrollLock = 8,
-    Keypad = 9,
-});

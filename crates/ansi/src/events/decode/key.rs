@@ -1,19 +1,20 @@
 use crate::events::Event;
-use crate::events::{Code, KeypadCode, MediaCode, Meta, ModifierCode, Params};
+use crate::events::{Key, KeypadKey, MediaKey, Meta, ModifierKey, Params};
 use crate::events::{KeyEvent, KeyKind};
+use crate::MetaEvent;
 
 /// Legacy function-key final bytes shared by several CSI forms (arrows,
 /// Home/End, F1-F4, shift+Tab, ...), including the Kitty keyboard protocol
 /// extensions for them. `None` falls through to an unknown sequence.
 pub fn parse_legacy_key(cmd: u8, pa: Params) -> Option<Event> {
     let mut k = match cmd {
-        b'a'..=b'd' => KeyEvent::Down(arrow(cmd - b'a')).with_meta(Meta::Shift),
+        b'a'..=b'd' => KeyEvent::Down(arrow(cmd - b'a')).and_shift(),
         b'A'..=b'D' => KeyEvent::Down(arrow(cmd - b'A')),
-        b'E' => KeyEvent::Down(Code::Begin),
-        b'F' => KeyEvent::Down(Code::End),
-        b'H' => KeyEvent::Down(Code::Home),
-        b'P'..=b'S' => KeyEvent::Down(Code::F(1 + cmd - b'P')),
-        b'Z' => KeyEvent::Down(Code::Tab).with_meta(Meta::Shift),
+        b'E' => KeyEvent::Down(Key::Begin),
+        b'F' => KeyEvent::Down(Key::End),
+        b'H' => KeyEvent::Down(Key::Home),
+        b'P'..=b'S' => KeyEvent::Down(Key::F(1 + cmd - b'P')),
+        b'Z' => KeyEvent::Down(Key::Tab).and_shift(),
         _ => return None,
     };
 
@@ -52,95 +53,95 @@ pub fn parse_legacy_key(cmd: u8, pa: Params) -> Option<Event> {
 pub fn parse_kitty_key(pa: Params) -> Event {
     // The Kitty keyboard protocol functional key mapping, including the faulty
     // C0 mappings some terminals (WezTerm & friends) produce.
-    let map_kitty_key = |code: u32| -> Option<(Code, Meta)> {
+    let map_kitty_key = |code: u32| -> Option<(Key, Meta)> {
         let key = match code {
-            0x08 => Code::Backspace,
-            0x09 => Code::Tab,
-            0x0D => Code::Enter,
-            0x1B => Code::Escape,
-            0x7F => Code::Backspace,
+            0x08 => Key::Backspace,
+            0x09 => Key::Tab,
+            0x0D => Key::Enter,
+            0x1B => Key::Escape,
+            0x7F => Key::Backspace,
 
             // Faulty C0 mappings.
-            0x00 => return Some((Code::Space, Meta::Ctrl)),
+            0x00 => return Some((Key::Space, Meta::Ctrl)),
             c @ (0x01..=0x07 | 0x0A..=0x0C | 0x0E..=0x1A) => {
-                return Some((Code::Char((c as u8 + 0x60) as char), Meta::Ctrl));
+                return Some((Key::Char((c as u8 + 0x60) as char), Meta::Ctrl));
             }
-            c @ 0x1C..=0x1F => return Some((Code::Char((c as u8 + 0x40) as char), Meta::Ctrl)),
+            c @ 0x1C..=0x1F => return Some((Key::Char((c as u8 + 0x40) as char), Meta::Ctrl)),
 
-            57344 => Code::Escape,
-            57345 => Code::Enter,
-            57346 => Code::Tab,
-            57347 => Code::Backspace,
-            57348 => Code::Insert,
-            57349 => Code::Delete,
-            57350 => Code::Left,
-            57351 => Code::Right,
-            57352 => Code::Up,
-            57353 => Code::Down,
-            57354 => Code::PageUp,
-            57355 => Code::PageDown,
-            57356 => Code::Home,
-            57357 => Code::End,
-            57358 => Code::CapsLock,
-            57359 => Code::ScrollLock,
-            57360 => Code::NumLock,
-            57361 => Code::PrintScreen,
-            57362 => Code::Pause,
-            57363 => Code::Menu,
-            c @ 57364..=57398 => Code::F((c - 57363) as u8), // F1..=F35
-            c @ 57399..=57408 => Code::Keypad(KeypadCode::Digit((c - 57399) as u8)),
-            57409 => Code::Keypad(KeypadCode::Decimal),
-            57410 => Code::Keypad(KeypadCode::Divide),
-            57411 => Code::Keypad(KeypadCode::Multiply),
-            57412 => Code::Keypad(KeypadCode::Minus),
-            57413 => Code::Keypad(KeypadCode::Plus),
-            57414 => Code::Keypad(KeypadCode::Enter),
-            57415 => Code::Keypad(KeypadCode::Equal),
-            57416 => Code::Keypad(KeypadCode::Comma),
-            57417 => Code::Keypad(KeypadCode::Left),
-            57418 => Code::Keypad(KeypadCode::Right),
-            57419 => Code::Keypad(KeypadCode::Up),
-            57420 => Code::Keypad(KeypadCode::Down),
-            57421 => Code::Keypad(KeypadCode::PageUp),
-            57422 => Code::Keypad(KeypadCode::PageDown),
-            57423 => Code::Keypad(KeypadCode::Home),
-            57424 => Code::Keypad(KeypadCode::End),
-            57425 => Code::Keypad(KeypadCode::Insert),
-            57426 => Code::Keypad(KeypadCode::Delete),
-            57427 => Code::Keypad(KeypadCode::Begin),
-            57428 => Code::Media(MediaCode::Play),
-            57429 => Code::Media(MediaCode::Pause),
-            57430 => Code::Media(MediaCode::PlayPause),
-            57431 => Code::Media(MediaCode::Reverse),
-            57432 => Code::Media(MediaCode::Stop),
-            57433 => Code::Media(MediaCode::FastForward),
-            57434 => Code::Media(MediaCode::Rewind),
-            57435 => Code::Media(MediaCode::TrackNext),
-            57436 => Code::Media(MediaCode::TrackPrevious),
-            57437 => Code::Media(MediaCode::Record),
-            57438 => Code::Media(MediaCode::LowerVolume),
-            57439 => Code::Media(MediaCode::RaiseVolume),
-            57440 => Code::Media(MediaCode::MuteVolume),
-            57441 => Code::Modifier(ModifierCode::LeftShift),
-            57442 => Code::Modifier(ModifierCode::LeftCtrl),
-            57443 => Code::Modifier(ModifierCode::LeftAlt),
-            57444 => Code::Modifier(ModifierCode::LeftSuper),
-            57445 => Code::Modifier(ModifierCode::LeftHyper),
-            57446 => Code::Modifier(ModifierCode::LeftMeta),
-            57447 => Code::Modifier(ModifierCode::RightShift),
-            57448 => Code::Modifier(ModifierCode::RightCtrl),
-            57449 => Code::Modifier(ModifierCode::RightAlt),
-            57450 => Code::Modifier(ModifierCode::RightSuper),
-            57451 => Code::Modifier(ModifierCode::RightHyper),
-            57452 => Code::Modifier(ModifierCode::RightMeta),
-            57453 => Code::Modifier(ModifierCode::IsoLevel3Shift),
-            57454 => Code::Modifier(ModifierCode::IsoLevel5Shift),
+            57344 => Key::Escape,
+            57345 => Key::Enter,
+            57346 => Key::Tab,
+            57347 => Key::Backspace,
+            57348 => Key::Insert,
+            57349 => Key::Delete,
+            57350 => Key::Left,
+            57351 => Key::Right,
+            57352 => Key::Up,
+            57353 => Key::Down,
+            57354 => Key::PageUp,
+            57355 => Key::PageDown,
+            57356 => Key::Home,
+            57357 => Key::End,
+            57358 => Key::CapsLock,
+            57359 => Key::ScrollLock,
+            57360 => Key::NumLock,
+            57361 => Key::PrintScreen,
+            57362 => Key::Pause,
+            57363 => Key::Menu,
+            c @ 57364..=57398 => Key::F((c - 57363) as u8), // F1..=F35
+            c @ 57399..=57408 => Key::Keypad(KeypadKey::Digit((c - 57399) as u8)),
+            57409 => Key::Keypad(KeypadKey::Decimal),
+            57410 => Key::Keypad(KeypadKey::Divide),
+            57411 => Key::Keypad(KeypadKey::Multiply),
+            57412 => Key::Keypad(KeypadKey::Minus),
+            57413 => Key::Keypad(KeypadKey::Plus),
+            57414 => Key::Keypad(KeypadKey::Enter),
+            57415 => Key::Keypad(KeypadKey::Equal),
+            57416 => Key::Keypad(KeypadKey::Comma),
+            57417 => Key::Keypad(KeypadKey::Left),
+            57418 => Key::Keypad(KeypadKey::Right),
+            57419 => Key::Keypad(KeypadKey::Up),
+            57420 => Key::Keypad(KeypadKey::Down),
+            57421 => Key::Keypad(KeypadKey::PageUp),
+            57422 => Key::Keypad(KeypadKey::PageDown),
+            57423 => Key::Keypad(KeypadKey::Home),
+            57424 => Key::Keypad(KeypadKey::End),
+            57425 => Key::Keypad(KeypadKey::Insert),
+            57426 => Key::Keypad(KeypadKey::Delete),
+            57427 => Key::Keypad(KeypadKey::Begin),
+            57428 => Key::Media(MediaKey::Play),
+            57429 => Key::Media(MediaKey::Pause),
+            57430 => Key::Media(MediaKey::PlayPause),
+            57431 => Key::Media(MediaKey::Reverse),
+            57432 => Key::Media(MediaKey::Stop),
+            57433 => Key::Media(MediaKey::FastForward),
+            57434 => Key::Media(MediaKey::Rewind),
+            57435 => Key::Media(MediaKey::TrackNext),
+            57436 => Key::Media(MediaKey::TrackPrevious),
+            57437 => Key::Media(MediaKey::Record),
+            57438 => Key::Media(MediaKey::LowerVolume),
+            57439 => Key::Media(MediaKey::RaiseVolume),
+            57440 => Key::Media(MediaKey::MuteVolume),
+            57441 => Key::Modifier(ModifierKey::LeftShift),
+            57442 => Key::Modifier(ModifierKey::LeftCtrl),
+            57443 => Key::Modifier(ModifierKey::LeftAlt),
+            57444 => Key::Modifier(ModifierKey::LeftSuper),
+            57445 => Key::Modifier(ModifierKey::LeftHyper),
+            57446 => Key::Modifier(ModifierKey::LeftMeta),
+            57447 => Key::Modifier(ModifierKey::RightShift),
+            57448 => Key::Modifier(ModifierKey::RightCtrl),
+            57449 => Key::Modifier(ModifierKey::RightAlt),
+            57450 => Key::Modifier(ModifierKey::RightSuper),
+            57451 => Key::Modifier(ModifierKey::RightHyper),
+            57452 => Key::Modifier(ModifierKey::RightMeta),
+            57453 => Key::Modifier(ModifierKey::IsoLevel3Shift),
+            57454 => Key::Modifier(ModifierKey::IsoLevel5Shift),
             _ => return None,
         };
         Some((key, Meta::empty()))
     };
 
-    let mut event = KeyEvent::Down(Code::Char(char::REPLACEMENT_CHARACTER));
+    let mut event = KeyEvent::Down(Key::Char(char::REPLACEMENT_CHARACTER));
 
     // Parameters are separated by ';', subparameters by ':'.
     let mut param_idx = 0;
@@ -158,7 +159,7 @@ pub fn parse_kitty_key(pa: Params) -> Event {
                     }
                     None => {
                         event.code =
-                            Code::Char(char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER));
+                            Key::Char(char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER));
                     }
                 }
             }
@@ -230,23 +231,23 @@ pub fn parse_xterm_modify_other_keys(pa: Params) -> Event {
     let meta = Meta::from_xterm(xmod - 1);
 
     let key = match xcode as u32 {
-        0x08 => Code::Backspace,
-        0x09 => Code::Tab,
-        0x0D => Code::Enter,
-        0x1B => Code::Escape,
-        0x7F => Code::Backspace,
-        code => Code::Char(char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER)),
+        0x08 => Key::Backspace,
+        0x09 => Key::Tab,
+        0x0D => Key::Enter,
+        0x1B => Key::Escape,
+        0x7F => Key::Backspace,
+        code => Key::Char(char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER)),
     };
 
-    Event::Key(KeyEvent::Down(key).with_meta(meta))
+    Event::Key(KeyEvent::Down(key).and(meta))
 }
 
-pub fn arrow(n: u8) -> Code {
+pub fn arrow(n: u8) -> Key {
     match n {
-        0 => Code::Up,
-        1 => Code::Down,
-        2 => Code::Right,
-        _ => Code::Left,
+        0 => Key::Up,
+        1 => Key::Down,
+        2 => Key::Right,
+        _ => Key::Left,
     }
 }
 

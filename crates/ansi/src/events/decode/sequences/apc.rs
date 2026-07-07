@@ -13,7 +13,7 @@ pub fn parse_apc(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
         return (
             2,
             Some(Event::Key(
-                KeyEvent::Down(Code::Char(b[1] as char)).and(Meta::Alt),
+                KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt),
             )),
         );
     }

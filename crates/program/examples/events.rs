@@ -4,7 +4,7 @@
 //! session restores itself on exit (or panic).
 
 use ansi::events::{Event, KeyKind};
-use ansi::{Code, Color, Meta};
+use ansi::{Key, Color, Meta};
 use program::{DocumentProgram, Flow};
 use std::io;
 use terminal::SessionOptions;
@@ -39,9 +39,9 @@ fn main() -> io::Result<()> {
 fn is_exit(event: &Event) -> bool {
     match event {
         Event::Key(k) if k.kind == KeyKind::Down => match &k.code {
-            Code::Escape => true,
-            Code::Char('c') if k.meta.contains(Meta::Ctrl) => true,
-            Code::Char('d') if k.meta.contains(Meta::Ctrl) => true,
+            Key::Escape => true,
+            Key::Char('c') if k.meta.contains(Meta::Ctrl) => true,
+            Key::Char('d') if k.meta.contains(Meta::Ctrl) => true,
             _ => false,
         },
         _ => false,

@@ -17,7 +17,7 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
         return (
             2,
             Some(Event::Key(
-                KeyEvent::Down(Code::Char(c)).and(Meta::Shift | Meta::Alt),
+                KeyEvent::Down(Key::Char(c)).and(Meta::Shift | Meta::Alt),
             )),
         );
     }
@@ -53,20 +53,20 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
     let mut k = match gl {
         b'a'..=b'd' => KeyEvent::Down(arrow(gl - b'a')).and(Meta::Ctrl),
         b'A'..=b'D' => KeyEvent::Down(arrow(gl - b'A')),
-        b'E' => KeyEvent::Down(Code::Begin),
-        b'F' => KeyEvent::Down(Code::End),
-        b'H' => KeyEvent::Down(Code::Home),
-        b'P'..=b'S' => KeyEvent::Down(Code::F(1 + gl - b'P')),
-        b'M' => KeyEvent::Down(Code::Keypad(KeypadCode::Enter)),
-        b'X' => KeyEvent::Down(Code::Keypad(KeypadCode::Equal)),
+        b'E' => KeyEvent::Down(Key::Begin),
+        b'F' => KeyEvent::Down(Key::End),
+        b'H' => KeyEvent::Down(Key::Home),
+        b'P'..=b'S' => KeyEvent::Down(Key::F(1 + gl - b'P')),
+        b'M' => KeyEvent::Down(Key::Keypad(KeypadKey::Enter)),
+        b'X' => KeyEvent::Down(Key::Keypad(KeypadKey::Equal)),
         // VT220 application keypad: j..y
-        b'j' => KeyEvent::Down(Code::Keypad(KeypadCode::Multiply)),
-        b'k' => KeyEvent::Down(Code::Keypad(KeypadCode::Plus)),
-        b'l' => KeyEvent::Down(Code::Keypad(KeypadCode::Comma)),
-        b'm' => KeyEvent::Down(Code::Keypad(KeypadCode::Minus)),
-        b'n' => KeyEvent::Down(Code::Keypad(KeypadCode::Decimal)),
-        b'o' => KeyEvent::Down(Code::Keypad(KeypadCode::Divide)),
-        b'p'..=b'y' => KeyEvent::Down(Code::Keypad(KeypadCode::Digit(gl - b'p'))),
+        b'j' => KeyEvent::Down(Key::Keypad(KeypadKey::Multiply)),
+        b'k' => KeyEvent::Down(Key::Keypad(KeypadKey::Plus)),
+        b'l' => KeyEvent::Down(Key::Keypad(KeypadKey::Comma)),
+        b'm' => KeyEvent::Down(Key::Keypad(KeypadKey::Minus)),
+        b'n' => KeyEvent::Down(Key::Keypad(KeypadKey::Decimal)),
+        b'o' => KeyEvent::Down(Key::Keypad(KeypadKey::Divide)),
+        b'p'..=b'y' => KeyEvent::Down(Key::Keypad(KeypadKey::Digit(gl - b'p'))),
         _ => return (i, unknown_ss3(&b[..i])),
     };
 

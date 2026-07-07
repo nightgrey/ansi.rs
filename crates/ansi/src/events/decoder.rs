@@ -156,7 +156,7 @@ fn decode_inner(buf: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<E
                     return (0, None);
                 }
                 // Escape key
-                return (1, Some(Event::Key(KeyEvent::Down(Code::Escape))));
+                return (1, Some(Event::Key(KeyEvent::Down(Key::Escape))));
             }
 
             match buf[1] {
@@ -183,7 +183,7 @@ fn decode_inner(buf: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<E
                     // Not a key sequence, nor an alt modified key
                     // sequence. In that case, just report a single escape
                     // key.
-                    (1, Some(Event::Key(KeyEvent::Down(Code::Escape))))
+                    (1, Some(Event::Key(KeyEvent::Down(Key::Escape))))
                 }
             }
         }
@@ -200,7 +200,7 @@ fn decode_inner(buf: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<E
             } else if (0x80..=0x9F).contains(&b) {
                 // C1 control code. UTF-8 never starts with a C1 control
                 // code; encode these as Ctrl+Alt+<code - 0x40>.
-                let key = Code::Char((b - 0x40) as char);
+                let key = Key::Char((b - 0x40) as char);
                 (
                     1,
                     Some(Event::Key(
@@ -309,31 +309,31 @@ mod tests {
 
     #[test]
     fn text_and_controls() {
-        let code = Code::Char('a');
+        let code = Key::Char('a');
         assert_eq!(decode_one(b"a"), KeyEvent::Down(code));
         // Upper case letters decode as lower case + shift.
-        let code = Code::Char('a');
+        let code = Key::Char('a');
         let meta = Meta::Shift;
         assert_eq!(decode_one(b"A"), (KeyEvent::Down(code).and(meta)));
-        let code = Code::Char('a');
+        let code = Key::Char('a');
         let meta = Meta::Ctrl;
         assert_eq!(decode_one(b"\x01"), (KeyEvent::Down(code).and(meta)));
-        let code = Code::Space;
+        let code = Key::Space;
         let meta = Meta::Ctrl;
         assert_eq!(decode_one(b"\x00"), (KeyEvent::Down(code).and(meta)));
-        let code1 = Code::Space;
+        let code1 = Key::Space;
         assert_eq!(decode_one(b" "), KeyEvent::Down(code1));
-        let code1 = Code::Enter;
+        let code1 = Key::Enter;
         assert_eq!(decode_one(b"\r"), KeyEvent::Down(code1));
-        let code1 = Code::Tab;
+        let code1 = Key::Tab;
         assert_eq!(decode_one(b"\t"), KeyEvent::Down(code1));
-        let code1 = Code::Backspace;
+        let code1 = Key::Backspace;
         assert_eq!(decode_one(b"\x7f"), KeyEvent::Down(code1));
         // Lone ESC is the Escape key.
-        let code1 = Code::Escape;
+        let code1 = Key::Escape;
         assert_eq!(decode_one(b"\x1b"), KeyEvent::Down(code1));
         // C1 control codes decode as Ctrl+Alt+<code - 0x40>.
-        let code = Code::Char('@');
+        let code = Key::Char('@');
         let meta = Meta::Ctrl | Meta::Alt;
         assert_eq!(
             decode_one(b"\x80"),
@@ -343,28 +343,28 @@ mod tests {
 
     #[test]
     fn utf8() {
-        let code = Code::Char('é');
+        let code = Key::Char('é');
         assert_eq!(decode_one("é".as_bytes()), KeyEvent::Down(code));
-        let code = Code::Char('👍');
+        let code = Key::Char('👍');
         assert_eq!(decode_one("👍".as_bytes()), KeyEvent::Down(code));
         // Multi-codepoint graphemes decode as a single extended key.
         let flag = "🇩🇪";
-        let code = Code::Extended(flag.into());
+        let code = Key::Extended(flag.into());
         assert_eq!(decode_one(flag.as_bytes()), KeyEvent::Down(code));
         // An invalid byte is consumed without producing an event.
-        let code = Code::Char('a');
+        let code = Key::Char('a');
         assert_eq!(decode_all(b"\xffa"), vec![KeyEvent::Down(code)]);
     }
 
     #[test]
     fn alt_prefix() {
-        let code = Code::Char('a');
+        let code = Key::Char('a');
         let meta = Meta::Alt;
         assert_eq!(
             decode_one(b"\x1ba"),
             Event::Key(KeyEvent::Down(code).and(meta))
         );
-        let code = Code::Enter;
+        let code = Key::Enter;
         let meta = Meta::Alt;
         assert_eq!(
             decode_one(b"\x1b\r"),
@@ -374,60 +374,60 @@ mod tests {
 
     #[test]
     fn csi_keys() {
-        let code = Code::Up;
+        let code = Key::Up;
         assert_eq!(decode_one(b"\x1b[A"), KeyEvent::Down(code));
-        let code = Code::Left;
+        let code = Key::Left;
         assert_eq!(decode_one(b"\x1b[D"), KeyEvent::Down(code));
         // CSI 1 ; <1 + mods> <cmd>
-        let code = Code::Up;
+        let code = Key::Up;
         let meta = Meta::Ctrl;
         assert_eq!(
             decode_one(b"\x1b[1;5A"),
             Event::Key(KeyEvent::Down(code).and(meta))
         );
-        let code = Code::Right;
+        let code = Key::Right;
         let meta = Meta::Shift;
         assert_eq!(
             decode_one(b"\x1b[1;2C"),
             Event::Key(KeyEvent::Down(code).and(meta))
         );
-        let code = Code::Tab;
+        let code = Key::Tab;
         let meta = Meta::Shift;
         assert_eq!(
             decode_one(b"\x1b[Z"),
             Event::Key(KeyEvent::Down(code).and(meta))
         );
-        let code1 = Code::Home;
+        let code1 = Key::Home;
         assert_eq!(decode_one(b"\x1b[H"), KeyEvent::Down(code1));
         // Legacy ~ function keys.
-        let code1 = Code::F(1);
+        let code1 = Key::F(1);
         assert_eq!(decode_one(b"\x1b[11~"), KeyEvent::Down(code1));
-        let code1 = Code::F(12);
+        let code1 = Key::F(12);
         assert_eq!(decode_one(b"\x1b[24~"), KeyEvent::Down(code1));
-        let code = Code::Delete;
+        let code = Key::Delete;
         let meta = Meta::Ctrl;
         assert_eq!(
             decode_one(b"\x1b[3;5~"),
             Event::Key(KeyEvent::Down(code).and(meta))
         );
         // Modified F3 (ambiguous with a cursor position report on row 1).
-        let code = Code::F(3);
+        let code = Key::F(3);
         let meta = Meta::Ctrl;
         assert_eq!(
             decode_one(b"\x1b[1;5R"),
             Event::Key(KeyEvent::Down(code).and(meta))
         );
         // SS3 function keys.
-        let code1 = Code::F(1);
+        let code1 = Key::F(1);
         assert_eq!(decode_one(b"\x1bOP"), KeyEvent::Down(code1));
-        let code1 = Code::Keypad(KeypadCode::Enter);
+        let code1 = Key::Keypad(KeypadKey::Enter);
         assert_eq!(decode_one(b"\x1bOM"), KeyEvent::Down(code1));
     }
 
     #[test]
     fn kitty_keyboard() {
         // CSI u / fixterms: codepoint ; 1 + modifiers.
-        let code = Code::Char('a');
+        let code = Key::Char('a');
         let meta = Meta::Ctrl;
         assert_eq!(
             decode_one(b"\x1b[97;5u"),
@@ -437,7 +437,7 @@ mod tests {
         assert_eq!(
             decode_one(b"\x1b[97;1:2u"),
             Event::Key(KeyEvent {
-                code: Code::Char('a'),
+                code: Key::Char('a'),
                 kind: KeyKind::Down,
                 meta: Meta::empty(),
                 repeat: true,
@@ -446,19 +446,19 @@ mod tests {
         assert_eq!(
             decode_one(b"\x1b[97;1:3u"),
             Event::Key(KeyEvent {
-                code: Code::Char('a'),
+                code: Key::Char('a'),
                 kind: KeyKind::Up,
                 meta: Meta::empty(),
                 repeat: false,
             })
         );
         // Functional keys and release extension on legacy sequences.
-        let code1 = Code::Modifier(ModifierCode::LeftShift);
+        let code1 = Key::Modifier(ModifierKey::LeftShift);
         assert_eq!(decode_one(b"\x1b[57441u"), KeyEvent::Down(code1));
         assert_eq!(
             decode_one(b"\x1b[1;1:3A"),
             Event::Key(KeyEvent {
-                code: Code::Up,
+                code: Key::Up,
                 kind: KeyKind::Up,
                 meta: Meta::empty(),
                 repeat: false,
@@ -561,7 +561,7 @@ mod tests {
         assert!(decode_all(b"\x1b]11;rgb:1e1e/2e2e/3e3e\x1b\\").is_empty()); // OSC 11
         assert!(decode_all(b"\x1bP>|kitty(0.32.2)\x1b\\").is_empty()); // XTVersion
         // ... and decoding resumes cleanly right after them.
-        let code = Code::Char('x');
+        let code = Key::Char('x');
         assert_eq!(decode_all(b"\x1b[201~x"), vec![KeyEvent::Down(code)]);
     }
 
@@ -616,13 +616,13 @@ mod tests {
         let flag = "🇩🇪".as_bytes(); // two 4-byte regional indicators
         assert_eq!(
             decode_all(flag),
-            vec![KeyEvent::Down(Code::Extended("🇩🇪".into()))]
+            vec![KeyEvent::Down(Key::Extended("🇩🇪".into()))]
         );
         assert_eq!(
             decode_streaming(flag),
             vec![
-                Event::Key(KeyEvent::Down(Code::Char('🇩'))),
-                Event::Key(KeyEvent::Down(Code::Char('🇪'))),
+                Event::Key(KeyEvent::Down(Key::Char('🇩'))),
+                Event::Key(KeyEvent::Down(Key::Char('🇪'))),
             ]
         );
     }
@@ -636,7 +636,7 @@ mod tests {
         assert!(decoder.has_pending());
         assert_eq!(
             decoder.decode(false),
-            Some(Event::Key(KeyEvent::Down(Code::Escape)))
+            Some(Event::Key(KeyEvent::Down(Key::Escape)))
         );
         assert!(!decoder.has_pending());
 
@@ -646,7 +646,7 @@ mod tests {
         assert_eq!(
             decoder.decode(false),
             Some(Event::Key(
-                KeyEvent::Down(Code::Char('[')).and(Meta::Alt)
+                KeyEvent::Down(Key::Char('[')).and(Meta::Alt)
             ))
         );
     }

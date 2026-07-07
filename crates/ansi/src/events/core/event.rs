@@ -2,7 +2,7 @@ use crate::events::core::key::KeyEvent;
 use crate::events::core::pointer::{PointerButton, PointerEvent};
 use crate::events::core::scroll::ScrollEvent;
 use crate::models::sequences::Sequence;
-use crate::{Code, ColorScheme};
+use crate::{Key, ColorScheme};
 use derive_more::From;
 use geometry::{Point, Size};
 
@@ -33,11 +33,11 @@ pub enum Event {
 }
 
 impl Event {
-    pub fn Keydown(code: Code) -> Self {
+    pub fn Keydown(code: Key) -> Self {
         Event::Key(KeyEvent::Down(code))
     }
 
-    pub fn Keyup(code: Code) -> Self {
+    pub fn Keyup(code: Key) -> Self {
         Event::Key(KeyEvent::Up(code))
     }
 

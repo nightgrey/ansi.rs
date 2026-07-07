@@ -14,7 +14,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
         return (
             2,
             Some(Event::Key(
-                KeyEvent::Down(Code::Char(b[1] as char)).and(Meta::Alt),
+                KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt),
             )),
         );
     }
@@ -205,7 +205,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
                 // let m = Event::CursorPosition(Point::new(col - 1, row - 1));
                 if row == 1 && col - 1 <= 0b1111 {
                     break 'arm Some(Event::Key(
-                        KeyEvent::Down(Code::F(3)).and(Meta::from_xterm(col - 1)),
+                        KeyEvent::Down(Key::F(3)).and(Meta::from_xterm(col - 1)),
                     ));
                 }
                 break 'arm None;
@@ -284,21 +284,21 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
             }
 
             let key = match param {
-                1 if flags.contains(DecoderFlags::Find) => Code::Find,
-                1 => Code::Home,
-                2 => Code::Insert,
-                3 => Code::Delete,
-                4 if flags.contains(DecoderFlags::Select) => Code::Select,
-                4 => Code::End,
-                5 => Code::PageUp,
-                6 => Code::PageDown,
-                7 => Code::Home,
-                8 => Code::End,
-                11..=15 => Code::F(1 + (param - 11) as u8),
-                17..=21 => Code::F(6 + (param - 17) as u8),
-                23..=26 => Code::F(11 + (param - 23) as u8),
-                28 | 29 => Code::F(15 + (param - 28) as u8),
-                31..=34 => Code::F(17 + (param - 31) as u8),
+                1 if flags.contains(DecoderFlags::Find) => Key::Find,
+                1 => Key::Home,
+                2 => Key::Insert,
+                3 => Key::Delete,
+                4 if flags.contains(DecoderFlags::Select) => Key::Select,
+                4 => Key::End,
+                5 => Key::PageUp,
+                6 => Key::PageDown,
+                7 => Key::Home,
+                8 => Key::End,
+                11..=15 => Key::F(1 + (param - 11) as u8),
+                17..=21 => Key::F(6 + (param - 17) as u8),
+                23..=26 => Key::F(11 + (param - 23) as u8),
+                28 | 29 => Key::F(15 + (param - 28) as u8),
+                31..=34 => Key::F(17 + (param - 31) as u8),
                 _ => break 'arm None,
             };
             let mut k = KeyEvent::Down(key);

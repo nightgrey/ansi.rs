@@ -16,10 +16,10 @@ pub fn parse_utf8(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<E
     } else if c < DEL {
         // ASCII printable characters
         let code = c as char;
-        let mut k = KeyEvent::Down(Code::Char(code));
+        let mut k = KeyEvent::Down(Key::Char(code));
         if code.is_ascii_uppercase() {
             // Convert upper case letters to lower case + shift modifier.
-            k.code = Code::Char(code.to_ascii_lowercase());
+            k.code = Key::Char(code.to_ascii_lowercase());
             k.meta |= Meta::Shift;
         }
         return (1, Some(Event::Key(k)));
@@ -47,9 +47,9 @@ pub fn parse_utf8(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<E
     let first = chars.next().unwrap_or(char::REPLACEMENT_CHARACTER);
     let code = if chars.next().is_some() {
         // Use `Code::Extended` for multi-codepoint graphemes.
-        Code::Extended(cluster.into())
+        Key::Extended(cluster.into())
     } else {
-        Code::Char(first)
+        Key::Char(first)
     };
 
     (cluster.len(), Some(Event::Key(KeyEvent::Down(code))))

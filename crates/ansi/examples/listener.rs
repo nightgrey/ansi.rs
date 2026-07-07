@@ -2,7 +2,7 @@
 //! terminal (arrow keys, resize the window) to watch the decoder work.
 
 use ansi::events::{Event, KeyKind, Listener};
-use ansi::{Code, Meta};
+use ansi::{Key, Meta};
 use std::io;
 
 fn main() -> io::Result<()> {
@@ -17,7 +17,7 @@ fn main() -> io::Result<()> {
             && k.kind == KeyKind::Down
             && matches!(
                 (&k.code, k.meta),
-                (Code::Char('q'), Meta::None) | (Code::Char('c'), Meta::Ctrl)
+                (Key::Char('q'), Meta::None) | (Key::Char('c'), Meta::Ctrl)
             )
         {
             return Ok(());

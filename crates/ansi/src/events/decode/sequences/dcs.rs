@@ -14,7 +14,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
         return (
             2,
             Some(Event::Key(
-                KeyEvent::Down(Code::Char(c)).and(Meta::Shift | Meta::Alt),
+                KeyEvent::Down(Key::Char(c)).and(Meta::Shift | Meta::Alt),
             )),
         );
     }

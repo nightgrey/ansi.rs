@@ -27,23 +27,23 @@ fn printable_char(code: i32) -> Option<char> {
 // @RESTORE(Event::{Primary,Secondary,Tertiary}DeviceAttributes)
 
 #[cfg(any())]
-fn parse_primary_dev_attrs(pa: Params) -> Event {
-    // Only whole (non-subparameter) params are attributes.
-    let attrs =
-        pa.0.iter()
-            .filter(|p| !p.has_more)
-            .map(|p| p.get_or(0) as u16)
-            .collect();
+fn parse_primary_dev_attrs(pa: &Params) -> Event {
+    // Only main (non-subparameter) params are attributes.
+    let attrs = pa
+        .iter()
+        .filter(|p| p.is_main())
+        .map(|p| p.value())
+        .collect();
     Event::PrimaryDeviceAttributes(attrs)
 }
 
 #[cfg(any())]
-fn parse_secondary_dev_attrs(pa: Params) -> Event {
-    let attrs =
-        pa.0.iter()
-            .filter(|p| !p.has_more)
-            .map(|p| p.get_or(0) as u16)
-            .collect();
+fn parse_secondary_dev_attrs(pa: &Params) -> Event {
+    let attrs = pa
+        .iter()
+        .filter(|p| p.is_main())
+        .map(|p| p.value())
+        .collect();
     Event::SecondaryDeviceAttributes(attrs)
 }
 

@@ -1,7 +1,8 @@
 // ---- Mouse -----------------------------------------------------------------
 
+use crate::Params;
 use crate::events::Event;
-use crate::events::{Meta, Params};
+use crate::events::Meta;
 use crate::events::{PointerButton, PointerEvent, PointerKind};
 use crate::events::{ScrollButton, ScrollEvent, ScrollKind};
 use geometry::Point;
@@ -100,12 +101,12 @@ pub fn parse_x10_sgr_mouse_event(param: i32, x: i32, y: i32, sgr_release: bool) 
 /// press/release.
 ///
 /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Extended-coordinates>
-pub fn parse_sgr_mouse(final_byte: u8, pa: Params) -> Event {
-    let x = pa.param(1, 1).unwrap_or(1);
-    let y = pa.param(2, 1).unwrap_or(1);
+pub fn parse_sgr_mouse(final_byte: u8, pa: &Params) -> Event {
+    let x = pa[1].value() as i32;
+    let y = pa[2].value() as i32;
     let release = final_byte == b'm';
     // (1,1) is the upper left; normalize to (0,0).
-    parse_x10_sgr_mouse_event(pa.param(0, 0).unwrap_or(0), x - 1, y - 1, release)
+    parse_x10_sgr_mouse_event(pa[0].value() as i32, x - 1, y - 1, release)
 }
 
 /// Parses X10-encoded mouse events, the simplest kind. (The last release of

@@ -19,9 +19,6 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
         );
     }
 
-    let mut params = [Param::NONE; 16];
-    let mut params_len = 0;
-
     // DCS sequences are introduced by DCS (0x90) or ESC P.
     let mut i = 0;
     if b[i] == DCS || b[i] == ESC {
@@ -38,35 +35,8 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
     }
 
     // Scan parameter bytes in the range 0x30..=0x3F.
-    let mut j = 0;
-    while i < b.len() && params_len < params.len() && (0x30..=0x3F).contains(&b[i]) {
-        match b[i] {
-            b'0'..=b'9' => {
-                let p = &mut params[params_len];
-                p.none = false;
-                p.value = p
-                    .value
-                    .saturating_mul(10)
-                    .saturating_add((b[i] - b'0') as u16);
-            }
-            b':' | b';' => {
-                params[params_len].subs = b[i] == b':';
-                params_len += 1;
-                if params_len < params.len() {
-                    // Don't overflow the params slice.
-                    params[params_len] = Param::NONE;
-                }
-            }
-            _ => {}
-        }
-        i += 1;
-        j += 1;
-    }
-
-    if j > 0 && params_len < params.len() {
-        // Has parameters.
-        params_len += 1;
-    }
+    let (n, params) = scan_params(&b[i..]);
+    i += n;
 
     // Scan intermediate bytes in the range 0x20..=0x2F.
     let mut intermed = 0u8;
@@ -113,12 +83,12 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
     }
 
     // None of the DCS responses map to a currently defined Event; the
-    // sequence is consumed and dropped. The params are in
-    // `params[..params_len]`, the payload at `b[start..end]`.
+    // sequence is consumed and dropped. The params are in `params`, the
+    // payload at `b[start..end]`.
     // @RESTORE(Event::{Capability,TerminalVersion,TertiaryDeviceAttributes}):
     #[cfg(any())]
     {
-        let pa = Params(&params[..params_len]);
+        let pa = Params::new(&params);
         let data = &b[start..end];
         match (prefix, intermed, final_byte) {
             (0, b'+', b'r') => {
@@ -130,7 +100,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
                 // invalid responses and only report valid ones.
                 //
                 // See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands>
-                if pa.param(0, 0).unwrap_or(0) == 1 {
+                if pa.get(0).copied() == Some(1) {
                     return (i, Some(parse_termcap(data)));
                 }
             }
@@ -150,7 +120,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
             _ => {}
         }
     }
-    let _ = (prefix, intermed, final_byte, params_len, start, end);
+    let _ = (prefix, intermed, final_byte, params, start, end);
 
     (i, unknown_dcs(&b[..i]))
 }

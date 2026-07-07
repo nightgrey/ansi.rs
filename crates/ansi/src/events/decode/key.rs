@@ -1,11 +1,12 @@
+use crate::Params;
 use crate::events::Event;
-use crate::events::{Code, KeypadCode, MediaCode, Meta, ModifierCode, Params};
+use crate::events::{Code, KeypadCode, MediaCode, Meta, ModifierCode};
 use crate::events::{KeyEvent, KeyKind};
 
 /// Legacy function-key final bytes shared by several CSI forms (arrows,
 /// Home/End, F1-F4, shift+Tab, ...), including the Kitty keyboard protocol
 /// extensions for them. `None` falls through to an unknown sequence.
-pub fn parse_legacy_key(cmd: u8, pa: Params) -> Option<Event> {
+pub fn parse_legacy_key(cmd: u8, pa: &Params) -> Option<Event> {
     let mut k = match cmd {
         b'a'..=b'd' => KeyEvent::Down(arrow(cmd - b'a')).with_meta(Meta::Shift),
         b'A'..=b'D' => KeyEvent::Down(arrow(cmd - b'A')),
@@ -17,14 +18,15 @@ pub fn parse_legacy_key(cmd: u8, pa: Params) -> Option<Event> {
         _ => return None,
     };
 
-    let id = pa.param(0, 1).unwrap_or(1);
-    let m = pa.param(1, 1).unwrap_or(1);
-    if (pa.len() > 2 && !pa.0[1].subs) || id != 1 {
+    let id = pa.first().map_or(1, |&v| v);
+    if (pa.len() > 2 && !pa[2].is_sub()) || id != 1 {
         return None;
     }
-    if pa.len() > 1 && id == 1 && m != -1 {
+    if let Some(&m) = pa.get(1)
+        && m > 0
+    {
         // CSI 1 ; <modifiers> <cmd>
-        k.meta |= Meta::from_xterm(m - 1);
+        k.meta |= Meta::from_xterm(m as i32 - 1);
     }
 
     // Don't forget to handle Kitty keyboard protocol.
@@ -49,7 +51,7 @@ pub fn parse_legacy_key(cmd: u8, pa: Params) -> Option<Event> {
 /// ```
 ///
 /// See <https://sw.kovidgoyal.net/kitty/keyboard-protocol/>
-pub fn parse_kitty_key(pa: Params) -> Event {
+pub fn parse_kitty_key(pa: &Params) -> Event {
     // The Kitty keyboard protocol functional key mapping, including the faulty
     // C0 mappings some terminals (WezTerm & friends) produce.
     let map_kitty_key = |code: u32| -> Option<(Code, Meta)> {
@@ -142,15 +144,13 @@ pub fn parse_kitty_key(pa: Params) -> Event {
 
     let mut event = KeyEvent::Down(Code::Char(char::REPLACEMENT_CHARACTER));
 
-    // Parameters are separated by ';', subparameters by ':'.
-    let mut param_idx = 0;
-    let mut sub_idx = 0;
-    for p in pa.0 {
-        // The protocol has 3 optional components.
-        match (param_idx, sub_idx) {
-            (0, 0) => {
-                // CSI u has a default value of 1.
-                let code = p.get_or(1) as u32;
+    // The protocol has 3 optional components ("groups"), each with
+    // `:`-separated subparameters.
+    for (component, group) in pa.groups().enumerate() {
+        let group = group.as_slice();
+        match component {
+            0 => {
+                let code = group[0].value() as u32;
                 match map_kitty_key(code) {
                     Some((key, meta)) => {
                         event.code = key;
@@ -161,45 +161,39 @@ pub fn parse_kitty_key(pa: Params) -> Event {
                             Code::Char(char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER));
                     }
                 }
-            }
-            // Shifted key (0, 1) and base key (0, 2): the alternate key
-            // codes of the pressed key. KeyEvent carries no shifted/base
-            // codes, so they are skipped. (The reference decoder also
-            // overwrites the shifted key from the base-key subparam via a
-            // fallthrough — an upstream quirk, not reproduced.)
-            // @RESTORE(KeyEvent::{shifted_key,base_key}):
-            #[cfg(any())]
-            (0, 1) => {
-                if let Some(s) = printable_char(p.get_or(1)) {
-                    event.shifted_key = Some(s);
+
+                // Shifted key (group[1]) and base key (group[2]): the
+                // alternate key codes of the pressed key. KeyEvent carries
+                // no shifted/base codes, so they are skipped. (The
+                // reference decoder also overwrites the shifted key from
+                // the base-key subparam via a fallthrough — an upstream
+                // quirk, not reproduced.)
+                // @RESTORE(KeyEvent::{shifted_key,base_key}):
+                #[cfg(any())]
+                {
+                    if let Some(s) = group.get(1).and_then(|p| printable_char(p.value() as i32)) {
+                        event.shifted_key = Some(s);
+                    }
+                    if let Some(c) = group.get(2).and_then(|p| printable_char(p.value() as i32)) {
+                        event.base_key = Some(c);
+                    }
                 }
             }
-            #[cfg(any())]
-            (0, 2) => {
-                if let Some(c) = printable_char(p.get_or(1)) {
-                    event.base_key = Some(c);
-                }
-            }
-            (1, 0) => {
-                let m = p.get_or(1);
+            1 => {
+                let m = group[0].value() as i32;
                 if m > 1 {
                     event.meta = Meta::from_kitty(m - 1);
                 }
+                // The event type (defaults to a press).
+                match group.get(1).map(|p| p.value()) {
+                    Some(2) => event.repeat = true,
+                    Some(3) => event.kind = KeyKind::Up,
+                    _ => {}
+                }
             }
-            (1, 1) => match p.get_or(1) {
-                2 => event.repeat = true,
-                3 => event.kind = KeyKind::Up,
-                _ => {}
-            },
-            // Associated text as codepoints (2, _): KeyEvent carries no
-            // text, so the component is skipped.
+            // Associated text as codepoints (component 2): KeyEvent
+            // carries no text, so the component is skipped.
             _ => {}
-        }
-
-        sub_idx += 1;
-        if !p.subs {
-            param_idx += 1;
-            sub_idx = 0;
         }
     }
 
@@ -208,13 +202,13 @@ pub fn parse_kitty_key(pa: Params) -> Event {
 
 /// Parses the Kitty keyboard protocol extensions for non-`CSI u` sequences
 /// (`CSI A`, `SS3 A`, `CSI ~`, ...).
-pub fn parse_kitty_key_ext(pa: Params, mut k: KeyEvent) -> Event {
+pub fn parse_kitty_key_ext(pa: &Params, mut k: KeyEvent) -> Event {
     if pa.len() > 2 // at least 3 parameters
-        && pa.0[1].subs
+        && pa[2].is_sub()
     // the second parameter has a ':' subparameter
     {
-        // The third parameter is the event type (defaults to 1).
-        match pa.param(2, 1).unwrap_or(1) {
+        // The third parameter is the event type (defaults to a press).
+        match pa[2].value() {
             2 => k.repeat = true,
             3 => k.kind = KeyKind::Up,
             _ => {}
@@ -224,12 +218,13 @@ pub fn parse_kitty_key_ext(pa: Params, mut k: KeyEvent) -> Event {
 }
 
 /// XTerm modifyOtherKeys: `CSI 27 ; <modifier> ; <code> ~`
-pub fn parse_xterm_modify_other_keys(pa: Params) -> Event {
-    let xmod = pa.param(1, 1).unwrap_or(1);
-    let xcode = pa.param(2, 1).unwrap_or(1);
+pub fn parse_xterm_modify_other_keys(pa: &Params) -> Event {
+    // An omitted modifier (0) means unmodified, like an explicit 1.
+    let xmod = pa.get(1).map_or(1, |&v| v.max(1)) as i32;
+    let xcode = pa.get(2).map_or(1, |&v| v) as u32;
     let meta = Meta::from_xterm(xmod - 1);
 
-    let key = match xcode as u32 {
+    let key = match xcode {
         0x08 => Code::Backspace,
         0x09 => Code::Tab,
         0x0D => Code::Enter,

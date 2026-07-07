@@ -31,9 +31,9 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
     }
 
     // Scan numbers from 0-9.
-    let mut m = 0i32;
+    let mut m = 0;
     while i < b.len() && b[i].is_ascii_digit() {
-        m = m * 10 + (b[i] - b'0') as i32;
+        m = m * 10 + (b[i] - b'0') as u16;
         i += 1;
     }
 
@@ -72,7 +72,7 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
 
     // Handle weird SS3 <modifier> Func.
     if m > 0 {
-        k.meta |= Meta::from_xterm(m - 1);
+        k.meta |= Meta::from_xterm(m as u16 - 1);
     }
 
     (i, Some(Event::Key(k)))

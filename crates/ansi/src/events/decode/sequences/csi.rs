@@ -1,5 +1,4 @@
 use crate::Control::*;
-use crate::Params;
 use crate::events::Event;
 use crate::events::KeyEvent;
 use crate::events::*;
@@ -36,7 +35,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
     }
 
     // Scan parameter bytes in the range 0x30..=0x3F.
-    let (n, params) = scan_params(&b[i..]);
+    let (n, params) = ParamsNext::from_scan(&b[i..]);
     i += n;
 
     // Scan intermediate bytes in the range 0x20..=0x2F.
@@ -79,12 +78,10 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
         // @RESTORE(Event::ModeReport):
         #[cfg(any())]
         (b'?', b'$', b'y') => 'arm: {
-            let Some(&mode) = pa.get(0) else {
+            let Some(mode) = pa.get_value(0) else {
                 break 'arm None;
             };
-            let Some(&value) = pa.get(1) else {
-                break 'arm None;
-            };
+            let value = pa.get_or(1, 0) as u16;
             Some(Event::ModeReport {
                 mode: Mode::Dec(mode),
                 value,
@@ -102,7 +99,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
         // @RESTORE(Event::KeyEnhancements):
         #[cfg(any())]
         (b'?', 0, b'u') => {
-            let flags = pa.get(0).map_or(-1, |&v| v as i32);
+            let flags = pa.get_value(0).map_or(-1, i32::from);
             Some(Event::KeyEnhancements(flags))
         }
         // DECXCPR cursor position report. This report may include a
@@ -110,11 +107,11 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
         // @RESTORE(Event::CursorPosition):
         #[cfg(any())]
         (b'?', 0, b'R') => 'arm: {
-            let row = pa.get(0).map_or(1, |&v| v as i32);
-            let Some(&col) = pa.get(1) else {
+            let row = pa.get_or(0, 1);
+            let Some(col) = pa.get(1).map(|p| p.get_or(1)) else {
                 break 'arm None;
             };
-            Some(Event::CursorPosition(Point::new(col as i32 - 1, row - 1)))
+            Some(Event::CursorPosition(Point::new(col - 1, row - 1)))
         }
         (b'<', 0, b'm' | b'M') => {
             // SGR mouse
@@ -128,19 +125,19 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
         // @RESTORE(Event::ModifyOtherKeys):
         #[cfg(any())]
         (b'>', 0, b'm') => 'arm: {
-            if pa.get(0).copied() != Some(4) {
+            if pa.get(0).map(|p| p.get_or(0)) != Some(4) {
                 break 'arm None;
             }
-            let Some(&val) = pa.get(1) else {
+            let Some(val) = pa.get_value(1) else {
                 break 'arm None;
             };
             Some(Event::ModifyOtherKeys(val as u8))
         }
         (b'?', 0, b'n') => {
             // Light/dark color scheme report (CSI ? 997 ; 1/2 n)
-            match (pa.get(0).copied(), pa.get(1).copied()) {
-                (Some(997), Some(1)) => Some(Event::ColorScheme(ColorScheme::Dark)),
-                (Some(997), Some(2)) => Some(Event::ColorScheme(ColorScheme::Light)),
+            match (pa.get_or_int(0, -1), pa.get_or_int(1, -1)) {
+                (997, 1) => Some(Event::ColorScheme(ColorScheme::Dark)),
+                (997, 2) => Some(Event::ColorScheme(ColorScheme::Light)),
                 _ => None,
             }
         }
@@ -149,8 +146,8 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
         (0, 0, b'R') => 'arm: {
             // Cursor position report OR modified F3.
             if pa.len() == 2 {
-                let row = pa[0].value();
-                let col = pa[1].value() as i32;
+                let row = pa.get_or(0, 1);
+                let col = pa.get_or(1, 1);
                 // We cannot differentiate between a cursor position
                 // report and CSI 1 ; <mod> R (modified F3) when the
                 // cursor is on row 1. The reference reports both
@@ -159,7 +156,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
                 // an unambiguous report, use DECXCPR (CSI ? 6 n).
                 // @RESTORE(Event::CursorPosition):
                 // let m = Event::CursorPosition(Point::new(col - 1, row - 1));
-                if row == 1 && (0..=0b1111).contains(&(col - 1)) {
+                if row == 1 && col - 1 <= 0b1111 {
                     break 'arm Some(Event::Key(
                         KeyEvent::Down(Code::F(3)).with_meta(Meta::from_xterm(col - 1)),
                     ));
@@ -220,7 +217,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
                 break 'arm unknown_csi(&b[..i]);
             }
 
-            let param = pa[0].value() as i32;
+            let param = pa.get_or(0, 0);
             if final_byte == b'~' {
                 match param {
                     27 => {
@@ -260,10 +257,8 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
             let mut k = KeyEvent::Down(key);
 
             // Modifiers
-            if let Some(&m) = pa.get(1)
-                && m > 0
-            {
-                k.meta |= Meta::from_xterm(m as i32 - 1);
+            if let Some(m ) = pa.get_value(1) {
+                k.meta |= Meta::from_xterm(m - 1);
             }
 
             // Handle URxvt weird keys.
@@ -278,7 +273,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
             Some(Event::Key(k))
         }
         (0, 0, b't') => 'arm: {
-            let Some(param) = pa.first().copied() else {
+            let Some(param) = pa.get(0).map(|p| p.get_or(0)) else {
                 break 'arm None;
             };
 
@@ -287,39 +282,42 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
                 // @RESTORE(Event::PixelSize):
                 #[cfg(any())]
                 (4, 3) => {
-                    let height = pa[1].value() as i32;
-                    let width = pa[2].value() as i32;
+                    let height = pa.get_or(1, 0);
+                    let width = pa.get_or(2, 0);
                     break 'arm Some(Event::PixelSize(Size::new(width, height)));
                 }
                 // Report terminal character cell size.
                 // @RESTORE(Event::CellSize):
                 #[cfg(any())]
                 (6, 3) => {
-                    let height = pa[1].value() as i32;
-                    let width = pa[2].value() as i32;
+                    let height = pa.get_or(1, 0);
+                    let width = pa.get_or(2, 0);
                     break 'arm Some(Event::CellSize(Size::new(width, height)));
                 }
                 (8, 3) => {
                     // Report terminal window size in cells.
-                    let height = pa[1].value();
-                    let width = pa[2].value();
-                    break 'arm Some(Event::Resize(Size::new(width, height)));
+                    let height = pa.get_or(1, 0);
+                    let width = pa.get_or(2, 0);
+                    break 'arm Some(Event::Resize(Size::new(width as u16, height as u16)));
                 }
                 (48, 5) => {
                     // In-band terminal size report: cells + pixels. The
                     // pixel part has no Event variant and is dropped.
                     // @RESTORE(Event::PixelSize): report both (Multi).
-                    let cell_height = pa[1].value();
-                    let cell_width = pa[2].value();
-                    break 'arm Some(Event::Resize(Size::new(cell_width, cell_height)));
+                    let cell_height = pa.get_or(1, 0);
+                    let cell_width = pa.get_or(2, 0);
+                    break 'arm Some(Event::Resize(Size::new(
+                        cell_width as u16,
+                        cell_height as u16,
+                    )));
                 }
                 _ => {}
             }
 
             // Any other window operation.
             // @RESTORE(Event::WindowOp):
-            // let args = pa.values().skip(1).map(i32::from).collect();
-            // Some(Event::WindowOp { op: param as i32, args })
+            // let args = pa.iter().skip(1).map(|p| p.get_or(0)).collect();
+            // Some(Event::WindowOp { op: param, args })
             None
         }
         _ => None,

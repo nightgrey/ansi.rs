@@ -35,7 +35,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
     }
 
     // Scan parameter bytes in the range 0x30..=0x3F.
-    let (n, params) = scan_params(&b[i..]);
+    let (n, params) = ParamsNext::from_scan(&b[i..]);
     i += n;
 
     // Scan intermediate bytes in the range 0x20..=0x2F.
@@ -100,7 +100,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
                 // invalid responses and only report valid ones.
                 //
                 // See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands>
-                if pa.get(0).copied() == Some(1) {
+                if pa.get_or(0, 0) == 1 {
                     return (i, Some(parse_termcap(data)));
                 }
             }

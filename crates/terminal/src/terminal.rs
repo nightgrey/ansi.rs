@@ -153,7 +153,7 @@ pub struct TerminalSession {
     out: File,
     // Held only for its `Drop` side effect (releasing process-wide
     // exclusivity) — restore data lives in `PanicSlot`, not here.
-    lock: Option<SessionLock>,
+    lock: SessionLock,
 }
 
 impl TerminalSession {
@@ -186,7 +186,7 @@ impl TerminalSession {
             return Err(e);
         }
 
-        Ok(TerminalSession { out, lock: Some(lock) })
+        Ok(TerminalSession { out, lock })
     }
 
     /// The viewport size in cells, queried live.

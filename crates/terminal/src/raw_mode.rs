@@ -1,4 +1,3 @@
-use parking_lot::Mutex;
 use rustix::termios::{OptionalActions, Termios, tcgetattr, tcsetattr};
 use utils::slot;
 

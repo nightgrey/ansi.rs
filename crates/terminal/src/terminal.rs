@@ -31,51 +31,112 @@ use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
 use utils::slot;
 
-/// The data needed to restore the terminal: the saved termios and every
-/// mode that was set, in setup order (undone in reverse). Plain data —
-/// deliberately holds no [`SessionLock`], so it can be freely duplicated
-/// into [`PanicSlot`] without granting a second exclusive-session claim.
-struct PanicLock {
-    out: File,
-    termios: Termios,
+/// Writes the escape that puts `mode` into the `on` state. The one place the
+/// set-vs-reset dispatch lives, shared by [`RestoreStack::apply`] (forward) and
+/// [`RestoreStack::unwind`] (reverse, negated).
+fn write_mode(out: &mut File, mode: Mode, on: bool) -> io::Result<()> {
+    if on {
+        escape!(out, Set(mode))
+    } else {
+        escape!(out, Reset(mode))
+    }
+}
+
+/// An ordered plan of mode changes: what setup applies, and — read in reverse
+/// with each change negated — what teardown undoes. Ordering is load-bearing
+/// (the alternate screen must be the first thing entered and the last thing
+/// left), so this is a stack, not a set: deliberately **not** [`ansi::Modes`],
+/// whose `HashMap` shape would lose the order.
+///
+/// Built in one place from [`SessionOptions`]
+/// ([`restore_stack`](SessionOptions::restore_stack)) so the option surface and
+/// the escape surface can't drift — an option only does something by `push`ing
+/// here, and nothing that isn't pushed can be silently "configured but ignored".
+#[derive(Debug, Default, Clone)]
+struct RestoreStack {
     modes: Vec<(Mode, bool)>,
 }
 
-impl PanicLock {
-    fn cleanup(mut self) -> io::Result<()> {
+impl RestoreStack {
+    /// The ordered mode plan these options imply — the single source of truth
+    /// mapping options to escapes, consumed by [`TerminalSession::new`]. Every
+    /// option with an on-the-wire effect appears here exactly once, so a new
+    /// option can't be added to the struct and silently do nothing.
+    fn new(session_options: SessionOptions) -> Self {
+        let mut stack = RestoreStack::default();
+        stack.push_if(session_options.alternate_screen, Mode::AlternateScreenSaveCursor, true);
+        // The terminal starts with the cursor *visible*, so hiding it is the
+        // deviation that needs an escape (and its inverse on teardown) — this
+        // is the one entry whose target state is `false`.
+        stack.push_if(!session_options.text_cursor, Mode::TextCursor, false);
+        stack.push_if(session_options.mouse_tracking, Mode::ButtonEventMouseTracking, true);
+        stack.push_if(session_options.mouse_tracking, Mode::SGRMouse, true);
+        stack.push_if(session_options.focus_tracking, Mode::FocusTracking, true);
+        stack.push_if(session_options.bracketed_paste, Mode::BracketedPaste, true);
+        stack
+    }
+
+    /// Records that `mode` should end up `on` after setup — but only when
+    /// `enabled`, so the caller reads as a straight list of the options.
+    fn push_if(&mut self, enabled: bool, mode: Mode, on: bool) {
+        if enabled {
+            self.modes.push((mode, on));
+        }
+    }
+
+    /// Applies every change in order. The caller flushes.
+    fn apply(&self, out: &mut File) -> io::Result<()> {
+        self.modes
+            .iter()
+            .try_for_each(|&(mode, on)| write_mode(out, mode, on))
+    }
+
+    /// The exact inverse of [`apply`](Self::apply): every change reversed, in
+    /// reverse order. Best-effort — keeps going past a write error and returns
+    /// the first one, since teardown must attempt every step.
+    fn unwind(&self, out: &mut File) -> io::Result<()> {
         let mut result = Ok(());
-        for &(mode, was_set) in self.modes.iter().rev() {
-            let r = if was_set {
-                escape!(&mut self.out, Reset(mode))
-            } else {
-                escape!(&mut self.out, Set(mode))
-            };
+        for &(mode, on) in self.modes.iter().rev() {
+            let r = write_mode(out, mode, !on);
             if result.is_ok() {
                 result = r;
             }
-        }
-        if let Err(e) = self.out.flush()
-            && result.is_ok()
-        {
-            result = Err(e);
-        }
-        if let Err(e) = disable_raw(&self.out, &self.termios)
-            && result.is_ok()
-        {
-            result = Err(e);
         }
         result
     }
 }
 
-slot!(PanicSlot, PanicLock);
+/// Everything needed to restore the terminal from *outside* a live
+/// `TerminalSession`: the saved termios, the mode stack to unwind, and a TTY
+/// handle to write the undo sequences to. Plain data — deliberately holds no
+/// [`SessionLock`], so it can be published to [`PanicSlot`] without granting a
+/// second exclusive-session claim.
+struct PanicRestore {
+    out: File,
+    termios: Termios,
+    stack: RestoreStack,
+}
+
+impl PanicRestore {
+    /// Unwinds the mode stack, flushes, then leaves raw mode — the mode resets
+    /// must reach the terminal before the termios that framed them is gone.
+    /// Every step runs; the first error is returned.
+    fn restore(mut self) -> io::Result<()> {
+        let modes = self.stack.unwind(&mut self.out);
+        let flush = self.out.flush();
+        let raw = disable_raw(&self.out, &self.termios);
+        modes.and(flush).and(raw)
+    }
+}
+
+slot!(PanicSlot, PanicRestore);
 
 /// Restores the terminal if a restore is still pending, and clears the
 /// slot either way. Called from `Drop`, an explicit `cleanup()`, and the
 /// panic hook — `Option::take` makes every call after the first a no-op.
 fn cleanup() -> io::Result<()> {
     match PanicSlot::lock().take() {
-        Some(lock) => lock.cleanup(),
+        Some(restore) => restore.restore(),
         None => Ok(()),
     }
 }
@@ -102,39 +163,28 @@ impl TerminalSession {
         let lock = SessionLock::acquire()?;
         let mut out = tty()?;
         let termios = enable_raw(&out)?;
-        let mut modes = vec![];
+        let stack = RestoreStack::new(options);
 
-        if options.alternate_screen {
-            modes.push((Mode::AlternateScreenSaveCursor, true));
-        }
-
-        // Unlike the other modes, the terminal starts with the cursor
-        // *visible* — hiding it is the deviation that needs an escape (and
-        // an inverse on teardown), so this guard is flipped vs. the rest.
-        if !options.text_cursor {
-            modes.push((Mode::TextCursor, false));
-        }
-        if options.mouse_tracking {
-            modes.push((Mode::ButtonEventMouseTracking, true));
-            modes.push((Mode::SGRMouse, true));
-        }
-        if options.focus_tracking {
-            modes.push((Mode::FocusTracking, true));
-        }
-        if options.bracketed_paste {
-            modes.push((Mode::BracketedPaste, true));
-        }
-
-        for &(mode, set) in &modes {
-            if set {
-                escape!(&mut out, Set(mode))?;
-            } else {
-                escape!(&mut out, Reset(mode))?;
+        // Register the full restore *before* applying anything, so every
+        // failure below — including a write error partway through `apply` — is
+        // recoverable through `cleanup()`, which unwinds whatever the stack
+        // describes (resetting a mode that setup never reached is a harmless
+        // no-op at the terminal). The only fallible step that must precede
+        // registration is the dup for the panic handle; if it fails, raw mode
+        // is the sole change applied, so undo exactly that.
+        let restore_out = match out.try_clone() {
+            Ok(handle) => handle,
+            Err(e) => {
+                let _ = disable_raw(&out, &termios);
+                return Err(e);
             }
-        }
-        out.flush()?;
+        };
+        PanicSlot::set(PanicRestore { out: restore_out, termios, stack: stack.clone() });
 
-        PanicSlot::set(PanicLock { out: out.try_clone()?, termios, modes });
+        if let Err(e) = stack.apply(&mut out).and_then(|()| out.flush()) {
+            let _ = cleanup();
+            return Err(e);
+        }
 
         Ok(TerminalSession { out, lock: Some(lock) })
     }
@@ -216,12 +266,6 @@ pub struct SessionOptions {
     /// - Focus out: `ESC [ O`
     pub focus_tracking: bool,
 
-    /// Enable Kitty keyboard protocol (pushes flags with `CSI > 15 u`).
-    ///
-    /// Uses the kitty protocol to report repeat/release events and disambiguate
-    /// keys. This is optional and only supported by select terminals.
-    pub kitty_keyboard: bool,
-
     /// Enable text cursor visibility (`CSI ? 25 h`).
     pub text_cursor: bool,
 }
@@ -252,7 +296,6 @@ impl SessionOptions {
 impl Default for SessionOptions {
     fn default() -> Self {
         Self {
-            kitty_keyboard: false,
             alternate_screen: true,
             text_cursor: false,
             mouse_tracking: false,

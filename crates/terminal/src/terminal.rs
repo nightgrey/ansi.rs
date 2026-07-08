@@ -24,7 +24,6 @@ use crate::raw_mode::{disable_raw, enable_raw};
 use crate::tty::tty;
 use ansi::{Mode, Reset, Set, escape};
 use geometry::Size;
-use parking_lot::Mutex;
 use rustix::termios::{Termios, tcgetwinsize};
 use std::fs::File;
 use std::io::{self, Write as _};

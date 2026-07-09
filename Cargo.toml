@@ -34,32 +34,26 @@ maybe-derive = { path = "crates/utils/crates/maybe/derive" }
 
 # Shared dependencies
 smallvec = { version = "2.0.0-alpha.12" }
-arrayvec = "0.7.6"
+arrayvec = "0.7.8"
 rustix = { version = "1.1.4", features = ["termios"] }
 derive_more = { version = "2.1.1", features = ["full"] }
-unicode-segmentation = "1.13.2"
+unicode-segmentation = "1.13.3"
 unicode-width = "0.2.2"
 unicode-linebreak = "0.1.5"
-taffy = { version = "0.10.1", features = ["default"] }
-bitflags = "2.11.1"
+taffy = { version = "0.12.1", features = ["default", "parse_faster"] }
+bitflags = "2.13.0"
 textwrap = "0.16.2"
 bilge = "0.3.0"
 thiserror = "2.0.18"
 paste = "1.0.15"
 slotmap = "1.1.1"
-compact_str = "0.9.0"
-bon = "3.9.1"
-memchr = "2.8.0"
+compact_str = "0.9.1"
+bon = "3.9.3"
+memchr = "2.8.3"
 
 # Experimental
 bytemuck = "1.25.0"
-bitcraft = "0.9.2"
-
+bitcraft = "1.0.0"
 
 [workspace.lints.rust]
-# Example of setting lint levels
 unsafe-op-in-unsafe-fn = "allow"
-
-[profile.profiling]
-inherits = "release"
-debug = true

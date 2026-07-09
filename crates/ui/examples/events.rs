@@ -1,6 +1,6 @@
 use ansi::events::Event;
 use ansi::events::KeyKind;
-use ansi::{Color, EraseDisplay, Events, Key, Meta, Mode, Reset, escape};
+use ansi::{Color, EraseDisplay, Decoding, Key, Meta, Mode, Reset, escape};
 use std::io::{self, Read};
 use std::sync::mpsc;
 use std::thread;
@@ -50,7 +50,7 @@ fn main() -> io::Result<()> {
         }
 
         if !input.is_empty() {
-            for event in Events::new(&input) {
+            for event in Decoding::new(&input) {
                 e.document_mut().set(
                     text_id,
                     Element::Span(format!("{:?}", event)).background(Color::Rgb(0, 0, 255)),

@@ -45,6 +45,8 @@ pub use events::*;
 
 mod models;
 mod sequences;
+mod decoder;
+pub use decoder::*;
 
 pub use color::*;
 pub use escape::*;

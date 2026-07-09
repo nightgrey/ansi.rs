@@ -7,7 +7,7 @@
 //! program does no work and draws no frames. Resizes are applied to the
 //! runtime before the app sees the [`Event::Resize`], and always redraw.
 
-use ansi::events::{Event, Listener, Waker};
+use ansi::events::{Event, EventListener, Waker};
 use std::fs::File;
 use std::io::{self, BufWriter};
 use std::time::Duration;
@@ -83,7 +83,7 @@ pub struct Program<Context: RuntimeContext> {
     // must flush before `terminal` leaves the alternate screen, or a
     // buffered frame would splatter onto the primary screen.
     runtime: ProgramRuntime<Context>,
-    listener: Listener,
+    listener: EventListener,
     terminal: TerminalSession,
 }
 
@@ -96,7 +96,7 @@ where
     pub fn new(options: SessionOptions) -> io::Result<Self> {
         let terminal = TerminalSession::new(options)?;
         let size = terminal.size()?;
-        let listener = Listener::new()?;
+        let listener = EventListener::new()?;
         let runtime = Runtime::new(
             size.width,
             size.height,

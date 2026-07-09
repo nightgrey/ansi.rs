@@ -1,10 +1,8 @@
 use crate::Control::*;
-use crate::events::Event;
-use crate::events::KeyEvent;
 use crate::events::*;
+use crate::decoder::*;
 use geometry::Size;
 use smallvec::SmallVec;
-
 pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if b.len() == 2 && b[0] == ESC {
         if more {

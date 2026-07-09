@@ -1,8 +1,6 @@
-use crate::Control::ESC;
-use crate::MetaEvent;
-use crate::events::Event;
-use crate::events::{Key, KeypadKey, MediaKey, Meta, ModifierKey, Params};
-use crate::events::{KeyEvent, KeyKind};
+use crate::Control::*;
+use crate::events::*;
+use crate::decoder::*;
 
 pub fn parse_maybe_alt(b: &[u8], more: bool) -> Option<bool> {
     if b.len() == 2 && b[0] == ESC {

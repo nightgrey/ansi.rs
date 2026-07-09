@@ -1,6 +1,6 @@
 use crate::Control::*;
-use crate::events::Event;
-use crate::events::KeyEvent;
+use crate::events::*;
+use crate::decoder::*;
 use crate::events::*;
 
 pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {

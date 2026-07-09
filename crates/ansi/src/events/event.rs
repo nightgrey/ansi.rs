@@ -1,6 +1,6 @@
-use crate::events::core::key::KeyEvent;
-use crate::events::core::pointer::{PointerButton, PointerEvent};
-use crate::events::core::scroll::ScrollEvent;
+use crate::events::key::KeyEvent;
+use crate::events::pointer::{PointerButton, PointerEvent};
+use crate::events::scroll::ScrollEvent;
 use crate::models::sequences::Sequence;
 use crate::{ColorScheme, Key};
 use derive_more::From;

@@ -1,4 +1,5 @@
-use crate::events::{Decoder, Event};
+use crate::decoder::{Decoder};
+use crate::events::{Event};
 use filedescriptor::FileDescriptor;
 use geometry::Size;
 use polling::{Event as PollingEvent, Events as PollingEvents, Poller};
@@ -23,8 +24,8 @@ const SIGWINCH: usize = 2;
 /// enough for a straggling continuation to arrive.
 const ESCAPE_GRACE: Duration = Duration::from_millis(50);
 
-/// Wakes a [`Listener`] blocked in [`poll`](Listener::poll)/
-/// [`read`](Listener::read) from another thread, making `poll` return
+/// Wakes a [`EventListener`] blocked in [`poll`](EventListener::poll)/
+/// [`read`](EventListener::read) from another thread, making `poll` return
 /// even though no terminal event arrived. The seam for injecting
 /// app-level messages: put the message somewhere, then `wake()`.
 #[derive(Clone)]
@@ -39,7 +40,7 @@ impl Waker {
 /// Poll-based TTY + SIGWINCH listener: owns the input side of the
 /// terminal and turns raw bytes into [`Event`]s via a streaming
 /// [`Decoder`].
-pub struct Listener {
+pub struct EventListener {
     poller: Arc<Poller>,
     events: PollingEvents,
     tty: FileDescriptor,
@@ -51,7 +52,7 @@ pub struct Listener {
     flush_at: Option<Instant>,
 }
 
-impl Listener {
+impl EventListener {
     pub fn new() -> io::Result<Self> {
         let stdin = rustix::stdio::stdin();
         let poller = Poller::new()?;
@@ -226,7 +227,7 @@ fn fd(tty: &FileDescriptor) -> std::os::fd::BorrowedFd<'_> {
 }
 
 // Iterator ergonomics: non-blocking, "give me an event if you have one now"
-impl Iterator for Listener {
+impl Iterator for EventListener {
     type Item = io::Result<Event>;
 
     fn next(&mut self) -> Option<Self::Item> {

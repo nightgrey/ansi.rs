@@ -208,18 +208,18 @@ impl<'a> Document<'a> {
         let computed = &self.layouts[id];
         let border_bounds = computed.border_bounds();
         let content_bounds = computed.content_bounds();
-        let style = node.layout.inherit(parent_layout);
+        let layout = node.layout.inherit(parent_layout);
 
         ctx.try_with(|ctx| {
             ctx.translate(border_bounds.min)
                 .clip(Rect::from(border_bounds.size()))
-                .style(style)
+                .style(layout)
                 .border_style(node.border);
 
             let local_bounds = Rect::from(border_bounds.size());
             let content_clip = content_bounds - border_bounds.min;
 
-            if matches!(style.background, Some(background) if background != ansi::Color::None) {
+            if matches!(layout.background, Some(background) if background != ansi::Color::None) {
                 ctx.rect(local_bounds)?;
             }
 
@@ -238,27 +238,27 @@ impl<'a> Document<'a> {
                             .children(id)
                             .filter_map(|child| match &self[child].kind {
                                 ElementKind::Span(text) => {
-                                    Some((text.as_ref(), self[child].layout.inherit(style)))
+                                    Some((text.as_ref(), self[child].layout.inherit(layout)))
                                 }
                                 _ => None,
                             })
                             .collect();
 
-                        self.paint_runs(ctx, &runs, style, content_clip)
+                        self.paint_runs(ctx, &runs, layout, content_clip)
                     }
                     // A bare span is a single-run paragraph.
                     ElementKind::Span(text) => {
-                        self.paint_runs(ctx, &[(text.as_ref(), style)], style, content_clip)?;
+                        self.paint_runs(ctx, &[(text.as_ref(), layout)], layout, content_clip)?;
 
                         for child in self.children(id) {
-                            self.paint_node(ctx, child, style)?;
+                            self.paint_node(ctx, child, layout)?;
                         }
 
                         Ok(())
                     }
                     ElementKind::Div => {
                         for child in self.children(id) {
-                            self.paint_node(ctx, child, style)?;
+                            self.paint_node(ctx, child, layout)?;
                         }
 
                         Ok(())

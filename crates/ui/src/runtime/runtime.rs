@@ -95,9 +95,9 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
     }
 
     pub fn resize(&mut self, width: u16, height: u16) {
-        let size = Size::new(width, height);
-        if self.size != size {
-            self.size = size;
+        if self.size.width != width || self.size.height != height {
+            self.size.width = width;
+            self.size.height = height;
             self.buffer.resize(width, height);
             self.presenter.resize(width, height);
             self.invalidate();

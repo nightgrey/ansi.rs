@@ -413,11 +413,11 @@ pub enum ItemAlignment {
 impl From<ItemAlignment> for taffy::AlignItems {
     fn from(val: ItemAlignment) -> Self {
         match val {
-            ItemAlignment::Start => taffy::AlignItems::Start,
-            ItemAlignment::End => taffy::AlignItems::End,
-            ItemAlignment::Center => taffy::AlignItems::Center,
-            ItemAlignment::Baseline => taffy::AlignItems::Baseline,
-            ItemAlignment::Stretch => taffy::AlignItems::Stretch,
+            ItemAlignment::Start => taffy::AlignItems::START,
+            ItemAlignment::End => taffy::AlignItems::END,
+            ItemAlignment::Center => taffy::AlignItems::CENTER,
+            ItemAlignment::Baseline => taffy::AlignItems::BASELINE,
+            ItemAlignment::Stretch => taffy::AlignItems::STRETCH,
         }
     }
 }
@@ -448,13 +448,13 @@ pub enum ContentAlignment {
 impl From<ContentAlignment> for taffy::AlignContent {
     fn from(val: ContentAlignment) -> Self {
         match val {
-            ContentAlignment::Start => taffy::AlignContent::Start,
-            ContentAlignment::End => taffy::AlignContent::End,
-            ContentAlignment::Center => taffy::AlignContent::Center,
-            ContentAlignment::Stretch => taffy::AlignContent::Stretch,
-            ContentAlignment::SpaceBetween => taffy::AlignContent::SpaceBetween,
-            ContentAlignment::SpaceEvenly => taffy::AlignContent::SpaceEvenly,
-            ContentAlignment::SpaceAround => taffy::AlignContent::SpaceAround,
+            ContentAlignment::Start => taffy::AlignContent::START,
+            ContentAlignment::End => taffy::AlignContent::END,
+            ContentAlignment::Center => taffy::AlignContent::CENTER,
+            ContentAlignment::Stretch => taffy::AlignContent::STRETCH,
+            ContentAlignment::SpaceBetween => taffy::AlignContent::SPACE_BETWEEN,
+            ContentAlignment::SpaceEvenly => taffy::AlignContent::SPACE_EVENLY,
+            ContentAlignment::SpaceAround => taffy::AlignContent::SPACE_AROUND,
         }
     }
 }

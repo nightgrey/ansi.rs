@@ -1,10 +1,10 @@
 use super::{Grapheme, Graphemes};
 use crate::{Extended, Source};
-use ansi::{Attribute, Color, Style};
+use ansi::styled::Styled;
+use ansi::Style;
 use maybe::Maybe;
 use std::fmt::{Debug, from_fn};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
-use ansi::styled::Styled;
 
 // Compile-time size check
 const _: () = assert!(size_of::<Cell>() == 16);
@@ -60,7 +60,7 @@ impl Cell {
     }
 
     /// Create a new cell from a grapheme source with measured width.
-    pub fn new(grapheme: impl CellGrapheme) -> Self {
+    pub fn new(grapheme: impl GraphemeSource) -> Self {
         let width = grapheme.width();
         Self {
             grapheme: Grapheme::new(grapheme),
@@ -249,23 +249,24 @@ const impl Styled for Cell {
         &mut self.style
     }
 }
-pub trait CellGrapheme: Source {
+
+pub trait GraphemeSource: Source {
     fn width(&self) -> u8;
 }
 
-impl CellGrapheme for char {
+impl GraphemeSource for char {
     fn width(&self) -> u8 {
         UnicodeWidthChar::width(*self).unwrap_or(1) as u8
     }
 }
 
-impl CellGrapheme for &str {
+impl GraphemeSource for &str {
     fn width(&self) -> u8 {
         UnicodeWidthStr::width(*self) as u8
     }
 }
 
-impl<'a> CellGrapheme for Extended<'a, &str> {
+impl<'a> GraphemeSource for Extended<'a, &str> {
     fn width(&self) -> u8 {
         let (str, _) = self;
         UnicodeWidthStr::width(*str) as u8
@@ -294,9 +295,7 @@ mod tests {
 
     #[test]
     fn cell_from_char() {
-        let cell = Cell::new('A')
-            .bold()
-            .foreground(Color::Rgb(255, 0, 0));
+        let cell = Cell::new('A').bold().foreground(Color::Rgb(255, 0, 0));
         assert!(!cell.is_blank());
         assert_eq!(cell.display_width(), 1);
         assert_eq!(cell.style().foreground, Color::Rgb(255, 0, 0));

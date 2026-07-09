@@ -1,6 +1,6 @@
-use std::ops::Deref;
 use derive_more::{Deref, DerefMut, From, Index, IndexMut, Into, IntoIterator};
-use tinyvec::{ArrayVec, SliceVec};
+use std::ops::Deref;
+use tinyvec::ArrayVec;
 
 /// A CSI/DCS numeric parameter of the *input decoder*. `none` marks a
 /// parameter that was omitted, `subs` one that is followed by a `:`
@@ -35,11 +35,7 @@ impl Param {
 
     /// The parameter's value, or `default` if the parameter was omitted.
     pub fn get_or(self, default: u16) -> u16 {
-        if self.none {
-            default
-        } else {
-            self.value
-        }
+        if self.none { default } else { self.value }
     }
 }
 
@@ -51,7 +47,9 @@ impl Default for Param {
 
 /// Inline (stack-allocated) storage for the parameters of one CSI/DCS
 /// sequence, capped at 32 entries — the ECMA-48 maximum.
-#[derive(Debug, Clone, Copy, Default, Deref, DerefMut, Index, IndexMut, IntoIterator, From, Into)]
+#[derive(
+    Debug, Clone, Copy, Default, Deref, DerefMut, Index, IndexMut, IntoIterator, From, Into,
+)]
 #[repr(transparent)]
 pub struct Parameters(ArrayVec<[Param; 32]>);
 impl Parameters {
@@ -79,7 +77,10 @@ impl Parameters {
         let mut param = Param::NONE;
 
         let mut i = 0;
-        while i < bytes.len() && params.len() < params.capacity() && (0x30..=0x3F).contains(&bytes[i]) {
+        while i < bytes.len()
+            && params.len() < params.capacity()
+            && (0x30..=0x3F).contains(&bytes[i])
+        {
             match bytes[i] {
                 b'0'..=b'9' => {
                     param.none = false;
@@ -107,7 +108,6 @@ impl Parameters {
         (i, params)
     }
 
-
     /// The parameter at `i`, or `None` when out of range.
     pub fn get(self, i: usize) -> Option<Param> {
         self.0.get(i).copied()
@@ -120,7 +120,8 @@ impl Parameters {
     }
 
     pub fn get_or_int(self, i: i16, default: i16) -> i16 {
-        self.get(i as usize).map_or(default, |p| p.get_or(default as u16) as i16)
+        self.get(i as usize)
+            .map_or(default, |p| p.get_or(default as u16) as i16)
     }
 
     /// The explicitly given value at `i`: `None` when the parameter was
@@ -130,7 +131,9 @@ impl Parameters {
     }
 
     pub fn get_value_int(self, i: i16) -> Option<i16> {
-        self.get(i as usize).filter(|p| !p.none).map(|p| p.value as i16)
+        self.get(i as usize)
+            .filter(|p| !p.none)
+            .map(|p| p.value as i16)
     }
 
     /// Iterates over `;`-separated parameter groups: each group is a main
@@ -138,7 +141,7 @@ impl Parameters {
     pub fn groups(&self) -> impl Iterator<Item = Params<'_>> {
         self.0.split_inclusive(|p| !p.subs).map(Params)
     }
-    
+
     pub fn as_params(&self) -> Params<'_> {
         Params(self.0.as_slice())
     }
@@ -146,7 +149,9 @@ impl Parameters {
 
 /// A borrowed view of accumulated parameters. Derefs to `[Param]` for
 /// `len`/`is_empty`/`iter`/indexing.
-#[derive(Debug, Clone, Copy, Default, Deref, DerefMut, Index, IndexMut, IntoIterator, From, Into)]
+#[derive(
+    Debug, Clone, Copy, Default, Deref, DerefMut, Index, IndexMut, IntoIterator, From, Into,
+)]
 pub struct Params<'a>(&'a [Param]);
 
 impl<'a> Params<'a> {
@@ -166,7 +171,8 @@ impl<'a> Params<'a> {
     }
 
     pub fn get_or_int(self, i: i16, default: i16) -> i16 {
-        self.get(i as usize).map_or(default, |p| p.get_or(default as u16) as i16)
+        self.get(i as usize)
+            .map_or(default, |p| p.get_or(default as u16) as i16)
     }
 
     /// The explicitly given value at `i`: `None` when the parameter was
@@ -176,7 +182,9 @@ impl<'a> Params<'a> {
     }
 
     pub fn get_value_int(self, i: i16) -> Option<i16> {
-        self.get(i as usize).filter(|p| !p.none).map(|p| p.value as i16)
+        self.get(i as usize)
+            .filter(|p| !p.none)
+            .map(|p| p.value as i16)
     }
 
     /// Iterates over `;`-separated parameter groups: each group is a main

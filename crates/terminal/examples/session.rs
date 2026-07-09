@@ -5,7 +5,13 @@ use std::io::{self, Write};
 use terminal::{SessionOptions, TerminalSession};
 
 fn main() -> io::Result<()> {
-    let mut terminal = TerminalSession::new(SessionOptions::default().alternate_screen(true).mouse_tracking(true).focus_tracking(true).bracketed_paste(true))?;
+    let mut terminal = TerminalSession::new(
+        SessionOptions::default()
+            .alternate_screen(true)
+            .mouse_tracking(true)
+            .focus_tracking(true)
+            .bracketed_paste(true),
+    )?;
 
     let size = terminal.size()?;
     write!(terminal, "session up: {}x{}\r\n", size.width, size.height)?;

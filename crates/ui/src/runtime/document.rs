@@ -1,6 +1,11 @@
-use crate::drawing::*;
-use crate::layout::*;
-use geometry::{Bounded, Rect};
+use crate::layouting::{DEFAULT_TAB_WIDTH, TextLayout, TextWrap};
+use crate::measure_text;
+use crate::{
+    Border, Computed, Dirty, DrawingContext, DrawingContextExtension, DrawingOptions, Element,
+    ElementId, ElementKind, Layout, LayoutContext, Layouted, Length, Space,
+};
+use geometry::{Bounded, Point, Rect};
+use smallvec::SmallVec;
 use std::ops::{Index, IndexMut};
 use tree::{At, Secondary, Tree};
 
@@ -138,11 +143,30 @@ impl<'a> Document<'a> {
         }
     }
 
+    /// Measures the intrinsic size of a leaf node. All the actual text policy
+    /// (line breaking, tab stops, grapheme widths) lives in the shared engine
+    /// at [`crate::layout::text`] — paint runs the same engine, which is what
+    /// keeps measured and painted line breaks identical.
+    fn measure(
+        known: taffy::Size<Option<f32>>,
+        available: taffy::Size<taffy::AvailableSpace>,
+        node: &Element<'_>,
+    ) -> taffy::Size<f32> {
+        match &node.kind {
+            // A bare span is a single-run paragraph.
+            ElementKind::Span(text) => measure_text(&[text.as_ref()], known, available),
+
+            // Containers are sized by taffy from their children; a paragraph's
+            // runs are measured in `compute_child_layout`, which can see them.
+            ElementKind::Div | ElementKind::Paragraph => taffy::Size::ZERO,
+        }
+    }
+
     pub fn compute_layout(&mut self, space: impl Into<Space>) {
         let mut context = LayoutContext::new(
             &mut self.elements,
             &mut self.layouts,
-            |known, available, _id, style| measure(known, available, style),
+            |known, available, _id, style| Document::measure(known, available, style),
         );
 
         context.compute_layout(self.root_id, space.into());
@@ -203,20 +227,87 @@ impl<'a> Document<'a> {
                 ctx.border(local_bounds)?;
             }
 
-            if let ElementKind::Span(text) = &node.kind {
-                ctx.text(content_clip.min, text)?;
-            }
-
             ctx.try_with(|ctx| {
                 ctx.clip(content_clip);
 
-                for child in self.children(id) {
-                    self.paint_node(ctx, child, style)?;
-                }
+                match &node.kind {
+                    // A paragraph draws its span children itself, as runs of
+                    // one text layout; they are not painted as boxes.
+                    ElementKind::Paragraph => {
+                        let runs: SmallVec<(&str, Layout), 8> = self
+                            .children(id)
+                            .filter_map(|child| match &self[child].kind {
+                                ElementKind::Span(text) => {
+                                    Some((text.as_ref(), self[child].layout.inherit(style)))
+                                }
+                                _ => None,
+                            })
+                            .collect();
 
-                Ok(())
+                        self.paint_runs(ctx, &runs, style, content_clip)
+                    }
+                    // A bare span is a single-run paragraph.
+                    ElementKind::Span(text) => {
+                        self.paint_runs(ctx, &[(text.as_ref(), style)], style, content_clip)?;
+
+                        for child in self.children(id) {
+                            self.paint_node(ctx, child, style)?;
+                        }
+
+                        Ok(())
+                    }
+                    ElementKind::Div => {
+                        for child in self.children(id) {
+                            self.paint_node(ctx, child, style)?;
+                        }
+
+                        Ok(())
+                    }
+                }
             })
         })
+    }
+
+    /// Lays `runs` out against the content box with the shared text engine
+    /// and draws each fragment at its line and column with its run's style.
+    /// Wrapping here matches measurement because both run [`layout_text`]
+    /// at the width taffy resolved.
+    fn paint_runs<C: DrawingContext>(
+        &self,
+        ctx: &mut C,
+        runs: &[(&str, Layout)],
+        style: Layout,
+        content: Rect,
+    ) -> Result<(), C::Error> {
+        let texts: SmallVec<&str, 8> = runs.iter().map(|(text, _)| *text).collect();
+        let layout = TextLayout::new(&texts, TextWrap::Width(content.width()), DEFAULT_TAB_WIDTH);
+        let align = style.text_align.unwrap_or_default();
+
+        for (row, line) in layout.lines.iter().enumerate() {
+            if row as u16 >= content.height() {
+                break;
+            }
+
+            let offset = align.offset(content.width(), line.width);
+
+            for fragment in &layout.fragments[line.fragments.clone()] {
+                let (text, run_style) = &runs[fragment.run];
+
+                ctx.text_with(
+                    Point::new(
+                        content.min.x + offset + fragment.x,
+                        content.min.y + row as u16,
+                    ),
+                    &text[fragment.range.clone()],
+                    DrawingOptions {
+                        layout: Some(*run_style),
+                        ..Default::default()
+                    },
+                )?;
+            }
+        }
+
+        Ok(())
     }
 }
 

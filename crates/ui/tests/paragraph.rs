@@ -1,0 +1,110 @@
+//! End-to-end: a document with paragraphs is laid out and painted into a
+//! buffer, and the painted lines land exactly where the measured layout
+//! says they do — wrapping, alignment, hard breaks, and wide graphemes.
+
+use geometry::Bounded;
+use tree::At;
+use ui::*;
+
+struct Painted {
+    buffer: Buffer,
+    arena: Graphemes,
+}
+
+impl Painted {
+    fn cell(&self, x: u16, y: u16) -> &str {
+        self.buffer
+            .get_row(y)
+            .get(x as usize)
+            .expect("cell in range")
+            .as_str(&self.arena)
+    }
+
+    /// The row's text, trimmed on the right. Continuation cells of wide
+    /// graphemes resolve to spaces, so only use this on narrow-only rows.
+    fn row(&self, y: u16) -> String {
+        self.buffer
+            .get_row(y)
+            .iter()
+            .map(|cell| self.cell_str(cell))
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+    }
+
+    fn cell_str<'a>(&'a self, cell: &'a Cell) -> &'a str {
+        cell.as_str(&self.arena)
+    }
+}
+
+fn paint(document: &Document, width: u16, height: u16) -> Painted {
+    let mut buffer = Buffer::new(width, height);
+    let mut arena = Graphemes::new();
+
+    let mut ctx = BufferDrawingContext::new(&mut buffer, &mut arena);
+    document.paint(&mut ctx).unwrap();
+
+    Painted { buffer, arena }
+}
+
+#[test]
+fn paragraph_wraps_multiple_styled_runs_as_one_text() {
+    let mut document = Document::new();
+
+    let paragraph = document.insert(Element::Paragraph());
+    document.insert_at(Element::Span("Hello "), At::Child(paragraph));
+    document.insert_at(Element::Span("wide 肏!").bold(), At::Child(paragraph));
+
+    document.compute_layout(geometry::Size::new(6, 10));
+
+    // "Hello wide 肏!" at width 6: "Hello " / "wide " / "肏!".
+    let computed = document.computed(paragraph).unwrap();
+    assert_eq!(computed.content_bounds().height(), 3);
+
+    let painted = paint(&document, 6, 10);
+    assert_eq!(painted.row(0), "Hello");
+    assert_eq!(painted.row(1), "wide");
+    assert_eq!(painted.cell(0, 2), "肏");
+    assert_eq!(painted.cell(2, 2), "!");
+}
+
+#[test]
+fn text_center_offsets_each_line() {
+    let mut document = Document::new();
+
+    let paragraph = document.insert(Element::Paragraph().text_center());
+    document.insert_at(Element::Span("ab\nwide"), At::Child(paragraph));
+
+    document.compute_layout(geometry::Size::new(8, 4));
+
+    let painted = paint(&document, 8, 4);
+    // Line widths 2 and 4 in a content box of 8: offsets 3 and 2.
+    assert_eq!(painted.row(0), "   ab");
+    assert_eq!(painted.row(1), "  wide");
+}
+
+#[test]
+fn bare_span_honors_newlines_and_wraps() {
+    let mut document = Document::new();
+
+    document.insert(Element::Span("one\ntwo three"));
+    document.compute_layout(geometry::Size::new(6, 6));
+
+    let painted = paint(&document, 6, 6);
+    assert_eq!(painted.row(0), "one");
+    assert_eq!(painted.row(1), "two");
+    assert_eq!(painted.row(2), "three");
+}
+
+#[test]
+fn paragraph_children_have_no_boxes_of_their_own() {
+    let mut document = Document::new();
+
+    let paragraph = document.insert(Element::Paragraph());
+    let span = document.insert_at(Element::Span("Hello"), At::Child(paragraph));
+
+    document.compute_layout(geometry::Size::new(10, 4));
+
+    let computed = document.computed(span).unwrap();
+    assert_eq!(computed.content_bounds().size(), geometry::Size::new(0, 0));
+}

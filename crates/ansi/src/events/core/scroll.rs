@@ -1,4 +1,4 @@
-use crate::{GeneralEvent, Meta, MetaEvent, PointerEvent};
+use crate::{GeneralEvent, Meta, MetaEvent};
 use geometry::Point;
 
 #[derive(Default, Debug, Copy)]
@@ -10,8 +10,7 @@ pub struct ScrollEvent {
     pub position: Point,
 }
 
-impl GeneralEvent for ScrollEvent {
-}
+impl GeneralEvent for ScrollEvent {}
 
 impl MetaEvent for ScrollEvent {
     fn meta(&self) -> Meta {

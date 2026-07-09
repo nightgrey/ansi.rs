@@ -28,14 +28,18 @@ extern crate core;
 pub mod buffer;
 pub use buffer::*;
 
-pub mod presenter;
-pub use presenter::*;
+pub mod runtime;
+pub use runtime::*;
 
-pub mod drawing;
-pub use drawing::*;
+pub mod document;
+pub use document::*;
 
 pub mod layout;
 pub use layout::*;
 
-pub mod runtime;
-pub use runtime::*;
+pub mod presenter;
+pub use presenter::*;
+pub mod drawing;
+pub use drawing::*;
+pub mod layouting;
+pub use layouting::*;

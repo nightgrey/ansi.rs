@@ -12,7 +12,7 @@ use geometry::Point;
 ///
 /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Extended-coordinates>
 pub fn parse_x10_sgr_mouse_event(param: u16, x: u16, y: u16, sgr_release: bool) -> Event {
-    let position = Point::new(x.max(0) as u16, y.max(0) as u16);
+    let position = Point::new(x, y);
 
     // Mouse bit shifts.
     const BIT_SHIFT: u16 = 0b0000_0100;

@@ -19,9 +19,9 @@ pub use scroll_detection::*;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Buffer, Cell, CellGrapheme, Grapheme};
-    use ansi::{Attribute, Color, SelectGraphicRendition, Style};
+    use crate::{Buffer, Cell, Grapheme, GraphemeSource};
     use ansi::styled::Styled;
+    use ansi::{Attribute, Color, SelectGraphicRendition, Style};
 
     /// "ab cd" → row of single-width cells; '世' as a marker for
     /// wide-head + continuation would need a custom builder — done

@@ -6,9 +6,9 @@ mod pointer;
 pub use pointer::*;
 mod scroll;
 pub use scroll::*;
+pub mod meta;
 mod misc;
 pub mod traits;
-pub mod meta;
 pub use meta::*;
 
 pub use traits::*;

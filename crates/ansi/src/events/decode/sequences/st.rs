@@ -32,13 +32,9 @@ pub fn parse_st_terminated(
             _ => (0, None),
         }
     };
-    
+
     if let Some(is_alt) = parse_maybe_alt(bytes, more) {
-        return if is_alt {
-            default_key(            )
-        } else {
-            (0, None)
-        }
+        return if is_alt { default_key() } else { (0, None) };
     }
 
     if bytes.len() == 2 && bytes[0] == ESC {

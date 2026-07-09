@@ -2,7 +2,7 @@ use crate::events::core::key::KeyEvent;
 use crate::events::core::pointer::{PointerButton, PointerEvent};
 use crate::events::core::scroll::ScrollEvent;
 use crate::models::sequences::Sequence;
-use crate::{Key, ColorScheme};
+use crate::{ColorScheme, Key};
 use derive_more::From;
 use geometry::{Point, Size};
 

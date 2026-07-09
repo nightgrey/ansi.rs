@@ -203,9 +203,7 @@ fn decode_inner(buf: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<E
                 let key = Key::Char((b - 0x40) as char);
                 (
                     1,
-                    Some(Event::Key(
-                        KeyEvent::Down(key).and(Meta::Ctrl | Meta::Alt),
-                    )),
+                    Some(Event::Key(KeyEvent::Down(key).and(Meta::Ctrl | Meta::Alt))),
                 )
             } else {
                 parse_utf8(buf, flags, more)
@@ -588,16 +586,16 @@ mod tests {
     fn streaming_matches_batch() {
         for input in [
             b"a\x1b[Ab".as_slice(),
-            b"\x1b[1;5C",                          // ctrl+right
-            "肏字x".as_bytes(),                    // multi-byte UTF-8
-            b"\x1b[<0;33;44M",                     // SGR mouse
-            b"\x1b[M #!",                          // X10 mouse (raw payload)
-            b"\x1bOP",                             // SS3 F1
-            b"\x1b]11;rgb:1e1e/2e2e/3e3e\x1b\\x",  // dropped OSC reply + key
-            b"\x1bP>|kitty(0.32.2)\x1b\\x",        // dropped DCS reply + key
-            b"\x1b[200~hi\x1b[201~",               // paste markers
-            b"\x1bx",                              // alt+x
-            b"\x1b\x1b",                           // alt+escape
+            b"\x1b[1;5C",                         // ctrl+right
+            "肏字x".as_bytes(),                   // multi-byte UTF-8
+            b"\x1b[<0;33;44M",                    // SGR mouse
+            b"\x1b[M #!",                         // X10 mouse (raw payload)
+            b"\x1bOP",                            // SS3 F1
+            b"\x1b]11;rgb:1e1e/2e2e/3e3e\x1b\\x", // dropped OSC reply + key
+            b"\x1bP>|kitty(0.32.2)\x1b\\x",       // dropped DCS reply + key
+            b"\x1b[200~hi\x1b[201~",              // paste markers
+            b"\x1bx",                             // alt+x
+            b"\x1b\x1b",                          // alt+escape
         ] {
             assert_eq!(
                 decode_streaming(input),
@@ -645,9 +643,7 @@ mod tests {
         assert_eq!(decoder.decode(true), None);
         assert_eq!(
             decoder.decode(false),
-            Some(Event::Key(
-                KeyEvent::Down(Key::Char('[')).and(Meta::Alt)
-            ))
+            Some(Event::Key(KeyEvent::Down(Key::Char('[')).and(Meta::Alt)))
         );
     }
 }

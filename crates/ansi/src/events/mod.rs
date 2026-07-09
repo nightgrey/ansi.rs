@@ -5,7 +5,7 @@ mod listener;
 pub use listener::*;
 
 mod decode;
- use decode::*;
+use decode::*;
 
 mod decoder;
 pub use decoder::*;

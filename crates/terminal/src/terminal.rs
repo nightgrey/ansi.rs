@@ -64,12 +64,20 @@ impl RestoreStack {
     /// option can't be added to the struct and silently do nothing.
     fn new(session_options: SessionOptions) -> Self {
         let mut stack = RestoreStack::default();
-        stack.push_if(session_options.alternate_screen, Mode::AlternateScreenSaveCursor, true);
+        stack.push_if(
+            session_options.alternate_screen,
+            Mode::AlternateScreenSaveCursor,
+            true,
+        );
         // The terminal starts with the cursor *visible*, so hiding it is the
         // deviation that needs an escape (and its inverse on teardown) — this
         // is the one entry whose target state is `false`.
         stack.push_if(!session_options.text_cursor, Mode::TextCursor, false);
-        stack.push_if(session_options.mouse_tracking, Mode::ButtonEventMouseTracking, true);
+        stack.push_if(
+            session_options.mouse_tracking,
+            Mode::ButtonEventMouseTracking,
+            true,
+        );
         stack.push_if(session_options.mouse_tracking, Mode::SGRMouse, true);
         stack.push_if(session_options.focus_tracking, Mode::FocusTracking, true);
         stack.push_if(session_options.bracketed_paste, Mode::BracketedPaste, true);
@@ -179,7 +187,11 @@ impl TerminalSession {
                 return Err(e);
             }
         };
-        PanicSlot::set(PanicRestore { out: restore_out, termios, stack: stack.clone() });
+        PanicSlot::set(PanicRestore {
+            out: restore_out,
+            termios,
+            stack: stack.clone(),
+        });
 
         if let Err(e) = stack.apply(&mut out).and_then(|()| out.flush()) {
             let _ = cleanup();

@@ -1,8 +1,8 @@
 use super::{Coalesce, DirtySpans, RangedCursor, ScrollOp, Span};
 use crate::{Buffer, Cell, Grapheme};
+use ansi::styled::Styled;
 use ansi::{Attribute, Color, Style};
 use std::fmt;
-use ansi::styled::Styled;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {

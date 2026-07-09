@@ -3,13 +3,16 @@ use crate::events::Event;
 use crate::events::KeyEvent;
 use crate::events::*;
 
-pub fn parse_apc(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
+pub fn parse_apc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if let Some(is_alt) = parse_maybe_alt(b, more) {
         return if is_alt {
-            (2, Some(KeyEvent::Down(Key::Char(b[1] as char)).and_alt().into()))
+            (
+                2,
+                Some(KeyEvent::Down(Key::Char(b[1] as char)).and_alt().into()),
+            )
         } else {
             (0, None)
-        }
+        };
     }
 
     // APC sequences are introduced by APC (0x9F) or ESC _. The only

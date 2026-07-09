@@ -27,13 +27,13 @@
 //! resolve extended graphemes.
 
 use super::{Buffer, Cell, Grapheme, Graphemes};
-use crate::CellGrapheme;
+use crate::GraphemeSource;
+use ansi::styled::Styled;
 use ansi::{Fmt, SelectGraphicRendition, Style};
 use maybe::Maybe;
 use std::fmt::{self, Debug, Display, Formatter, Write as _};
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
-use ansi::styled::Styled;
 
 const RESET: &str = "\x1b[0m";
 const MAX_REGIONS: usize = 8;
@@ -386,10 +386,7 @@ Buffer 5×4
 
     #[test]
     fn colored_view_styles_the_cells() {
-        let buf = Buffer::from_grid([vec![
-            Cell::new('a').foreground(Color::Red),
-            Cell::new('b'),
-        ]]);
+        let buf = Buffer::from_grid([vec![Cell::new('a').foreground(Color::Red), Cell::new('b')]]);
         let out = buf.debug().to_string();
         assert!(out.contains("\x1b["), "cells must carry real SGR:\n{out:?}");
         assert!(out.contains(RESET), "styles must be reset:\n{out:?}");

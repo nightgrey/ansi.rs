@@ -3,19 +3,22 @@ use crate::events::Event;
 use crate::events::KeyEvent;
 use crate::events::*;
 
-
 /// Parses an SS3 sequence.
 ///
 /// See <https://vt100.net/docs/vt220-rm/chapter4.html#S4.4.4.2>
 pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if let Some(is_alt) = parse_maybe_alt(b, more) {
         return if is_alt {
-            (2, Some(Event::Key(
-                KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase())).and(Meta::Shift | Meta::Alt),
-            )))
+            (
+                2,
+                Some(Event::Key(
+                    KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase()))
+                        .and(Meta::Shift | Meta::Alt),
+                )),
+            )
         } else {
             (0, None)
-        }
+        };
     }
 
     let mut i = 0;
@@ -68,7 +71,7 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
 
     // Handle weird SS3 <modifier> Func.
     if m > 0 {
-        k.meta |= Meta::from_xterm(m as u16 - 1);
+        k.meta |= Meta::from_xterm(m - 1);
     }
 
     (i, Some(Event::Key(k)))

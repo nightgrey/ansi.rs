@@ -1,6 +1,6 @@
+use rustix::termios::isatty;
 use std::fs::File;
 use std::io;
-use rustix::termios::isatty;
 
 pub fn tty() -> io::Result<File> {
     let stdout = rustix::stdio::stdout();

@@ -6,17 +6,17 @@ pub const trait Styled: Sized {
 
     /// Returns a mutable reference to the style.
     fn style_mut(&mut self) -> &mut Style;
-    
+
     fn replaced(mut self, style: Style) -> Self {
         *self.style_mut() = style;
         self
     }
-    
+
     fn replace(&mut self, style: Style) -> &mut Self {
         *self.style_mut() = style;
         self
     }
-    
+
     fn with(mut self, attribute: Attribute) -> Self {
         self.style_mut().insert(attribute);
         self
@@ -26,17 +26,17 @@ pub const trait Styled: Sized {
         self.style_mut().remove(attribute);
         self
     }
-    
+
     fn set(&mut self, attribute: Attribute) -> &mut Self {
         self.style_mut().insert(attribute);
         self
     }
-    
+
     fn unset(&mut self, attribute: Attribute) -> &mut Self {
         self.style_mut().remove(attribute);
         self
     }
-    
+
     fn foreground(mut self, color: impl [const] Into<Color>) -> Self {
         self.style_mut().foreground = color.into();
         self

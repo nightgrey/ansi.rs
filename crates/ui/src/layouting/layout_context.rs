@@ -1,6 +1,10 @@
-use crate::layout::{Computed, Display, Element, ElementId, ElementKind, Layout, Space};
+use crate::Computed;
+use crate::document::{Element, ElementId, ElementKind};
+use crate::layout::{Display, Layout, Space};
+use crate::layouting::measure_text;
 use compact_str::CompactString;
 use slotmap::Key;
+use smallvec::SmallVec;
 use taffy::{BlockContext, LayoutInput, LayoutOutput, TraversePartialTree};
 use tree::{Id, Secondary, Tree};
 
@@ -124,6 +128,23 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::LayoutPartialTree for LayoutContext<
         node_id: taffy::NodeId,
         inputs: taffy::LayoutInput,
     ) -> taffy::LayoutOutput {
+        self.dispatch_layout(node_id, inputs, None)
+    }
+}
+
+impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
+    /// The single display dispatch behind both `compute_child_layout` and
+    /// `compute_block_child_layout` — mirroring taffy's own `TaffyView`,
+    /// where the block algorithm's per-child hook re-enters the same
+    /// dispatch (with `block_ctx` threaded to the block arm only) so every
+    /// child gets the algorithm its display asks for, plus caching and
+    /// hidden handling.
+    fn dispatch_layout(
+        &mut self,
+        node_id: taffy::NodeId,
+        inputs: taffy::LayoutInput,
+        block_ctx: Option<&mut BlockContext<'_>>,
+    ) -> taffy::LayoutOutput {
         if inputs.run_mode == taffy::RunMode::PerformHiddenLayout {
             return taffy::compute_hidden_layout(self, node_id);
         }
@@ -132,13 +153,43 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::LayoutPartialTree for LayoutContext<
             let node_key = Self::tree_id(node_id);
             let has_children = ctx.child_count(node_id) > 0;
 
+            // A paragraph is an inline formatting context: its span children
+            // are text runs of one leaf measurement, not boxes. They get a
+            // hidden (zeroed) layout so nothing downstream sees stale bounds.
+            if matches!(ctx.tree[node_key].kind, ElementKind::Paragraph) {
+                let children: SmallVec<taffy::NodeId, 8> = ctx.child_ids(node_id).collect();
+                for child in children {
+                    taffy::compute_hidden_layout(ctx, child);
+                }
+
+                let runs: SmallVec<&str, 8> = ctx
+                    .tree
+                    .children(node_key)
+                    .filter_map(|child| match &ctx.tree[child].kind {
+                        ElementKind::Span(text) => Some(text.as_ref()),
+                        _ => None,
+                    })
+                    .collect();
+
+                return taffy::compute_leaf_layout(
+                    inputs,
+                    &ctx.tree[node_key].layout,
+                    |_, _| 0.0,
+                    |known_dimensions, available_space| {
+                        measure_text(&runs, known_dimensions, available_space)
+                    },
+                );
+            }
+
             let node = &ctx.tree[node_key];
             let layout = &node.layout;
 
             // Dispatch to a layout algorithm based on the node's display style and whether the node has children or not.
             match (layout.display, has_children) {
                 (Display::None, _) => taffy::compute_hidden_layout(ctx, node_id),
-                (Display::Block, true) => taffy::compute_block_layout(ctx, node_id, inputs, None),
+                (Display::Block, true) => {
+                    taffy::compute_block_layout(ctx, node_id, inputs, block_ctx)
+                }
                 (Display::Flex, true) => taffy::compute_flexbox_layout(ctx, node_id, inputs),
                 (_, false) | (Display::Inline, _) => taffy::compute_leaf_layout(
                     inputs,
@@ -243,7 +294,11 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::LayoutBlockContainer for LayoutConte
         inputs: LayoutInput,
         block_ctx: Option<&mut BlockContext<'_>>,
     ) -> LayoutOutput {
-        taffy::compute_block_layout(self, node_id, inputs, block_ctx)
+        // NOT `compute_block_layout` directly: that would force the block
+        // algorithm onto every child of a block container regardless of its
+        // display (flex containers, paragraphs, leaves), skipping the cache
+        // and the hidden pass along the way.
+        self.dispatch_layout(node_id, inputs, block_ctx)
     }
 }
 
@@ -264,18 +319,22 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::PrintTree for LayoutContext<'d, 'n, 
         match style.display {
             Display::Inline => match &self.node(node_id).kind {
                 ElementKind::Span(_) => "Span (Inline)",
+                ElementKind::Paragraph => "Paragraph (Inline)",
                 ElementKind::Div => "Div (Inline)",
             },
             Display::Block => match &self.node(node_id).kind {
                 ElementKind::Span(_) => "Span (Block)",
+                ElementKind::Paragraph => "Paragraph (Block)",
                 ElementKind::Div => "Div (Block)",
             },
             Display::Flex => match &self.node(node_id).kind {
                 ElementKind::Span(_) => "Span (Flex)",
+                ElementKind::Paragraph => "Paragraph (Flex)",
                 ElementKind::Div => "Div (Flex)",
             },
             Display::None => match &self.node(node_id).kind {
                 ElementKind::Span(_) => "Span (None)",
+                ElementKind::Paragraph => "Paragraph (None)",
                 ElementKind::Div => "Div (None)",
             },
         }

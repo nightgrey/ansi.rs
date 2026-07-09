@@ -1,6 +1,6 @@
 use ansi::events::Event;
 use ansi::events::KeyKind;
-use ansi::{Key, Color, EraseDisplay, Events, Meta, Mode, Reset, escape};
+use ansi::{Color, EraseDisplay, Events, Key, Meta, Mode, Reset, escape};
 use std::io::{self, Read};
 use std::sync::mpsc;
 use std::thread;

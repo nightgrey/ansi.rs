@@ -1,14 +1,6 @@
 use geometry::{Bounded, Edges, Rect};
 use utils::const_bitflags;
 
-const_bitflags! {
-    pub struct Dirty(u16) {
-        Layout = 0,
-        Measure = 1,
-        Computation = 2,
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct Computed {
     pub(crate) cache: taffy::Cache,
@@ -105,5 +97,13 @@ impl Default for Computed {
             finalized: taffy::Layout::default(),
             dirty: Dirty::All,
         }
+    }
+}
+
+const_bitflags! {
+    pub struct Dirty(u16) {
+        Layout = 0,
+        Measure = 1,
+        Computation = 2,
     }
 }

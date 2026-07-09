@@ -37,9 +37,14 @@ impl Parser {
 
         while i < bytes.len() {
             match self.state {
-                State::Ground => batch_and_then!(skip_ascii_graphic_and_utf8, |start| handler.print(&bytes[start..i])),
-                State::OscData => batch_and_then!(skip_osc_data, |start| handler.osc_data(&bytes[start..i])),
-                State::DcsData => batch_and_then!(skip_dcs_data, |start| handler.dcs_data(&bytes[start..i])),
+                State::Ground => batch_and_then!(skip_ascii_graphic_and_utf8, |start| handler
+                    .print(&bytes[start..i])),
+                State::OscData => {
+                    batch_and_then!(skip_osc_data, |start| handler.osc_data(&bytes[start..i]))
+                }
+                State::DcsData => {
+                    batch_and_then!(skip_dcs_data, |start| handler.dcs_data(&bytes[start..i]))
+                }
                 _ => i += self.advance_byte(handler, bytes[i]),
             }
         }
@@ -108,14 +113,12 @@ impl Parser {
                 self.intermediates.push(byte);
             }
 
-            Action::Param => {
-                match byte {
-                    b'0'..=b'9' => self.params.push_digit(byte),
-                    b':' => self.params.push_sub(),
-                    b';' => self.params.push_main(),
-                    _ => {}
-                }
-            }
+            Action::Param => match byte {
+                b'0'..=b'9' => self.params.push_digit(byte),
+                b':' => self.params.push_sub(),
+                b';' => self.params.push_main(),
+                _ => {}
+            },
 
             Action::EscDispatch => {
                 handler.esc(self.intermediates.as_ref(), byte);

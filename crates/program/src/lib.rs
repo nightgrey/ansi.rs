@@ -12,8 +12,8 @@ use std::fs::File;
 use std::io::{self, BufWriter};
 use std::time::Duration;
 use terminal::{SessionOptions, TerminalSession};
-use ui::runtime::{Canvas, Runtime, RuntimeContext};
 use ui::Document;
+use ui::runtime::{Canvas, Runtime, RuntimeContext};
 
 /// The runtime a [`Program`] drives: frames go through a buffered writer
 /// onto the session's TTY.

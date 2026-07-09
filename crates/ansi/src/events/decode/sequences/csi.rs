@@ -1,10 +1,9 @@
-use smallvec::SmallVec;
-use tinyvec::ArrayVec;
 use crate::Control::*;
 use crate::events::Event;
 use crate::events::KeyEvent;
 use crate::events::*;
 use geometry::Size;
+use smallvec::SmallVec;
 
 pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if b.len() == 2 && b[0] == ESC {
@@ -259,7 +258,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
             let mut k = KeyEvent::Down(key);
 
             // Modifiers
-            if let Some(m ) = parameters.get_value(1) {
+            if let Some(m) = parameters.get_value(1) {
                 k.meta |= Meta::from_xterm(m - 1);
             }
 
@@ -300,7 +299,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
                     // Report terminal window size in cells.
                     let height = parameters.get_or(1, 0);
                     let width = parameters.get_or(2, 0);
-                    break 'arm Some(Event::Resize(Size::new(width as u16, height as u16)));
+                    break 'arm Some(Event::Resize(Size::new(width, height)));
                 }
                 (48, 5) => {
                     // In-band terminal size report: cells + pixels. The
@@ -309,8 +308,8 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
                     let cell_height = parameters.get_or(1, 0);
                     let cell_width = parameters.get_or(2, 0);
                     break 'arm Some(Event::Resize(Size::new(
-                        cell_width as u16,
-                        cell_height as u16,
+                        cell_width,
+                        cell_height,
                     )));
                 }
                 _ => {}

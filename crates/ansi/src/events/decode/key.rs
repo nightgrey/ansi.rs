@@ -1,17 +1,17 @@
 use crate::Control::ESC;
+use crate::MetaEvent;
 use crate::events::Event;
 use crate::events::{Key, KeypadKey, MediaKey, Meta, ModifierKey, Params};
 use crate::events::{KeyEvent, KeyKind};
-use crate::MetaEvent;
 
 pub fn parse_maybe_alt(b: &[u8], more: bool) -> Option<bool> {
     if b.len() == 2 && b[0] == ESC {
         if more {
             // More input may turn this into a full CSI sequence.
-            return Some(false)
+            return Some(false);
         }
         // Shortcut if this is an alt+[ key.
-        return Some(true)
+        Some(true)
     } else {
         None
     }

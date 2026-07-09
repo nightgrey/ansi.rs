@@ -1,6 +1,6 @@
 use super::{Buffer, Cell};
-use ansi::{Attribute, Color};
 use ansi::styled::Styled;
+use ansi::{Attribute, Color};
 use geometry::{Point, Resolve, Size};
 
 /// A zero-allocation iterator over the differences between two buffers of the same width.

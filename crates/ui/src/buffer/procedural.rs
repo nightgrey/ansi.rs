@@ -10,8 +10,8 @@
 //! uses a seed so repeated calls produce identical output.
 
 use crate::{Buffer, Cell};
-use ansi::{Attribute, Color, Style};
 use ansi::styled::Styled;
+use ansi::{Attribute, Color, Style};
 
 /// A procedural buffer pattern used for demos, testing, and benchmarking.
 ///

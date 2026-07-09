@@ -1,8 +1,6 @@
 use crate::Meta;
 
-pub trait GeneralEvent {
-
-}
+pub trait GeneralEvent {}
 
 pub trait MetaEvent: Sized {
     fn meta(&self) -> Meta;

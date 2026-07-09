@@ -65,10 +65,10 @@ impl<W: Write> Presenter<W> {
 mod tests {
     use super::*;
     use crate::{Cell, Graphemes};
+    use ansi::styled::Styled;
     use ansi::{Attribute, Color, SelectGraphicRendition, Style};
     use std::cell::RefCell;
     use std::rc::Rc;
-    use ansi::styled::Styled;
 
     const SYNC_ON: &str = "\x1b[?2026h";
     const SYNC_OFF: &str = "\x1b[?2026l";

@@ -1,7 +1,7 @@
 //! Eyeball the `Buffer::debug()` view: `cargo run -p ui --example debug_view`
 
-use ansi::{Attribute, Color, Style};
 use ansi::styled::Styled;
+use ansi::{Attribute, Color, Style};
 use ui::{Buffer, Cell};
 
 fn main() {

@@ -1,5 +1,5 @@
-use compact_str::CompactString;
 use crate::{GeneralEvent, Meta, MetaEvent};
+use compact_str::CompactString;
 
 #[derive(Default, Debug, Clone, PartialEq, Eq)]
 pub struct KeyEvent {
@@ -27,20 +27,19 @@ impl KeyEvent {
             ..Default::default()
         }
     }
-    
+
     pub fn map(mut self, f: impl FnOnce(Key) -> Key) -> Self {
         self.code = f(self.code);
         self
     }
-    
+
     pub fn with(mut self, c: char) -> Self {
         self.code = Key::Char(c);
         self
     }
 }
 
-impl GeneralEvent for KeyEvent {
-}
+impl GeneralEvent for KeyEvent {}
 
 impl MetaEvent for KeyEvent {
     fn meta(&self) -> Meta {
@@ -149,7 +148,6 @@ pub enum KeypadKey {
     Delete,
     Begin,
 }
-
 
 /// A modifier key reported as a key event of its own (Kitty keyboard
 /// protocol with "report all keys as escape codes" enabled).

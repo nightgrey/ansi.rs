@@ -149,6 +149,55 @@ seam if/when inline mode gets built.
 `render()` picks it up — no separate "did you remember to relayout"
 bookkeeping needed at call sites.
 
+### `layout::text` (`layout_text`, `TextWrap`, `TextAlign`, `Paragraph`)
+
+The shared text engine (`layout/text/mod.rs`): *both* measurement
+(`measure_runs`, called under taffy) and paint (`Document::paint_runs`)
+run `layout_text(runs, wrap, tab_width) -> TextLayout` — identical line
+breaks by construction, no cached line layout to invalidate (paint just
+re-runs the engine at the final content-box width; taffy caches the
+measure side). Line breaking is UAX #14 (`unicode-linebreak`, whose
+`linebreaks()` yields the offset where the *next* line starts, always
+ending `(len, Mandatory)`); `TextWrap::{None,Width,MinContent}` map to
+max-content / definite / min-content. Output is `TextFragment`s — `(run
+index, byte range, x, width)` — so styled multi-run text maps each placed
+slice back to its source span; fragments never contain tabs or controls
+(the engine splits around them; tabs advance to tab stops, `\n` is a hard
+break) and never cross run boundaries. `grapheme_cell_width` is the one
+canonical width policy. Whitespace is pre-wrap-like: trailing whitespace
+*hangs* at a soft wrap (excluded from line width, so alignment is
+correct) but *counts* at hard breaks/end-of-text (`Span(" ")` is still a
+1-cell spacer). A segment wider than the line emergency-breaks at
+grapheme boundaries (`Width` mode only — min-content stays
+widest-word); a single too-wide cluster (CJK at width 1) is placed
+overflowing, never split. Don't reach for `textwrap` here: it returns
+strings and can't map wrapped output back to styled runs.
+
+`ElementKind::Paragraph` is the *only* inline formatting context: its
+direct `Span` children are runs of one text (non-span children are
+skipped); a bare `Span` leaf is a single-run paragraph through the same
+engine (so it wraps and honors `\n` too — `Display::Inline` no longer
+means "never wrap"). In `compute_child_layout` the paragraph branch first
+runs `taffy::compute_hidden_layout` over the children (zeroed bounds, no
+stale layouts on re-parent), then `compute_leaf_layout` over the
+collected runs — so `Document::computed(span_under_paragraph)` is
+zero, like `Display::None`. `text_align` lives in `Layout`'s inheritable
+inline group (builders `text_align`/`text_left`/`text_center`/
+`text_right`); alignment is applied at paint, per line, via
+`align_offset`. Element text draws clipped to the *content* box (it used
+to draw under the border-box clip).
+
+Hard-won taffy gotcha: `LayoutBlockContainer::compute_block_child_layout`
+must route back through the display dispatch (`dispatch_layout`, shared
+with `compute_child_layout`, threading `block_ctx` into only the block
+arm — exactly what taffy's own `TaffyView` does). An earlier revision
+called `taffy::compute_block_layout` directly, which silently forced the
+block algorithm onto *every* child of a block container — flex
+containers, paragraphs, leaves — bypassing the cache, the hidden pass,
+and any display-based dispatch. Symptom: a child element "mysteriously"
+laid out as if its display were Block (caught because paragraph children
+kept getting real boxes despite the paragraph branch never running).
+
 ## `ui::presenter` (`Presenter`, `Encoder`, `Commands`, `ScrollOp`)
 
 Frame pipeline: `DirtySpans` (cell-level diff) → `Coalesce` (merge small

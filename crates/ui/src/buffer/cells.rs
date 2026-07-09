@@ -16,9 +16,9 @@
 
 use crate::{Cell, Grapheme, Graphemes};
 use ansi::Style;
+use ansi::styled::Styled;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
-use ansi::styled::Styled;
 
 /// A stateless namespace of row-level operations on cell slices.
 ///

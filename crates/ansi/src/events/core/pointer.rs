@@ -1,4 +1,4 @@
-use crate::{GeneralEvent, KeyEvent, Meta, MetaEvent};
+use crate::{GeneralEvent, Meta, MetaEvent};
 use geometry::Point;
 
 #[derive(Debug, Copy)]
@@ -73,15 +73,14 @@ const impl PointerEvent {
             ..Default::default()
         }
     }
-    
+
     pub fn at(mut self, position: Point) -> Self {
         self.position = position;
         self
     }
 }
 
-impl GeneralEvent for PointerEvent {
-}
+impl GeneralEvent for PointerEvent {}
 
 impl MetaEvent for PointerEvent {
     fn meta(&self) -> Meta {

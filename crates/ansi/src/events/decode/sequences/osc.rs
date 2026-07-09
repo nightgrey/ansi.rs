@@ -3,7 +3,6 @@ use crate::events::Event;
 use crate::events::KeyEvent;
 use crate::events::*;
 
-
 pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     let default_key = |b: &[u8]| Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt));
     if let Some(is_alt) = parse_maybe_alt(b, more) {
@@ -11,7 +10,7 @@ pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
             (2, Some(default_key(b)))
         } else {
             (0, None)
-        }
+        };
     }
     let mut i = 0;
     if b[i] == OSC || b[i] == ESC {

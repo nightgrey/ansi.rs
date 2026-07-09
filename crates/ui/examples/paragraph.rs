@@ -4,18 +4,19 @@
 //! cargo run -p ui --example paragraph
 //! ```
 
-use ansi::{Color, Mode, Reset, escape};
+use ansi::{Color, Mode, Reset, escape, EraseDisplay, Home, EraseDisplayToEnd, EraseLineToStart};
 use std::io::{self};
+use ansi::Mode::TextCursor;
 use tree::At;
 use ui::*;
 
 fn main() -> io::Result<()> {
     let mut stdout = io::stdout();
-    escape!(&mut stdout, Reset(Mode::TextCursor))?;
+    escape!(&mut stdout, EraseDisplay, Reset(TextCursor))?;
 
     let mut engine = DocumentRuntime::new(44, 18, &mut stdout);
     let document = engine.document_mut();
-    document.map(document.root_id(), |root| {
+    document.map_root(|root| {
         root.padding((1, 2)).color(Color::White)
     });
 

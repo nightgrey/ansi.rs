@@ -1,5 +1,5 @@
 use crate::Computed;
-use crate::document::{Element, ElementId, ElementKind};
+use crate::elements::{Element, ElementId, ElementKind};
 use crate::layout::{Display, Layout, Space};
 use crate::layouting::measure_text;
 use compact_str::CompactString;

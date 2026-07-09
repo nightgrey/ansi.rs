@@ -31,8 +31,8 @@ pub use buffer::*;
 pub mod runtime;
 pub use runtime::*;
 
-pub mod document;
-pub use document::*;
+pub mod elements;
+pub use elements::*;
 
 pub mod layout;
 pub use layout::*;

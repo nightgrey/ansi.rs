@@ -17,7 +17,7 @@ arrayvec = { workspace = true }
 smallvec = { workspace = true }
 filedescriptor = "0.8.3"
 signal-hook = "0.4.4"
-rustix = { version = "1.1.4", features = ["stdio"] }
+rustix = { version = "1.1.4", features = ["all-apis"] }
 polling = "3.11.0"
 compact_bytes = "0.2.1"
 memspan = "0.1.0"

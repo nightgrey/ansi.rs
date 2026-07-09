@@ -2,8 +2,11 @@ use crate::params::Param;
 use arrayvec::ArrayVec;
 use derive_more::{Deref, DerefMut};
 use std::borrow::Borrow;
+use std::fmt::from_fn;
 use std::ops::{Deref, DerefMut};
+use maybe::Maybe;
 use utils::NestedMut;
+use crate::parser::{Action, State};
 
 /// Which separator was encountered in the parameter string.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -312,3 +315,90 @@ const impl Default for Utf8 {
         Self::EMPTY
     }
 }
+
+
+// ANSI color codes
+const BOLD: &str = "\x1b[1m";
+
+const FG_GREY: &str = "\x1b[38;2;150;150;150m";
+const BLUE: &str = "\x1b[34m";
+const GREEN: &str = "\x1b[32m";
+const YELLOW: &str = "\x1b[33m";
+const MAGENTA: &str = "\x1b[35m";
+const RESET: &str = "\x1b[0m";
+
+pub fn fmt_byte(byte: u8) -> String {
+    format!("{YELLOW}[0x{byte:02X}]{RESET}")
+}
+pub fn debug_advance(bytes: &[u8]) {
+    eprintln!("\n{GREEN}{s:?}{RESET} ", s = String::from_utf8_lossy(bytes));
+}
+
+pub fn debug_transition(
+    byte: u8,
+    from: State,
+    to: State,
+    action: Action,
+    exit: Action,
+    entry: Action,
+) {
+    eprintln!(
+        "{}",
+        from_fn(|f| {
+            // Byte
+            write!(f, "{}", fmt_byte(byte))?;
+
+            if from != to {
+                // State
+                write!(f, " {BOLD}{BLUE} {to}{RESET}")?;
+
+                if action.is_some() {
+                    write!(f, " {MAGENTA}@ {action}{RESET}")?;
+                }
+
+                if entry.is_some() || exit.is_some() {
+                    write!(f, " {FG_GREY}+ ")?;
+
+                    if entry.is_some() && exit.is_some() {
+                        write!(f, "{entry}..{exit}")?;
+                    } else if entry.is_some() {
+                        write!(f, "{entry}..")?;
+                    } else if exit.is_some() {
+                        write!(f, "..{exit}")?;
+                    } else {
+                        write!(f, "..")?;
+                    }
+
+                    write!(f, "{RESET}")?;
+                }
+            } else {
+                write!(f, " {BOLD}{BLUE}..{RESET}")?;
+
+                if action.is_some() {
+                    write!(f, " {MAGENTA}@ {action}{RESET}")?;
+                }
+            }
+            Ok(())
+        })
+    );
+}
+
+pub fn debug_print(bytes: &[u8], len: usize) {
+    eprintln!(
+        "{}",
+        from_fn(|f| {
+            let byte = bytes[0];
+            write!(f, "{}", fmt_byte(byte))?;
+
+            // Byte
+            write!(
+                f,
+                " {BOLD}{BLUE}{RESET}{:?} ",
+                String::from_utf8_lossy(&bytes[..len]),
+            )?;
+
+            write!(f, "{MAGENTA}@ [..{}]{RESET}", len)
+        })
+    );
+}
+

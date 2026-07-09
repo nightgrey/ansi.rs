@@ -13,4 +13,3 @@ pub use state::*;
 mod internals;
 use internals::*;
 
-pub mod tests;

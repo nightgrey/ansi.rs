@@ -1,6 +1,8 @@
+use std::fmt::from_fn;
 use super::*;
 use crate::Params;
 use arrayvec::ArrayVec;
+use maybe::Maybe;
 
 #[derive(Debug, Default)]
 pub struct Parser {
@@ -185,8 +187,149 @@ memspan::skip_class! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::tests::{Record, Recorder};
-    use crate::{Intermediates, params};
+
+
+    use crate::{Intermediates, Parameters, Params, params};
+    use derive_more::{Deref, DerefMut};
+    use maybe::Maybe;
+    use std::fmt::{Debug};
+
+    #[derive(Clone, PartialEq, Eq)]
+    pub enum Record {
+        Char(char),
+        Print(Vec<u8>),
+        Execute(u8),
+        Esc(Intermediates, u8),
+        Csi(Parameters, Intermediates, char),
+        Dcs(Parameters, Intermediates, char),
+        DcsData(Vec<u8>),
+        DcsEnd(u8),
+        Osc,
+        OscData(Vec<u8>),
+        OscEnd(u8),
+    }
+
+    impl std::fmt::Debug for Record {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Record::Char(c) => write!(f, "Char({})", c.escape_default()),
+                Record::Print(b) => write!(f, "Print({})", String::from_utf8_lossy(b)),
+                Record::Execute(b) => write!(f, "Execute({})", (*b as char).escape_default()),
+                Record::Esc(i, b) => {
+                    write!(f, "Esc({}{})", i, *b as char)
+                }
+                Record::Csi(p, i, c) => {
+                    write!(f, "Csi({}{}{})", p, i, c)
+                }
+                Record::Dcs(p, i, c) => {
+                    write!(f, "Dcs({}{}{})", p, i, (*c).escape_default())
+                }
+                Record::DcsData(b) => write!(f, "DcsData({})", String::from_utf8_lossy(b)),
+                Record::DcsEnd(b) => {
+                    write!(f, "DcsEnd({})", (*b as char).escape_default())
+                }
+                Record::Osc => write!(f, "Osc"),
+                Record::OscData(b) => write!(f, "OscData({})", String::from_utf8_lossy(b)),
+                Record::OscEnd(b) => {
+                    write!(f, "OscEnd({})", (*b as char).escape_default())
+                }
+            }
+        }
+    }
+    #[derive(Default, DerefMut, Deref, PartialEq)]
+    pub struct Recorder {
+        records: Vec<Record>,
+    }
+    impl Recorder {
+        pub fn new() -> Self {
+            Recorder::default()
+        }
+
+        pub fn record(bytes: impl AsRef<[u8]>) -> Recorder {
+            let mut recorder = Recorder::new();
+            Parser::new().advance(&mut recorder, bytes.as_ref());
+            recorder
+        }
+    }
+    impl Handler for Recorder {
+        fn print(&mut self, bytes: &[u8]) {
+            self.push(Record::Print(bytes.to_vec()));
+        }
+        fn control(&mut self, byte: u8) {
+            self.push(Record::Execute(byte));
+        }
+
+        fn esc(&mut self, intermediates: &[u8], final_byte: u8) {
+            self.push(Record::Esc(Intermediates::from(intermediates), final_byte));
+        }
+        fn csi(&mut self, params: &Params, intermediates: &[u8], final_byte: char) {
+            self.push(Record::Csi(
+                params.to_owned(),
+                Intermediates::from(intermediates),
+                final_byte,
+            ));
+        }
+        fn dcs(&mut self, params: &Params, intermediates: &[u8], final_char: char) {
+            self.push(Record::Dcs(
+                params.to_owned(),
+                Intermediates::from(intermediates),
+                final_char,
+            ));
+        }
+        fn dcs_data(&mut self, bytes: &[u8]) {
+            self.push(Record::DcsData(bytes.to_vec()));
+        }
+        fn dcs_end(&mut self, byte: u8) {
+            self.push(Record::DcsEnd(byte));
+        }
+        fn osc(&mut self) {
+            self.push(Record::Osc);
+        }
+        fn osc_data(&mut self, bytes: &[u8]) {
+            self.push(Record::OscData(bytes.to_vec()));
+        }
+        fn osc_end(&mut self, byte: u8) {
+            self.push(Record::OscEnd(byte));
+        }
+    }
+    impl Debug for Recorder {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_list().entries(&self.records).finish()
+        }
+    }
+    impl PartialEq<Vec<Record>> for Recorder {
+        fn eq(&self, other: &Vec<Record>) -> bool {
+            &self.records == other
+        }
+    }
+    impl PartialEq<[Record]> for Recorder {
+        fn eq(&self, other: &[Record]) -> bool {
+            self.records == other
+        }
+    }
+    impl<const N: usize> PartialEq<[Record; N]> for Recorder {
+        fn eq(&self, other: &[Record; N]) -> bool {
+            self.records == other
+        }
+    }
+
+    #[macro_export]
+    macro_rules! records {
+    ($bytes:expr) => {{
+        let mut recorder = Recorder::new();
+        let mut parser = Utf8Parser::advanced(&mut recorder, $bytes.as_ref());
+
+        recorder
+    }};
+}
+
+    #[macro_export]
+    macro_rules! assert_parser {
+    // array form
+    ($bytes:expr, [ $($record:expr),* $(,)? ]) => { assert_eq!(Recorder::record($bytes), vec![$($record),*]) };
+    // single form
+    ($bytes:expr, $record:expr) => { assert_eq!(Recorder::record($bytes), vec![$record]) };
+}
 
     // ---- OSC ------------------------------------------------------------
     mod osc {

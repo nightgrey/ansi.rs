@@ -1,8 +1,8 @@
-use arrayvec::ArrayVec;
 use core::ascii;
 use derive_more::{AsMut, Deref, DerefMut, Index, IndexMut, IntoIterator};
 use std::borrow::{Borrow, BorrowMut};
 use std::fmt;
+use tinyvec::ArrayVec;
 
 pub type Intermediate = ascii::Char;
 
@@ -11,23 +11,17 @@ pub type Intermediate = ascii::Char;
 )]
 #[as_mut(forward)]
 #[into_iterator(owned, ref, ref_mut)]
-pub struct Intermediates<const N: usize = 2>(ArrayVec<Intermediate, N>);
+pub struct Intermediates<const N: usize = 2>(ArrayVec<[Intermediate; N]>);
 
 impl<const N: usize> Intermediates<N> {
     #[inline]
-    pub const fn empty() -> Self {
-        Self(ArrayVec::new_const())
+    pub fn empty() -> Self {
+        Self(ArrayVec::default())
     }
 
     #[inline]
     pub fn new(intermediates: impl IntoIterator<Item = Intermediate>) -> Self {
         Self(ArrayVec::from_iter(intermediates))
-    }
-
-    /// Constructs a new instance on the stack from an array without copying elements."
-    #[inline]
-    pub fn from_array(value: [Intermediate; N]) -> Self {
-        Self(ArrayVec::from(value))
     }
 
     #[inline]
@@ -41,16 +35,6 @@ impl<const N: usize> Intermediates<N> {
     }
 
     #[inline]
-    pub fn as_slice(&self) -> &[Intermediate] {
-        self.0.as_slice()
-    }
-
-    #[inline]
-    pub fn as_mut_slice(&mut self) -> &mut [Intermediate] {
-        self.0.as_mut_slice()
-    }
-
-    #[inline]
     pub fn as_bytes(&self) -> &[u8] {
         unsafe { &*(self.0.as_slice() as *const [Intermediate] as *const [u8]) }
     }
@@ -61,7 +45,7 @@ impl<const N: usize> Intermediates<N> {
     }
 }
 
-const impl<const N: usize> Default for Intermediates<N> {
+impl<const N: usize> Default for Intermediates<N> {
     fn default() -> Self {
         Self::empty()
     }

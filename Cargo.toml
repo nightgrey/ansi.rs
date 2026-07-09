@@ -33,7 +33,7 @@ maybe = { path = "crates/utils/crates/maybe/core" }
 maybe-derive = { path = "crates/utils/crates/maybe/derive" }
 
 # Shared dependencies
-smallvec = { version = "2.0.0-alpha.12" }
+smallvec = { version = "2.0.0-alpha.12", features = ["specialization", "bytes", "extract_if"]  }
 arrayvec = "0.7.8"
 rustix = { version = "1.1.4", features = ["termios"] }
 derive_more = { version = "2.1.1", features = ["full"] }

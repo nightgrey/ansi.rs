@@ -1,4 +1,5 @@
-use crate::{ByteString, Intermediates, Parameters};
+use compact_bytes::CompactBytes;
+use crate::{Intermediates, Parameters};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Esc {
@@ -17,7 +18,7 @@ pub struct Csi {
 pub struct Dcs {
     pub intermediates: Intermediates,
     pub params: Parameters,
-    pub data: ByteString,
+    pub data: CompactBytes,
     pub final_char: char,
 }
 
@@ -25,7 +26,7 @@ pub struct Dcs {
 pub struct Osc {
     pub intermediates: Intermediates,
     pub params: Parameters,
-    pub data: ByteString,
+    pub data: CompactBytes,
     pub final_char: char,
 }
 

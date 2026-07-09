@@ -27,8 +27,136 @@ use super::*;
 use crate::Control::*;
 use crate::events::Event;
 use crate::events::{KeyEvent, KeyKind};
-use std::io::Read;
+use utils::bitflags;
 use std::iter::FusedIterator;
+
+/// A streaming bytes → [`Event`] decoder: [`feed`](Self::feed) it raw
+/// input chunks as they arrive, drain events with
+/// [`decode`](Self::decode). Bytes that end mid-sequence are held back
+/// and re-decoded once the next chunk arrives — or decoded eagerly on
+/// `decode(false)` once the caller knows no continuation is coming (e.g.
+/// an escape-key timeout expired).
+#[derive(Debug, Default)]
+pub struct Decoder {
+    buf: Vec<u8>,
+    flags: DecoderFlags,
+}
+
+impl Decoder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A decoder using the given legacy key-encoding flags.
+    pub fn with_flags(mut self, flags: DecoderFlags) -> Self {
+        self.flags = flags;
+        self
+    }
+
+    /// Appends a chunk of raw input.
+    pub fn feed(&mut self, bytes: &[u8]) {
+        self.buf.extend_from_slice(bytes);
+    }
+
+    /// Whether bytes are held back awaiting more input.
+    pub fn has_pending(&self) -> bool {
+        !self.buf.is_empty()
+    }
+
+    /// Decodes the next event out of the buffered input. `more` says
+    /// whether further input may still arrive; see [`decode`](self::decode).
+    ///
+    /// `None` means the buffered input is exhausted — either empty, or
+    /// (when `more` is true) a held-back tail that needs more input;
+    /// distinguish via [`has_pending`](Self::has_pending).
+    pub fn decode(&mut self, more: bool) -> Option<Event> {
+        let mut consumed = 0;
+        let mut out = None;
+        loop {
+            match decode(&self.buf[consumed..], self.flags, more) {
+                Decoded::Event(len, event) => {
+                    consumed += len;
+                    out = Some(event);
+                    break;
+                }
+                // The zero guard protects against a stalled contract
+                // violation, same as in `Events`.
+                Decoded::Consumed(len) if len > 0 => consumed += len,
+                Decoded::Consumed(_) | Decoded::Incomplete => break,
+            }
+        }
+        self.buf.drain(..consumed);
+        out
+    }
+}
+
+bitflags!(pub struct DecoderFlags(u8) {
+    /// When this flag is set, the driver will treat both Ctrl+Space and Ctrl+@
+    /// as the same key sequence.
+    ///
+    /// Historically, the ANSI specs generate NUL (0x00) on both the Ctrl+Space
+    /// and Ctrl+@ key sequences. This flag allows the driver to treat both as
+    /// the same key sequence.
+    CtrlAt = 0,
+
+    /// When this flag is set, the driver will treat the Tab key and Ctrl+I as
+    /// the same key sequence.
+    ///
+    /// Historically, the ANSI specs generate HT (0x09) on both the Tab key and
+    /// Ctrl+I. This flag allows the driver to treat both as the same key
+    /// sequence.
+    CtrlI = 1,
+
+    /// When this flag is set, the driver will treat the Enter key and Ctrl+M as
+    /// the same key sequence.
+    ///
+    /// Historically, the ANSI specs generate CR (0x0D) on both the Enter key
+    /// and Ctrl+M. This flag allows the driver to treat both as the same key.
+    CtrlM = 2,
+
+    /// When this flag is set, the driver will treat Escape and Ctrl+[ as
+    /// the same key sequence.
+    ///
+    /// Historically, the ANSI specs generate ESC (0x1B) on both the Escape key
+    /// and Ctrl+[. This flag allows the driver to treat both as the same key
+    /// sequence.
+    CtrlOpenBracket = 3,
+
+    /// When this flag is set, the driver will send a BS (0x08 byte) character
+    /// instead of a DEL (0x7F byte) character when the Backspace key is
+    /// pressed.
+    ///
+    /// The VT100 terminal has both a Backspace and a Delete key. The VT220
+    /// terminal dropped the Backspace key and replaced it with the Delete key.
+    /// Both terminals send a DEL character when the Delete key is pressed.
+    /// Modern terminals and PCs later readded the Delete key but used a
+    /// different key sequence, and the Backspace key was standardized to send a
+    /// DEL character.
+    Backspace = 4,
+
+    /// When this flag is set, the driver will recognize the Find key instead of
+    /// treating it as a Home key.
+    ///
+    /// The Find key was part of the VT220 keyboard, and is no longer used in
+    /// modern day PCs.
+    Find = 5,
+
+    /// When this flag is set, the driver will recognize the Select key instead
+    /// of treating it as a End key.
+    ///
+    /// The Symbol key was part of the VT220 keyboard, and is no longer used in
+    /// modern day PCs.
+    Select = 6,
+
+    /// When this flag is set, the driver will preserve function keys (F13-F63)
+    /// as symbols.
+    ///
+    /// Since these keys are not part of today's standard 20th century keyboard,
+    /// we treat them as F1-F12 modifier keys i.e. ctrl/shift/alt + Fn combos.
+    /// Key definitions come from Terminfo, this flag is only useful when
+    /// FlagTerminfo is not set.
+    FKeys = 7
+});
 
 /// A borrowing [`Iterator`] over the [`Event`]s decoded from a byte buffer.
 ///
@@ -70,15 +198,16 @@ impl<'a> Iterator for Events<'a> {
 
     fn next(&mut self) -> Option<Event> {
         while !self.buf.is_empty() {
-            let (n, event) = self.buf.events_with(self.flags);
-            // `decode` promises progress on non-empty input; guard against a
-            // stall so a contract violation can't infinite-loop the iterator.
-            if n == 0 {
-                break;
-            }
-            self.buf = &self.buf[n..];
-            if event.is_some() {
-                return event;
+            let decoded = self.buf.events_with(self.flags);
+
+            match decoded {
+                Decoded::Incomplete => break,
+                Decoded::Consumed(n) if n == 0 => break,
+                Decoded::Consumed(n) => self.buf = &self.buf[n..],
+                Decoded::Event(n, event) => {
+                    self.buf = &self.buf[n..];
+                    return Some(event);
+                },
             }
         }
         None
@@ -87,33 +216,14 @@ impl<'a> Iterator for Events<'a> {
 
 impl<'a> FusedIterator for Events<'a> {}
 
-/// Decodes terminal input events from a byte buffer. Terminal input events
-/// are typically encoded as Unicode or ASCII characters, control codes, or
-/// ANSI escape sequences.
-///
-/// Returns the length of the decoded byte sequence along with an recognized event.
-pub fn events(buf: &[u8]) -> (usize, Option<Event>) {
-    events_with(buf, DecoderFlags::None)
-}
-
-/// Decodes terminal input events from a byte buffer with the given [`DecoderFlags`].
-///
-/// Terminal input events are typically encoded as Unicode or ASCII characters,
-/// control codes, or ANSI escape sequences.
-///
-/// Returns the length of the decoded byte sequence along with an recognized event.
-pub fn events_with(buf: &[u8], flags: DecoderFlags) -> (usize, Option<Event>) {
-    decode_inner(buf, flags, false)
-}
-
 /// The outcome of decoding one event from the front of a byte buffer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decoded {
     /// `len` bytes decoded into `event`.
-    Event { len: usize, event: Event },
+    Event(usize, Event),
     /// `len` bytes were recognized and consumed but decode to no event —
     /// dropped replies, unknown or cancelled sequences.
-    Consumed { len: usize },
+    Consumed(usize),
     /// The buffer ends inside what may still become a valid sequence (or
     /// a lone ESC that more input may reinterpret). Nothing was consumed;
     /// feed more input and decode again — with `more = false` once no
@@ -130,161 +240,97 @@ pub enum Decoded {
 /// (a lone ESC is the Escape key, `ESC [` is alt+[), matching
 /// [`events_with`].
 pub fn decode(buf: &[u8], flags: DecoderFlags, more: bool) -> Decoded {
-    match decode_inner(buf, flags, more) {
-        (0, None) => Decoded::Incomplete,
-        (len, Some(event)) => Decoded::Event { len, event },
-        (len, None) => Decoded::Consumed { len },
-    }
-}
+    /// Contract: on non-empty input, `(0, None)` means the buffer ends
+    /// mid-sequence and is only ever returned when `more` is true; every
+    /// other return consumes at least one byte.
+    fn decode_impl(buf: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
+        if buf.is_empty() {
+            return (0, None);
+        }
 
-/// Worker shared by the batch API ([`events_with`]) and [`decode`].
-///
-/// Contract: on non-empty input, `(0, None)` means the buffer ends
-/// mid-sequence and is only ever returned when `more` is true; every
-/// other return consumes at least one byte.
-fn decode_inner(buf: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
-    if buf.is_empty() {
-        return (0, None);
-    }
-
-    match buf[0] {
-        ESC => {
-            if buf.len() == 1 {
-                if more {
-                    // More input may turn this into an escape sequence
-                    // or an alt-chord.
-                    return (0, None);
-                }
-                // Escape key
-                return (1, Some(Event::Key(KeyEvent::Down(Key::Escape))));
-            }
-
-            match buf[1] {
-                b'O' => parse_ss3(buf, flags, more), // Esc-prefixed SS3
-                b'P' => parse_dcs(buf, flags, more), // Esc-prefixed DCS
-                b'[' => parse_csi(buf, flags, more), // Esc-prefixed CSI
-                b']' => parse_osc(buf, flags, more), // Esc-prefixed OSC
-                b'_' => parse_apc(buf, flags, more), // Esc-prefixed APC
-                b'^' => parse_st_terminated(buf, PM, b'^', None, more),
-                b'X' => parse_st_terminated(buf, SOS, b'X', None, more),
-                _ => {
-                    let (n, event) = decode_inner(&buf[1..], flags, more);
-                    if n == 0 && event.is_none() {
-                        // The alt-prefixed tail is itself incomplete.
+        match buf[0] {
+            ESC => {
+                if buf.len() == 1 {
+                    if more {
+                        // More input may turn this into an escape sequence
+                        // or an alt-chord.
                         return (0, None);
                     }
-                    if let Some(Event::Key(mut key_event)) = event
-                        && key_event.kind == KeyKind::Down
-                    {
-                        key_event.meta |= Meta::Alt;
-                        return (n + 1, Some(Event::Key(key_event)));
+                    // Escape key
+                    return (1, Some(Event::Key(KeyEvent::Down(Key::Escape))));
+                }
+
+                match buf[1] {
+                    b'O' => parse_ss3(buf, flags, more), // Esc-prefixed SS3
+                    b'P' => parse_dcs(buf, flags, more), // Esc-prefixed DCS
+                    b'[' => parse_csi(buf, flags, more), // Esc-prefixed CSI
+                    b']' => parse_osc(buf, flags, more), // Esc-prefixed OSC
+                    b'_' => parse_apc(buf, flags, more), // Esc-prefixed APC
+                    b'^' => parse_st_terminated(buf, PM, b'^', None, more),
+                    b'X' => parse_st_terminated(buf, SOS, b'X', None, more),
+                    _ => {
+                        let (n, event) = decode_impl(&buf[1..], flags, more);
+                        if n == 0 && event.is_none() {
+                            // The alt-prefixed tail is itself incomplete.
+                            return (0, None);
+                        }
+                        if let Some(Event::Key(mut key_event)) = event
+                            && key_event.kind == KeyKind::Down
+                        {
+                            key_event.meta |= Meta::Alt;
+                            return (n + 1, Some(Event::Key(key_event)));
+                        }
+
+                        // Not a key sequence, nor an alt modified key
+                        // sequence. In that case, just report a single escape
+                        // key.
+                        (1, Some(Event::Key(KeyEvent::Down(Key::Escape))))
                     }
-
-                    // Not a key sequence, nor an alt modified key
-                    // sequence. In that case, just report a single escape
-                    // key.
-                    (1, Some(Event::Key(KeyEvent::Down(Key::Escape))))
+                }
+            }
+            SS3 => parse_ss3(buf, flags, more),
+            DCS => parse_dcs(buf, flags, more),
+            CSI => parse_csi(buf, flags, more),
+            OSC => parse_osc(buf, flags, more),
+            APC => parse_apc(buf, flags, more),
+            PM => parse_st_terminated(buf, PM, b'^', None, more),
+            SOS => parse_st_terminated(buf, SOS, b'X', None, more),
+            b => {
+                if b <= US || b == DEL || b == b' ' {
+                    (1, Some(parse_control(b, flags)))
+                } else if (0x80..=0x9F).contains(&b) {
+                    // C1 control code. UTF-8 never starts with a C1 control
+                    // code; encode these as Ctrl+Alt+<code - 0x40>.
+                    let key = Key::Char((b - 0x40) as char);
+                    (
+                        1,
+                        Some(Event::Key(KeyEvent::Down(key).and(Meta::Ctrl | Meta::Alt))),
+                    )
+                } else {
+                    parse_utf8(buf, flags, more)
                 }
             }
         }
-        SS3 => parse_ss3(buf, flags, more),
-        DCS => parse_dcs(buf, flags, more),
-        CSI => parse_csi(buf, flags, more),
-        OSC => parse_osc(buf, flags, more),
-        APC => parse_apc(buf, flags, more),
-        PM => parse_st_terminated(buf, PM, b'^', None, more),
-        SOS => parse_st_terminated(buf, SOS, b'X', None, more),
-        b => {
-            if b <= US || b == DEL || b == b' ' {
-                (1, Some(parse_control(b, flags)))
-            } else if (0x80..=0x9F).contains(&b) {
-                // C1 control code. UTF-8 never starts with a C1 control
-                // code; encode these as Ctrl+Alt+<code - 0x40>.
-                let key = Key::Char((b - 0x40) as char);
-                (
-                    1,
-                    Some(Event::Key(KeyEvent::Down(key).and(Meta::Ctrl | Meta::Alt))),
-                )
-            } else {
-                parse_utf8(buf, flags, more)
-            }
-        }
-    }
-}
-
-/// A streaming bytes → [`Event`] decoder: [`feed`](Self::feed) it raw
-/// input chunks as they arrive, drain events with
-/// [`decode`](Self::decode). Bytes that end mid-sequence are held back
-/// and re-decoded once the next chunk arrives — or decoded eagerly on
-/// `decode(false)` once the caller knows no continuation is coming (e.g.
-/// an escape-key timeout expired).
-#[derive(Debug, Default)]
-pub struct Decoder {
-    buf: Vec<u8>,
-    flags: DecoderFlags,
-}
-
-impl Decoder {
-    pub fn new() -> Self {
-        Self::default()
     }
 
-    /// A decoder using the given legacy key-encoding flags.
-    pub fn with_flags(flags: DecoderFlags) -> Self {
-        Self {
-            buf: Vec::new(),
-            flags,
-        }
-    }
-
-    /// Appends a chunk of raw input.
-    pub fn feed(&mut self, bytes: &[u8]) {
-        self.buf.extend_from_slice(bytes);
-    }
-
-    /// Whether bytes are held back awaiting more input.
-    pub fn has_pending(&self) -> bool {
-        !self.buf.is_empty()
-    }
-
-    /// Decodes the next event out of the buffered input. `more` says
-    /// whether further input may still arrive; see [`decode`](self::decode).
-    ///
-    /// `None` means the buffered input is exhausted — either empty, or
-    /// (when `more` is true) a held-back tail that needs more input;
-    /// distinguish via [`has_pending`](Self::has_pending).
-    pub fn decode(&mut self, more: bool) -> Option<Event> {
-        let mut consumed = 0;
-        let mut out = None;
-        loop {
-            match decode(&self.buf[consumed..], self.flags, more) {
-                Decoded::Event { len, event } => {
-                    consumed += len;
-                    out = Some(event);
-                    break;
-                }
-                // The zero guard protects against a stalled contract
-                // violation, same as in `Events`.
-                Decoded::Consumed { len } if len > 0 => consumed += len,
-                Decoded::Consumed { .. } | Decoded::Incomplete => break,
-            }
-        }
-        self.buf.drain(..consumed);
-        out
+    match decode_impl(buf, flags, more) {
+        (0, None) => Decoded::Incomplete,
+        (len, Some(event)) => Decoded::Event(len, event),
+        (len, None) => Decoded::Consumed(len),
     }
 }
 
 pub trait DecodeExt {
-    fn events(&self) -> (usize, Option<Event>);
-    fn events_with(&self, flags: DecoderFlags) -> (usize, Option<Event>);
+    fn events(&self) -> Decoded;
+    fn events_with(&self, flags: DecoderFlags) -> Decoded;
 }
 
 impl<T: AsRef<[u8]>> DecodeExt for T {
-    fn events(&self) -> (usize, Option<Event>) {
-        events(self.as_ref())
+    fn events(&self) -> Decoded {
+        decode(self.as_ref(), DecoderFlags::None, false)
     }
-    fn events_with(&self, flags: DecoderFlags) -> (usize, Option<Event>) {
-        events_with(self.as_ref(), flags)
+    fn events_with(&self, flags: DecoderFlags) -> Decoded {
+        decode(self.as_ref(), flags, false)
     }
 }
 
@@ -302,7 +348,10 @@ mod tests {
     }
 
     fn decode_one(input: &[u8]) -> Event {
-        input.events().1.unwrap()
+        match input.events() {
+            Decoded::Event(_, event) => event,
+            _ => panic!("no event"),
+        }
     }
 
     #[test]

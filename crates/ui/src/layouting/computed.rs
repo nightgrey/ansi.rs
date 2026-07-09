@@ -1,5 +1,5 @@
 use geometry::{Bounded, Edges, Rect};
-use utils::const_bitflags;
+use utils::bitflags;
 
 #[derive(Debug, Clone)]
 pub struct Computed {
@@ -100,7 +100,7 @@ impl Default for Computed {
     }
 }
 
-const_bitflags! {
+bitflags! {
     pub struct Dirty(u16) {
         Layout = 0,
         Measure = 1,

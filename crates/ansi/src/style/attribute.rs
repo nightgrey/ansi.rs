@@ -1,8 +1,8 @@
 use crate::Escape;
 use maybe::Maybe;
-use utils::{const_bitflags, separate_by};
+use utils::{bitflags, separate_by};
 
-const_bitflags!(pub struct Attribute(u16) {
+bitflags!(pub struct Attribute(u16) {
     Bold = 0,
     Faint = 1,
     Italic = 2,

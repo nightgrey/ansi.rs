@@ -1,6 +1,6 @@
-use utils::const_bitflags;
+use utils::bitflags;
 
-const_bitflags!(pub struct Meta(u16) {
+bitflags!(pub struct Meta(u16) {
     Shift = 0,
     Ctrl = 1,
     Alt = 2,

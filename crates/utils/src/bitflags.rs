@@ -46,7 +46,7 @@ pub enum ParseFlagsError {
 ///   `From<int>`, const bit operators, `IntoIterator`, `Extend`, `FromIterator`
 /// - an iterator struct over set bit positions (the second declared struct)
 #[macro_export]
-macro_rules! const_bitflags {
+macro_rules! bitflags {
     // Convenience arm: derive the iterator name as `${Name}Iter`, so callers
     // don't have to declare the second struct manually.
     //

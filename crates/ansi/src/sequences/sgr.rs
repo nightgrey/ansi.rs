@@ -333,7 +333,7 @@ impl CostModel for ColorAttribute {
                 Color::None => 2,                                                  // "59"
                 Color::Index(i) => 5 + i.cost(),                                   // 58;5;<index>
                 Color::Rgb(r, g, b) => 5 + r.cost() + 1 + g.cost() + 1 + b.cost(), // 58;2;<r>;<g>;<b>
-                _ => 5 + color.as_index().unwrap().cost(),                         // 58;5;<index>
+                _ => 5 + color.index().unwrap().cost(),                         // 58;5;<index>
             },
         }
     }
@@ -543,7 +543,7 @@ impl<const N: usize> Buffer<N> {
                 self.push_color_inner(color, *b"58", *b"59", 0, 0)
             }
             _ => self.push_color_inner(
-                Color::Index(color.as_index().unwrap()),
+                Color::Index(color.index().unwrap()),
                 *b"58",
                 *b"59",
                 0,
@@ -590,7 +590,7 @@ mod tests {
                 Color::None => format!("39"),
                 Color::Index(i) => format!("38;5;{i}"),
                 Color::Rgb(r, g, b) => format!("38;2;{r};{g};{b}"),
-                named => FG[named.as_index().unwrap() as usize].to_string(),
+                named => FG[named.index().unwrap() as usize].to_string(),
             }
         }
 
@@ -603,7 +603,7 @@ mod tests {
                 Color::None => "49".to_string(),
                 Color::Index(i) => format!("48;5;{i}"),
                 Color::Rgb(r, g, b) => format!("48;2;{r};{g};{b}"),
-                named => BG[named.as_index().unwrap() as usize].to_string(),
+                named => BG[named.index().unwrap() as usize].to_string(),
             }
         }
 
@@ -612,7 +612,7 @@ mod tests {
                 Color::None => "59".to_string(),
                 Color::Index(i) => format!("58;5;{i}"),
                 Color::Rgb(r, g, b) => format!("58;2;{r};{g};{b}"),
-                named => format!("58;5;{}", named.as_index().unwrap() as usize),
+                named => format!("58;5;{}", named.index().unwrap() as usize),
             }
         }
 

@@ -528,8 +528,9 @@ pub enum Color {
 }
 const impl Color {
     #[inline]
-    pub fn as_index(&self) -> Option<u8> {
+    pub fn index(&self) -> Option<u8> {
         match self {
+            Color::None => None,
             Color::Black => Some(0),
             Color::Red => Some(1),
             Color::Green => Some(2),
@@ -547,7 +548,7 @@ const impl Color {
             Color::BrightCyan => Some(14),
             Color::BrightWhite => Some(15),
             Color::Index(i) => Some(*i),
-            _ => None,
+            Color::Rgb(_, _, _) => None,
         }
     }
 
@@ -606,12 +607,12 @@ const impl Color {
     //     self
     // }
 
-    pub fn color_space(&self) -> Option<ColorSpace> {
+    pub fn color_space(&self) -> ColorSpace {
         match self {
-            Color::None => None,
-            Color::Index(_) => Some(ColorSpace::Ansi),
-            Color::Rgb(_, _, _) => Some(ColorSpace::Rgb),
-            _ => None,
+            Color::None => ColorSpace::None,
+            Color::Index(_) => ColorSpace::Extended,
+            Color::Rgb(_, _, _) => ColorSpace::Rgb,
+            _ => ColorSpace::Base,
         }
     }
 }

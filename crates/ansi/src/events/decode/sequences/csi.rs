@@ -72,9 +72,12 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
 
     let parameters = Params::new(&params);
 
+
+    let next_intermediates = [0u8; 2];
+
     // (prefix, intermediate, final). Arms yield `None` to fall through to
     // an unknown sequence (the reference decoder's `break`).
-    let event: Option<Event> = match (prefix, intermed, final_byte) {
+    let event: Option<Event> = match (next_intermediates, final_byte) {
         // Report Mode (DECRPM) — DEC mode.
         // @RESTORE(Event::ModeReport):
         #[cfg(any())]
@@ -114,7 +117,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
             };
             Some(Event::CursorPosition(Point::new(col - 1, row - 1)))
         }
-        (b'<', 0, b'm' | b'M') => {
+        ([b'<', 0], b'm' | b'M') => {
             // SGR mouse
             if parameters.len() == 3 {
                 Some(parse_sgr_mouse(final_byte, parameters))
@@ -134,7 +137,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
             };
             Some(Event::ModifyOtherKeys(val as u8))
         }
-        (b'?', 0, b'n') => {
+        ([b'?', 0], b'n') => {
             // Light/dark color scheme report (CSI ? 997 ; 1/2 n)
             match (parameters.get_or_int(0, -1), parameters.get_or_int(1, -1)) {
                 (997, 1) => Some(Event::ColorScheme(ColorScheme::Dark)),
@@ -142,9 +145,9 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
                 _ => None,
             }
         }
-        (0, 0, b'I') => Some(Event::Focus),
-        (0, 0, b'O') => Some(Event::Blur),
-        (0, 0, b'R') => 'arm: {
+        ([0, 0], b'I') => Some(Event::Focus),
+        ([0, 0], b'O') => Some(Event::Blur),
+        ([0, 0], b'R') => 'arm: {
             // Cursor position report OR modified F3.
             if parameters.len() == 2 {
                 let row = parameters.get_or(0, 1);
@@ -172,10 +175,10 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
             // Unmodified F3 key (CSI R)
             parse_legacy_key(final_byte, parameters)
         }
-        (0, 0, b'a'..=b'd' | b'A'..=b'F' | b'H' | b'P'..=b'S' | b'Z') => {
+        ([0, 0], b'a'..=b'd' | b'A'..=b'F' | b'H' | b'P'..=b'S' | b'Z') => {
             parse_legacy_key(final_byte, parameters)
         }
-        (0, 0, b'M') => {
+        ([0, 0], b'M') => {
             // X10 mouse encoding: CSI M followed by three raw payload
             // bytes (Cb Cx Cy).
             if i + 3 > b.len() {
@@ -205,7 +208,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
                 value: value as u16,
             })
         }
-        (0, 0, b'u') => {
+        ([0, 0], b'u') => {
             // Kitty keyboard protocol & CSI u (fixterms)
             if parameters.is_empty() {
                 return (i, unknown_csi(&b[..i]));
@@ -213,7 +216,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
             Some(parse_kitty_key(parameters))
         }
         // NOTE: CSI _ (Win32 Input Mode) intentionally not supported.
-        (0, 0, b'@' | b'^' | b'~') => 'arm: {
+        ([0, 0], b'@' | b'^' | b'~') => 'arm: {
             if parameters.is_empty() {
                 break 'arm unknown_csi(&b[..i]);
             }
@@ -273,7 +276,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
 
             Some(Event::Key(k))
         }
-        (0, 0, b't') => 'arm: {
+        ([0, 0], b't') => 'arm: {
             let Some(param) = parameters.get(0).map(|p| p.get_or(0)) else {
                 break 'arm None;
             };

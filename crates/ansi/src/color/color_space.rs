@@ -5,6 +5,7 @@
 pub enum ColorSpace {
     #[default]
     None,
-    Ansi,
+    Base,
+    Extended,
     Rgb,
 }

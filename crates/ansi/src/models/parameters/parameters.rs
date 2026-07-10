@@ -1,169 +1,14 @@
-use std::borrow::{Borrow, BorrowMut};
 use std::fmt;
 use std::fmt::{Debug, Display};
-use derive_more::{Deref, DerefMut, From, Into, IntoIterator};
-use std::num::NonZeroU16;
 use std::ops::{Index, IndexMut};
 use std::slice::SliceIndex;
 use std::str::FromStr;
-use maybe::Maybe;
-use utils::{Nested, NestedConstructor, NestedIndex, NestedIndexMut, NestedIter, NestedMut, NestedSlice, NestedVec};
-use bytemuck::{Pod, Zeroable};
+use derive_more::{From, Into, IntoIterator};
 use thiserror::Error;
+use utils::{Nested, NestedConstructor, NestedPush, NestedIndex, NestedIndexMut, NestedMut, NestedVec};
+use crate::parameters::param::Param;
+use crate::models::parameters::params::Params;
 use crate::parser::State;
-
-/// Param
-///
-/// Represents an ANSI parameter with an optional value.
-///
-/// Internally, it is stored as `value + 1` in a `NonZeroU16`. Zero therefore means `None`. The
-/// benefit is that `size_of::<Param>() == 2`.
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Default, Into, From)]
-#[repr(transparent)]
-pub struct Param(Option<NonZeroU16>);
-
-const impl Param {
-    #[allow(non_upper_case_globals)]
-    pub const None: Self = Param(None);
-
-    #[inline]
-    pub fn new(v: u16) -> Self {
-        Param(NonZeroU16::new(v))
-    }
-
-    #[inline]
-    pub fn get(self) -> Option<u16> {
-        self.0.map(NonZeroU16::get)
-    }
-
-    #[inline]
-    pub fn get_or(self, default: u16) -> u16 {
-        self.get().unwrap_or(default)
-    }
-
-    #[inline]
-    pub fn get_or_default(self) -> u16 {
-        self.get_or(0)
-    }
-}
-
-unsafe impl Pod for Param {}
-unsafe impl Zeroable for Param {}
-
-const impl Maybe for Param {
-    #[allow(non_upper_case_globals)]
-    const None: Self = Param(None);
-}
-
-const impl From<u16> for Param {
-    fn from(v: u16) -> Self {
-        Param::new(v)
-    }
-}
-
-const impl From<Option<u16>> for Param {
-    fn from(v: Option<u16>) -> Self {
-        v.map_or(Param::None, Param::new)
-    }
-}
-
-const impl Into<u16> for Param {
-    fn into(self) -> u16 {
-        self.get_or_default()
-    }
-}
-
-const impl Into<Option<u16>> for Param {
-    fn into(self) -> Option<u16> {
-        self.get()
-    }
-}
-
-const impl AsRef<u16> for Param {
-    #[inline]
-    fn as_ref(&self) -> &u16 {
-        unsafe { &*(&self.0 as *const Option<NonZeroU16> as *const u16) }
-    }
-}
-
-const impl AsMut<u16> for Param {
-    #[inline]
-    fn as_mut(&mut self) -> &mut u16 {
-        unsafe { &mut *(&mut self.0 as *mut Option<NonZeroU16> as *mut u16) }
-    }
-}
-
-const impl Borrow<u16> for Param {
-    #[inline]
-    fn borrow(&self) -> &u16 {
-        self.as_ref()
-    }
-}
-
-const impl BorrowMut<u16> for Param {
-    #[inline]
-    fn borrow_mut(&mut self) -> &mut u16 {
-        self.as_mut()
-    }
-}
-const impl PartialEq<u16> for Param {
-    #[inline]
-    fn eq(&self, other: &u16) -> bool {
-        PartialEq::eq(self.as_ref(), other)
-    }
-}
-
-const impl PartialEq<Param> for u16 {
-    #[inline]
-    fn eq(&self, other: &Param) -> bool {
-        PartialEq::eq(self, other.as_ref())
-    }
-}
-
-const impl PartialEq<&Param> for Param {
-    #[inline]
-    fn eq(&self, other: &&Param) -> bool {
-        PartialEq::eq(self.as_ref(), other.as_ref())
-    }
-}
-
-const impl PartialEq<Param> for &Param {
-    #[inline]
-    fn eq(&self, other: &Param) -> bool {
-        PartialEq::eq(self.as_ref(), other.as_ref())
-    }
-}
-
-const impl PartialOrd<u16> for Param {
-    #[inline]
-    fn partial_cmp(&self, other: &u16) -> Option<std::cmp::Ordering> {
-        PartialOrd::partial_cmp(self.as_ref(), other)
-    }
-}
-
-const impl PartialOrd<Param> for u16 {
-    #[inline]
-    fn partial_cmp(&self, other: &Param) -> Option<std::cmp::Ordering> {
-        PartialOrd::partial_cmp(other.as_ref(), self)
-    }
-}
-
-impl fmt::Display for Param {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.get() {
-            Some(v) => write!(f, "{v}"),
-            None => Ok(()),
-        }
-    }
-}
-impl fmt::Debug for Param {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.get() {
-            Some(v) => write!(f, "Param({v})"),
-            None => write!(f, "Param::None"),
-        }
-    }
-}
 
 /// Owned CSR container: `38:2:255:0:0;1` becomes
 ///
@@ -172,7 +17,7 @@ impl fmt::Debug for Param {
 ///
 /// Group i = values[offsets[i] as usize .. offsets[i+1] as usize].
 #[derive(Clone, Default, PartialEq, Eq, Into, From, IntoIterator)]
-pub struct Parameters<const N: usize = 2>(NestedVec<Param, N, N>);
+pub struct Parameters<const N: usize = 2>(pub(crate) NestedVec<Param, N, N>);
 
 impl<const N: usize> Parameters<N> {
     #[inline]
@@ -296,6 +141,7 @@ impl<const N: usize> fmt::Debug for Parameters<N> {
         Debug::fmt(&self.as_params(), f)
     }
 }
+
 /// Error returned by [`Parameters::from_str`]
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum ParseParamsError {
@@ -403,122 +249,5 @@ impl<const N: usize> FromStr for Parameters<N> {
         }
 
         Ok(params)
-    }
-}
-
-#[derive(Clone, Default, PartialEq, Eq, Into, From, IntoIterator, Deref, DerefMut)]
-pub struct Params<'a>(NestedSlice<'a, Param>);
-
-impl<'a> Params<'a> {
-    #[inline]
-    pub fn from_parameters<const N: usize>(nested: &'a Parameters<N>) -> Self {
-        Self(NestedSlice::from_nested(&nested.0))
-    }
-}
-
-impl<'a> Index<usize> for Params<'a> {
-    type Output = [u16];
-
-    #[inline]
-    fn index(&self, index: usize) -> &Self::Output {
-        bytemuck::cast_slice(&self.0[index])
-    }
-}
-
-
-impl<'a> Display for Params<'a> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (i, param) in self.iter().enumerate() {
-            if i > 0 {
-                f.write_str(";")?;
-            }
-            for (j, value) in param.iter().enumerate() {
-                if j > 0 {
-                    f.write_str(":")?;
-                }
-                if let Some(value) = value.get() {
-                    write!(f, "{value}")?;
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-impl<'a> Debug for Params<'a> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_list().entries(self.iter().map(|p| {
-            fmt::from_fn(|f2| {
-                f2.debug_list().entries(p.iter()).finish()
-            })
-        })).finish()
-    }
-}
-
-#[derive(PartialEq, Eq, Deref, DerefMut)]
-#[repr(transparent)]
-struct Group([Param]);
-
-const impl Group {
-    pub fn new(values: &[Param]) -> &Self {
-        unsafe { &*(values as *const [Param] as *const Self) }
-    }
-
-    pub fn as_values(&self) -> &[u16] {
-        unsafe { &*(&self.0 as *const [Param] as *const [u16]) }
-    }
-
-    pub fn as_values_mut(&mut self) -> &mut [u16] {
-        unsafe { &mut *(&mut self.0 as *mut [Param] as *mut [u16]) }
-    }
-
-    pub fn as_params(&self) -> &[Param] {
-        &self.0
-    }
-
-    pub fn as_params_mut(&mut self) -> &mut [Param] {
-        &mut self.0
-    }
-}
-
-const impl<I> Index<I> for &mut Group where I: [const] SliceIndex<[u16]> {
-    type Output = I::Output;
-
-    #[inline]
-    fn index(&self, index: I) -> &Self::Output {
-        self.as_values().index(index)
-    }
-}
-const impl<I> IndexMut<I> for &mut Group where I: [const] SliceIndex<[u16]> {
-    #[inline]
-    fn index_mut(&mut self, index: I) -> &mut Self::Output {
-        self.as_values_mut().index_mut(index)
-    }
-}
-
-const impl AsRef<[u16]> for &mut Group {
-    #[inline]
-    fn as_ref(&self) -> &[u16] {
-        self.as_values()
-    }
-}
-const impl AsMut<[u16]> for &mut Group {
-    #[inline]
-    fn as_mut(&mut self) -> &mut [u16] {
-        self.as_values_mut()
-    }
-}
-
-const impl Borrow<[u16]> for &mut Group {
-    #[inline]
-    fn borrow(&self) -> &[u16] {
-        self.as_values()
-    }
-}
-
-const impl BorrowMut<[u16]> for &mut Group {
-    #[inline]
-    fn borrow_mut(&mut self) -> &mut [u16] {
-        self.as_values_mut()
     }
 }

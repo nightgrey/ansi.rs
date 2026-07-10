@@ -1,4 +1,4 @@
-use crate::{Nested, NestedConstructor, NestedGrow, NestedIter, NestedIterMut, NestedMut, NestedSliceMut};
+use crate::{Nested, NestedConstructor, NestedPush, NestedIter, NestedIterMut, NestedMut, NestedSliceMut};
 use core::ops::Index;
 use smallvec::SmallVec;
 use std::fmt::{Debug, Display};
@@ -91,7 +91,7 @@ impl<T, const N: usize, const M: usize> NestedMut<T> for NestedVec<T, N, M> {
     }
 }
 
-impl<T, const N: usize, const M: usize> NestedGrow<T> for NestedVec<T, N, M> {
+impl<T, const N: usize, const M: usize> NestedPush<T> for NestedVec<T, N, M> {
     #[inline]
     fn push(&mut self, items: impl IntoIterator<Item = T>) {
         if self.starts.is_empty() {

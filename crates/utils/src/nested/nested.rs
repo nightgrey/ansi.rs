@@ -147,7 +147,7 @@ pub trait Nested<T>: AsRef<[T]> + Index<usize, Output = [T]> {
 ///
 /// Extends [`Nested<T>`] with methods that allow modification of existing
 /// elements. It does *not* allow adding or removing groups — for that, see
-/// [`NestedGrow`].
+/// [`NestedPush`].
 ///
 /// # Mutable indexing
 ///
@@ -234,13 +234,13 @@ pub trait NestedMut<T>: Nested<T> + IndexMut<usize, Output = [T]> {
 ///
 /// - [`NestedVec`](crate::NestedVec)
 /// - [`NestedArray`](crate::NestedArray)
-pub trait NestedGrow<T>: NestedMut<T> {
+pub trait NestedPush<T>: NestedMut<T> {
     /// Appends a **new group** containing the given items to the end of the nested structure.
     ///
     /// # Examples
     ///
     /// ```
-    /// use utils::{Nested, NestedConstructor, NestedGrow, NestedVec};
+    /// use utils::{Nested, NestedConstructor, NestedPush, NestedVec};
     /// let mut vec = NestedVec::<i32, 4, 2>::new();
     /// vec.push([1, 2, 3]);
     /// vec.push(vec![4, 5]);
@@ -263,7 +263,7 @@ pub trait NestedGrow<T>: NestedMut<T> {
     /// # Examples
     ///
     /// ```
-    /// use utils::{Nested, NestedConstructor, NestedGrow, NestedVec};
+    /// use utils::{Nested, NestedConstructor, NestedPush, NestedVec};
     /// let mut vec = NestedVec::<i32, 10, 2>::new();
     /// vec.extend([1, 2]);   // creates a new group [1, 2]
     /// vec.extend([3, 4]);   // extends the last group to [1, 2, 3, 4]
@@ -300,7 +300,7 @@ pub trait NestedGrow<T>: NestedMut<T> {
 
 /// A trait for **fallible growth** of a nested sequence.
 ///
-/// Provides fallible counterparts to the [`NestedGrow<T>`] methods, for
+/// Provides fallible counterparts to the [`NestedPush<T>`] methods, for
 /// implementations where growth may fail, e.g. because capacity limits are
 /// exceeded (as in a fixed‑capacity implementation like [`NestedArray`](crate::NestedArray)).
 ///

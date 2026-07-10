@@ -18,7 +18,7 @@ macro_rules! nested {
         {
             let mut nested = $crate::NestedConstructor::new();
             $(
-            $crate::NestedGrow::push(&mut nested, [$($elem),*]);
+            $crate::NestedPush::push(&mut nested, [$($elem),*]);
             )+
             nested
         }

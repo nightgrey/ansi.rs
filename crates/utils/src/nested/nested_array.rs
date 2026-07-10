@@ -1,6 +1,6 @@
 use crate::nested::error::NestedError;
 use crate::{
-    Nested, NestedConstructor, NestedGrow, NestedIter, NestedIterMut, NestedMut, NestedSliceMut,
+    Nested, NestedConstructor, NestedPush, NestedIter, NestedIterMut, NestedMut, NestedSliceMut,
     TryNestedMut,
 };
 use core::ops::Index;
@@ -59,7 +59,7 @@ impl<T, const N: usize, const M: usize> NestedMut<T> for NestedArray<T, N, M> {
     }
 }
 
-impl<T, const N: usize, const M: usize> NestedGrow<T> for NestedArray<T, N, M> {
+impl<T, const N: usize, const M: usize> NestedPush<T> for NestedArray<T, N, M> {
     fn push(&mut self, items: impl IntoIterator<Item = T>) {
         self.try_push(items).expect("could not push items");
     }

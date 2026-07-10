@@ -11,7 +11,7 @@ use std::fmt::{Debug, Display};
 ///
 /// Elements can be mutated in place, but the view borrows fixed-length slices,
 /// so groups can neither be added nor removed: it implements [`NestedMut`] but
-/// not [`NestedGrow`](crate::NestedGrow).
+/// not [`NestedGrow`](crate::NestedPush).
 pub struct NestedSliceMut<'a, T> {
     pub(super) values: &'a mut [T],
     pub(super) starts: &'a mut [usize],

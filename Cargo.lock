@@ -31,6 +31,7 @@ name = "ansi"
 version = "0.1.0"
 dependencies = [
  "arrayvec",
+ "bytemuck",
  "compact_bytes",
  "compact_str",
  "criterion",
@@ -45,6 +46,7 @@ dependencies = [
  "rustix",
  "signal-hook",
  "smallvec 2.0.0-alpha.12",
+ "tagged",
  "thiserror 2.0.18",
  "tinyvec",
  "unicode-segmentation",

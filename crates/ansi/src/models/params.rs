@@ -177,8 +177,7 @@ const impl From<Param> for u16 {
 /// Borrowed view over a sequence of [`Param`]s.
 ///
 /// This is the unsized, slice-like counterpart to [`Parameters`]. Obtain one
-/// by dereferencing a [`Parameters`], via [`Params::new`], or by parsing into a
-/// [`Box<Params>`].
+/// by dereferencing a [`Parameters`] or via [`Params::new`].
 #[derive(PartialEq, Eq, Hash)]
 #[repr(transparent)]
 pub struct Params(pub [Param]);
@@ -281,14 +280,14 @@ const impl DerefMut for Params {
     }
 }
 
-const impl AsRef<[Param]> for Params {
+const impl AsRef<[Param]> for &mut Params {
     #[inline]
     fn as_ref(&self) -> &[Param] {
         &self.0
     }
 }
 
-const impl AsMut<[Param]> for Params {
+const impl AsMut<[Param]> for &mut Params {
     #[inline]
     fn as_mut(&mut self) -> &mut [Param] {
         &mut self.0
@@ -322,24 +321,6 @@ impl ToOwned for Params {
     #[inline]
     fn to_owned(&self) -> Parameters {
         Parameters(self.0.into())
-    }
-}
-
-impl From<&Params> for Box<Params> {
-    #[inline]
-    fn from(params: &Params) -> Self {
-        let boxed: Box<[Param]> = Box::from(&params.0);
-        // SAFETY: transparent layout (see `Params::new`).
-        unsafe { Box::from_raw(Box::into_raw(boxed) as *mut Params) }
-    }
-}
-
-impl From<Box<Params>> for Parameters {
-    #[inline]
-    fn from(boxed: Box<Params>) -> Self {
-        // SAFETY: transparent layout; recover the `Box<[Param]>` we started from.
-        let slice: Box<[Param]> = unsafe { Box::from_raw(Box::into_raw(boxed) as *mut [Param]) };
-        Parameters(SmallVec::from_slice_copy(&slice))
     }
 }
 
@@ -409,16 +390,6 @@ impl<'a> IntoIterator for &'a mut Params {
     }
 }
 
-impl FromStr for Box<Params> {
-    type Err = ParseParamsError;
-
-    /// Parses directly into a heap-allocated [`Box<Params>`] — the owned-but-
-    /// not-growable form, analogous to `Box<str>`.
-    #[inline]
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Ok(s.parse::<Parameters>()?.into_boxed_params())
-    }
-}
 
 /// Owned, growable parameter storage.
 ///
@@ -462,14 +433,6 @@ impl<const N: usize> Parameters<N> {
     #[inline]
     pub const fn as_mut_params(&mut self) -> &mut Params {
         Params::new_mut(self.0.as_mut_slice())
-    }
-
-    /// Consumes into a fixed-size [`Box<Params>`] (no spare capacity).
-    #[inline]
-    pub fn into_boxed_params(self) -> Box<Params> {
-        let boxed: Box<[Param]> = self.0.into_boxed_slice();
-        // SAFETY: `Params` is transparent over `[Param]`.
-        unsafe { Box::from_raw(Box::into_raw(boxed) as *mut Params) }
     }
 
     #[inline]
@@ -827,7 +790,7 @@ impl FusedIterator for Values<'_> {}
 // Parsing
 // ============================================================================
 
-/// Error returned by [`Parameters::from_str`] / [`<Box<Params>>::from_str`].
+/// Error returned by [`Parameters::from_str`]
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum ParseParamsError {
     #[error("invalid byte at index {0}")]
@@ -1012,19 +975,6 @@ mod tests {
         let owned: Parameters = view.to_owned();
         assert_eq!(&owned, view);
     }
-
-    #[test]
-    fn boxed_params_roundtrip() {
-        let boxed: Box<Params> = "1:2;3".parse().unwrap();
-        assert_eq!(boxed.to_string(), "1:2;3");
-
-        let owned = Parameters::from(boxed);
-        assert_eq!(owned.to_string(), "1:2;3");
-
-        let reboxed = owned.into_boxed_params();
-        assert_eq!(reboxed.len(), 3);
-    }
-
     #[test]
     fn display_roundtrip() {
         let mut params = Parameters::new();

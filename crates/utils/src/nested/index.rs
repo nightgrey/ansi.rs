@@ -1,5 +1,6 @@
 use crate::{Nested, NestedMut, NestedSlice};
 use std::ops;
+use std::slice::SliceIndex;
 
 pub trait NestedIndex<T> {
     type Output<'a>

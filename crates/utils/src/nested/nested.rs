@@ -10,6 +10,8 @@ use crate::{NestedError, NestedIndex, NestedIndexMut, NestedIter, NestedSlice, N
 use smallvec::SmallVec;
 use std::fmt::{Debug, Display};
 use std::ops::{Index, IndexMut};
+use std::slice::SliceIndex;
+
 /// A trait representing a **nested** (jagged) sequence of values.
 ///
 /// A nested structure is a sequence of *groups*, each group being a contiguous slice
@@ -47,6 +49,12 @@ pub trait Nested<T>: AsRef<[T]> + Index<usize, Output = [T]> {
     /// Returns `None` if the index is out of bounds.
     fn get<I: NestedIndex<T>>(&self, index: I) -> Option<I::Output<'_>> {
         index.get(self)
+    }
+
+    /// Returns a reference to the element at the given index.
+    fn get_value<'a, I>(&'a self, index: I) -> Option<&'a I::Output> where I: SliceIndex<[T]>, T: 'a {
+        let values = self.values();
+        values.get(index)
     }
 
     /// Returns a reference to the elements of the group specified by `index` without
@@ -180,6 +188,12 @@ pub trait NestedMut<T>: Nested<T> + IndexMut<usize, Output = [T]> {
     /// Returns `None` if the index is out of bounds.
     fn get_mut<I: NestedIndexMut<T>>(&mut self, index: I) -> Option<I::Output<'_>> {
         index.get_mut(self)
+    }
+
+    /// Returns a reference to the element at the given index.
+    fn get_value_mut<'a, I>(&'a mut self, index: I) -> Option<&'a mut I::Output> where I: SliceIndex<[T]>, T: 'a {
+        let values = self.values_mut();
+        values.get_mut(index)
     }
 
     /// Returns a mutable reference to the elements of the group specified by `index`

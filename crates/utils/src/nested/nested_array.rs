@@ -1,7 +1,10 @@
 use crate::nested::error::NestedError;
-use crate::{Nested, NestedConstructor, NestedMut, TryNestedMut};
+use crate::{
+    Nested, NestedConstructor, NestedGrow, NestedIter, NestedIterMut, NestedMut, NestedSliceMut,
+    TryNestedMut,
+};
 use core::ops::Index;
-use std::fmt::Debug;
+use std::fmt::{Debug, Display};
 use std::ops::IndexMut;
 
 /// Stack-allocated nested parameter buffer optimized for ANSI escape sequences.
@@ -30,26 +33,6 @@ impl<T: Default + Copy, const N: usize, const M: usize> NestedConstructor<T>
 }
 
 impl<T, const N: usize, const M: usize> Nested<T> for NestedArray<T, N, M> {
-    #[inline]
-    fn first(&self) -> Option<&[T]> {
-        self.get(0)
-    }
-
-    #[inline]
-    fn last(&self) -> Option<&[T]> {
-        self.get(self.starts_len.saturating_sub(1).saturating_sub(1))
-    }
-
-    #[inline]
-    fn len(&self) -> usize {
-        self.starts_len.saturating_sub(1)
-    }
-
-    #[inline]
-    fn is_empty(&self) -> bool {
-        self.starts_len == 0
-    }
-
     fn values(&self) -> &[T] {
         &self.inner[..self.inner_len]
     }
@@ -60,6 +43,23 @@ impl<T, const N: usize, const M: usize> Nested<T> for NestedArray<T, N, M> {
 }
 
 impl<T, const N: usize, const M: usize> NestedMut<T> for NestedArray<T, N, M> {
+    fn values_mut(&mut self) -> &mut [T] {
+        &mut self.inner[..self.inner_len]
+    }
+
+    fn starts_mut(&mut self) -> &mut [usize] {
+        &mut self.starts[..self.starts_len]
+    }
+
+    fn as_nested_slice_mut(&mut self) -> NestedSliceMut<'_, T> {
+        NestedSliceMut::from_raw(
+            &mut self.inner[..self.inner_len],
+            &mut self.starts[..self.starts_len],
+        )
+    }
+}
+
+impl<T, const N: usize, const M: usize> NestedGrow<T> for NestedArray<T, N, M> {
     fn push(&mut self, items: impl IntoIterator<Item = T>) {
         self.try_push(items).expect("could not push items");
     }
@@ -76,18 +76,39 @@ impl<T, const N: usize, const M: usize> NestedMut<T> for NestedArray<T, N, M> {
         self.try_extend_one(value).expect("could not extend value");
     }
 
-    fn values_mut(&mut self) -> &mut [T] {
-        &mut self.inner[..self.inner_len]
-    }
-
-    fn starts_mut(&mut self) -> &mut [usize] {
-        &mut self.starts[..self.starts_len]
+    fn truncate(&mut self, len: usize) {
+        if len >= self.len() {
+            return;
+        }
+        if len == 0 {
+            return self.clear();
+        }
+        self.inner_len = self.starts[len];
+        self.starts_len = len + 1;
     }
 
     #[inline]
     fn clear(&mut self) {
         self.inner_len = 0;
         self.starts_len = 0;
+    }
+}
+
+impl<'a, T, const N: usize, const M: usize> IntoIterator for &'a NestedArray<T, N, M> {
+    type Item = &'a [T];
+    type IntoIter = NestedIter<'a, T>;
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<'a, T, const N: usize, const M: usize> IntoIterator for &'a mut NestedArray<T, N, M> {
+    type Item = &'a mut [T];
+    type IntoIter = NestedIterMut<'a, T>;
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
     }
 }
 
@@ -220,7 +241,13 @@ impl<T, const N: usize, const M: usize> AsMut<[T]> for NestedArray<T, N, M> {
 
 impl<T: Debug, const N: usize, const M: usize> Debug for NestedArray<T, N, M> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.as_nested_slice().fmt(f)
+        Debug::fmt(&self.as_nested_slice(), f)
+    }
+}
+
+impl<T: Debug, const N: usize, const M: usize> Display for NestedArray<T, N, M> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Debug::fmt(self, f)
     }
 }
 

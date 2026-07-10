@@ -100,8 +100,33 @@ impl<T> NestedIndex<T> for usize {
                 Some(end - start)
             }
         } else {
-            nested_index_fail(self, self + 1, nested.len())
+            None
         }
+    }
+}
+
+/// Builds the view over the groups delimited by `starts[start..=end]`
+/// (i.e. groups `start..end`).
+///
+/// The view keeps the original (absolute) start indices, so its buffer is the
+/// original one truncated to the end of its last group; `values()`/`as_slice()`
+/// on the view may therefore include elements that precede its first group.
+/// Group access (`get`, `iter`, indexing) is exact.
+///
+/// # Safety
+///
+/// Requires `start <= end` and `end < nested.starts().len()`.
+unsafe fn subview<T>(
+    nested: &(impl Nested<T> + ?Sized),
+    start: usize,
+    end: usize,
+) -> NestedSlice<'_, T> {
+    unsafe {
+        let starts = nested.starts().get_unchecked(start..=end);
+        let values = nested
+            .values()
+            .get_unchecked(..starts.last().copied().unwrap());
+        NestedSlice::from_raw(values, starts)
     }
 }
 impl<T> NestedIndex<T> for ops::Range<usize> {
@@ -111,58 +136,38 @@ impl<T> NestedIndex<T> for ops::Range<usize> {
         T: 'a;
 
     fn get(self, nested: &(impl Nested<T> + ?Sized)) -> Option<Self::Output<'_>> {
-        if self.end <= nested.len() {
-            let starts = nested.starts();
-            let inner = nested.values();
-            // need range.end+1 starts to bound the last group
-            unsafe {
-                let starts = starts.get_unchecked(self.start..=(self.end));
-                let inner = inner.get_unchecked(
-                    starts.first().copied().unwrap()..starts.last().copied().unwrap(),
-                );
-                Some(NestedSlice::from_raw(inner, starts))
-            }
-        } else {
-            None
+        if self.start > self.end || self.end > nested.len() {
+            return None;
         }
+        if nested.starts().is_empty() {
+            // Only reachable for `0..0` on an empty nested structure.
+            return Some(NestedSlice::default());
+        }
+        // SAFETY: `start <= end <= len`, and `starts` has `len + 1` entries.
+        Some(unsafe { subview(nested, self.start, self.end) })
     }
 
     unsafe fn get_unchecked(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_> {
-        let starts = nested.starts();
-        let inner = nested.values();
-        let starts = starts.get_unchecked(self.start..=self.end);
-        let inner =
-            inner.get_unchecked(starts.first().copied().unwrap()..starts.last().copied().unwrap());
-        NestedSlice::from_raw(inner, starts)
+        unsafe { subview(nested, self.start, self.end) }
     }
 
     fn index(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_> {
-        if self.end <= nested.len() {
-            unsafe {
-                let starts = nested.starts().get_unchecked(self.start..=self.end);
-                let inner = nested.values().get_unchecked(
-                    starts.first().copied().unwrap()..starts.last().copied().unwrap(),
-                );
-
-                NestedSlice::from_raw(inner, starts)
-            }
-        } else {
-            nested_index_fail(self.start, self.end, nested.len())
+        match self.clone().get(nested) {
+            Some(slice) => slice,
+            None => nested_index_fail(self.start, self.end, nested.len()),
         }
     }
 
     fn get_len(self, nested: &(impl Nested<T> + ?Sized)) -> Option<usize> {
-        if self.end <= nested.len() {
-            let starts = nested.starts();
-
-            unsafe {
-                let start = starts.get_unchecked(self.start);
-                let end = starts.get_unchecked(self.end);
-                Some(end - start)
-            }
-        } else {
-            None
+        if self.start > self.end || self.end > nested.len() {
+            return None;
         }
+        let starts = nested.starts();
+        if starts.is_empty() {
+            return Some(0);
+        }
+        // SAFETY: `start <= end <= len < starts.len()`.
+        unsafe { Some(*starts.get_unchecked(self.end) - *starts.get_unchecked(self.start)) }
     }
 }
 impl<T> NestedIndex<T> for ops::RangeInclusive<usize> {
@@ -172,66 +177,99 @@ impl<T> NestedIndex<T> for ops::RangeInclusive<usize> {
         T: 'a;
 
     fn get(self, nested: &(impl Nested<T> + ?Sized)) -> Option<Self::Output<'_>> {
-        if *self.end() <= nested.len() {
-            let starts = nested.starts();
-            let values = nested.values();
-
-            unsafe {
-                // need range.end+1 starts to bound the last group
-                let starts = starts.get_unchecked(*self.start()..=*self.end());
-                let inner = values.get_unchecked(
-                    starts.first().copied().unwrap()..starts.last().copied().unwrap(),
-                );
-                Some(NestedSlice::from_raw(inner, starts))
-            }
-        } else {
-            None
+        if self.start() > self.end() || *self.end() >= nested.len() {
+            return None;
         }
+        // SAFETY: `start <= end + 1 <= len`, and `starts` has `len + 1` entries.
+        Some(unsafe { subview(nested, *self.start(), *self.end() + 1) })
     }
 
     unsafe fn get_unchecked(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_> {
-        unsafe {
-            let starts = nested.starts();
-            let values = nested.values();
-
-            let starts = starts.get_unchecked(*self.start()..=*self.end());
-            let inner = values
-                .get_unchecked(starts.first().copied().unwrap()..starts.last().copied().unwrap());
-            NestedSlice::from_raw(inner, starts)
-        }
+        unsafe { subview(nested, *self.start(), *self.end() + 1) }
     }
 
     fn index(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_> {
-        if *self.end() <= nested.len() {
-            let starts = nested.starts();
-            let values = nested.values();
-            unsafe {
-                let starts = starts.get_unchecked(*self.start()..=*self.end());
-                let inner = values.get_unchecked(
-                    starts.first().copied().unwrap()..starts.last().copied().unwrap(),
-                );
-
-                NestedSlice::from_raw(inner, starts)
+        match self.clone().get(nested) {
+            Some(slice) => slice,
+            None => {
+                nested_index_fail(*self.start(), self.end().saturating_add(1), nested.len())
             }
-        } else {
-            nested_index_fail(*self.start(), *self.end(), nested.len())
         }
     }
 
     fn get_len(self, nested: &(impl Nested<T> + ?Sized)) -> Option<usize> {
-        if *self.end() <= nested.len() {
-            let starts = nested.starts();
-            let _values = nested.values();
-
-            unsafe {
-                // need range.end+1 starts to bound the last group
-                let start = starts.get_unchecked(*self.start());
-                let end = starts.get_unchecked(*self.end());
-                Some(end - start)
-            }
-        } else {
-            None
+        if self.start() > self.end() || *self.end() >= nested.len() {
+            return None;
         }
+        let starts = nested.starts();
+        // SAFETY: `start <= end + 1 <= len < starts.len()`.
+        unsafe {
+            Some(*starts.get_unchecked(*self.end() + 1) - *starts.get_unchecked(*self.start()))
+        }
+    }
+}
+
+/// Indexing by `(group, element)`: yields a single `&T` — the `element`-th
+/// value of the `group`-th group.
+///
+/// ```
+/// use utils::{Nested, NestedVec, nested};
+/// let nv: NestedVec<u8, 8, 8> = nested![[1, 2], [3]];
+/// assert_eq!(nv.get((0, 1)), Some(&2));
+/// assert_eq!(nv.get((1, 1)), None);
+/// ```
+impl<T> NestedIndex<T> for (usize, usize) {
+    type Output<'a>
+        = &'a T
+    where
+        T: 'a;
+
+    fn get(self, nested: &(impl Nested<T> + ?Sized)) -> Option<Self::Output<'_>> {
+        let (group, element) = self;
+        NestedIndex::get(group, nested)?.get(element)
+    }
+
+    unsafe fn get_unchecked(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_> {
+        let (group, element) = self;
+        unsafe { NestedIndex::get_unchecked(group, nested).get_unchecked(element) }
+    }
+
+    #[track_caller]
+    fn index(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_> {
+        let (group, element) = self;
+        &NestedIndex::index(group, nested)[element]
+    }
+
+    /// A single element has length 1 whenever the location is in bounds.
+    fn get_len(self, nested: &(impl Nested<T> + ?Sized)) -> Option<usize> {
+        self.get(nested).map(|_| 1)
+    }
+}
+
+/// Mutable indexing by `(group, element)`: yields `&mut T`.
+impl<T> NestedIndexMut<T> for (usize, usize) {
+    type Output<'a>
+        = &'a mut T
+    where
+        T: 'a;
+
+    fn get_mut(self, nested: &mut (impl NestedMut<T> + ?Sized)) -> Option<Self::Output<'_>> {
+        let (group, element) = self;
+        NestedIndexMut::get_mut(group, nested)?.get_mut(element)
+    }
+
+    unsafe fn get_unchecked_mut(
+        self,
+        nested: &mut (impl NestedMut<T> + ?Sized),
+    ) -> Self::Output<'_> {
+        let (group, element) = self;
+        unsafe { NestedIndexMut::get_unchecked_mut(group, nested).get_unchecked_mut(element) }
+    }
+
+    #[track_caller]
+    fn index_mut(self, nested: &mut (impl NestedMut<T> + ?Sized)) -> Self::Output<'_> {
+        let (group, element) = self;
+        &mut NestedIndexMut::index_mut(group, nested)[element]
     }
 }
 
@@ -257,7 +295,7 @@ impl<T> NestedIndexMut<T> for usize {
     ) -> Self::Output<'_> {
         let starts = nested.starts_mut();
         let range = starts[self]..starts[self + 1];
-        nested.values_mut().get_unchecked_mut(range)
+        unsafe { nested.values_mut().get_unchecked_mut(range) }
     }
 
     #[track_caller]

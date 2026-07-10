@@ -1,6 +1,6 @@
-use crate::Nested;
+use crate::{Nested, NestedIter};
 use core::ops::Index;
-use std::fmt::Debug;
+use std::fmt::{Debug, Display};
 
 /// A borrowed view into a nested collection.
 ///
@@ -8,16 +8,27 @@ use std::fmt::Debug;
 /// elements in a single contiguous buffer, with a separate index array tracking
 /// where each group begins and ends. This avoids per-group allocations while
 /// still providing slice-based access to individual groups.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct NestedSlice<'a, T> {
     pub(super) values: &'a [T],
     pub(super) starts: &'a [usize],
 }
 
+/// Compares group-wise, so views with different start offsets (e.g. a
+/// mid-collection subview from range indexing) still compare equal when
+/// their groups are equal.
+impl<'a, 'b, T: PartialEq> PartialEq<NestedSlice<'b, T>> for NestedSlice<'a, T> {
+    fn eq(&self, other: &NestedSlice<'b, T>) -> bool {
+        self.iter().eq(other.iter())
+    }
+}
+
+impl<'a, T: Eq> Eq for NestedSlice<'a, T> {}
+
 impl<'a, T> NestedSlice<'a, T> {
     #[inline]
     pub fn from_nested(nested: &'a impl Nested<T>) -> Self {
-        unsafe { Self::from_raw(nested.values(), nested.starts()) }
+        Self::from_raw(nested.values(), nested.starts())
     }
 
     #[inline]
@@ -37,26 +48,6 @@ impl<'a, T> NestedSlice<'a, T> {
 }
 
 impl<'a, T> Nested<T> for NestedSlice<'a, T> {
-    #[inline]
-    fn first(&self) -> Option<&[T]> {
-        self.get(0)
-    }
-
-    #[inline]
-    fn last(&self) -> Option<&[T]> {
-        self.get(self.len().saturating_sub(1))
-    }
-
-    #[inline]
-    fn len(&self) -> usize {
-        self.starts.len().saturating_sub(1)
-    }
-
-    #[inline]
-    fn is_empty(&self) -> bool {
-        self.starts.is_empty()
-    }
-
     fn values(&self) -> &[T] {
         self.values
     }
@@ -85,6 +76,30 @@ impl<'a, T: Debug> Debug for NestedSlice<'a, T> {
             }));
         }
         debug.finish()
+    }
+}
+
+impl<'a, T: Debug> Display for NestedSlice<'a, T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Debug::fmt(self, f)
+    }
+}
+
+impl<'a, T> IntoIterator for NestedSlice<'a, T> {
+    type Item = &'a [T];
+    type IntoIter = NestedIter<'a, T>;
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        NestedIter::new(self)
+    }
+}
+
+impl<'a, 'b, T> IntoIterator for &'b NestedSlice<'a, T> {
+    type Item = &'b [T];
+    type IntoIter = NestedIter<'b, T>;
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
     }
 }
 

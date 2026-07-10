@@ -254,3 +254,59 @@ pass. Keep this distinct from `Length` (`Value`/`Percent`/`Auto`), which is
 a *style property* on an element (`size`, `width`, `height`, `min_size`,
 `max_size`). `Runtime`/`Document::compute_layout` only ever deals in
 `Space`; elements only ever deal in `Length`.
+
+## `utils`
+
+### `utils::nested`
+
+Jagged collections stored flat: one `values` buffer + a `starts` index
+array. Invariant everywhere: non-empty ⇔ `starts` has *groups + 1* entries
+and `starts.last() == values.len()` (`from_raw` debug-asserts it); group
+`i` is `values[starts[i]..starts[i+1]]`.
+
+Four trait tiers, split by what the storage can actually do:
+
+- `Nested` (read) — implementors provide only `values()` + `starts()`;
+  `len`/`is_empty`/`first`/`last`/`get`/`iter`/`as_nested_slice` are all
+  defaults derived from those two.
+- `NestedMut` (in-place mutation) — `values_mut`/`starts_mut`/
+  `as_nested_slice_mut` + mutable indexing. **No growth here**: this is the
+  tier `NestedSliceMut` (a `&mut` borrowed view over fixed-length slices)
+  can honestly implement.
+- `NestedGrow: NestedMut` — `push`/`push_one` (new group), `extend`/
+  `extend_one` (last group, creating one if empty), `clear`. Owned types
+  only (`NestedVec`, `NestedArray`, both via `as_nested_slice_mut` hand out
+  views).
+- `TryNestedMut` — fallible growth for fixed-capacity `NestedArray`.
+
+Gotchas / decisions:
+
+- Range indexing (`get(1..3)`, `1..=2`) returns a `NestedSlice` that keeps
+  the *absolute* start indices and truncates `values` to the end of the
+  last group — so a mid-collection subview's `values()`/`as_slice()` can
+  include elements *before* its first group; per-group access is exact.
+  (The earlier version sliced `values` from the first start, which made
+  every group accessor read shifted data; `RangeInclusive` was also
+  off-by-one — `0..=0` produced zero groups.)
+- `NestedVec<T, N, M>`: `N` = inline capacity of `values`, `M` = inline
+  capacity of `starts` (`starts` accidentally used `N` before).
+- Because subviews carry offset starts, `PartialEq` on
+  `NestedSlice`/`NestedSliceMut` compares *group-wise* (not raw
+  representation), and `to_nested_vec()` normalizes (rebases starts to 0,
+  drops the buffer prefix).
+- `(group, element)` implements `NestedIndex`/`NestedIndexMut`:
+  `nv.get((1, 0))` → `Option<&T>`, `nv.get_mut((1, 0))` → `Option<&mut T>`
+  (panicking form: `nv[1][0]`, which also works for writes).
+- `NestedMut::iter_mut()` yields `&mut [T]` groups (`NestedIterMut`, a
+  `split_at_mut` walk; consuming a `NestedSliceMut` via `IntoIterator`
+  yields groups for the view's full `'a`). `&`/`&mut` `IntoIterator` on all
+  types, so `for g in &nv` / `for g in &mut nv` work.
+- `NestedGrow` also shrinks: `truncate(len)` / `pop()` (default impl on
+  `truncate`); `truncate(0)` restores the canonical empty state (`starts`
+  empty, not `[0]`).
+- No `Nested::to_string` (it shadowed `Display::to_string`); all four types
+  impl `Display` (requires `T: Debug`), printing the same `[[1, 2], [3]]`
+  shape as `Debug`.
+- `nested![1, 2, 3]` = three single-element groups (`from_values`);
+  `nested![[1, 2], [3]]` = two groups. The macro is `$crate::`-hygienic.
+- `soa_nested_vec.rs` (a lengths-not-starts experiment) was dropped.

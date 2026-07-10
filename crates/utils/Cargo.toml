@@ -15,5 +15,6 @@ log = "0.4.32"
 paste = "1.0.15"
 itoaaa = "0.1.1"
 parking_lot = "0.12.5"
+tinyvec = { version = "*", features = ["alloc", "default", "nightly_slice_partition_dedup"] }
 [lints]
 workspace = true

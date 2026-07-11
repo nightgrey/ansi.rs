@@ -37,6 +37,26 @@ impl<T, const N: usize, const M: usize> NestedVec<T, N, M> {
             inner,
         }
     }
+
+
+    #[inline]
+    pub fn from_raw(values: &[T], starts: &[usize]) -> Self where T: Copy {
+        debug_assert!(
+            if starts.is_empty() {
+                values.is_empty()
+            } else {
+                starts.last().copied() == Some(values.len())
+            },
+            "Invalid parts for nested vec. Starts: {:?}, Values: {:?}",
+            starts,
+            values.len()
+        );
+        
+        Self {
+            inner: SmallVec::from_slice_copy(values),
+            starts: SmallVec::from_slice_copy(starts),
+        }
+    }
 }
 
 impl<T, const N: usize, const M: usize> NestedConstructor<T> for NestedVec<T, N, M> {

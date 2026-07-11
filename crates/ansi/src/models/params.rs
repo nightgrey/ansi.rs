@@ -925,7 +925,7 @@ macro_rules! params {
         {
             let mut params = $crate::Parameters::new();
             $(
-                params.push_many([$($elem),*]);
+                params.push([$($elem),*]);
             )+
             params
         }

@@ -128,7 +128,7 @@ impl Parser {
             Action::CsiDispatch => {
                 self.params.flush();
                 handler.csi(
-                    Params::new(self.params.as_slice()),
+                    self.params.as_params(),
                     &self.intermediates,
                     byte as char,
                 );
@@ -137,7 +137,7 @@ impl Parser {
             Action::Dcs => {
                 self.params.flush();
                 handler.dcs(
-                    Params::new(self.params.as_slice()),
+                    self.params.as_params(),
                     &self.intermediates,
                     byte as char,
                 );
@@ -261,18 +261,18 @@ mod tests {
         fn esc(&mut self, intermediates: &[u8], final_byte: u8) {
             self.push(Record::Esc(Intermediates::from(intermediates), final_byte));
         }
-        fn csi(&mut self, params: &Params, intermediates: &[u8], final_byte: char) {
+        fn csi(&mut self, _params: Params, _intermediates: &[u8], _final_char: char) {
             self.push(Record::Csi(
-                params.to_owned(),
-                Intermediates::from(intermediates),
-                final_byte,
+                _params.to_parameters(),
+                Intermediates::from(_intermediates),
+                _final_char,
             ));
         }
-        fn dcs(&mut self, params: &Params, intermediates: &[u8], final_char: char) {
+        fn dcs(&mut self, _params: Params, _intermediates: &[u8], _final_char: char) {
             self.push(Record::Dcs(
-                params.to_owned(),
-                Intermediates::from(intermediates),
-                final_char,
+                _params.to_parameters(),
+                Intermediates::from(_intermediates),
+                _final_char,
             ));
         }
         fn dcs_data(&mut self, bytes: &[u8]) {

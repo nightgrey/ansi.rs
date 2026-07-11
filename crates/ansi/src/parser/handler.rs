@@ -7,9 +7,9 @@ pub trait Handler {
 
     fn esc(&mut self, _intermediates: &[u8], _final_byte: u8) {}
 
-    fn csi(&mut self, _params: &Params, _intermediates: &[u8], _final_char: char) {}
+    fn csi(&mut self, _params: Params, _intermediates: &[u8], _final_char: char) {}
 
-    fn dcs(&mut self, _params: &Params, _intermediates: &[u8], _final_char: char) {}
+    fn dcs(&mut self, _params: Params, _intermediates: &[u8], _final_char: char) {}
 
     fn dcs_data(&mut self, _bytes: &[u8]) {}
 

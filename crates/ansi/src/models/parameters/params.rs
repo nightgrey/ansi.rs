@@ -13,6 +13,16 @@ impl<'a> Params<'a> {
     pub fn from_parameters<const N: usize>(parameters: &'a Parameters<N>) -> Self {
         Self(NestedSlice::from_nested(&parameters.0))
     }
+
+    #[inline]
+    pub fn from_raw(values: &'a [u16], starts: &'a [usize]) -> Self {
+        Self(NestedSlice::from_raw(values, starts))
+    }
+    
+    #[inline]
+    pub fn to_parameters(self) -> Parameters {
+       Parameters::from_params(self)
+    }
 }
 
 impl<'a> Index<usize> for Params<'a> {

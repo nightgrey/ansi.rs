@@ -6,7 +6,8 @@ use maybe::Maybe;
 use std::borrow::Borrow;
 use std::fmt::from_fn;
 use std::ops::{Deref, DerefMut};
-use utils::NestedMut;
+use utils::{Nested, NestedArray, NestedMut, NestedPush, NestedSlice, TryNestedMut};
+use crate::Params;
 
 /// Which separator was encountered in the parameter string.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -61,7 +62,7 @@ pub struct ParametersAccumulator {
     /// Flat list of parsed parameters.
     #[deref]
     #[deref_mut]
-    params: ArrayVec<Param, 32>,
+    params: NestedArray<u16, 32>,
     /// Decimal value being built from incoming ASCII digits.
     current: Option<u16>,
     /// Whether a `:` has been seen since the last `;` — i.e. whether `current`
@@ -139,8 +140,8 @@ impl ParametersAccumulator {
 
     /// Returns a slice of the finished parameters.
     #[inline]
-    pub fn as_slice(&self) -> &[Param] {
-        &self.params
+    pub fn as_params(&self) -> Params<'_> {
+        Params::from_raw(self.params.values(), self.params.starts())
     }
 
     /// Push `current` (or a default) into `params` using whatever group mode
@@ -152,10 +153,10 @@ impl ParametersAccumulator {
             None => {
                 if self.in_group {
                     // Trailing empty sub (`1:;`) → default 0 within the group.
-                    let _ = self.params.try_push(Param::Sub(0));
+                    let _ = self.params.extend_one(0);
                 } else if self.is_pending {
                     // Trailing `;` (e.g. `CSI 4 ; m`) → default 0 main.
-                    let _ = self.params.try_push(Param::None);
+                    let _ = self.params.push_one(0);
                 }
                 // Else: nothing was pending (e.g. `CSI m`), stay empty.
             }
@@ -169,10 +170,10 @@ impl ParametersAccumulator {
     fn flush_as_sub(&mut self) {
         let val = self.current.take().unwrap_or(0);
         if self.in_group {
-            let _ = self.params.try_push(Param::Sub(val));
+            let _ = self.params.try_extend_one(val);
         } else {
             // First sub in this group: emit as Main, then mark group active.
-            if self.params.try_push(Param::Main(val)).is_ok() {
+            if self.params.try_extend_one(val).is_ok() {
                 self.in_group = true;
             }
         }
@@ -182,27 +183,12 @@ impl ParametersAccumulator {
     /// Push a concrete value with the currently active group mode.
     #[inline]
     fn push(&mut self, val: u16) {
-        let param = if self.in_group {
-            Param::Sub(val)
+        let _ = if self.in_group {
+            self.params.try_extend_one(val)
         } else {
-            Param::Main(val)
+            self.params.try_push_one(val)
         };
-        let _ = self.params.try_push(param);
         self.is_pending = false;
-    }
-}
-
-impl AsRef<[Param]> for ParametersAccumulator {
-    #[inline]
-    fn as_ref(&self) -> &[Param] {
-        self.as_slice()
-    }
-}
-
-impl Borrow<[Param]> for ParametersAccumulator {
-    #[inline]
-    fn borrow(&self) -> &[Param] {
-        self.as_slice()
     }
 }
 

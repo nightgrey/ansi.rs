@@ -1,9 +1,7 @@
 use super::Params;
 use crate::parser::State;
 use derive_more::{From, Into, IntoIterator};
-use maybe::Maybe;
 use std::fmt;
-use std::fmt::{Debug, Display};
 use std::ops::{Index, IndexMut};
 use std::slice::SliceIndex;
 use std::str::FromStr;
@@ -49,27 +47,32 @@ impl<const N: usize> Parameters<N> {
     }
 
     #[inline]
-    fn push(&mut self, values: impl IntoIterator<Item = u16>) {
+    pub fn from_params(params: Params<'_>) -> Self {
+        Self(NestedVec::from_raw(params.values(), params.starts()))
+    }
+
+    #[inline]
+    pub fn push(&mut self, values: impl IntoIterator<Item = u16>) {
         self.0.push(values);
     }
 
     #[inline]
-    fn push_one(&mut self, value: u16) {
+    pub fn push_one(&mut self, value: u16) {
         self.0.push_one(value);
     }
 
     #[inline]
-    fn extend(&mut self, values: impl IntoIterator<Item = u16>) {
+    pub fn extend(&mut self, values: impl IntoIterator<Item = u16>) {
         self.0.extend(values);
     }
 
     #[inline]
-    fn extend_one(&mut self, value: u16) {
+    pub fn extend_one(&mut self, value: u16) {
         self.0.extend_one(value);
     }
 
     #[inline]
-    fn get<'a, I>(&'a self, index: I) -> Option<&'a I::Output>
+    pub fn get<'a, I>(&'a self, index: I) -> Option<&'a I::Output>
     where
         I: SliceIndex<[u16]>,
         u16: 'a,
@@ -78,17 +81,17 @@ impl<const N: usize> Parameters<N> {
     }
 
     #[inline]
-    fn get_or<I: SliceIndex<[u16], Output = u16>>(&self, index: I, default: u16) -> u16 {
+    pub fn get_or<I: SliceIndex<[u16], Output = u16>>(&self, index: I, default: u16) -> u16 {
         self.0.get_value(index).copied().unwrap_or(default)
     }
 
     #[inline]
-    fn get_or_default<I: SliceIndex<[u16], Output = u16>>(&self, index: I) -> u16 {
+    pub fn get_or_default<I: SliceIndex<[u16], Output = u16>>(&self, index: I) -> u16 {
         self.0.get_value(index).copied().unwrap_or_default()
     }
 
     #[inline]
-    fn get_group<'a, I: NestedIndex<u16, Output<'a> = &'a [u16]>>(
+    pub fn get_group<'a, I: NestedIndex<u16, Output<'a> = &'a [u16]>>(
         &'a self,
         index: I,
     ) -> Option<&'a [u16]> {
@@ -96,7 +99,7 @@ impl<const N: usize> Parameters<N> {
     }
 
     #[inline]
-    fn get_group_mut<'a, I: NestedIndexMut<u16, Output<'a> = &'a mut [u16]>>(
+    pub fn get_group_mut<'a, I: NestedIndexMut<u16, Output<'a> = &'a mut [u16]>>(
         &'a mut self,
         index: I,
     ) -> Option<&'a mut [u16]> {
@@ -122,6 +125,11 @@ impl<const N: usize> Parameters<N> {
     pub fn to_vec(self) -> Vec<u16> {
         self.0.values().to_vec()
     }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
 }
 
 impl<const N: usize> Index<usize> for Parameters<N> {
@@ -142,13 +150,13 @@ impl<const N: usize> IndexMut<usize> for Parameters<N> {
 
 impl<const N: usize> fmt::Display for Parameters<N> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Display::fmt(&self.as_params(), f)
+        fmt::Display::fmt(&self.as_params(), f)
     }
 }
 
 impl<const N: usize> fmt::Debug for Parameters<N> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Debug::fmt(&self.as_params(), f)
+        fmt::Debug::fmt(&self.as_params(), f)
     }
 }
 
@@ -262,13 +270,4 @@ impl<const N: usize> FromStr for Parameters<N> {
 
         Ok(params)
     }
-}
-
-#[test]
-fn qwe() {
-    let mut p: Parameters<2> = Parameters::new();
-    p.push_one(2);
-    dbg!(&p);
-
-    dbg!(p.get_or(0, 2));
 }

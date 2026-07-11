@@ -158,7 +158,7 @@ impl Escape for SelectGraphicRendition {
 }
 
 impl CostModel for SelectGraphicRendition {
-    fn cost(self) -> usize {
+    fn cost(&self) -> usize {
         match self {
             Self::Reset => 4, // \x1B[0m
             Self::Set(style) => {
@@ -284,7 +284,7 @@ impl Escape for ColorAttribute {
 }
 
 impl CostModel for ColorAttribute {
-    fn cost(self) -> usize {
+    fn cost(&self) -> usize {
         match self {
             // Both background and foreground
             Self::Foreground(color) => match color {

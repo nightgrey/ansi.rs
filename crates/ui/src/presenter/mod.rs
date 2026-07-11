@@ -17,6 +17,9 @@ pub use pen::*;
 pub use scroll_detection::*;
 
 #[cfg(test)]
+mod sim;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Buffer, Cell, Grapheme, GraphemeSource};
@@ -219,10 +222,6 @@ mod tests {
         assert_eq!(ScrollDetection(&prev, &next).is_some(), None);
     }
 
-    // TODO(oracle): the end-to-end SimTerm test — grid + cursor + SGR
-    // interpreting the ~8 sequences we emit (CUP/CUF/CUB/BS/\r\n/SU/SD +
-    // SGR via `apply` above), fed multi-frame random sequences, asserting
-    // term.grid() == frame after every present(). This is the one test
-    // that catches encoder state *drift*, which no pure-stage test can
-    // see. ~100 lines; worth every one.
+    // The end-to-end SimTerm oracle — the one test that catches encoder
+    // state *drift*, which no pure-stage test can see — lives in `sim.rs`.
 }

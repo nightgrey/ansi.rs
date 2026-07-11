@@ -77,7 +77,12 @@ impl Span {
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct RangedCursor {
     pub span: Option<Span>,
-    pub style: Style,
+    /// `None` = no style emitted yet this stream. It must start unknown, not
+    /// `Style::default()`: the terminal's SGR state persists across frames
+    /// (the Encoder's pen carries it), so a stream whose first cells are
+    /// unstyled still has to say so — deduping against an assumed default
+    /// would silently inherit whatever the previous frame left set.
+    pub style: Option<Style>,
 }
 
 impl RangedCursor {

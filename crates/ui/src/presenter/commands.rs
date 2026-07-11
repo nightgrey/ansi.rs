@@ -151,9 +151,12 @@ impl<'a, I: Iterator<Item = Span>> Iterator for Commands<'a, I> {
                     // Style change? Emit it *without* advancing — the text for
                     // this cell comes on the following pull. This two-step keeps
                     // the machine at one command per next() with no queue.
+                    // The first style of the stream is always emitted (the
+                    // tracker starts unknown); the encoder elides it when its
+                    // pen already matches.
                     let style = cell.style();
-                    if self.cursor.style != style {
-                        self.cursor.style = style;
+                    if self.cursor.style != Some(style) {
+                        self.cursor.style = Some(style);
                         return Some(Command::Style(style));
                     }
 

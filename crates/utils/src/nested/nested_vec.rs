@@ -51,11 +51,16 @@ impl<T, const N: usize, const M: usize> NestedVec<T, N, M> {
             starts,
             values.len()
         );
-        
+
         Self {
             inner: SmallVec::from_slice_copy(values),
             starts: SmallVec::from_slice_copy(starts),
         }
+    }
+    
+    #[inline]
+    pub fn capacity(&self) -> usize {
+        self.inner.capacity()
     }
 }
 

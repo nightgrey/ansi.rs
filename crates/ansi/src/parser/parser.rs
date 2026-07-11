@@ -116,9 +116,9 @@ impl Parser {
             }
 
             Action::Param => match byte {
-                b'0'..=b'9' => self.params.push_digit(byte),
-                b':' => self.params.push_sub(),
-                b';' => self.params.push_main(),
+                b'0'..=b'9' => self.params.digit(byte),
+                b':' => self.params.separate(Separator::Sub),
+                b';' => self.params.separate(Separator::Main),
                 _ => {}
             },
 
@@ -524,7 +524,7 @@ mod tests {
         #[test]
         fn overflow_dispatches_capped() {
             let mut input = Vec::from(b"\x1b[".as_slice());
-            for _ in 0..40 {
+            for _ in 0..100 {
                 input.extend_from_slice(b"1;");
             }
             input.push(b'm');
@@ -535,7 +535,7 @@ mod tests {
                 Record::Csi(params, intermediates, c) => {
                     assert_eq!(*c, 'm');
                     assert!(intermediates.is_empty());
-                    assert_eq!(params.len(), 32);
+                    assert_eq!(params.len(), params.capacity());
                 }
                 other => panic!("expected a single Csi dispatch, got {other:?}"),
             }

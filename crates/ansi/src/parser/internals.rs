@@ -79,7 +79,7 @@ pub struct ParametersAccumulator {
 impl ParametersAccumulator {
     /// Feed one ASCII digit byte (`b'0'`..`b'9'`).
     #[inline]
-    pub fn push_digit(&mut self, digit: u8) {
+    pub fn digit(&mut self, digit: u8) {
         self.current = Some(
             self.current
                 .unwrap_or(0)
@@ -94,27 +94,53 @@ impl ParametersAccumulator {
     /// [`push_sub`](Self::push_sub) for code that already has a
     /// [`Separator`] value.
     #[inline]
-    pub fn push_separator(&mut self, separator: Separator) {
+    pub fn separate(&mut self, separator: Separator) {
         match separator {
-            Separator::Main => self.push_main(),
-            Separator::Sub => self.push_sub(),
+            // Handle a `;` separator — finishes the current value (if any) and
+            // opens a fresh main-parameter slot.
+            Separator::Main =>  {
+                self.flush();
+                self.in_group = false;
+                self.is_pending = true;
+            }
+            // Handle a `:` separator — finishes the current value (if any) as a
+            // sub-parameter within the current main parameter.
+            Separator::Sub =>  {
+                let value = self.current.take().unwrap_or(0);
+                if self.in_group {
+                    let _ = self.params.try_extend_one(value);
+                } else {
+                    // First sub in this group: emit as Main, then mark group active.
+                    if self.params.try_extend_one(value).is_ok() {
+                        self.in_group = true;
+                    }
+                }
+                self.is_pending = false;
+            }
         }
     }
 
-    /// Handle a `;` separator — finishes the current value (if any) and
-    /// opens a fresh main-parameter slot.
+    /// Push `current` (or a default) into `params` using whatever group mode
+    /// is active, then clear `current`. Also handles the `is_pending` default.
     #[inline]
-    pub fn push_main(&mut self) {
-        self.flush();
-        self.in_group = false;
-        self.is_pending = true;
+    pub fn flush(&mut self) {
+        let value = self.current.take().unwrap_or(0);
+        let result = if self.in_group {
+            self.params.try_extend_one(value)
+        } else {
+            self.params.try_push_one(value)
+        };
+
+        self.is_pending = false;
     }
 
-    /// Handle a `:` separator — finishes the current value (if any) as a
-    /// sub-parameter within the current main parameter.
+    /// Reset the accumulator to its initial empty state.
     #[inline]
-    pub fn push_sub(&mut self) {
-        self.flush_as_sub();
+    pub fn clear(&mut self) {
+        self.params.clear();
+        self.current = None;
+        self.in_group = false;
+        self.is_pending = false;
     }
 
     /// Called when the final character of the sequence is reached.
@@ -129,67 +155,12 @@ impl ParametersAccumulator {
         self.is_pending = false;
     }
 
-    /// Reset the accumulator to its initial empty state.
-    #[inline]
-    pub fn clear(&mut self) {
-        self.params.clear();
-        self.current = None;
-        self.in_group = false;
-        self.is_pending = false;
-    }
-
     /// Returns a slice of the finished parameters.
     #[inline]
     pub fn as_params(&self) -> Params<'_> {
         Params::from_raw(self.params.values(), self.params.starts())
     }
 
-    /// Push `current` (or a default) into `params` using whatever group mode
-    /// is active, then clear `current`. Also handles the `is_pending` default.
-    #[inline]
-    pub fn flush(&mut self) {
-        match self.current.take() {
-            Some(val) => self.push(val),
-            None => {
-                if self.in_group {
-                    // Trailing empty sub (`1:;`) → default 0 within the group.
-                    let _ = self.params.extend_one(0);
-                } else if self.is_pending {
-                    // Trailing `;` (e.g. `CSI 4 ; m`) → default 0 main.
-                    let _ = self.params.push_one(0);
-                }
-                // Else: nothing was pending (e.g. `CSI m`), stay empty.
-            }
-        }
-        self.is_pending = false;
-    }
-
-    /// Like [`commit`](Self::flush) but ensures the value
-    /// lands as a `Sub` (entering the group if necessary).
-    #[inline]
-    fn flush_as_sub(&mut self) {
-        let val = self.current.take().unwrap_or(0);
-        if self.in_group {
-            let _ = self.params.try_extend_one(val);
-        } else {
-            // First sub in this group: emit as Main, then mark group active.
-            if self.params.try_extend_one(val).is_ok() {
-                self.in_group = true;
-            }
-        }
-        self.is_pending = false;
-    }
-
-    /// Push a concrete value with the currently active group mode.
-    #[inline]
-    fn push(&mut self, val: u16) {
-        let _ = if self.in_group {
-            self.params.try_extend_one(val)
-        } else {
-            self.params.try_push_one(val)
-        };
-        self.is_pending = false;
-    }
 }
 
 const UTF8_CONTINUATION_MASK: u8 = 0b0011_1111;

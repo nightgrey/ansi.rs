@@ -130,6 +130,11 @@ impl<const N: usize> Parameters<N> {
     pub fn len(&self) -> usize {
         self.0.len()
     }
+    
+    #[inline]
+    pub fn capacity(&self) -> usize {
+        self.0.capacity()
+    }
 }
 
 impl<const N: usize> Index<usize> for Parameters<N> {

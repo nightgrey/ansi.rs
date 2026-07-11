@@ -1,23 +1,18 @@
+use super::Params;
+use crate::parser::State;
+use derive_more::{From, Into, IntoIterator};
+use maybe::Maybe;
 use std::fmt;
 use std::fmt::{Debug, Display};
 use std::ops::{Index, IndexMut};
 use std::slice::SliceIndex;
 use std::str::FromStr;
-use derive_more::{From, Into, IntoIterator};
 use thiserror::Error;
-use utils::{Nested, NestedConstructor, NestedPush, NestedIndex, NestedIndexMut, NestedMut, NestedVec};
-use crate::parameters::param::Param;
-use crate::models::parameters::params::Params;
-use crate::parser::State;
-
-/// Owned CSR container: `38:2:255:0:0;1` becomes
-///
-///   values:  [38, 2, 255, 0, 0, 1]
-///   offsets: [0, 5, 6]
-///
-/// Group i = values[offsets[i] as usize .. offsets[i+1] as usize].
+use utils::{
+    Nested, NestedConstructor, NestedIndex, NestedIndexMut, NestedMut, NestedPush, NestedVec,
+};
 #[derive(Clone, Default, PartialEq, Eq, Into, From, IntoIterator)]
-pub struct Parameters<const N: usize = 2>(pub(crate) NestedVec<Param, N, N>);
+pub struct Parameters<const N: usize = 2>(pub(crate) NestedVec<u16, N, N>);
 
 impl<const N: usize> Parameters<N> {
     #[inline]
@@ -35,7 +30,7 @@ impl<const N: usize> Parameters<N> {
     #[inline]
     pub fn from_values<P>(values: impl IntoIterator<Item = P>) -> Self
     where
-        P: Into<Param>,
+        P: Into<u16>,
     {
         Self(NestedVec::from_values(values.into_iter().map(Into::into)))
     }
@@ -44,73 +39,88 @@ impl<const N: usize> Parameters<N> {
     pub fn from_groups<'a, I, P>(groups: I) -> Self
     where
         I: IntoIterator<Item = &'a [P]>,
-        P: Into<Param> + Copy + 'a,
+        P: Into<u16> + Copy + 'a,
     {
-        let mut params = Self::new();
-        for group in groups {
-            params.push(group.into_iter().map(|&v| v.into()));
-        }
-        params
+        Self(NestedVec::from_iter(
+            groups
+                .into_iter()
+                .map(|g| g.iter().copied().map(Into::into)),
+        ))
     }
 
     #[inline]
-    fn push<P>(&mut self, items: impl IntoIterator<Item = P>) where P: Into<Param> {
-        self.0.push(items.into_iter().map(Into::into));
+    fn push(&mut self, values: impl IntoIterator<Item = u16>) {
+        self.0.push(values);
     }
 
     #[inline]
-    fn push_one<P>(&mut self, val: P) where P: Into<Param> {
-        self.0.push_one(val.into());
+    fn push_one(&mut self, value: u16) {
+        self.0.push_one(value);
     }
 
     #[inline]
-    fn extend<P>(&mut self, iter: impl IntoIterator<Item = P>) where P: Into<Param> {
-        self.0.extend(iter.into_iter().map(Into::into));
+    fn extend(&mut self, values: impl IntoIterator<Item = u16>) {
+        self.0.extend(values);
     }
 
     #[inline]
-    fn extend_one<P>(&mut self, item: P) where P: Into<Param> {
-       self.0.extend_one(item.into());
+    fn extend_one(&mut self, value: u16) {
+        self.0.extend_one(value);
     }
 
     #[inline]
-    fn get(&self, index: usize) -> Option<u16> {
-        self.0.get_value(index).map(|p| p.get_or_default())
+    fn get<'a, I>(&'a self, index: I) -> Option<&'a I::Output>
+    where
+        I: SliceIndex<[u16]>,
+        u16: 'a,
+    {
+        self.0.get_value(index)
     }
 
     #[inline]
-    fn get_or<I: SliceIndex<[Param], Output = Param>>(&self, index: I, default: u16) -> Option<u16> {
-        self.0.get_value(index).map(|p| p.get_or(default))
+    fn get_or<I: SliceIndex<[u16], Output = u16>>(&self, index: I, default: u16) -> u16 {
+        self.0.get_value(index).copied().unwrap_or(default)
     }
 
     #[inline]
-    fn get_or_default<I: SliceIndex<[Param], Output = Param>>(&self, index: I) -> Option<u16> {
-        self.0.get_value(index).map(|p| p.get_or_default())
+    fn get_or_default<I: SliceIndex<[u16], Output = u16>>(&self, index: I) -> u16 {
+        self.0.get_value(index).copied().unwrap_or_default()
     }
 
     #[inline]
-    fn get_group<'a, I: NestedIndex<Param, Output<'a> = &'a [Param]>>(&'a self, index: I) -> Option<&'a [u16]> {
-        self.0.get(index).map(|g| bytemuck::cast_slice(g))
+    fn get_group<'a, I: NestedIndex<u16, Output<'a> = &'a [u16]>>(
+        &'a self,
+        index: I,
+    ) -> Option<&'a [u16]> {
+        self.0.get(index)
     }
 
     #[inline]
-    fn get_group_mut<'a, I: NestedIndexMut<Param, Output<'a> = &'a mut [Param]>>(&'a mut self, index: I) -> Option<&'a mut [u16]> {
-        self.0.get_mut(index).map(|g| bytemuck::cast_slice_mut(g))
+    fn get_group_mut<'a, I: NestedIndexMut<u16, Output<'a> = &'a mut [u16]>>(
+        &'a mut self,
+        index: I,
+    ) -> Option<&'a mut [u16]> {
+        self.0.get_mut(index)
     }
 
     #[inline]
     pub fn as_slice(&self) -> &[u16] {
-        bytemuck::cast_slice(self.0.values())
+        self.0.as_slice()
     }
 
     #[inline]
     pub fn as_mut_slice(&mut self) -> &mut [u16] {
-        bytemuck::cast_slice_mut(self.0.values_mut())
+        self.0.as_mut_slice()
     }
 
     #[inline]
     pub fn as_params(&self) -> Params<'_> {
         Params::from_parameters(self)
+    }
+
+    #[inline]
+    pub fn to_vec(self) -> Vec<u16> {
+        self.0.values().to_vec()
     }
 }
 
@@ -119,7 +129,7 @@ impl<const N: usize> Index<usize> for Parameters<N> {
 
     #[inline]
     fn index(&self, index: usize) -> &Self::Output {
-        bytemuck::cast_ref(&self.as_slice()[index])
+        unsafe { std::mem::transmute(&self.as_slice()[index]) }
     }
 }
 
@@ -174,11 +184,13 @@ impl<const N: usize> FromStr for Parameters<N> {
         }
 
         let bytes = s.as_bytes();
-        let mut params = Self::with_capacity(1 + s
-            .as_bytes()
-            .iter()
-            .filter(|&&byte| byte == b';' || byte == b':')
-            .count());
+        let mut params = Self::with_capacity(
+            1 + s
+                .as_bytes()
+                .iter()
+                .filter(|&&byte| byte == b';' || byte == b':')
+                .count(),
+        );
 
         let mut state = State::CsiEntry;
         let mut i = 0;
@@ -226,10 +238,10 @@ impl<const N: usize> FromStr for Parameters<N> {
                             }
                         }
                         // Trailing empty sub (`1:;`) defaults to 0 within the group.
-                        None if in_group => params.extend_one((0)),
+                        None if in_group => params.extend_one(0),
                         // Empty main (`;`, `1;;`) opens a fresh `[0]` group, so it
                         // is a *Main*, not a Sub.
-                        None => params.push_one((0)),
+                        None => params.push_one(0u16),
                     }
                     in_group = false;
                 }
@@ -250,4 +262,13 @@ impl<const N: usize> FromStr for Parameters<N> {
 
         Ok(params)
     }
+}
+
+#[test]
+fn qwe() {
+    let mut p: Parameters<2> = Parameters::new();
+    p.push_one(2);
+    dbg!(&p);
+
+    dbg!(p.get_or(0, 2));
 }

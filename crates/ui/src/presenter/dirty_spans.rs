@@ -1,4 +1,4 @@
-use crate::presenter::cursor::Span;
+use crate::presenter::pen::Span;
 use crate::{Buffer, Cell};
 
 pub struct DirtySpans<'a> {

@@ -1,12 +1,39 @@
-use super::{Coalesce, DirtySpans, RangedCursor, ScrollOp, Span};
+use super::{Coalesce, DirtySpans, RangedCursor, Span};
 use crate::{Buffer, Cell, Grapheme};
 use ansi::styled::Styled;
 use ansi::{Attribute, Color, Style};
 use std::fmt;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScrollCommand {
+    pub top: u16,
+    pub bottom: u16, // inclusive region [top, bot]
+    pub by: i16,     // >0: content moved up (SU), <0: down (SD)
+}
+
+impl ScrollCommand {
+    /// Model the terminal: apply the same scroll to `prev`, so the
+    /// subsequent ordinary diff produces the residue for free. Rows are
+    /// contiguous in `content`, so the rotation is one slice op.
+    pub fn transform(&self, buffer: &mut Buffer) {
+        let w = buffer.width as usize;
+        let (top, bottom) = (self.top as usize, self.bottom as usize);
+        let region = &mut buffer[top * w..(bottom + 1) * w];
+        let k = self.by.unsigned_abs() as usize * w;
+        if self.by > 0 {
+            region.rotate_left(k);
+            let n = region.len();
+            region[n - k..].fill(Cell::default());
+        } else {
+            region.rotate_right(k);
+            region[..k].fill(Cell::default());
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    MoveTo {
+    Move {
         x: u16,
         y: u16,
     },
@@ -18,13 +45,13 @@ pub enum Command {
         grapheme: Grapheme,
         width: u16,
     },
-    Scroll(ScrollOp),
+    Scroll(ScrollCommand),
 }
 
 impl fmt::Display for Command {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MoveTo { x, y } => write!(f, "MoveTo({x}, {y})"),
+            Self::Move { x, y } => write!(f, "MoveTo({x}, {y})"),
             Self::Style(style) => {
                 write!(f, "Style(")?;
                 let mut sep = "";
@@ -53,7 +80,7 @@ impl fmt::Display for Command {
                 }
                 Ok(())
             }
-            Self::Scroll(ScrollOp { top, bottom, by }) => {
+            Self::Scroll(ScrollCommand { top, bottom, by }) => {
                 write!(f, "Scroll({top}..={bottom} by {by})")
             }
         }
@@ -103,7 +130,7 @@ impl<'a, I: Iterator<Item = Span>> Iterator for Commands<'a, I> {
                     // Emitted unconditionally; the *encoder* elides it when
                     // its tracked cursor already matches. Cost knowledge
                     // stays in one place.
-                    return Some(Command::MoveTo {
+                    return Some(Command::Move {
                         y: span.y,
                         x: span.x.start,
                     });
@@ -155,7 +182,7 @@ mod tests {
 
     #[test]
     fn command_display_is_compact() {
-        assert_eq!(Command::MoveTo { x: 4, y: 0 }.to_string(), "MoveTo(4, 0)");
+        assert_eq!(Command::Move { x: 4, y: 0 }.to_string(), "MoveTo(4, 0)");
         assert_eq!(
             Command::Grapheme {
                 grapheme: Grapheme::new("X"),
@@ -173,7 +200,7 @@ mod tests {
             "\"世\" (w2)"
         );
         assert_eq!(
-            Command::Scroll(ScrollOp {
+            Command::Scroll(ScrollCommand {
                 top: 0,
                 bottom: 7,
                 by: 2

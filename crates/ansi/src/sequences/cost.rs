@@ -5,7 +5,7 @@ use super::*;
 /// This is the static dual of `Escape`—`cost()` must return the exact
 /// number of bytes that `escape()` would write.
 pub trait CostModel {
-    fn cost(self) -> usize;
+    fn cost(&self) -> usize;
 }
 
 pub struct Cost<T: CostModel>(pub T);
@@ -23,14 +23,14 @@ impl<T: CostModel + Copy + PartialEq> PartialEq for Cost<T> {
 
 impl<T: CostModel> CostModel for Cost<T> {
     #[inline]
-    fn cost(self) -> usize {
+    fn cost(&self) -> usize {
         self.0.cost()
     }
 }
 
 impl CostModel for u8 {
     #[inline]
-    fn cost(self) -> usize {
+    fn cost(&self) -> usize {
         match self {
             0..10 => 1,
             10..100 => 2,
@@ -40,12 +40,13 @@ impl CostModel for u8 {
 }
 impl CostModel for u16 {
     #[inline]
-    fn cost(self) -> usize {
-        if self == 0 {
+    fn cost(&self) -> usize {
+        let mut v = *self;
+        
+        if v == 0 {
             return 1;
         }
         let mut count = 0;
-        let mut v = self;
         while v > 0 {
             count += 1;
             v /= 10;
@@ -65,57 +66,57 @@ fn relative_cursor_cost(n: u16) -> usize {
 }
 
 impl CostModel for SetCursorStyle {
-    fn cost(self) -> usize {
+    fn cost(&self) -> usize {
         2 + 1 + 1 + 1
     }
 }
 
 impl CostModel for CursorPosition {
-    fn cost(self) -> usize {
+    fn cost(&self) -> usize {
         // CSI Pl ; Pc H  →  \x1B [ digits ; digits H
         2 + (self.0 + 1).cost() + 1 + (self.1 + 1).cost() + 1
     }
 }
 
 impl CostModel for CursorBackward {
-    fn cost(self) -> usize {
+    fn cost(&self) -> usize {
         relative_cursor_cost(self.value())
     }
 }
 
 impl CostModel for CursorDown {
-    fn cost(self) -> usize {
+    fn cost(&self) -> usize {
         relative_cursor_cost(self.value())
     }
 }
 
 impl CostModel for CursorForward {
-    fn cost(self) -> usize {
+    fn cost(&self) -> usize {
         relative_cursor_cost(self.value())
     }
 }
 
 impl CostModel for CursorUp {
-    fn cost(self) -> usize {
+    fn cost(&self) -> usize {
         relative_cursor_cost(self.value())
     }
 }
 
 impl CostModel for CursorHorizontalAbsolute {
-    fn cost(self) -> usize {
+    fn cost(&self) -> usize {
         3 + (self.0.saturating_add(1)).cost()
     }
 }
 
 impl CostModel for HorizontalPositionAbsolute {
-    fn cost(self) -> usize {
+    fn cost(&self) -> usize {
         // \x1B [ digits `
         2 + (self.0 + 1).cost() + 1
     }
 }
 
 impl CostModel for VerticalPositionAbsolute {
-    fn cost(self) -> usize {
+    fn cost(&self) -> usize {
         // \x1B [ digits d
         2 + (self.0 + 1).cost() + 1
     }

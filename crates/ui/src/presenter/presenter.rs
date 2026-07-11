@@ -1,6 +1,6 @@
 use crate::presenter::encoder::Encoder;
-use crate::presenter::{Command, Commands, detect_scroll};
-use crate::{Buffer, Graphemes};
+use crate::presenter::{Command, Commands, scroll_detection};
+use crate::{Buffer, Cell, Graphemes, ScrollDetection};
 use ansi::{Mode, Reset, Set, Write as _};
 use std::io;
 use std::io::{BufWriter, Write};
@@ -36,14 +36,15 @@ impl<W: Write> Presenter<W> {
         self.writer.reset();
         self.writer.write_escape(Set(Mode::SynchronizedOutput))?;
 
-        if let Some(scroll) = detect_scroll(prev, next) {
+        if let Some(scroll) = ScrollDetection(prev, next).is_some() {
             self.encoder
                 .encode(Command::Scroll(scroll), arena, &mut self.writer)?;
-            scroll.apply_to(prev);
+            
+            scroll.transform(prev);
         }
 
-        for cmd in Commands::from_coalesced_spans(prev, next) {
-            self.encoder.encode(cmd, arena, &mut self.writer)?;
+        for command in Commands::from_coalesced_spans(prev, next) {
+            self.encoder.encode(command, arena, &mut self.writer)?;
         }
 
         self.writer.write_escape(Reset(Mode::SynchronizedOutput))?;

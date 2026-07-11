@@ -334,64 +334,6 @@ impl Buffer {
         index.within(self)
     }
 
-    /// Convert `index` to a flat `usize` offset into the backing `Vec<Cell>`.
-    ///
-    /// This is the `y * width + x` calculation for point-like indices and the
-    /// start offset for range-like indices. Does **not** perform bounds
-    /// checking — use [`contains`](Self::contains) or
-    /// [`within`](BufferIndexExt::within) first if needed.
-    #[inline]
-    pub fn index_of(&self, index: impl BufferIndexExt) -> usize {
-        index.as_index(self)
-    }
-
-    /// Convert `index` to a [`Point`] representing the first cell covered.
-    ///
-    /// For range indices this returns the `(x, y)` of the range's start.
-    #[inline]
-    pub fn point_of(&self, index: impl BufferIndexExt) -> Point {
-        index.as_point(self)
-    }
-
-    /// The column (`x`) of the first cell covered by `index`.
-    #[inline]
-    pub fn x_of(&self, index: impl BufferIndexExt) -> u16 {
-        index.x(self)
-    }
-
-    /// The row (`y`) of the first cell covered by `index`.
-    #[inline]
-    pub fn y_of(&self, index: impl BufferIndexExt) -> u16 {
-        index.y(self)
-    }
-
-    /// Convert `index` to a `Range<usize>` in flat storage.
-    #[inline]
-    pub fn range_of(&self, index: impl BufferIndexExt) -> ops::Range<usize> {
-        index.as_range(self)
-    }
-
-    /// The number of cells covered by `index`.
-    ///
-    /// Returns `1` for point-like indices and the slice length for range
-    /// indices.
-    #[inline]
-    pub fn len_of(&self, index: impl BufferIndexExt) -> usize {
-        index.len(self)
-    }
-
-    /// The flat offset of the first cell covered by `index`.
-    #[inline]
-    pub fn start_of(&self, index: impl BufferIndexExt) -> usize {
-        index.start(self)
-    }
-
-    /// The flat offset just past the last cell covered by `index`.
-    #[inline]
-    pub fn end_of(&self, index: impl BufferIndexExt) -> usize {
-        index.end(self)
-    }
-
     /// Print the given string until the end of the given index.
     pub fn set_string(
         &mut self,
@@ -542,6 +484,66 @@ impl Buffer {
         (0..width).map(move |col| self[col..].iter().step_by(width))
     }
 
+
+    /// Convert `index` to a flat `usize` offset into the backing `Vec<Cell>`.
+    ///
+    /// This is the `y * width + x` calculation for point-like indices and the
+    /// start offset for range-like indices. Does **not** perform bounds
+    /// checking — use [`contains`](Self::contains) or
+    /// [`within`](BufferIndexExt::within) first if needed.
+    #[inline]
+    pub fn index_of(&self, index: impl BufferIndexExt) -> usize {
+        index.as_index(self)
+    }
+
+    /// Convert `index` to a [`Point`] representing the first cell covered.
+    ///
+    /// For range indices this returns the `(x, y)` of the range's start.
+    #[inline]
+    pub fn point_of(&self, index: impl BufferIndexExt) -> Point {
+        index.as_point(self)
+    }
+
+    /// The column (`x`) of the first cell covered by `index`.
+    #[inline]
+    pub fn x_of(&self, index: impl BufferIndexExt) -> u16 {
+        index.x(self)
+    }
+
+    /// The row (`y`) of the first cell covered by `index`.
+    #[inline]
+    pub fn y_of(&self, index: impl BufferIndexExt) -> u16 {
+        index.y(self)
+    }
+
+    /// Convert `index` to a `Range<usize>` in flat storage.
+    #[inline]
+    pub fn range_of(&self, index: impl BufferIndexExt) -> ops::Range<usize> {
+        index.as_range(self)
+    }
+
+    /// The number of cells covered by `index`.
+    ///
+    /// Returns `1` for point-like indices and the slice length for range
+    /// indices.
+    #[inline]
+    pub fn len_of(&self, index: impl BufferIndexExt) -> usize {
+        index.len(self)
+    }
+
+    /// The flat offset of the first cell covered by `index`.
+    #[inline]
+    pub fn start_of(&self, index: impl BufferIndexExt) -> usize {
+        index.start(self)
+    }
+
+    /// The flat offset just past the last cell covered by `index`.
+    #[inline]
+    pub fn end_of(&self, index: impl BufferIndexExt) -> usize {
+        index.end(self)
+    }
+
+
     /// Reset every cell in the buffer to [`Cell::EMPTY`].
     ///
     /// This is O(n) in the number of cells. It does **not** release the
@@ -549,11 +551,6 @@ impl Buffer {
     /// reclaim grapheme arena storage, call [`Graphemes::clear`] separately.
     pub fn clear(&mut self) {
         self.inner.fill(Cell::EMPTY);
-    }
-
-    pub fn cleared(mut self) -> Self {
-        self.clear();
-        self
     }
 }
 

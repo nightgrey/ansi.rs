@@ -1,5 +1,5 @@
-mod spans;
-pub use spans::*;
+mod dirty_spans;
+pub use dirty_spans::*;
 
 mod commands;
 pub use commands::*;
@@ -10,9 +10,9 @@ pub use encoder::*;
 mod presenter;
 pub use presenter::*;
 
-pub mod cursor;
+pub mod pen;
 mod scroll_detection;
-pub use cursor::*;
+pub use pen::*;
 
 pub use scroll_detection::*;
 
@@ -108,13 +108,13 @@ mod tests {
         assert_eq!(
             cmds,
             vec![
-                Command::MoveTo { y: 0, x: 1 },
+                Command::Move { y: 0, x: 1 },
                 Command::Style(Style::Bold),
                 Command::Grapheme {
                     grapheme: Grapheme::new("X"),
                     width: 1
                 },
-                Command::MoveTo { y: 0, x: 4 },
+                Command::Move { y: 0, x: 4 },
                 Command::Style(Style::default()),
                 Command::Grapheme {
                     grapheme: Grapheme::new("世"),
@@ -191,12 +191,12 @@ mod tests {
         next_rows.push(row("fresh2"));
         let next = Buffer::from_grid(next_rows);
 
-        let op = detect_scroll(&prev, &next).expect("scroll detected");
+        let op = ScrollDetection(&prev, &next).is_some().expect("scroll detected");
         assert_eq!(op.by, 2);
         assert_eq!((op.top, op.bottom), (0, 7));
 
         let mut model = prev.clone();
-        op.apply_to(&mut model);
+        op.transform(&mut model);
 
         // residue must be confined to the exposed rows
         let dirty_rows: std::collections::HashSet<u16> =
@@ -216,7 +216,7 @@ mod tests {
             blank(),
             blank(),
         ]);
-        assert_eq!(detect_scroll(&prev, &next), None);
+        assert_eq!(ScrollDetection(&prev, &next).is_some(), None);
     }
 
     // TODO(oracle): the end-to-end SimTerm test — grid + cursor + SGR

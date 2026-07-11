@@ -3,12 +3,12 @@ use geometry::Point;
 use std::ops;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Cursor {
+pub struct Pen {
     pub point: Option<Point>,
     pub style: Style,
 }
 
-impl Cursor {
+impl Pen {
     #[inline]
     pub fn is_known(&self) -> bool {
         self.point.is_some()
@@ -36,14 +36,14 @@ impl Cursor {
     }
 }
 
-impl AsMut<Option<Point>> for Cursor {
+impl AsMut<Option<Point>> for Pen {
     #[inline]
     fn as_mut(&mut self) -> &mut Option<Point> {
         &mut self.point
     }
 }
 
-impl AsRef<Option<Point>> for Cursor {
+impl AsRef<Option<Point>> for Pen {
     #[inline]
     fn as_ref(&self) -> &Option<Point> {
         &self.point

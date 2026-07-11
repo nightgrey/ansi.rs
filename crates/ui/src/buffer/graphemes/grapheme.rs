@@ -1,7 +1,6 @@
 use super::Slot;
 use super::{ExtendedSource, Graphemes, GraphemesError, InlineSource, Source};
 use std::fmt;
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// A compact grapheme-cluster handle stored in 4 bytes.
 ///

@@ -95,21 +95,21 @@ impl<T, const N: usize, const M: usize> AsRef<[T]> for NestedVec<T, N, M> {
 }
 
 impl<T, const N: usize, const M: usize> Nested<T> for NestedVec<T, N, M> {
-    fn values(&self) -> &[T] {
+    fn as_inner(&self) -> &[T] {
         &self.inner
     }
 
-    fn starts(&self) -> &[usize] {
+    fn as_indexes(&self) -> &[usize] {
         &self.starts
     }
 }
 
 impl<T, const N: usize, const M: usize> NestedMut<T> for NestedVec<T, N, M> {
-    fn values_mut(&mut self) -> &mut [T] {
+    fn as_inner_mut(&mut self) -> &mut [T] {
         &mut self.inner
     }
 
-    fn starts_mut(&mut self) -> &mut [usize] {
+    fn as_indexes_mut(&mut self) -> &mut [usize] {
         &mut self.starts
     }
 

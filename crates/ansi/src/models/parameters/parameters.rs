@@ -48,7 +48,7 @@ impl<const N: usize> Parameters<N> {
 
     #[inline]
     pub fn from_params(params: Params<'_>) -> Self {
-        Self(NestedVec::from_raw(params.values(), params.starts()))
+        Self(NestedVec::from_raw(params.as_inner(), params.as_indexes()))
     }
 
     #[inline]
@@ -91,7 +91,7 @@ impl<const N: usize> Parameters<N> {
     }
 
     #[inline]
-    pub fn get_group<'a, I: NestedIndex<u16, Output<'a> = &'a [u16]>>(
+    pub fn get_group<'a, I: NestedIndex<'a, u16, Output = &'a [u16]>>(
         &'a self,
         index: I,
     ) -> Option<&'a [u16]> {
@@ -99,7 +99,7 @@ impl<const N: usize> Parameters<N> {
     }
 
     #[inline]
-    pub fn get_group_mut<'a, I: NestedIndexMut<u16, Output<'a> = &'a mut [u16]>>(
+    pub fn get_group_mut<'a, I: NestedIndexMut<'a, u16, Output = &'a mut [u16]>>(
         &'a mut self,
         index: I,
     ) -> Option<&'a mut [u16]> {
@@ -108,12 +108,12 @@ impl<const N: usize> Parameters<N> {
 
     #[inline]
     pub fn as_slice(&self) -> &[u16] {
-        self.0.as_slice()
+        self.0.as_inner()
     }
 
     #[inline]
     pub fn as_mut_slice(&mut self) -> &mut [u16] {
-        self.0.as_mut_slice()
+        self.0.as_inner_mut()
     }
 
     #[inline]
@@ -123,7 +123,7 @@ impl<const N: usize> Parameters<N> {
 
     #[inline]
     pub fn to_vec(self) -> Vec<u16> {
-        self.0.values().to_vec()
+        self.0.as_inner().to_vec()
     }
 
     #[inline]

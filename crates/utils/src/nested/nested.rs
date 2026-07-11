@@ -40,19 +40,19 @@ use std::slice::SliceIndex;
 /// For more flexible indexing (e.g. by a range of groups), see [`NestedIndex`].
 pub trait Nested<T>: AsRef<[T]> + Index<usize, Output = [T]> {
     /// Returns the flat array of all element values (concatenated group contents).
-    fn values(&self) -> &[T];
+    fn as_inner(&self) -> &[T];
 
     /// Returns the slice of start indices delimiting each group.
     ///
     /// When there is at least one group, this slice has one more entry than the
     /// number of groups: group `i` spans `values()[starts()[i]..starts()[i + 1]]`,
     /// and the final entry equals `values().len()`.
-    fn starts(&self) -> &[usize];
+    fn as_indexes(&self) -> &[usize];
 
     /// Returns a reference to the elements of the group specified by `index`.
     ///
     /// Returns `None` if the index is out of bounds.
-    fn get<I: NestedIndex<T>>(&self, index: I) -> Option<I::Output<'_>> {
+    fn get<'a, I: NestedIndex<'a, T>>(&'a self, index: I) -> Option<I::Output> {
         index.get(self)
     }
 
@@ -62,7 +62,7 @@ pub trait Nested<T>: AsRef<[T]> + Index<usize, Output = [T]> {
         I: SliceIndex<[T]>,
         T: 'a,
     {
-        let values = self.values();
+        let values = self.as_inner();
         values.get(index)
     }
 
@@ -73,15 +73,8 @@ pub trait Nested<T>: AsRef<[T]> + Index<usize, Output = [T]> {
     ///
     /// Calling this method with an out-of-bounds index is **undefined behavior**.
     /// The caller must ensure that `index` is valid.
-    unsafe fn get_unchecked<I: NestedIndex<T>>(&self, index: I) -> I::Output<'_> {
+    unsafe fn get_unchecked<'a, I: NestedIndex<'a, T>>(&'a self, index: I) -> I::Output {
         unsafe { index.get_unchecked(self) }
-    }
-
-    /// Returns the number of elements in the group at the given `index`.
-    ///
-    /// Returns `None` if the index is out of bounds.
-    fn get_len<I: NestedIndex<T>>(&self, index: I) -> Option<usize> {
-        index.get_len(self)
     }
 
     /// Returns a reference to the first group (slice), or `None` if empty.
@@ -96,7 +89,7 @@ pub trait Nested<T>: AsRef<[T]> + Index<usize, Output = [T]> {
 
     /// Returns the total number of groups.
     fn len(&self) -> usize {
-        self.starts().len().saturating_sub(1)
+        self.as_indexes().len().saturating_sub(1)
     }
 
     /// Returns `true` if there are no groups.
@@ -106,24 +99,18 @@ pub trait Nested<T>: AsRef<[T]> + Index<usize, Output = [T]> {
 
     /// Creates an iterator over all groups.
     fn iter(&self) -> NestedIter<'_, T> {
-        NestedIter::from_parts(self.starts(), self.values(), 0, self.len())
+        NestedIter::from_parts(self.as_indexes(), self.as_inner(), 0, self.len())
     }
 
-    /// Returns a slice of all element values.
+    /// Returns a mutable slice of all element values.
     #[inline]
     fn as_slice(&self) -> &[T] {
-        self.values()
-    }
-
-    /// Returns a raw pointer to the flat element array.
-    #[inline]
-    fn as_ptr(&self) -> *const T {
-        self.values().as_ptr()
+        self.as_inner()
     }
 
     /// Converts this nested structure into a borrowed [`NestedSlice`].
     fn as_nested_slice(&self) -> NestedSlice<'_, T> {
-        NestedSlice::from_raw(self.values(), self.starts())
+        NestedSlice::from_raw(self.as_inner(), self.as_indexes())
     }
 
     /// Creates a new [`NestedVec<T, N, M>`] by cloning all group contents.
@@ -138,10 +125,10 @@ pub trait Nested<T>: AsRef<[T]> + Index<usize, Output = [T]> {
     where
         T: Clone,
     {
-        let starts = self.starts();
+        let starts = self.as_indexes();
         let offset = starts.first().copied().unwrap_or(0);
         NestedVec {
-            inner: SmallVec::from(&self.values()[offset..]),
+            inner: SmallVec::from(&self.as_inner()[offset..]),
             starts: starts.iter().map(|start| start - offset).collect(),
         }
     }
@@ -169,10 +156,10 @@ pub trait Nested<T>: AsRef<[T]> + Index<usize, Output = [T]> {
 /// - [`NestedSliceMut`](crate::NestedSliceMut)
 pub trait NestedMut<T>: Nested<T> + IndexMut<usize, Output = [T]> {
     /// Returns a mutable reference to the flat array of all element values.
-    fn values_mut(&mut self) -> &mut [T];
+    fn as_inner_mut(&mut self) -> &mut [T];
 
     /// Returns a mutable reference to the slice of start indices.
-    fn starts_mut(&mut self) -> &mut [usize];
+    fn as_indexes_mut(&mut self) -> &mut [usize];
 
     /// Converts this nested structure into a mutable borrowed [`NestedSliceMut`].
     fn as_nested_slice_mut(&mut self) -> NestedSliceMut<'_, T>;
@@ -180,7 +167,7 @@ pub trait NestedMut<T>: Nested<T> + IndexMut<usize, Output = [T]> {
     /// Returns a mutable reference to the elements of the group specified by `index`.
     ///
     /// Returns `None` if the index is out of bounds.
-    fn get_mut<I: NestedIndexMut<T>>(&mut self, index: I) -> Option<I::Output<'_>> {
+    fn get_mut<'a, I: NestedIndexMut<'a, T>>(&'a mut self, index: I) -> Option<I::Output> {
         index.get_mut(self)
     }
 
@@ -190,7 +177,7 @@ pub trait NestedMut<T>: Nested<T> + IndexMut<usize, Output = [T]> {
         I: SliceIndex<[T]>,
         T: 'a,
     {
-        let values = self.values_mut();
+        let values = self.as_inner_mut();
         values.get_mut(index)
     }
 
@@ -200,21 +187,16 @@ pub trait NestedMut<T>: Nested<T> + IndexMut<usize, Output = [T]> {
     /// # Safety
     ///
     /// Calling this method with an out-of-bounds index is **undefined behavior**.
-    unsafe fn get_unchecked_mut<I: NestedIndexMut<T>>(&mut self, index: I) -> I::Output<'_> {
+    unsafe fn get_unchecked_mut<'a, I: NestedIndexMut<'a, T>>(&'a mut self, index: I) -> I::Output {
         unsafe { index.get_unchecked_mut(self) }
     }
 
     /// Returns a mutable slice of all element values.
     #[inline]
     fn as_mut_slice(&mut self) -> &mut [T] {
-        self.values_mut()
+        self.as_inner_mut()
     }
 
-    /// Returns a raw mutable pointer to the flat element array.
-    #[inline]
-    fn as_mut_ptr(&mut self) -> *mut T {
-        self.values_mut().as_mut_ptr()
-    }
 
     /// Creates an iterator over all groups, yielding mutable slices.
     fn iter_mut(&mut self) -> NestedIterMut<'_, T> {

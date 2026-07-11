@@ -30,24 +30,25 @@ impl<T: Default + Copy, const N: usize, const M: usize> NestedConstructor<T>
             starts_len: 0,
         }
     }
+
 }
 
 impl<T, const N: usize, const M: usize> Nested<T> for NestedArray<T, N, M> {
-    fn values(&self) -> &[T] {
+    fn as_inner(&self) -> &[T] {
         &self.inner[..self.inner_len]
     }
 
-    fn starts(&self) -> &[usize] {
+    fn as_indexes(&self) -> &[usize] {
         &self.starts[..self.starts_len]
     }
 }
 
 impl<T, const N: usize, const M: usize> NestedMut<T> for NestedArray<T, N, M> {
-    fn values_mut(&mut self) -> &mut [T] {
+    fn as_inner_mut(&mut self) -> &mut [T] {
         &mut self.inner[..self.inner_len]
     }
 
-    fn starts_mut(&mut self) -> &mut [usize] {
+    fn as_indexes_mut(&mut self) -> &mut [usize] {
         &mut self.starts[..self.starts_len]
     }
 

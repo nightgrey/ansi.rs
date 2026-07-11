@@ -1,15 +1,11 @@
 use crate::{Nested, NestedMut, NestedSlice};
-use std::ops;
-use std::slice::SliceIndex;
 
-pub trait NestedIndex<T> {
-    type Output<'a>
-    where
-        T: 'a;
+pub trait NestedIndex<'a, T> {
+    type Output;
 
     /// Returns a shared reference to the output at this location, if in
     /// bounds.
-    fn get(self, nested: &(impl Nested<T> + ?Sized)) -> Option<Self::Output<'_>>;
+    fn get(self, nested: &'a (impl Nested<T> + ?Sized)) -> Option<Self::Output>;
 
     /// Returns a pointer to the output at this location, without
     /// performing any bounds checking.
@@ -18,24 +14,23 @@ pub trait NestedIndex<T> {
     /// is *[undefined behavior]* even if the resulting pointer is not used.
     ///
     /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
-    unsafe fn get_unchecked(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_>;
+    unsafe fn get_unchecked(self, nested: &'a (impl Nested<T> + ?Sized)) -> Self::Output;
 
     /// Returns a shared reference to the output at this location, panicking
     /// if out of bounds.
     #[track_caller]
-    fn index(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_>;
+    fn index(self, nested: &'a (impl Nested<T> + ?Sized)) -> Self::Output;
 
     /// Returns the length of the output at this location, if in bounds.
-    fn get_len(self, nested: &(impl Nested<T> + ?Sized)) -> Option<usize>;
+    fn get_len(self, nested: &'a (impl Nested<T> + ?Sized)) -> Option<usize>;
 }
 
-pub trait NestedIndexMut<T> {
-    type Output<'a>
-    where
-        T: 'a;
+pub trait NestedIndexMut<'a, T> {
+    type Output;
+    
 
     /// Returns a mutable reference to the output at this location, if in bounds.
-    fn get_mut(self, nested: &mut (impl NestedMut<T> + ?Sized)) -> Option<Self::Output<'_>>;
+    fn get_mut(self, nested: &'a mut (impl NestedMut<T> + ?Sized)) -> Option<Self::Output>;
 
     /// Returns a mutable pointer to the output at this location, without
     /// performing any bounds checking.
@@ -46,45 +41,42 @@ pub trait NestedIndexMut<T> {
     /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
     unsafe fn get_unchecked_mut(
         self,
-        nested: &mut (impl NestedMut<T> + ?Sized),
-    ) -> Self::Output<'_>;
+        nested: &'a mut (impl NestedMut<T> + ?Sized),
+    ) -> Self::Output;
 
     /// Returns a mutable reference to the output at this location, panicking
     /// if out of bounds.
     #[track_caller]
-    fn index_mut(self, nested: &mut (impl NestedMut<T> + ?Sized)) -> Self::Output<'_>;
+    fn index_mut(self, nested: &'a mut (impl NestedMut<T> + ?Sized)) -> Self::Output;
 }
 
-impl<T> NestedIndex<T> for usize {
-    type Output<'a>
-        = &'a [T]
-    where
-        T: 'a;
+impl<'a, T> NestedIndex<'a, T> for usize where T: 'a {
+    type Output = &'a [T];
 
-    fn get(self, nested: &(impl Nested<T> + ?Sized)) -> Option<Self::Output<'_>> {
+    fn get(self, nested: &'a (impl Nested<T> + ?Sized)) -> Option<Self::Output> {
         if self >= nested.len() {
             return None;
         }
         Some(unsafe { NestedIndex::get_unchecked(self, nested) })
     }
 
-    unsafe fn get_unchecked(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_> {
+    unsafe fn get_unchecked(self, nested: &'a (impl Nested<T> + ?Sized)) -> Self::Output {
         unsafe {
-            let starts = nested.starts();
+            let starts = nested.as_indexes();
             let start = starts.get_unchecked(self);
             let end = starts.get_unchecked(self + 1);
-            nested.values().get_unchecked(*start..*end)
+            nested.as_inner().get_unchecked(*start..*end)
         }
     }
 
     #[track_caller]
-    fn index(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_> {
+    fn index(self, nested: &'a (impl Nested<T> + ?Sized)) -> Self::Output {
         if self < nested.len() {
-            let starts = nested.starts();
+            let starts = nested.as_indexes();
             unsafe {
                 let start = starts.get_unchecked(self);
                 let end = starts.get_unchecked(self + 1);
-                &nested.values()[*start..*end]
+                &nested.as_inner()[*start..*end]
             }
         } else {
             nested_index_fail(self, self + 1, nested.len())
@@ -93,7 +85,7 @@ impl<T> NestedIndex<T> for usize {
 
     fn get_len(self, nested: &(impl Nested<T> + ?Sized)) -> Option<usize> {
         if self < nested.len() {
-            let starts = nested.starts();
+            let starts = nested.as_indexes();
             unsafe {
                 let start = *starts.get_unchecked(self);
                 let end = *starts.get_unchecked(self + 1);
@@ -122,186 +114,42 @@ unsafe fn subview<T>(
     end: usize,
 ) -> NestedSlice<'_, T> {
     unsafe {
-        let starts = nested.starts().get_unchecked(start..=end);
+        let starts = nested.as_indexes().get_unchecked(start..=end);
         let values = nested
-            .values()
+            .as_inner()
             .get_unchecked(..starts.last().copied().unwrap());
         NestedSlice::from_raw(values, starts)
     }
 }
-impl<T> NestedIndex<T> for ops::Range<usize> {
-    type Output<'a>
-        = NestedSlice<'a, T>
-    where
-        T: 'a;
 
-    fn get(self, nested: &(impl Nested<T> + ?Sized)) -> Option<Self::Output<'_>> {
-        if self.start > self.end || self.end > nested.len() {
-            return None;
-        }
-        if nested.starts().is_empty() {
-            // Only reachable for `0..0` on an empty nested structure.
-            return Some(NestedSlice::default());
-        }
-        // SAFETY: `start <= end <= len`, and `starts` has `len + 1` entries.
-        Some(unsafe { subview(nested, self.start, self.end) })
-    }
+impl<'a, T> NestedIndexMut<'a, T> for usize where T: 'a {
+    type Output = &'a mut [T];
 
-    unsafe fn get_unchecked(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_> {
-        unsafe { subview(nested, self.start, self.end) }
-    }
-
-    fn index(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_> {
-        match self.clone().get(nested) {
-            Some(slice) => slice,
-            None => nested_index_fail(self.start, self.end, nested.len()),
-        }
-    }
-
-    fn get_len(self, nested: &(impl Nested<T> + ?Sized)) -> Option<usize> {
-        if self.start > self.end || self.end > nested.len() {
-            return None;
-        }
-        let starts = nested.starts();
-        if starts.is_empty() {
-            return Some(0);
-        }
-        // SAFETY: `start <= end <= len < starts.len()`.
-        unsafe { Some(*starts.get_unchecked(self.end) - *starts.get_unchecked(self.start)) }
-    }
-}
-impl<T> NestedIndex<T> for ops::RangeInclusive<usize> {
-    type Output<'a>
-        = NestedSlice<'a, T>
-    where
-        T: 'a;
-
-    fn get(self, nested: &(impl Nested<T> + ?Sized)) -> Option<Self::Output<'_>> {
-        if self.start() > self.end() || *self.end() >= nested.len() {
-            return None;
-        }
-        // SAFETY: `start <= end + 1 <= len`, and `starts` has `len + 1` entries.
-        Some(unsafe { subview(nested, *self.start(), *self.end() + 1) })
-    }
-
-    unsafe fn get_unchecked(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_> {
-        unsafe { subview(nested, *self.start(), *self.end() + 1) }
-    }
-
-    fn index(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_> {
-        match self.clone().get(nested) {
-            Some(slice) => slice,
-            None => nested_index_fail(*self.start(), self.end().saturating_add(1), nested.len()),
-        }
-    }
-
-    fn get_len(self, nested: &(impl Nested<T> + ?Sized)) -> Option<usize> {
-        if self.start() > self.end() || *self.end() >= nested.len() {
-            return None;
-        }
-        let starts = nested.starts();
-        // SAFETY: `start <= end + 1 <= len < starts.len()`.
-        unsafe {
-            Some(*starts.get_unchecked(*self.end() + 1) - *starts.get_unchecked(*self.start()))
-        }
-    }
-}
-
-/// Indexing by `(group, element)`: yields a single `&T` — the `element`-th
-/// value of the `group`-th group.
-///
-/// ```
-/// use utils::{Nested, NestedVec, nested};
-/// let nv: NestedVec<u8, 8, 8> = nested![[1, 2], [3]];
-/// assert_eq!(nv.get((0, 1)), Some(&2));
-/// assert_eq!(nv.get((1, 1)), None);
-/// ```
-impl<T> NestedIndex<T> for (usize, usize) {
-    type Output<'a>
-        = &'a T
-    where
-        T: 'a;
-
-    fn get(self, nested: &(impl Nested<T> + ?Sized)) -> Option<Self::Output<'_>> {
-        let (group, element) = self;
-        NestedIndex::get(group, nested)?.get(element)
-    }
-
-    unsafe fn get_unchecked(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_> {
-        let (group, element) = self;
-        unsafe { NestedIndex::get_unchecked(group, nested).get_unchecked(element) }
-    }
-
-    #[track_caller]
-    fn index(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_> {
-        let (group, element) = self;
-        &NestedIndex::index(group, nested)[element]
-    }
-
-    /// A single element has length 1 whenever the location is in bounds.
-    fn get_len(self, nested: &(impl Nested<T> + ?Sized)) -> Option<usize> {
-        self.get(nested).map(|_| 1)
-    }
-}
-
-/// Mutable indexing by `(group, element)`: yields `&mut T`.
-impl<T> NestedIndexMut<T> for (usize, usize) {
-    type Output<'a>
-        = &'a mut T
-    where
-        T: 'a;
-
-    fn get_mut(self, nested: &mut (impl NestedMut<T> + ?Sized)) -> Option<Self::Output<'_>> {
-        let (group, element) = self;
-        NestedIndexMut::get_mut(group, nested)?.get_mut(element)
-    }
-
-    unsafe fn get_unchecked_mut(
-        self,
-        nested: &mut (impl NestedMut<T> + ?Sized),
-    ) -> Self::Output<'_> {
-        let (group, element) = self;
-        unsafe { NestedIndexMut::get_unchecked_mut(group, nested).get_unchecked_mut(element) }
-    }
-
-    #[track_caller]
-    fn index_mut(self, nested: &mut (impl NestedMut<T> + ?Sized)) -> Self::Output<'_> {
-        let (group, element) = self;
-        &mut NestedIndexMut::index_mut(group, nested)[element]
-    }
-}
-
-impl<T> NestedIndexMut<T> for usize {
-    type Output<'a>
-        = &'a mut [T]
-    where
-        T: 'a;
-
-    fn get_mut(self, nested: &mut (impl NestedMut<T> + ?Sized)) -> Option<Self::Output<'_>> {
+    fn get_mut(self, nested: &'a mut (impl NestedMut<T> + ?Sized)) -> Option<Self::Output> {
         if self >= nested.len() {
             return None;
         }
-        let starts = nested.starts_mut();
+        let starts = nested.as_indexes_mut();
         // indices[self] and indices[self+1] are guaranteed valid because self < len
         let range = starts[self]..starts[self + 1];
-        nested.values_mut().get_mut(range)
+        nested.as_inner_mut().get_mut(range)
     }
 
     unsafe fn get_unchecked_mut(
         self,
-        nested: &mut (impl NestedMut<T> + ?Sized),
-    ) -> Self::Output<'_> {
-        let starts = nested.starts_mut();
+        nested: &'a mut (impl NestedMut<T> + ?Sized),
+    ) -> Self::Output {
+        let starts = nested.as_indexes_mut();
         let range = starts[self]..starts[self + 1];
-        unsafe { nested.values_mut().get_unchecked_mut(range) }
+        unsafe { nested.as_inner_mut().get_unchecked_mut(range) }
     }
 
     #[track_caller]
-    fn index_mut(self, nested: &mut (impl NestedMut<T> + ?Sized)) -> Self::Output<'_> {
+    fn index_mut(self, nested: &'a mut (impl NestedMut<T> + ?Sized)) -> Self::Output {
         if self < nested.len() {
-            let starts = nested.starts_mut();
+            let starts = nested.as_indexes_mut();
             let range = starts[self]..starts[self + 1];
-            &mut nested.values_mut()[range]
+            &mut nested.as_inner_mut()[range]
         } else {
             nested_index_fail(self, self + 1, nested.len())
         }

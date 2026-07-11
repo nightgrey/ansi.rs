@@ -28,7 +28,7 @@ impl<'a, T: Eq> Eq for NestedSlice<'a, T> {}
 impl<'a, T> NestedSlice<'a, T> {
     #[inline]
     pub fn from_nested(nested: &'a impl Nested<T>) -> Self {
-        Self::from_raw(nested.values(), nested.starts())
+        Self::from_raw(nested.as_inner(), nested.as_indexes())
     }
 
     #[inline]
@@ -48,11 +48,11 @@ impl<'a, T> NestedSlice<'a, T> {
 }
 
 impl<'a, T> Nested<T> for NestedSlice<'a, T> {
-    fn values(&self) -> &[T] {
+    fn as_inner(&self) -> &[T] {
         self.values
     }
 
-    fn starts(&self) -> &[usize] {
+    fn as_indexes(&self) -> &[usize] {
         self.starts
     }
 }

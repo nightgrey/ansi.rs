@@ -53,21 +53,21 @@ impl<'a, T> NestedSliceMut<'a, T> {
 }
 
 impl<'a, T> Nested<T> for NestedSliceMut<'a, T> {
-    fn values(&self) -> &[T] {
+    fn as_inner(&self) -> &[T] {
         self.values
     }
 
-    fn starts(&self) -> &[usize] {
+    fn as_indexes(&self) -> &[usize] {
         self.starts
     }
 }
 
 impl<'a, T> NestedMut<T> for NestedSliceMut<'a, T> {
-    fn values_mut(&mut self) -> &mut [T] {
+    fn as_inner_mut(&mut self) -> &mut [T] {
         &mut *self.values
     }
 
-    fn starts_mut(&mut self) -> &mut [usize] {
+    fn as_indexes_mut(&mut self) -> &mut [usize] {
         &mut *self.starts
     }
 

@@ -158,7 +158,7 @@ impl ParametersAccumulator {
     /// Returns a slice of the finished parameters.
     #[inline]
     pub fn as_params(&self) -> Params<'_> {
-        Params::from_raw(self.params.values(), self.params.starts())
+        Params::from_raw(self.params.as_inner(), self.params.as_indexes())
     }
 
 }

@@ -67,7 +67,7 @@ mod consistency_tests {
 
         assert_eq!(nv.len(), nr.len());
         assert_eq!(nv.len(), 1);
-        assert_eq!(nv.as_slice(), nr.as_slice());
+        assert_eq!(nv.as_inner(), nr.as_inner());
         assert_eq!(&nv[0], &nr[0]);
         assert_eq!(&nv[0], &[1u8, 2]);
     }
@@ -100,7 +100,7 @@ mod consistency_tests {
 
         assert_eq!(nv.len(), nr.len());
         assert_eq!(nv.len(), 2);
-        assert_eq!(nv.as_slice(), nr.as_slice());
+        assert_eq!(nv.as_inner(), nr.as_inner());
         assert_eq!(&nv[0], &[1, 2]);
         assert_eq!(&nv[1], &[3]);
     }
@@ -117,7 +117,7 @@ mod consistency_tests {
 
         assert_eq!(nv.len(), nr.len());
         assert_eq!(nv.len(), 1);
-        assert_eq!(nv.as_slice(), nr.as_slice());
+        assert_eq!(nv.as_inner(), nr.as_inner());
         assert_eq!(&nv[0], &[1, 2, 3]);
     }
 
@@ -235,7 +235,7 @@ mod consistency_tests {
         assert_eq!(&nv[0], &[10]);
         assert_eq!(&nv[1], &[20]);
         assert_eq!(&nv[2], &[30]);
-        assert_eq!(nv.as_slice(), &[10, 20, 30]);
+        assert_eq!(nv.as_inner(), &[10, 20, 30]);
     }
 
     // ── index_mut ─────────────────────────────────────────────────────
@@ -300,7 +300,7 @@ mod consistency_tests {
         let nv: NestedVec<u8> = nested![1, 2, 3];
         assert_eq!(nv.len(), 3);
         assert_eq!(&nv[1], &[2]);
-        assert_eq!(nv.as_slice(), &[1, 2, 3]);
+        assert_eq!(nv.as_inner(), &[1, 2, 3]);
     }
 
     // ── NestedSliceMut ────────────────────────────────────────────────
@@ -358,60 +358,6 @@ mod consistency_tests {
         assert!(view.get_mut(0).is_none());
     }
 
-    // ── pair indexing: (group, element) ───────────────────────────────
-
-    #[test]
-    fn pair_indexing() {
-        let mut nv: NestedVec<u8> = nested![[1, 2], [3]];
-        assert_eq!(nv.get((0, 1)), Some(&2));
-        assert_eq!(nv.get((1, 0)), Some(&3));
-        assert!(nv.get((1, 1)).is_none());
-        assert!(nv.get((2, 0)).is_none());
-        assert_eq!(nv.get_len((0, 1)), Some(1));
-        assert_eq!(nv.get_len((1, 1)), None);
-
-        *nv.get_mut((0, 0)).unwrap() = 9;
-        assert_eq!(&nv[0], &[9, 2]);
-
-        let mut view = nv.as_nested_slice_mut();
-        *view.get_mut((1, 0)).unwrap() = 30;
-        assert_eq!(view.get((1, 0)), Some(&30));
-        assert_eq!(&nv[1], &[30]);
-    }
-
-    // ── range indexing ────────────────────────────────────────────────
-
-    #[test]
-    fn range_indexing_mid_collection() {
-        let nv: NestedVec<u8> = nested![[1], [2, 3], [4]];
-        let mid = nv.get(1..3).unwrap();
-        assert_eq!(mid.len(), 2);
-        assert_eq!(&mid[0], &[2, 3]);
-        assert_eq!(&mid[1], &[4]);
-        assert_eq!(nv.get_len(1..3), Some(3));
-        assert!(nv.get(1..4).is_none());
-
-        let one = nv.get(1..=1).unwrap();
-        assert_eq!(one.len(), 1);
-        assert_eq!(&one[0], &[2, 3]);
-        assert_eq!(nv.get_len(1..=2), Some(3));
-        assert!(nv.get(1..=3).is_none());
-    }
-
-    #[test]
-    fn range_indexing_edge_cases() {
-        let empty: NestedVec<u8> = nested![];
-        assert_eq!(empty.get(0..0).map(|s| s.len()), Some(0));
-        assert_eq!(empty.get_len(0..0), Some(0));
-        assert!(empty.get(0..1).is_none());
-
-        let nv: NestedVec<u8> = nested![[1], [2]];
-        assert_eq!(nv.get(1..1).map(|s| s.len()), Some(0));
-        assert!(nv.get(2..1).is_none());
-        assert_eq!(nv.get_len(0..2), Some(2));
-        assert!(nv.get_len(2).is_none());
-    }
-
     // ── iter_mut / IntoIterator ───────────────────────────────────────
 
     #[test]
@@ -433,7 +379,7 @@ mod consistency_tests {
             }
         }
 
-        assert_eq!(nv.as_slice(), &[11, 12, 13]);
+        assert_eq!(nv.as_inner(), &[11, 12, 13]);
         assert_eq!(nv.as_nested_slice(), nr.as_nested_slice());
 
         // Through a view, both borrowed and consuming.
@@ -444,7 +390,7 @@ mod consistency_tests {
         for group in view {
             group[group.len() - 1] = 9;
         }
-        assert_eq!(nv.as_slice(), &[0, 9, 9]);
+        assert_eq!(nv.as_inner(), &[0, 9, 9]);
     }
 
     #[test]
@@ -477,14 +423,14 @@ mod consistency_tests {
         nv.truncate(1);
         nr.truncate(1);
         assert_eq!(nv.len(), 1);
-        assert_eq!(nv.as_slice(), &[1]);
+        assert_eq!(nv.as_inner(), &[1]);
         assert_eq!(nv.as_nested_slice(), nr.as_nested_slice());
 
         assert!(nv.pop());
         assert!(nr.pop());
         assert!(nv.is_empty());
         assert!(nr.is_empty());
-        assert_eq!(nv.starts(), &[] as &[usize]); // canonical empty state
+        assert_eq!(nv.as_indexes(), &[] as &[usize]); // canonical empty state
         assert!(!nv.pop());
         assert!(!nr.pop());
 
@@ -505,19 +451,4 @@ mod consistency_tests {
         assert_eq!(format!("{}", nv.as_nested_slice()), format!("{nv:?}"));
     }
 
-    #[test]
-    fn subview_compares_and_copies_group_wise() {
-        let nv: NestedVec<u8> = nested![[1], [2, 3], [4]];
-        let tail: NestedVec<u8> = nested![[2, 3], [4]];
-
-        // Subview starts are offset into `nv`'s buffer, but equality and
-        // `to_nested_vec` operate on groups.
-        let sub = nv.get(1..3).unwrap();
-        assert_eq!(sub, tail.as_nested_slice());
-
-        let copy: NestedVec<u8> = sub.to_nested_vec();
-        assert_eq!(copy, tail);
-        assert_eq!(copy.as_slice(), &[2, 3, 4]);
-        assert_eq!(copy.starts(), &[0, 2, 3]);
-    }
 }

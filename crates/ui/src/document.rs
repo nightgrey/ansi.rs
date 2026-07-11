@@ -116,7 +116,7 @@ impl<'a> Document<'a> {
         self.mark(id, Dirty::all());
     }
 
-    pub fn children(&self, id: ElementId) -> impl Iterator<Item = ElementId> + '_ {
+    pub fn children(&self, id: ElementId) -> impl Iterator<Item=ElementId> + '_ {
         self.elements.children(id)
     }
 
@@ -171,7 +171,7 @@ impl<'a> Document<'a> {
             &mut self.layouts,
             |known, available, _id, style| measure(known, available, style),
         )
-        .print_tree(self.root_id)
+            .print_tree(self.root_id)
     }
 
     fn clear_layout(&mut self, id: ElementId) {
@@ -181,7 +181,7 @@ impl<'a> Document<'a> {
             }
         }
     }
-    
+
     pub fn paint<C: DrawingContext>(&mut self, ctx: &mut C) -> Result<(), C::Error> {
         let root_id = self.root_id();
 
@@ -190,7 +190,7 @@ impl<'a> Document<'a> {
         ctx.finish()?;
         Ok(())
     }
-    
+
     fn paint_node<C: DrawingContext>(
         &self,
         ctx: &mut C,

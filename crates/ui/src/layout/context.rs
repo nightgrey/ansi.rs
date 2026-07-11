@@ -73,7 +73,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
 
 impl<'d, 'n, M: MeasureFunction<'n>> taffy::TraversePartialTree for LayoutContext<'d, 'n, M> {
     type ChildIter<'a>
-        = LayoutChildren<'a>
+    = LayoutChildren<'a>
     where
         Self: 'a;
 
@@ -99,7 +99,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::TraverseTree for LayoutContext<'d, '
 
 impl<'d, 'n, M: MeasureFunction<'n>> taffy::LayoutPartialTree for LayoutContext<'d, 'n, M> {
     type CoreContainerStyle<'a>
-        = &'a Layout
+    = &'a Layout
     where
         Self: 'a;
     type CustomIdent = CompactString;
@@ -180,11 +180,11 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::CacheTree for LayoutContext<'d, 'n, 
 
 impl<'d, 'n, M: MeasureFunction<'n>> taffy::LayoutFlexboxContainer for LayoutContext<'d, 'n, M> {
     type FlexboxContainerStyle<'a>
-        = &'a Layout
+    = &'a Layout
     where
         Self: 'a;
     type FlexboxItemStyle<'a>
-        = &'a Layout
+    = &'a Layout
     where
         Self: 'a;
 
@@ -221,11 +221,11 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::LayoutFlexboxContainer for LayoutCon
 
 impl<'d, 'n, M: MeasureFunction<'n>> taffy::LayoutBlockContainer for LayoutContext<'d, 'n, M> {
     type BlockContainerStyle<'a>
-        = &'a Layout
+    = &'a Layout
     where
         Self: 'a;
     type BlockItemStyle<'a>
-        = &'a Layout
+    = &'a Layout
     where
         Self: 'a;
 
@@ -305,19 +305,19 @@ impl<'a> Iterator for LayoutChildren<'a> {
 /// exists solely to collapse an otherwise 7-fold-repeated where-clause on
 /// [`LayoutContext`] and its taffy trait impls.
 pub trait MeasureFunction<'n>:
-    FnMut(
+FnMut(
     taffy::Size<Option<f32>>,
     taffy::Size<taffy::AvailableSpace>,
     ElementId,
     &Element<'n>,
-) -> taffy::Size<f32> { }
+) -> taffy::Size<f32> {}
 
-impl<'n, F> MeasureFunction<'n> for F where
+impl<'n, F> MeasureFunction<'n> for F
+where
     F: FnMut(
         taffy::Size<Option<f32>>,
         taffy::Size<taffy::AvailableSpace>,
         ElementId,
         &Element<'n>,
-    ) -> taffy::Size<f32>
-{
-}
+    ) -> taffy::Size<f32>,
+{}

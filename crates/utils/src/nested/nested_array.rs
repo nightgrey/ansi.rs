@@ -1,6 +1,6 @@
 use crate::nested::error::NestedError;
 use crate::{
-    Nested, NestedConstructor, NestedPush, NestedIter, NestedIterMut, NestedMut, NestedSliceMut,
+    Nested, NestedConstructor, NestedIter, NestedIterMut, NestedMut, NestedPush, NestedSliceMut,
     TryNestedMut,
 };
 use core::ops::Index;

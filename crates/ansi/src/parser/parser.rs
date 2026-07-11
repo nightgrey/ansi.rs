@@ -1,8 +1,8 @@
-use std::fmt::from_fn;
 use super::*;
 use crate::Params;
 use arrayvec::ArrayVec;
 use maybe::Maybe;
+use std::fmt::from_fn;
 
 #[derive(Debug, Default)]
 pub struct Parser {
@@ -188,11 +188,10 @@ memspan::skip_class! {
 mod tests {
     use super::*;
 
-
     use crate::{Intermediates, Parameters, Params, params};
     use derive_more::{Deref, DerefMut};
     use maybe::Maybe;
-    use std::fmt::{Debug};
+    use std::fmt::Debug;
 
     #[derive(Clone, PartialEq, Eq)]
     pub enum Record {
@@ -315,13 +314,13 @@ mod tests {
 
     #[macro_export]
     macro_rules! records {
-    ($bytes:expr) => {{
-        let mut recorder = Recorder::new();
-        let mut parser = Utf8Parser::advanced(&mut recorder, $bytes.as_ref());
+        ($bytes:expr) => {{
+            let mut recorder = Recorder::new();
+            let mut parser = Utf8Parser::advanced(&mut recorder, $bytes.as_ref());
 
-        recorder
-    }};
-}
+            recorder
+        }};
+    }
 
     #[macro_export]
     macro_rules! assert_parser {

@@ -1,6 +1,6 @@
 use crate::Control::*;
-use crate::events::*;
 use crate::decoder::*;
+use crate::events::*;
 
 /// Parses a control sequence terminated by an ST character. The 7-bit ST
 /// is spelled `ESC \`.

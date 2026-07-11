@@ -191,9 +191,7 @@ impl<T> NestedIndex<T> for ops::RangeInclusive<usize> {
     fn index(self, nested: &(impl Nested<T> + ?Sized)) -> Self::Output<'_> {
         match self.clone().get(nested) {
             Some(slice) => slice,
-            None => {
-                nested_index_fail(*self.start(), self.end().saturating_add(1), nested.len())
-            }
+            None => nested_index_fail(*self.start(), self.end().saturating_add(1), nested.len()),
         }
     }
 

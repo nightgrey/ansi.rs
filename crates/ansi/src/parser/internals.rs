@@ -1,12 +1,12 @@
 use crate::params::Param;
+use crate::parser::{Action, State};
 use arrayvec::ArrayVec;
 use derive_more::{Deref, DerefMut};
+use maybe::Maybe;
 use std::borrow::Borrow;
 use std::fmt::from_fn;
 use std::ops::{Deref, DerefMut};
-use maybe::Maybe;
 use utils::NestedMut;
-use crate::parser::{Action, State};
 
 /// Which separator was encountered in the parameter string.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -316,7 +316,6 @@ const impl Default for Utf8 {
     }
 }
 
-
 // ANSI color codes
 const BOLD: &str = "\x1b[1m";
 
@@ -401,4 +400,3 @@ pub fn debug_print(bytes: &[u8], len: usize) {
         })
     );
 }
-

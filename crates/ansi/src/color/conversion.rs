@@ -19,7 +19,6 @@ const fn rgb_to_index(rgb: (u8, u8, u8)) -> u8 {
     }
 
     const fn cube(r: u8, g: u8, b: u8) -> (u8, (u8, u8, u8)) {
-
         const fn cube_thresholds(v: u8, a: u8, b: u8, c: u8, d: u8, e: u8) -> (u8, u8) {
             if v < a {
                 (0, 0)
@@ -95,7 +94,7 @@ const impl Color {
             Color::Black => Color::Index(0),
             Color::Red => Color::Index(1),
             Color::Green => Color::Index(2),
-            Color::Yellow=> Color::Index(3),
+            Color::Yellow => Color::Index(3),
             Color::Blue => Color::Index(4),
             Color::Magenta => Color::Index(5),
             Color::Cyan => Color::Index(6),
@@ -107,11 +106,10 @@ const impl Color {
             Color::BrightBlue => Color::Index(12),
             Color::BrightMagenta => Color::Index(13),
             Color::BrightCyan => Color::Index(14),
-            Color::BrightWhite=> Color::Index(15),
+            Color::BrightWhite => Color::Index(15),
             Color::Index(_) => self,
             Color::Rgb(r, g, b) => Color::Index(rgb_to_index((r, g, b))),
         }
-
     }
 
     fn to_basic(self) -> Self {
@@ -129,7 +127,7 @@ const impl Color {
             Color::Black => Color::Rgb(0, 0, 0),
             Color::Red => Color::Rgb(128, 0, 0),
             Color::Green => Color::Rgb(0, 128, 0),
-            Color::Yellow=> Color::Rgb(128, 128, 0),
+            Color::Yellow => Color::Rgb(128, 128, 0),
             Color::Blue => Color::Rgb(0, 0, 128),
             Color::Magenta => Color::Rgb(128, 0, 128),
             Color::Cyan => Color::Rgb(0, 128, 128),
@@ -141,7 +139,7 @@ const impl Color {
             Color::BrightBlue => Color::Rgb(0, 0, 255),
             Color::BrightMagenta => Color::Rgb(255, 0, 255),
             Color::BrightCyan => Color::Rgb(0, 255, 255),
-            Color::BrightWhite=> Color::Rgb(255, 255, 255),
+            Color::BrightWhite => Color::Rgb(255, 255, 255),
             Color::Index(i) => Color::from(index_to_rgb(i)),
             Color::Rgb(_, _, _) => self,
         }

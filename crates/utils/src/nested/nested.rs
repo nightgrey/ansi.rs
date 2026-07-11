@@ -57,7 +57,11 @@ pub trait Nested<T>: AsRef<[T]> + Index<usize, Output = [T]> {
     }
 
     /// Returns a reference to the element at the given index.
-    fn get_value<'a, I>(&'a self, index: I) -> Option<&'a I::Output> where I: SliceIndex<[T]>, T: 'a {
+    fn get_value<'a, I>(&'a self, index: I) -> Option<&'a I::Output>
+    where
+        I: SliceIndex<[T]>,
+        T: 'a,
+    {
         let values = self.values();
         values.get(index)
     }
@@ -181,7 +185,11 @@ pub trait NestedMut<T>: Nested<T> + IndexMut<usize, Output = [T]> {
     }
 
     /// Returns a reference to the element at the given index.
-    fn get_value_mut<'a, I>(&'a mut self, index: I) -> Option<&'a mut I::Output> where I: SliceIndex<[T]>, T: 'a {
+    fn get_value_mut<'a, I>(&'a mut self, index: I) -> Option<&'a mut I::Output>
+    where
+        I: SliceIndex<[T]>,
+        T: 'a,
+    {
         let values = self.values_mut();
         values.get_mut(index)
     }

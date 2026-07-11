@@ -23,12 +23,11 @@
 //! (`CSI _` input mode, control-key-state translation), and all `text`
 //! synthesis — [`KeyEvent`] carries no text.
 
-use crate::events::*;
 use crate::events::Event;
+use crate::events::*;
 use crate::events::{KeyEvent, KeyKind};
-use utils::bitflags;
 use std::iter::FusedIterator;
-
+use utils::bitflags;
 
 /// Decodes one event from the front of `buf`.
 ///
@@ -45,7 +44,6 @@ pub fn decode(buf: &[u8], flags: DecoderFlags, more: bool) -> Decoded {
         (len, None) => Decoded::Consumed(len),
     }
 }
-
 
 /// The outcome of decoding one event from the front of a byte buffer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -207,10 +205,10 @@ impl<T: AsRef<[u8]>> DecodeExt for T {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::decoder::Decoding;
     use crate::{PointerButton, PointerEvent, PointerKind};
     use crate::{ScrollButton, ScrollEvent, ScrollKind};
     use geometry::{Point, Size};
-    use crate::decoder::Decoding;
 
     /// Decodes the whole buffer, asserting the decoder always makes
     /// progress. `None` results (unknown/ignored sequences) are dropped.

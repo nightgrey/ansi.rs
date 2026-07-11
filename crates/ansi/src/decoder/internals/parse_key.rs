@@ -1,6 +1,6 @@
 use crate::Control::*;
-use crate::events::*;
 use crate::decoder::*;
+use crate::events::*;
 
 pub fn parse_maybe_alt(b: &[u8], more: bool) -> Option<bool> {
     if b.len() == 2 && b[0] == ESC {

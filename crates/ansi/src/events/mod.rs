@@ -1,20 +1,19 @@
 pub use event::*;
 pub use key::*;
+pub use meta::*;
 pub use pointer::*;
 pub use scroll::*;
-pub use meta::*;
 
 pub use traits::*;
 
 pub use misc::*;
 
-
 mod event;
 mod key;
-mod pointer;
-mod scroll;
+mod listener;
 mod meta;
 mod misc;
+mod pointer;
+mod scroll;
 mod traits;
-mod listener;
 pub use listener::*;

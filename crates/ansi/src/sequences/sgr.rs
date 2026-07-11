@@ -333,7 +333,7 @@ impl CostModel for ColorAttribute {
                 Color::None => 2,                                                  // "59"
                 Color::Index(i) => 5 + i.cost(),                                   // 58;5;<index>
                 Color::Rgb(r, g, b) => 5 + r.cost() + 1 + g.cost() + 1 + b.cost(), // 58;2;<r>;<g>;<b>
-                _ => 5 + color.index().unwrap().cost(),                         // 58;5;<index>
+                _ => 5 + color.index().unwrap().cost(),                            // 58;5;<index>
             },
         }
     }
@@ -542,13 +542,7 @@ impl<const N: usize> Buffer<N> {
             Color::None | Color::Index(_) | Color::Rgb(_, _, _) => {
                 self.push_color_inner(color, *b"58", *b"59", 0, 0)
             }
-            _ => self.push_color_inner(
-                Color::Index(color.index().unwrap()),
-                *b"58",
-                *b"59",
-                0,
-                0,
-            ),
+            _ => self.push_color_inner(Color::Index(color.index().unwrap()), *b"58", *b"59", 0, 0),
         }
     }
 

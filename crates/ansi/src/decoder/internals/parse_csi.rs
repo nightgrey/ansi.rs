@@ -1,6 +1,6 @@
 use crate::Control::*;
-use crate::events::*;
 use crate::decoder::*;
+use crate::events::*;
 use geometry::Size;
 use smallvec::SmallVec;
 pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
@@ -69,7 +69,6 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
     i += 1;
 
     let parameters = Params::new(&params);
-
 
     let next_intermediates = [0u8; 2];
 
@@ -308,10 +307,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
                     // @RESTORE(Event::PixelSize): report both (Multi).
                     let cell_height = parameters.get_or(1, 0);
                     let cell_width = parameters.get_or(2, 0);
-                    break 'arm Some(Event::Resize(Size::new(
-                        cell_width,
-                        cell_height,
-                    )));
+                    break 'arm Some(Event::Resize(Size::new(cell_width, cell_height)));
                 }
                 _ => {}
             }

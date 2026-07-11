@@ -1,7 +1,7 @@
 //! Prints every decoded [`Event`] until `q` or Ctrl+C. Drive it from a
 //! terminal (arrow keys, resize the window) to watch the decoder work.
 
-use ansi::events::{Event, KeyKind, EventListener};
+use ansi::events::{Event, EventListener, KeyKind};
 use ansi::{Key, Meta};
 use std::io;
 

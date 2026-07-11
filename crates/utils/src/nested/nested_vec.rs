@@ -1,4 +1,6 @@
-use crate::{Nested, NestedConstructor, NestedPush, NestedIter, NestedIterMut, NestedMut, NestedSliceMut};
+use crate::{
+    Nested, NestedConstructor, NestedIter, NestedIterMut, NestedMut, NestedPush, NestedSliceMut,
+};
 use core::ops::Index;
 use smallvec::SmallVec;
 use std::fmt::{Debug, Display};

@@ -1,7 +1,7 @@
 use super::{Grapheme, Graphemes};
 use crate::{Extended, Source};
-use ansi::styled::Styled;
 use ansi::Style;
+use ansi::styled::Styled;
 use maybe::Maybe;
 use std::fmt::{Debug, from_fn};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};

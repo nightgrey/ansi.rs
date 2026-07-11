@@ -1,5 +1,5 @@
-use compact_bytes::CompactBytes;
 use crate::{Intermediates, Parameters};
+use compact_bytes::CompactBytes;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Esc {

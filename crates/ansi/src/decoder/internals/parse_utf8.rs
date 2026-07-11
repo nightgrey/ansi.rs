@@ -1,6 +1,6 @@
 use crate::Control::*;
-use crate::events::*;
 use crate::decoder::*;
+use crate::events::*;
 use unicode_segmentation::UnicodeSegmentation;
 
 pub fn parse_utf8(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {

@@ -1,8 +1,8 @@
 // ---- Mouse -----------------------------------------------------------------
 
 use crate::Control::*;
-use crate::events::*;
 use crate::decoder::*;
+use crate::events::*;
 use geometry::Point;
 
 /// Decodes the button bitfield shared by the X10 and SGR encodings.

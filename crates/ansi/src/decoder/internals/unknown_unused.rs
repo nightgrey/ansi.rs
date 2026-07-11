@@ -26,7 +26,6 @@ pub fn ignored(b: &[u8]) -> Option<Event> {
     None
 }
 
-
 /// The text a keypad key produces. Unused until [`KeyEvent`] carries text.
 /// @RESTORE(KeyEvent::text)
 #[cfg(any())]

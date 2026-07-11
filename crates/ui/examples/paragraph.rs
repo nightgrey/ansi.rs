@@ -4,9 +4,9 @@
 //! cargo run -p ui --example paragraph
 //! ```
 
-use ansi::{Color, Mode, Reset, escape, EraseDisplay, Home, EraseDisplayToEnd, EraseLineToStart};
-use std::io::{self};
 use ansi::Mode::TextCursor;
+use ansi::{Color, EraseDisplay, EraseDisplayToEnd, EraseLineToStart, Home, Mode, Reset, escape};
+use std::io::{self};
 use tree::At;
 use ui::*;
 
@@ -16,9 +16,7 @@ fn main() -> io::Result<()> {
 
     let mut engine = DocumentRuntime::new(44, 18, &mut stdout);
     let document = engine.document_mut();
-    document.map_root(|root| {
-        root.padding((1, 2)).color(Color::White)
-    });
+    document.map_root(|root| root.padding((1, 2)).color(Color::White));
 
     // Mixed-style runs wrap as one flowing text, not as separate boxes.
     let flowing = document.insert(Element::Paragraph().border(Border::Solid).padding((0, 1)));

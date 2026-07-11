@@ -330,7 +330,10 @@ mod consistency_tests {
 
         nv_view[1][0] = 30;
         nr_view[1][0] = 30;
-        assert_eq!(nv_view.iter().collect::<Vec<_>>(), nr_view.iter().collect::<Vec<_>>());
+        assert_eq!(
+            nv_view.iter().collect::<Vec<_>>(),
+            nr_view.iter().collect::<Vec<_>>()
+        );
         assert_eq!(&nv[1], &[30]);
         assert_eq!(&nr[1], &[30]);
     }

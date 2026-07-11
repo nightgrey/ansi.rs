@@ -1,5 +1,5 @@
-use crate::decoder::{Decoder};
-use crate::events::{Event};
+use crate::decoder::Decoder;
+use crate::events::Event;
 use filedescriptor::FileDescriptor;
 use geometry::Size;
 use polling::{Event as PollingEvent, Events as PollingEvents, Poller};

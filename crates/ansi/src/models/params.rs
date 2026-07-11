@@ -390,7 +390,6 @@ impl<'a> IntoIterator for &'a mut Params {
     }
 }
 
-
 /// Owned, growable parameter storage.
 ///
 /// Example logical sequence:

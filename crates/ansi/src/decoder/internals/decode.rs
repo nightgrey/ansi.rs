@@ -1,7 +1,6 @@
 use crate::Control::*;
-use crate::events::*;
 use crate::decoder::*;
-
+use crate::events::*;
 
 /// Contract: on non-empty input, `(0, None)` means the buffer ends
 /// mid-sequence and is only ever returned when `more` is true; every

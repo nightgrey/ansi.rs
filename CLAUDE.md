@@ -218,15 +218,38 @@ than duplicating its fields — `detect_scroll` produces a `ScrollOp` as a
 plain fact (top/bottom/by) before it becomes a wire command, since the
 presenter also needs it as a model operation (`apply_to`).
 
-`Encoder` is the terminal-state model: `cursor: Cursor` (`Option<Point>` +
-current `Style`), plus `width`/`height` it needs for two things — `\r\n` at
-the bottom row would scroll the terminal (so it CUPs instead near
-`height - 1`), and printing through the last column needs delayed-wrap
-insurance (forgets the cursor once `x >= width`). It is *not* dumb about
-screen geometry; screen geometry is terminal state, same category as cursor
-position and SGR. `resize()` also forgets the cursor — a resize can
-reflow/move content in terminal-specific ways the tracked position can't be
-trusted through.
+`Encoder` is the terminal-state model: `pen: Pen` (`Option<Point>` +
+current `Style`), plus `width`/`height` it needs for two things — `\n` must
+never be chosen when it could run past the last row, and printing through
+the last column needs delayed-wrap insurance (forgets the cursor once
+`x >= width`). It is *not* dumb about screen geometry; screen geometry is
+terminal state, same category as cursor position and SGR. `resize()` also
+forgets the cursor — a resize can reflow/move content in terminal-specific
+ways the tracked position can't be trusted through.
+
+`Command::Move` runs through `move_to`/`relative_move`, translated from
+charm cellbuf's `moveCursor`/`relativeCursorMove`
+(`~/Developer/@ref/x/cellbuf/screen.go`). CUP is the baseline — taken
+outright for long hops (`not_local`, the reference's taxicab heuristic) —
+otherwise three whole plans are costed and the cheapest wins: relative from
+the current position, `\r` + relative from column 0, `Home` + relative from
+the origin. A plan is one `Step` per axis (VPA/HPA/CUD/CUU/CUF/CUB, `\n`×n,
+BS×n, RI), a value implementing `CostModel` + `Escape` — the Go builds
+candidate *strings* and compares lengths; we compare exact byte costs before
+anything hits the wire. Ties keep the earlier candidate (absolute beats
+relative — self-healing if the position model drifts). RI is guarded off row
+0 (top-margin RI scrolls); `\n` is only chosen within the screen, and in
+inline mode is *forced* whenever the target row is beyond `scroll_height`
+(rows that don't exist yet must be created by LF — `scroll_height`
+inits/resets to `height`, i.e. alt-screen semantics, until inline mode
+exists). Deliberately not translated: hard tabs (needs a TabStops model +
+capability gating) and the reference's `overwrite` mode (print-through is
+upstream Coalesce's call — two cost models would fight). `EncoderOptions
+{relative_cursor, alt_screen, onlcr}` is pub but all-false today. While
+wiring this up: `relative_cursor_cost` in `ansi` counted digits of `n + 1`
+(CUU/CUD/CUF/CUB write `n` verbatim) — costs were off by one byte at every
+digit boundary (9, 99, …), caught by the crate's own `assert_cost!` tests,
+which now pass.
 
 Gotchas worth knowing before touching this again:
 

@@ -61,7 +61,8 @@ fn relative_cursor_cost(n: u16) -> usize {
     match n {
         0 => 0,
         1 => 3,
-        n => 2 + (n + 1).cost() + 1,
+        // CSI Pn X — the parameter is written verbatim (no 1-based shift).
+        n => 2 + n.cost() + 1,
     }
 }
 
@@ -119,6 +120,18 @@ impl CostModel for VerticalPositionAbsolute {
     fn cost(&self) -> usize {
         // \x1B [ digits d
         2 + (self.0 + 1).cost() + 1
+    }
+}
+
+impl CostModel for Home {
+    fn cost(&self) -> usize {
+        3 // \x1B [ H
+    }
+}
+
+impl CostModel for ReverseIndex {
+    fn cost(&self) -> usize {
+        2 // \x1B M
     }
 }
 
@@ -185,6 +198,16 @@ mod tests {
     #[test]
     fn horizontal_position_absolute_cost() {
         assert_cost!(PARAMS.iter().map(|&n| HorizontalPositionAbsolute(n)));
+    }
+
+    #[test]
+    fn home_cost() {
+        assert_cost!(@Home);
+    }
+
+    #[test]
+    fn reverse_index_cost() {
+        assert_cost!(@ReverseIndex);
     }
 
     #[test]

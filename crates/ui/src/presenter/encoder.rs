@@ -1,22 +1,27 @@
 use crate::Graphemes;
 use crate::presenter::pen::Pen;
 use crate::presenter::{Command, ScrollCommand};
-use ansi::{Color, Control, CostModel, CursorBackward, CursorForward, CursorPosition, DECSTBM, ScrollDown, ScrollUp, SelectGraphicRendition, Style, Escape};
+use ansi::{
+    Color, Control, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition,
+    CursorUp, DECSTBM, Escape, Home, HorizontalPositionAbsolute, ReverseIndex, ScrollDown,
+    ScrollUp, SelectGraphicRendition, Style, VerticalPositionAbsolute,
+};
 use geometry::Point;
 use maybe::Maybe;
 use std::io;
 use std::io::Write;
-use taffy::prelude::fr;
 
 #[derive(Clone, Copy, Default)]
-struct EncoderOptions {
-    /// Whether to use relative cursor movements. This is useful when alt-screen is not used or when using inline mode.
-    relative_cursor: bool,
-    alt_screen: bool,
-    // MapNL whether we have ONLCR mapping enabled. When we set the terminal to
-    // raw mode, the ONLCR mode gets disabled. ONLCR maps any newline/linefeed
-    // (`\n`) character to carriage return + line feed (`\r\n`).
-    onclr: bool,
+pub struct EncoderOptions {
+    /// Whether to use relative cursor movements only (no CUP/VPA/HPA). This is
+    /// useful when alt-screen is not used or when using inline mode, where
+    /// absolute rows don't mean anything.
+    pub relative_cursor: bool,
+    pub alt_screen: bool,
+    /// Whether we have ONLCR mapping enabled: the terminal maps any
+    /// newline/linefeed (`\n`) to carriage return + line feed (`\r\n`).
+    /// Setting the terminal to raw mode disables ONLCR.
+    pub onlcr: bool,
 }
 
 /// Turns [`Command`]s into the cheapest escape sequences that realize them,
@@ -31,6 +36,9 @@ pub struct Encoder {
     pen: Pen,
     height: u16,
     width: u16,
+    /// The deepest row `\n` has carried us to (inline mode's "lines created so
+    /// far"). Initialized to `height` — alt-screen semantics, where every row
+    /// already exists and `\n` must never be used *for* its scroll.
     scroll_height: u16,
     options: EncoderOptions,
 }
@@ -59,9 +67,6 @@ impl Encoder {
     ) -> io::Result<()> {
         match cmd {
             Command::Move { x, y } => {
-                // Cheapest *true* sentence that moves the cursor. Deliberately no
-                // print-through here — that decision was already made upstream by
-                // Coalesce's max_gap; two cost models would fight.
                 let to = Point { x, y };
 
                 let Some(from) = self.pen.point() else {
@@ -75,36 +80,7 @@ impl Encoder {
                     return Ok(()); // free — the common case (adjacent spans)
                 }
 
-                if from.y == to.y {
-                    let cup = CursorPosition(to.y, to.x);
-                    let cup_cost = cup.cost();
-                    if to.x > from.x {
-                        let cuf = CursorForward(to.x - from.x);
-                        if cuf.cost() < cup_cost {
-                            w.write_escape(cuf)?;
-                        } else {
-                            w.write_escape(cup)?;
-                        }
-                    } else {
-                        let d = from.x - to.x;
-                        if d == 1 {
-                            w.write(&[Control::BS])?;
-                        } else {
-                            let cub = CursorBackward(d);
-                            if cub.cost() < cup_cost {
-                                w.write_escape(cub)?;
-                            } else {
-                                w.write_escape(cup)?;
-                            }
-                        }
-                    }
-                } else if to.x == 0 && to.y == from.y + 1 && to.y < self.height - 1
-                // ^ \n at the bottom row scrolls — CUP instead
-                {
-                    w.write(b"\r\n")?;
-                } else {
-                    w.write_escape(CursorPosition(to.y, to.x))?;
-                }
+                self.move_to(from, to, w)?;
                 self.pen.point = Some(to);
             }
             Command::Style(style) => {
@@ -114,7 +90,7 @@ impl Encoder {
                 }
             }
             Command::Grapheme { grapheme, width } => {
-                w.write(grapheme.as_str(arena).as_bytes())?;
+                w.write_all(grapheme.as_str(arena).as_bytes())?;
                 if let Some(c) = self.pen.as_mut() {
                     c.x += width;
                     // Delayed-wrap semantics differ across terminals once
@@ -159,11 +135,158 @@ impl Encoder {
         Ok(())
     }
 
+    /// Cheapest *true* sequence that moves the cursor from a known position.
+    /// Deliberately no print-through here — that decision was already made
+    /// upstream by Coalesce's max_gap; two cost models would fight. (The
+    /// reference's `overwrite` mode lives at that layer for us.)
+    ///
+    /// Translated from cellbuf's `moveCursor` (screen.go): CUP is the
+    /// baseline (and taken outright for long hops, `notLocal`); otherwise
+    /// three candidate plans are costed — relative movement from where we
+    /// are, CR + relative from column 0, and Home + relative from the origin
+    /// — and the cheapest is written. Ties keep the earlier method, matching
+    /// the reference.
+    fn move_to(
+        &mut self,
+        from: Point,
+        to: Point,
+        w: &mut (impl io::Write + ansi::Write),
+    ) -> io::Result<()> {
+        // Method #0: absolute CUP. For long hops relative planning can't
+        // realistically win — don't bother.
+        let cup = CursorPosition(to.y, to.x);
+        if !self.options.relative_cursor && not_local(self.width, from, to) {
+            return w.write_escape(cup);
+        }
+        let cup_cost = if self.options.relative_cursor {
+            usize::MAX
+        } else {
+            cup.cost()
+        };
 
+        // Method #1: relative movement from where we are.
+        let rel = self.relative_move(from, to);
+
+        // Method #2: CR, then relative movement from column 0.
+        let cr = self.relative_move(Point { x: 0, y: from.y }, to);
+
+        // Method #3: Home, then relative movement from the origin.
+        let home = (!self.options.relative_cursor)
+            .then(|| self.relative_move(Point { x: 0, y: 0 }, to));
+
+        let rel_cost = rel.0.cost() + rel.1.cost();
+        let cr_cost = 1 + cr.0.cost() + cr.1.cost();
+        let home_cost = home
+            .as_ref()
+            .map_or(usize::MAX, |(y, x)| Home.cost() + y.cost() + x.cost());
+
+        let min = cup_cost.min(rel_cost).min(cr_cost).min(home_cost);
+        if min == cup_cost {
+            w.write_escape(cup)
+        } else if min == rel_cost {
+            let (y, x) = rel;
+            w.write_escape(y)?;
+            w.write_escape(x)
+        } else if min == cr_cost {
+            let (y, x) = cr;
+            w.write_all(&[Control::CR])?;
+            w.write_escape(y)?;
+            w.write_escape(x)
+        } else {
+            let (y, x) = home.unwrap();
+            w.write_escape(Home)?;
+            w.write_escape(y)?;
+            w.write_escape(x)
+        }
+    }
+
+    /// Plans the cheapest *relative* cursor movement `from` → `to`, one
+    /// [`Step`] per axis (y first — the y step can reset the column under
+    /// ONLCR, which the x step must see). Translated from cellbuf's
+    /// `relativeCursorMove` (screen.go); returns a plan instead of writing so
+    /// [`move_to`](Self::move_to) can cost whole alternatives against each
+    /// other before anything hits the wire.
+    ///
+    /// Not translated (yet): hard-tab movement (needs a `TabStops` model +
+    /// capability gating) and cell-overwrite movement (needs buffer access —
+    /// for us that trade-off lives upstream in Coalesce).
+    ///
+    /// Faithful quirk kept from the reference: choosing `\n` bumps
+    /// `scroll_height` at *plan* time, even if the plan is then discarded.
+    /// Harmless today — every candidate plan within one `move_to` targets the
+    /// same row, so they all bump it identically.
+    fn relative_move(&mut self, mut from: Point, to: Point) -> (Step, Step) {
+        let mut y_step = Step::None;
+        if to.y != from.y {
+            if !self.options.relative_cursor {
+                y_step = Step::Vpa(VerticalPositionAbsolute(to.y));
+            }
+
+            if to.y > from.y {
+                let n = to.y - from.y;
+                let cud = CursorDown(n);
+                if y_step.is_none() || cud.cost() < y_step.cost() {
+                    y_step = Step::Cud(cud);
+                }
+                // `\n` is one byte per line — and in inline mode the only way
+                // to *create* rows below everything drawn so far.
+                let should_scroll = !self.options.alt_screen && to.y >= self.scroll_height;
+                if should_scroll || (to.y < self.height && usize::from(n) < y_step.cost()) {
+                    // TODO: Ensure we're not unintentionally scrolling the screen down.
+                    y_step = Step::Newlines(n);
+                    self.scroll_height = self.scroll_height.max(to.y);
+                    if self.options.onlcr {
+                        from.x = 0; // the terminal turns each \n into \r\n
+                    }
+                }
+            } else {
+                let n = from.y - to.y;
+                let cuu = CursorUp(n);
+                if y_step.is_none() || cuu.cost() < y_step.cost() {
+                    y_step = Step::Cuu(cuu);
+                }
+                if n == 1 && from.y - 1 > 0 {
+                    // Two bytes, beats everything above. The guard keeps us
+                    // off row 0, where RI at the top margin scrolls down.
+                    // TODO: Ensure we're not unintentionally scrolling the screen up.
+                    y_step = Step::ReverseIndex;
+                }
+            }
+        }
+
+        let mut x_step = Step::None;
+        if to.x != from.x {
+            if !self.options.relative_cursor {
+                x_step = Step::Hpa(HorizontalPositionAbsolute(to.x));
+            }
+
+            if to.x > from.x {
+                let cuf = CursorForward(to.x - from.x);
+                if x_step.is_none() || cuf.cost() < x_step.cost() {
+                    x_step = Step::Cuf(cuf);
+                }
+            } else {
+                let n = from.x - to.x;
+                let cub = CursorBackward(n);
+                if x_step.is_none() || cub.cost() < x_step.cost() {
+                    x_step = Step::Cub(cub);
+                }
+                // The reference gates this on an opt-in Backspace option; BS
+                // is universal, so we always consider it (strictly cheaper
+                // only — that's n ≤ 2, or n = 3 vs. HPA/CUB's 4).
+                if usize::from(n) < x_step.cost() {
+                    x_step = Step::Backspaces(n);
+                }
+            }
+        }
+
+        (y_step, x_step)
+    }
 
     pub fn resize(&mut self, width: u16, height: u16) {
         self.width = width;
         self.height = height;
+        self.scroll_height = height;
         // A resize reflows/moves screen content in terminal-specific ways;
         // the tracked position is no longer trustworthy.
         self.pen.home();
@@ -172,200 +295,169 @@ impl Encoder {
     pub fn clear(&mut self) {
         self.pen.clear();
     }
+}
 
-    // @TODO: Translate from `/home/nico/Developer/@ref/x/cellbuf/screen.go` @ L38
-    // fn relative_move(&mut self, mut from: Point, to: Point, w: &mut (impl io::Write + ansi::Write)) -> io::Result<()> {
-    //     let (width, height) = (self.width, self.height);
-    //
-    //     enum Command {
-    //         None,
-    //         Vpa(ansi::VerticalPositionAbsolute),
-    //         Hpa(ansi::HorizontalPositionAbsolute),
-    //         Cud(ansi::CursorDown),
-    //         Cuu(ansi::CursorUp),
-    //         Tabs(usize),
-    //         Nl(usize),
-    //         ReverseIndex,
-    //     }
-    //     impl Command {
-    //         pub fn is_none(&self) -> bool {
-    //             matches!(self, Command::None)
-    //         }
-    //
-    //         pub fn is_some(&self) -> bool {
-    //             !self.is_none()
-    //         }
-    //
-    //         pub fn cost(&self) -> usize {
-    //             match self {
-    //                 Command::None => usize::MAX,
-    //                 Command::Vpa(c) => c.cost(),
-    //                 Command::Cud(c) => c.cost(),
-    //                 Command::Cuu(c) => c.cost(),
-    //                 Command::Nl(n) => *n,
-    //                 Command::ReverseIndex => 1,
-    //             }
-    //         }
-    //     }
-    //
-    //     impl Escape for Command {
-    //         fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
-    //             match self {
-    //                 Command::None => Ok(()),
-    //                 Command::Vpa(c) => Escape::escape(c, w),
-    //                 Command::Cud(c) => Escape::escape(c, w),
-    //                 Command::Cuu(c) => Escape::escape(c, w),
-    //                 Command::Nl(n) => w.write_all(&[Control::LF; *n]),
-    //                 Command::ReverseIndex => w.write_all(&[Control::CSI, b'M']),
-    //             }
-    //         }
-    //     }
-    //
-    //     if from.y != to.y {
-    //         let mut command = Command::None;
-    //         if !self.options.relative_cursor {
-    //             command = Command::Vpa(ansi::VerticalPositionAbsolute(to.y + 1));
-    //         }
-    //
-    //         // OPTIM: Use [ansi.LF] and [ansi.ReverseIndex] as optimizations.
-    //         if to.y > from.y {
-    //             let n = to.y - from.y;
-    //             let cud = ansi::CursorDown(n);
-    //
-    //             if command.is_none() || cud.cost() < command.cost() {
-    //                 command = Command::Cud(cud);
-    //             }
-    //             let shouldScroll = !self.options.alt_screen && from.y+n >= self.scroll_height;
-    //
-    //             if shouldScroll || (from.y+n < height && n < command.cost()) {
-    //                 // TODO: Ensure we're not unintentionally scrolling the screen down.
-    //                 command = Command::Nl(n as usize);
-    //                 self.scroll_height = self.scroll_height.max(from.y+n);
-    //
-    //                 if self.options.onclr {
-    //                     from.x = 0
-    //                 }
-    //             }
-    //         } else if to.y < from.y {
-    //             let n = from.y - to.y;
-    //             let cuu = ansi::CursorUp(n);
-    //             if command.is_none() || cuu.cost() < command.cost() {
-    //                 command = Command::Cuu(cuu);
-    //             }
-    //             if n == 1 && from.y-1 > 0 {
-    //                 // TODO: Ensure we're not unintentionally scrolling the screen up.
-    //                 command = Command::ReverseIndex;
-    //             }
-    //         }
-    //
-    //         w.write_escape(command)?;
-    //     }
-    //
-    //     if tx != fx { //nolint:nestif
-    //         var xseq string
-    //         if s.caps.Contains(capHPA) && !s.opts.RelativeCursor {
-    //             xseq = ansi.HorizontalPositionAbsolute(tx + 1)
-    //         }
-    //
-    //         if tx > fx {
-    //             n := tx - fx
-    //             if useTabs {
-    //                 var tabs int
-    //                 var col int
-    //                 for col = fx; s.tabs.Next(col) <= tx; col = s.tabs.Next(col) {
-    //                     tabs++
-    //                     if col == s.tabs.Next(col) || col >= width-1 {
-    //                         break
-    //                     }
-    //                 }
-    //
-    //                 if tabs > 0 {
-    //                     cht := ansi.CursorHorizontalForwardTab(tabs)
-    //                     tab := strings.Repeat("\t", tabs)
-    //                     if false && s.caps.Contains(capCHT) && len(cht) < len(tab) {
-    //                         //nolint:godox
-    //                         // TODO: The linux console and some terminals such as
-    //                         // Alacritty don't support [ansi.CHT]. Enable this when
-    //                         // we have a way to detect this, or after 5 years when
-    //                         // we're sure everyone has updated their terminals :P
-    //                         seq.WriteString(cht)
-    //                     } else {
-    //                         seq.WriteString(tab)
-    //                     }
-    //
-    //                     n = tx - col
-    //                     fx = col
-    //                 }
-    //             }
-    //
-    //             if cuf := ansi.CursorForward(n); xseq == "" || len(cuf) < len(xseq) {
-    //                 xseq = cuf
-    //             }
-    //
-    //             // If we have no attribute and style changes, overwrite is cheaper.
-    //             var ovw string
-    //             if overwrite && ty >= 0 {
-    //                 for i := 0; i < n; i++ {
-    //                     cell := s.newbuf.Cell(fx+i, ty)
-    //                     if cell != nil && cell.Width > 0 {
-    //                         i += cell.Width - 1
-    //                         if !cell.Style.Equal(&s.cur.Style) || !cell.Link.Equal(&s.cur.Link) {
-    //                             overwrite = false
-    //                             break
-    //                         }
-    //                     }
-    //                 }
-    //             }
-    //
-    //             if overwrite && ty >= 0 {
-    //                 for i := 0; i < n; i++ {
-    //                     cell := s.newbuf.Cell(fx+i, ty)
-    //                     if cell != nil && cell.Width > 0 {
-    //                         ovw += cell.String()
-    //                         i += cell.Width - 1
-    //                     } else {
-    //                         ovw += " "
-    //                     }
-    //                 }
-    //             }
-    //
-    //             if overwrite && len(ovw) < len(xseq) {
-    //                 xseq = ovw
-    //             }
-    //         } else if tx < fx {
-    //             n := fx - tx
-    //             if useTabs && s.caps.Contains(capCBT) {
-    //                 // VT100 does not support backward tabs [ansi.CBT].
-    //
-    //                 col := fx
-    //
-    //                 var cbt int // cursor backward tabs count
-    //                 for s.tabs.Prev(col) >= tx {
-    //                     col = s.tabs.Prev(col)
-    //                     cbt++
-    //                     if col == s.tabs.Prev(col) || col <= 0 {
-    //                     break
-    //                     }
-    //                 }
-    //
-    //                 if cbt > 0 {
-    //                     seq.WriteString(ansi.CursorBackwardTab(cbt))
-    //                     n = col - tx
-    //                 }
-    //             }
-    //
-    //             if cub := ansi.CursorBackward(n); xseq == "" || len(cub) < len(xseq) {
-    //                 xseq = cub
-    //             }
-    //
-    //             if useBackspace && n < len(xseq) {
-    //                 xseq = strings.Repeat("\b", n)
-    //             }
-    //         }
-    //
-    //         seq.WriteString(xseq)
-    //     }
-    //
-    //     return seq.String()
-    // }
+/// Whether the hop is too long for relative-move planning to plausibly beat
+/// a plain CUP (~8 bytes): targets near either margin stay "local" (CR/BS/`\n`
+/// get there in one or two bytes), everything else is measured by taxicab
+/// distance. The reference's `notLocal`.
+fn not_local(cols: u16, from: Point, to: Point) -> bool {
+    // The typical distance for a CUP sequence. Anything less is local.
+    const LONG_DIST: u16 = 8 - 1;
+    to.x > LONG_DIST
+        && to.x < cols.saturating_sub(1 + LONG_DIST)
+        && from.y.abs_diff(to.y) + from.x.abs_diff(to.x) > LONG_DIST
+}
+
+/// One axis of a planned cursor move: the candidate that won its axis's cost
+/// comparison, held as a value (not bytes) so whole plans stay comparable.
+enum Step {
+    /// Nothing to do on this axis — a finished plan's `None` costs 0; during
+    /// planning it means "no candidate yet" (guarded via [`Step::is_none`]).
+    None,
+    Vpa(VerticalPositionAbsolute),
+    Hpa(HorizontalPositionAbsolute),
+    Cud(CursorDown),
+    Cuu(CursorUp),
+    Cuf(CursorForward),
+    Cub(CursorBackward),
+    /// `\n` × n — never chosen when it could reach past the last row.
+    Newlines(u16),
+    /// `\b` × n
+    Backspaces(u16),
+    /// ESC M — one line up.
+    ReverseIndex,
+}
+
+impl Step {
+    fn is_none(&self) -> bool {
+        matches!(self, Step::None)
+    }
+}
+
+impl CostModel for Step {
+    fn cost(&self) -> usize {
+        match self {
+            Step::None => 0,
+            Step::Vpa(c) => c.cost(),
+            Step::Hpa(c) => c.cost(),
+            Step::Cud(c) => c.cost(),
+            Step::Cuu(c) => c.cost(),
+            Step::Cuf(c) => c.cost(),
+            Step::Cub(c) => c.cost(),
+            Step::Newlines(n) | Step::Backspaces(n) => usize::from(*n),
+            Step::ReverseIndex => ReverseIndex.cost(),
+        }
+    }
+}
+
+impl Escape for Step {
+    fn escape(&self, w: &mut dyn io::Write) -> io::Result<()> {
+        match self {
+            Step::None => Ok(()),
+            Step::Vpa(c) => c.escape(w),
+            Step::Hpa(c) => c.escape(w),
+            Step::Cud(c) => c.escape(w),
+            Step::Cuu(c) => c.escape(w),
+            Step::Cuf(c) => c.escape(w),
+            Step::Cub(c) => c.escape(w),
+            Step::Newlines(n) => {
+                for _ in 0..*n {
+                    w.write_all(&[Control::LF])?;
+                }
+                Ok(())
+            }
+            Step::Backspaces(n) => {
+                for _ in 0..*n {
+                    w.write_all(&[Control::BS])?;
+                }
+                Ok(())
+            }
+            Step::ReverseIndex => ReverseIndex.escape(w),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An 80×24 encoder with a known cursor at `from`.
+    fn encoder(from: (u16, u16)) -> Encoder {
+        let mut e = Encoder::new(80, 24);
+        e.pen.point = Some(Point {
+            x: from.0,
+            y: from.1,
+        });
+        e
+    }
+
+    fn moved(e: &mut Encoder, to: (u16, u16)) -> String {
+        let mut w = Vec::new();
+        let arena = Graphemes::new();
+        e.encode(Command::Move { x: to.0, y: to.1 }, &arena, &mut w)
+            .unwrap();
+        assert_eq!(e.pen.point(), Some(Point { x: to.0, y: to.1 }));
+        String::from_utf8(w).unwrap()
+    }
+
+    #[test]
+    fn straight_down_is_bare_newlines() {
+        // Column 0 → column 0: no CR needed, \n is 1 byte/line.
+        assert_eq!(moved(&mut encoder((0, 0)), (0, 2)), "\n\n");
+    }
+
+    #[test]
+    fn next_line_from_mid_row_is_crlf() {
+        // The CR-prefixed plan beats HPA/CUB for reaching column 0.
+        assert_eq!(moved(&mut encoder((5, 0)), (0, 1)), "\r\n");
+    }
+
+    #[test]
+    fn newlines_lose_to_cud_when_too_many() {
+        // 20 × \n (20 bytes) loses to CUD ("\x1b[20B", 5 bytes); VPA
+        // ("\x1b[22d", 5) ties CUD and was assigned first, so it stays.
+        assert_eq!(moved(&mut encoder((0, 1)), (0, 21)), "\x1b[22d");
+    }
+
+    #[test]
+    fn one_line_up_is_reverse_index() {
+        assert_eq!(moved(&mut encoder((3, 5)), (3, 4)), "\x1bM");
+    }
+
+    #[test]
+    fn reverse_index_avoids_the_top_margin() {
+        // RI onto row 0 could scroll if we were already at the margin —
+        // the guard falls back to CUU.
+        assert_eq!(moved(&mut encoder((3, 1)), (3, 0)), "\x1b[A");
+    }
+
+    #[test]
+    fn carriage_return_reaches_column_zero() {
+        assert_eq!(moved(&mut encoder((50, 3)), (0, 3)), "\r");
+    }
+
+    #[test]
+    fn long_hops_are_a_plain_cup() {
+        assert_eq!(moved(&mut encoder((0, 0)), (40, 20)), "\x1b[21;41H");
+    }
+
+    #[test]
+    fn home_plus_newline_beats_cup_near_the_origin() {
+        // 3 (home) + 1 (\n) beats CUP's 6 from anywhere.
+        assert_eq!(moved(&mut encoder((60, 20)), (0, 1)), "\x1b[H\n");
+    }
+
+    #[test]
+    fn short_left_moves_are_backspaces() {
+        assert_eq!(moved(&mut encoder((6, 2)), (4, 2)), "\x08\x08");
+    }
+
+    #[test]
+    fn same_row_ties_prefer_absolute() {
+        // HPA and CUF both cost 4 here; the absolute candidate was assigned
+        // first and survives the strictly-cheaper comparison (self-healing
+        // if our position model ever drifts).
+        assert_eq!(moved(&mut encoder((0, 2)), (5, 2)), "\x1b[6`");
+    }
 }

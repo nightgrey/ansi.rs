@@ -7,11 +7,17 @@ use ansi::{
 };
 use std::io;
 use std::io::{BufWriter, Write};
+use unicode_segmentation::UnicodeSegmentation;
 use utils::CountingWriter;
 
 pub struct Presenter<W: Write> {
     writer: CountingWriter<BufWriter<W>>,
     encoder: Encoder,
+    /// Lines queued to scroll into the history *above* an inline session's
+    /// rows; flushed at the start of the next frame (the reference's
+    /// `queueAbove`). Only ever fills without the alt screen, which has no
+    /// "above" to write into.
+    queue_above: Vec<String>,
 }
 
 impl<W: Write> Presenter<W> {
@@ -21,12 +27,30 @@ impl<W: Write> Presenter<W> {
         Self {
             encoder: Encoder::new(width, height),
             writer: CountingWriter::new(BufWriter::new(writer)),
+            queue_above: Vec::new(),
         }
     }
 
     pub fn with_options(mut self, options: EncoderOptions) -> Self {
         self.encoder = self.encoder.with_options(options);
         self
+    }
+
+    /// Queues `text` to be written above the session's rows on the next
+    /// frame — scrollback history, not managed by any buffer (the
+    /// reference's `InsertAbove`). Multi-line text queues one entry per
+    /// `\n`-separated line; each line is truncated to the screen width so
+    /// it occupies exactly one row (cell-measured — escape sequences are
+    /// *not* yet skipped, so styled history will truncate early for now).
+    /// A no-op under the alt screen, which has no above.
+    pub fn insert_above(&mut self, text: &str) {
+        if self.encoder.options().alt_screen {
+            return;
+        }
+        let width = usize::from(self.encoder.width());
+        for line in text.split('\n') {
+            self.queue_above.push(truncate(line, width));
+        }
     }
 
     /// Writes one complete frame: the diff that turns `prev` into `next`,
@@ -44,7 +68,21 @@ impl<W: Write> Presenter<W> {
         self.writer.reset();
         self.writer.write_escape(Set(Mode::SynchronizedOutput))?;
 
-        if let Some(scroll) = ScrollDetection(prev, next).is_some() {
+        // Queued history rides in front of the frame; the dance leaves the
+        // screen content where it was, so `prev` stays valid and the diff
+        // below is undisturbed.
+        if !self.queue_above.is_empty() {
+            self.encoder
+                .insert_above(&self.queue_above, arena, &mut self.writer)?;
+            self.queue_above.clear();
+        }
+
+        // DECSTBM addresses absolute screen rows — meaningless when the
+        // session's rows are relative (inline); those frames repaint
+        // through the ordinary diff instead.
+        if !self.encoder.options().relative_cursor
+            && let Some(scroll) = ScrollDetection(prev, next).is_some()
+        {
             self.encoder
                 .encode(Command::Scroll {
                     top: scroll.top,
@@ -138,6 +176,22 @@ impl<W: Write> Presenter<W> {
     pub fn clear(&mut self) {
         self.encoder.clear();
     }
+}
+
+/// The prefix of `line` that fits `width` terminal cells, cut at a grapheme
+/// boundary, measured by the buffer's own width policy ([`Cell`]'s).
+fn truncate(line: &str, width: usize) -> String {
+    let mut cells = 0;
+    let mut end = 0;
+    for (i, g) in line.grapheme_indices(true) {
+        let w = Cell::new(g).display_width();
+        if cells + w > width {
+            break;
+        }
+        cells += w;
+        end = i + g.len();
+    }
+    line[..end].to_owned()
 }
 
 /// The width of `next`'s leading all-[`Cell::EMPTY`] run, when EL 1 (erase
@@ -371,10 +425,11 @@ mod tests {
     fn single_cell_change_repaints_only_that_cell() {
         let mut rig = Rig::new(5, 1);
         rig.frame(Buffer::from_grid([row("hello")]));
-        // Printing through the last column forgot the cursor (delayed-wrap
-        // insurance), so the move is a full CUP — but only 'O' repaints.
+        // Printing through the last column parked the cursor in the
+        // delayed-wrap state; CR exits it and HPA reaches the cell — the
+        // row survived, no CUP needed. Only 'O' repaints.
         let frame = rig.frame(Buffer::from_grid([row("hellO")]));
-        assert_eq!(payload(&frame), "\x1b[1;5HO");
+        assert_eq!(payload(&frame), "\r\x1b[5`O");
     }
 
     #[test]
@@ -402,7 +457,8 @@ mod tests {
         let mut rig = Rig::new(5, 1);
         rig.frame(Buffer::from_grid([row("hello")]));
         let frame = rig.frame(Buffer::from_grid([row("     ")]));
-        assert_eq!(payload(&frame), "\x1b[1;1H\x1b[K");
+        // CR out of the delayed-wrap state lands exactly on the target.
+        assert_eq!(payload(&frame), "\r\x1b[K");
     }
 
     #[test]
@@ -411,7 +467,7 @@ mod tests {
         let mut rig = Rig::new(6, 1);
         rig.frame(Buffer::from_grid([row("abcdef")]));
         let frame = rig.frame(Buffer::from_grid([row("abcd  ")]));
-        assert_eq!(payload(&frame), "\x1b[1;5H  ");
+        assert_eq!(payload(&frame), "\r\x1b[5`  ");
     }
 
     #[test]
@@ -429,7 +485,8 @@ mod tests {
             row("     "),
             row("     "),
         ]));
-        assert_eq!(payload(&frame), "\x1b[2;1H\x1b[J");
+        // CR from the delayed-wrap state, VPA up two rows, one ED.
+        assert_eq!(payload(&frame), "\r\x1b[2d\x1b[J");
     }
 
     #[test]
@@ -449,7 +506,7 @@ mod tests {
             row("ccccc"),
             row("     "),
         ]));
-        assert_eq!(payload(&frame), "\x1b[4;1H\x1b[K");
+        assert_eq!(payload(&frame), "\r\x1b[K");
     }
 
     #[test]
@@ -467,7 +524,7 @@ mod tests {
         let mut rig = Rig::new(12, 1);
         rig.frame(Buffer::from_grid([row("abcdefghijkl")]));
         let frame = rig.frame(Buffer::from_grid([row("ab      ijkl")]));
-        assert_eq!(payload(&frame), "\x1b[1;3H\x1b[6X");
+        assert_eq!(payload(&frame), "\r\x1b[3`\x1b[6X");
     }
 
     #[test]
@@ -512,7 +569,7 @@ mod tests {
         let mut rig = Rig::new(10, 1);
         rig.frame(Buffer::from_grid([row("abcdefghij")]));
         let frame = rig.frame(Buffer::from_grid([row("        ij")]));
-        assert_eq!(payload(&frame), "\x1b[1;8H\x1b[1K");
+        assert_eq!(payload(&frame), "\r\x1b[8`\x1b[1K");
     }
 
     #[test]
@@ -534,6 +591,58 @@ mod tests {
         );
         let frame = rig.frame(Buffer::from_grid([row("        ef")]));
         assert!(payload(&frame).contains("\x1b[1K"), "{frame:?}");
+    }
+
+    #[test]
+    fn insert_above_writes_history_without_repainting() {
+        // Queued history rides in front of the frame: \n at the bottom row
+        // scrolls everything up one, CUU climbs to where the content's top
+        // row landed, IL re-opens the row (content back in place), the
+        // line fills it, and a full SGR reset re-grounds the pen. The
+        // screen itself never repaints — the frame is otherwise empty.
+        // The line is truncated to the width (5 cells) on push.
+        let mut rig = Rig::new(5, 3);
+        rig.frame(Buffer::from_grid([row("abcde"), row("fghij"), row("klmno")]));
+        rig.presenter.insert_above("hello world");
+        let frame = rig.frame(Buffer::from_grid([row("abcde"), row("fghij"), row("klmno")]));
+        assert_eq!(payload(&frame), "\r\n\x1b[3A\x1b[Lhello\r\n\x1b[0m");
+    }
+
+    #[test]
+    fn insert_above_queues_one_row_per_line() {
+        let mut rig = Rig::new(5, 3);
+        rig.frame(Buffer::from_grid([row("abcde"), row("fghij"), row("klmno")]));
+        rig.presenter.insert_above("one\ntwo");
+        let frame = rig.frame(Buffer::from_grid([row("abcde"), row("fghij"), row("klmno")]));
+        assert_eq!(payload(&frame), "\r\n\n\x1b[4A\x1b[2Lone\r\ntwo\r\n\x1b[0m");
+    }
+
+    #[test]
+    fn insert_above_is_dropped_under_the_alt_screen() {
+        // The alt screen has no scrollback above — nothing queues, and the
+        // identical frame stays a no-op.
+        let mut rig = Rig::new(5, 1);
+        rig.presenter = Presenter::new(5, 1, rig.sink.clone()).with_options(EncoderOptions {
+            alt_screen: true,
+            ..EncoderOptions::default()
+        });
+        rig.frame(Buffer::from_grid([row("hello")]));
+        rig.presenter.insert_above("history");
+        let frame = rig.frame(Buffer::from_grid([row("hello")]));
+        assert_eq!(payload(&frame), "");
+    }
+
+    #[test]
+    fn relative_mode_first_frame_defines_the_origin() {
+        // No CUP in relative/inline mode: the first move CRs to column 0
+        // and treats the row the cursor is on as the region origin.
+        let mut rig = Rig::new(5, 1);
+        rig.presenter = Presenter::new(5, 1, rig.sink.clone()).with_options(EncoderOptions {
+            relative_cursor: true,
+            ..EncoderOptions::default()
+        });
+        let frame = rig.frame(Buffer::from_grid([row("hi   ")]));
+        assert_eq!(payload(&frame), "\rhi");
     }
 
     #[test]

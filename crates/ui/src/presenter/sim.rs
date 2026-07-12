@@ -744,7 +744,21 @@ fn shifted(rng: &mut Rng, prev: &[Vec<Cell>]) -> Vec<Vec<Cell>> {
 }
 
 fn run_random_frames(seed: u64, width: usize, height: usize, frames: usize) {
-    run_random_frames_with(seed, width, height, frames, Capabilities::All);
+    run_random_frames_with(seed, width, height, frames, EncoderOptions::default());
+}
+
+fn run_random_frames_caps(
+    seed: u64,
+    width: usize,
+    height: usize,
+    frames: usize,
+    caps: Capabilities,
+) {
+    let options = EncoderOptions {
+        capabilities: caps,
+        ..EncoderOptions::default()
+    };
+    run_random_frames_with(seed, width, height, frames, options);
 }
 
 fn run_random_frames_with(
@@ -752,13 +766,9 @@ fn run_random_frames_with(
     width: usize,
     height: usize,
     frames: usize,
-    caps: Capabilities,
+    options: EncoderOptions,
 ) {
     let mut rng = Rng(seed);
-    let options = EncoderOptions {
-        capabilities: caps,
-        ..EncoderOptions::default()
-    };
     let mut rig = Rig::with_options(width as u16, height as u16, options);
     let mut last = vec![vec![Cell::EMPTY; width]; height];
 
@@ -831,13 +841,32 @@ fn random_frames_wide_rows() {
 fn random_frames_no_caps() {
     // A terminal with no optional sequences: no VPA/HPA in move planning,
     // no REP/ECH — every gated path must fall back cleanly.
-    run_random_frames_with(0xD1CE, 24, 8, 400, Capabilities::None);
+    run_random_frames_caps(0xD1CE, 24, 8, 400, Capabilities::None);
 }
 
 #[test]
 fn random_frames_linux_console_caps() {
     // The linux console profile: ECH but no REP — exercises the mixed case.
-    run_random_frames_with(0xFEED, 24, 8, 400, Capabilities::from_term("linux"));
+    run_random_frames_caps(0xFEED, 24, 8, 400, Capabilities::from_term("linux"));
+}
+
+#[test]
+fn random_frames_relative_inline() {
+    // The inline configuration: relative cursor movement only, so no
+    // CUP/VPA/HPA can paper over pen drift — the first move must define
+    // the origin with CR, `\n` is forced to create rows below
+    // `scroll_height`, and scroll detection (absolute DECSTBM regions) is
+    // gated off entirely. The strict phantom/OOB asserts do the auditing.
+    run_random_frames_with(
+        0x1417,
+        24,
+        8,
+        400,
+        EncoderOptions {
+            relative_cursor: true,
+            ..EncoderOptions::default()
+        },
+    );
 }
 
 // ── SimTerm self-checks ─────────────────────────────────────────────────

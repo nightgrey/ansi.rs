@@ -221,11 +221,18 @@ presenter also needs it as a model operation (`apply_to`).
 `Encoder` is the terminal-state model: `pen: Pen` (`Option<Point>` +
 current `Style`), plus `width`/`height` it needs for two things — `\n` must
 never be chosen when it could run past the last row, and printing through
-the last column needs delayed-wrap insurance (forgets the cursor once
-`x >= width`). It is *not* dumb about screen geometry; screen geometry is
-terminal state, same category as cursor position and SGR. `resize()` also
-forgets the cursor — a resize can reflow/move content in terminal-specific
-ways the tracked position can't be trusted through.
+the last column parks the pen in the delayed-wrap (phantom) state, kept
+*in the coordinate* (`x == width`, no separate flag): the row stays exact
+and the next `Move` writes the one movement every terminal agrees on
+there, `\r`, then plans relatively (the reference's `atPhantom` reset —
+formerly we forgot the cursor and ate a CUP per full-width row). It is
+*not* dumb about screen geometry; screen geometry is terminal state, same
+category as cursor position and SGR. `resize()` forgets the cursor — a
+resize can reflow/move content in terminal-specific ways the tracked
+position can't be trusted through. An *unknown* pen resolves via CUP,
+except under `relative_cursor`, where there is no absolute addressing:
+the first move CRs to column 0 and *defines* the current row as the
+region origin (screen.go `moveCursor`'s first-move branch).
 
 `Command::Move` runs through `move_to`/`relative_move`, translated from
 charm cellbuf's `moveCursor`/`relativeCursorMove`
@@ -238,14 +245,18 @@ BS×n, RI), a value implementing `CostModel` + `Escape` — the Go builds
 candidate *strings* and compares lengths; we compare exact byte costs before
 anything hits the wire. Ties keep the earlier candidate (absolute beats
 relative — self-healing if the position model drifts). RI is guarded off row
-0 (top-margin RI scrolls); `\n` is only chosen within the screen, and in
-inline mode is *forced* whenever the target row is beyond `scroll_height`
-(rows that don't exist yet must be created by LF — `scroll_height`
-inits/resets to `height`, i.e. alt-screen semantics, until inline mode
-exists). Deliberately not translated: hard tabs (needs a TabStops model +
+0 (top-margin RI scrolls); `\n` is only chosen within the screen, and
+without the alt screen is *forced* whenever the target row is beyond
+`scroll_height` (rows that don't exist yet must be created by LF —
+`scroll_height` inits/resets to 0, the reference's semantics; under
+`alt_screen` the forcing arm is gated off entirely, so the init value is
+moot there). Under ONLCR (`EncoderOptions.onlcr`) a chosen `\n` also
+resets the planned column to 0, so the x-axis step re-reaches the target.
+Deliberately not translated: hard tabs (needs a TabStops model +
 capability gating) and the reference's `overwrite` mode (print-through is
 upstream Coalesce's call — two cost models would fight). `EncoderOptions
-{relative_cursor, alt_screen, onlcr}` is pub but all-false today. While
+{relative_cursor, alt_screen, onlcr}` is pub; `Program` sets `alt_screen`
+from `SessionOptions` and leaves `onlcr` false (raw mode disables ONLCR). While
 wiring this up: `relative_cursor_cost` in `ansi` counted digits of `n + 1`
 (CUU/CUD/CUF/CUB write `n` verbatim) — costs were off by one byte at every
 digit boundary (9, 99, …), caught by the crate's own `assert_cost!` tests,
@@ -292,17 +303,21 @@ Gotchas worth knowing before touching this again:
 
 Ordered; the SimTerm oracle (done) is the safety net for all of them.
 Done so far: **EL-right, ECH, REP, ED-below, capabilities + env wiring,
-ICH/DCH + EL-left** (see below).
+ICH/DCH + EL-left, inline groundwork (phantom/scroll_height/ONLCR/
+InsertAbove)** (see below).
 
 1. **Live capability negotiation** (DA1 & friends) — the forcing function
    for the open `TerminalSession` capability decision and the
    `@RESTORE`'d decoder replies; the static `$TERM` tier is wired.
 2. **Hard tabs** (TabStops + literal `\t`s forward / CBT back) — extra
    `Step` candidates in `relative_move`; CBT gated on `Capabilities::CBT`.
-3. **Inline mode groundwork** — `scroll_height` starts at 0 (not
-   `height`), ONLCR, `InsertAbove`/`queueAbove`, phantom-wrap bookkeeping.
-   (`Program` already sets `EncoderOptions.alt_screen` from
-   `SessionOptions`, so inline sessions inherit the right `\n` planning.)
+3. **Inline mode proper** — a `Runtime`/`Program` session that renders at
+   the prompt instead of the alt screen: `relative_cursor` +
+   `alt_screen: false` options, root laid out against
+   `Space::new(width, Available::Max)` with the computed height read back,
+   height growth via the `\n`-forcing that already exists, and the
+   post-resize `partialClear`. The encoder-level groundwork (below) is
+   done and oracle-tested; this item is the session/runtime plumbing.
 
 **Capabilities**: `ansi::Capabilities` (bitflags: VPA/HPA/CHT/CBT/REP/ECH/
 ICH/SD/SU/DCH) + `from_term($TERM)`, the reference's `xtermCaps` table
@@ -370,6 +385,33 @@ delete: `rotate_left(k)` + blank the tail, matching DCH's BCE fill). The
 SimTerm models `@`/`P` strictly (bounds + pair-split asserts); generator
 frame kinds 5 (mid-row insert/delete shifts) and 6 (leading-blank growth)
 exercise the pass across all capability profiles.
+
+**Inline groundwork** (phantom, scroll_height, ONLCR, InsertAbove): the
+delayed-wrap state lives in the pen coordinate (`x == width`; `Move` CRs
+out of it — see the `Encoder` paragraph above), which keeps the pen known
+through full-width rows *and* is what makes `relative_cursor` viable (a
+CUP fallback doesn't exist there; an unknown pen instead CRs and defines
+the current row as the region origin). `scroll_height` inits/resets to 0;
+the `\n`-forcing arm only runs without `alt_screen`, and with absolute
+moves available 8+ newlines tie CUP and lose the tie — the forcing only
+*matters* under `relative_cursor`, which is fine (that's inline's
+configuration; the encoder unit tests pin it). Scroll detection is gated
+off under `relative_cursor` in `Presenter::present` — DECSTBM regions are
+absolute rows. `InsertAbove` (scrollback history above an inline session):
+`Presenter::insert_above(text)` queues `\n`-split lines truncated to the
+width (grapheme-cell measure; escapes *not* skipped yet — styled history
+truncates early), no-op under `alt_screen`; the flush
+(`Encoder::insert_above`, start of the next `present`) is the reference's
+`queueAbove` dance — `Move(0, height-1)`, `\n`×k (screen scrolls up, top
+rows leave into history), CUU(height−1+k) to where the content top landed,
+IL k (content pushed back in place), lines each sealed `\r\n`
+(ONLCR-proof), full SGR reset (line content is caller bytes — the SGR
+model can't survive it). The `\r\n`s end on the content's top row, so the
+pen ends *known* at the origin and `prev` stays valid: history costs no
+repaint. Untestable in the SimTerm (the dance's CUU deliberately climbs
+*above* the screen into rows the grid doesn't model — a real terminal's
+display is taller than an inline region); pinned byte tests cover it, and
+`random_frames_relative_inline` oracles the rest of the inline config.
 
 **`Command::Repeat { grapheme, width, n }`** (REP, from `emitRange`): any
 run of ≥ 2 identical cells (wide heads never run — their continuation

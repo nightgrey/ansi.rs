@@ -89,6 +89,14 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
         Ok(())
     }
 
+    /// Queues `text` above the session's rows — scrollback history, written
+    /// in front of the next presented frame and then no longer managed.
+    /// Inline sessions only; a no-op under the alt screen. See
+    /// [`Presenter::insert_above`].
+    pub fn insert_above(&mut self, text: &str) {
+        self.presenter.insert_above(text);
+    }
+
     /// Forces a full relayout and redraw on the next [`render`](Self::render).
     pub fn invalidate(&mut self) {
         self.invalidated = true;

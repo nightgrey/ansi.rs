@@ -5,7 +5,7 @@ use ansi::{
     Capabilities, Color, Control, CostModel, CursorBackward, CursorDown, CursorForward,
     CursorPosition, CursorUp, DECSTBM, DeleteCharacter, EraseCharacter, EraseDisplayToEnd,
     EraseLineToEnd, EraseLineToStart, Escape, Home, HorizontalPositionAbsolute, InsertCharacter,
-    Repeat, ReverseIndex, ScrollDown, ScrollUp, SelectGraphicRendition, Style,
+    InsertLine, Repeat, ReverseIndex, ScrollDown, ScrollUp, SelectGraphicRendition, Style,
     VerticalPositionAbsolute,
 };
 use geometry::Point;
@@ -49,14 +49,19 @@ impl Default for EncoderOptions {
 /// `height` decides when `\r\n` would scroll, `width` when printing reaches
 /// the delayed-wrap column.
 pub struct Encoder {
-    /// `None` = unknown (startup, resize, post-scroll, post-wrap) → next `MoveTo` is a
-    /// full CUP. Four bytes buys us out of a compatibility swamp.
+    /// `None` = unknown (startup, resize, post-scroll) → the next `MoveTo` is
+    /// a full CUP (or, in relative mode, a `\r` that *defines* the origin).
+    /// A known pen with `x == width` is the delayed-wrap (phantom) state:
+    /// printing reached the last column, the row is exact, and the next move
+    /// starts with the `\r` every terminal agrees on there.
     pen: Pen,
     height: u16,
     width: u16,
-    /// The deepest row `\n` has carried us to (inline mode's "lines created so
-    /// far"). Initialized to `height` — alt-screen semantics, where every row
-    /// already exists and `\n` must never be used *for* its scroll.
+    /// The deepest row `\n` has carried us to — in inline mode, the rows that
+    /// exist so far, so downward moves past it are forced through `\n` (the
+    /// only sequence that *creates* a row). Starts at 0 and resets to 0
+    /// (the reference's `reset()`/`Resize`); irrelevant under the alt screen,
+    /// where every row always exists and the forcing arm is gated off.
     scroll_height: u16,
     options: EncoderOptions,
 }
@@ -68,7 +73,7 @@ impl Encoder {
             pen: Pen::default(),
             height,
             width,
-            scroll_height: height,
+            scroll_height: 0,
             options: EncoderOptions::default(),
         }
     }
@@ -88,6 +93,18 @@ impl Encoder {
         self.options.capabilities
     }
 
+    /// The options this encoder plans under — the presenter consults them
+    /// for its own mode gates (scroll detection, the insert-above queue).
+    #[must_use]
+    pub(crate) fn options(&self) -> &EncoderOptions {
+        &self.options
+    }
+
+    #[must_use]
+    pub(crate) fn width(&self) -> u16 {
+        self.width
+    }
+
     pub fn encode(
         &mut self,
         cmd: Command,
@@ -98,12 +115,35 @@ impl Encoder {
             Command::Move { x, y } => {
                 let to = Point { x, y };
 
-                let Some(from) = self.pen.point() else {
-                    // NB: CUP is row;column — y first.
-                    w.write_escape(CursorPosition(to.y, to.x))?;
+                let Some(mut from) = self.pen.point() else {
+                    if self.options.relative_cursor {
+                        // Relative/inline mode has no absolute addressing
+                        // to recover with. The reference's first-move
+                        // branch (`moveCursor`): CR resolves the column,
+                        // and the row the cursor happens to be on *defines*
+                        // the region origin.
+                        w.write_all(&[Control::CR])?;
+                        let from = Point { x: 0, y: 0 };
+                        if from != to {
+                            self.move_to(from, to, w)?;
+                        }
+                    } else {
+                        // NB: CUP is row;column — y first.
+                        w.write_escape(CursorPosition(to.y, to.x))?;
+                    }
                     self.pen.point = Some(to);
                     return Ok(());
                 };
+
+                // Printing through the last column parked the cursor in the
+                // delayed-wrap state (`x == width`), where terminals only
+                // agree on one movement: CR — the reference's `atPhantom`
+                // reset. The row survives, so relative planning does too.
+                if from.x >= self.width {
+                    w.write_all(&[Control::CR])?;
+                    from.x = 0;
+                    self.pen.point = Some(from);
+                }
 
                 if from == to {
                     return Ok(()); // free — the common case (adjacent spans)
@@ -121,13 +161,10 @@ impl Encoder {
             Command::Grapheme { grapheme, width } => {
                 w.write_all(grapheme.as_str(arena).as_bytes())?;
                 if let Some(c) = self.pen.as_mut() {
-                    c.x += width;
-                    // Delayed-wrap semantics differ across terminals once
-                    // we've printed the last column — cheap insurance:
-                    // forget the cursor, eat one CUP per full-width row.
-                    if c.x == u16::MAX || c.x >= self.width {
-                        self.pen.home();
-                    }
+                    // `x == width` marks the delayed-wrap state; the next
+                    // `Move` CRs out of it. Spans never print past their
+                    // row, so nothing else runs while parked there.
+                    c.x = c.x.saturating_add(width).min(self.width);
                 }
             }
             Command::EraseCharacter { n, to_eol } => {
@@ -152,11 +189,8 @@ impl Encoder {
                         w.write_all(b" ")?;
                     }
                     if let Some(c) = self.pen.as_mut() {
-                        c.x += n;
-                        // Same delayed-wrap insurance as `Grapheme`.
-                        if c.x >= self.width {
-                            self.pen.home();
-                        }
+                        // Same delayed-wrap bookkeeping as `Grapheme`.
+                        c.x = c.x.saturating_add(n).min(self.width);
                     }
                 }
             }
@@ -187,10 +221,10 @@ impl Encoder {
                     }
                 }
                 if let Some(c) = self.pen.as_mut() {
-                    c.x += total;
-                    if c.x >= self.width {
-                        self.pen.home();
-                    }
+                    // Same delayed-wrap bookkeeping as `Grapheme` (the REP
+                    // arm above never runs into the wrap column, but the
+                    // plain fallback may).
+                    c.x = c.x.saturating_add(total).min(self.width);
                 }
             }
             Command::EraseLineToStart => {
@@ -408,10 +442,71 @@ impl Encoder {
         (y_step, x_step)
     }
 
+    /// Writes `lines` into the scrollback *above* an inline session's rows —
+    /// the flush half of the reference's `InsertAbove`/`queueAbove`
+    /// (screen.go `render`). From the bottom row, `\n` × k scrolls
+    /// everything up k lines (the top rows leave through the top of the
+    /// screen into history); the cursor then climbs to where the content's
+    /// top row landed, IL re-opens k rows there — pushing the content back
+    /// where it was — and the queued lines fill them, each sealed with an
+    /// explicit `\r\n` (ONLCR-proof), which walks the cursor back down to
+    /// the content origin. Net effect: the screen is untouched (the
+    /// caller's `prev` stays valid, nothing repaints) with `lines`
+    /// deposited above it.
+    ///
+    /// Only meaningful without the alt screen (there is no "above" to
+    /// deposit into) — the presenter's queue gates on that. Each line must
+    /// occupy exactly one row (the presenter truncates on push), or the
+    /// cursor bookkeeping below drifts.
+    pub(crate) fn insert_above(
+        &mut self,
+        lines: &[String],
+        arena: &Graphemes,
+        w: &mut (impl io::Write + ansi::Write),
+    ) -> io::Result<()> {
+        if lines.is_empty() || self.height == 0 {
+            return Ok(());
+        }
+        let k = u16::try_from(lines.len()).unwrap_or(u16::MAX);
+
+        // BCE for the scroll the `\n`s cause, and a clean slate for the
+        // caller's line content.
+        if self.pen.style != Style::default() {
+            w.write_escape(SelectGraphicRendition::Diff(self.pen.style, Style::default()))?;
+            self.pen.style = Style::default();
+        }
+        self.encode(
+            Command::Move {
+                x: 0,
+                y: self.height - 1,
+            },
+            arena,
+            w,
+        )?;
+        for _ in 0..k {
+            w.write_all(&[Control::LF])?;
+        }
+        w.write_escape(CursorUp((self.height - 1).saturating_add(k)))?;
+        w.write_escape(InsertLine(usize::from(k)))?;
+        for line in lines {
+            w.write_all(line.as_bytes())?;
+            w.write_all(b"\r\n")?;
+        }
+        // The lines were caller content — the SGR they left behind is
+        // unknowable, so re-ground the model with a full reset.
+        w.write_escape(SelectGraphicRendition::Reset)?;
+        self.pen.style = Style::default();
+        // The `\r\n`s walked the cursor back down onto the content's top
+        // row: the pen ends *known* at the origin (this is what lets an
+        // inline session keep rendering relatively afterwards).
+        self.pen.point = Some(Point { x: 0, y: 0 });
+        Ok(())
+    }
+
     pub fn resize(&mut self, width: u16, height: u16) {
         self.width = width;
         self.height = height;
-        self.scroll_height = height;
+        self.scroll_height = 0;
         // A resize reflows/moves screen content in terminal-specific ways;
         // the tracked position is no longer trustworthy.
         self.pen.home();
@@ -508,9 +603,15 @@ impl Escape for Plan {
 mod tests {
     use super::*;
 
-    /// An 80×24 encoder with a known cursor at `from`.
+    /// An 80×24 alt-screen encoder with a known cursor at `from` — the
+    /// planning tests below are about *choosing* between movements on a
+    /// screen where every row already exists; the inline forcing (`\n`
+    /// creates rows) is tested separately.
     fn encoder(from: (u16, u16)) -> Encoder {
-        let mut e = Encoder::new(80, 24);
+        let mut e = Encoder::new(80, 24).with_options(EncoderOptions {
+            alt_screen: true,
+            ..EncoderOptions::default()
+        });
         e.pen.point = Some(Point {
             x: from.0,
             y: from.1,
@@ -585,5 +686,77 @@ mod tests {
         // first and survives the strictly-cheaper comparison (self-healing
         // if our position model ever drifts).
         assert_eq!(moved(&mut encoder((0, 2)), (5, 2)), "\x1b[6`");
+    }
+
+    // ── inline mode groundwork ──────────────────────────────────────────
+
+    /// An 80×24 encoder in the true inline configuration — no alt screen
+    /// (so `scroll_height` is live) and relative cursor movement only (so
+    /// no absolute sequence can paper over the row bookkeeping) — with a
+    /// known cursor at `from`.
+    fn inline_encoder(from: (u16, u16)) -> Encoder {
+        let mut e = Encoder::new(80, 24).with_options(EncoderOptions {
+            relative_cursor: true,
+            ..EncoderOptions::default()
+        });
+        e.pen.point = Some(Point {
+            x: from.0,
+            y: from.1,
+        });
+        e
+    }
+
+    #[test]
+    fn inline_moves_below_scroll_height_force_newlines() {
+        // Rows below `scroll_height` don't exist yet — `\n` must create
+        // them even though CUD would be half the bytes.
+        let mut e = inline_encoder((0, 1));
+        assert_eq!(moved(&mut e, (0, 9)), "\n".repeat(8));
+        // ... which bumps scroll_height: moving back up and down again
+        // stays within created rows, so ordinary cost planning resumes
+        // (CUU/CUD at 4 bytes beat the runs of \n).
+        assert_eq!(moved(&mut e, (0, 2)), "\x1b[7A");
+        assert_eq!(moved(&mut e, (0, 7)), "\x1b[5B");
+    }
+
+    #[test]
+    fn onlcr_newline_resets_the_column() {
+        // Under ONLCR the terminal turns each \n into \r\n, so a plan that
+        // chooses newlines must re-reach the column from 0...
+        let mut e = inline_encoder((5, 0));
+        e.options.onlcr = true;
+        assert_eq!(moved(&mut e, (5, 1)), "\n\x1b[5C");
+        // ...while raw mode (ONLCR off) keeps the column through \n.
+        assert_eq!(moved(&mut inline_encoder((5, 0)), (5, 1)), "\n");
+    }
+
+    #[test]
+    fn phantom_wrap_exits_with_cr_not_cup() {
+        // Printing through the last column parks the cursor in the
+        // delayed-wrap state; the next move CRs out of it and plans
+        // relatively — the row survived, no CUP needed.
+        let mut e = encoder((79, 0));
+        let arena = Graphemes::new();
+        let mut w = Vec::new();
+        let g = crate::Cell::new('a').grapheme();
+        e.encode(Command::Grapheme { grapheme: g, width: 1 }, &arena, &mut w)
+            .unwrap();
+        assert_eq!(e.pen.point(), Some(Point { x: 80, y: 0 }));
+        e.encode(Command::Move { x: 0, y: 1 }, &arena, &mut w).unwrap();
+        assert_eq!(String::from_utf8(w).unwrap(), "a\r\n");
+        assert_eq!(e.pen.point(), Some(Point { x: 0, y: 1 }));
+    }
+
+    #[test]
+    fn relative_mode_unknown_pen_resolves_with_cr() {
+        // No absolute addressing in relative/inline mode: the first move
+        // CRs to column 0 and *defines* the current row as the origin
+        // (the reference's first-move branch), then plans relatively.
+        let mut e = Encoder::new(80, 24).with_options(EncoderOptions {
+            relative_cursor: true,
+            ..EncoderOptions::default()
+        });
+        let s = moved(&mut e, (3, 2));
+        assert_eq!(s, "\r\n\n\x1b[3C");
     }
 }

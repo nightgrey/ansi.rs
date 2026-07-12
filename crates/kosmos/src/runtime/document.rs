@@ -1,7 +1,7 @@
-use crate::layouting::{DEFAULT_TAB_WIDTH, TextLayout, TextWrap};
+use crate::computation::{DEFAULT_TAB_WIDTH, TextLayout, TextWrap};
 use crate::measure_text;
 use crate::{
-    Border, Computed, Dirty, DrawingContext, DrawingContextExtension, DrawingOptions, Element,
+    Border, LayoutComputation, Dirty, DrawingContext, DrawingContextExtension, DrawingOptions, Element,
     ElementId, ElementKind, Layout, LayoutContext, Layouted, Length, Space,
 };
 use geometry::{Bounded, Point, Rect};
@@ -13,7 +13,7 @@ use tree::{Ancestors, At, Children, Descendants, FollowingSiblings, PrecedingSib
 pub struct Document<'a> {
     root_id: ElementId,
     elements: Tree<ElementId, Element<'a>>,
-    layouts: Secondary<ElementId, Computed>,
+    layouts: Secondary<ElementId, LayoutComputation>,
 }
 
 impl<'a> Document<'a> {
@@ -23,7 +23,7 @@ impl<'a> Document<'a> {
         let mut layouts = Secondary::default();
 
         let root_id = elements.insert(Element::Div().size(Length::MAX, Length::MAX));
-        layouts.insert(root_id, Computed::default());
+        layouts.insert(root_id, LayoutComputation::default());
 
         Self {
             root_id,
@@ -44,11 +44,11 @@ impl<'a> Document<'a> {
         &mut self.elements[self.root_id]
     }
     
-    pub fn get_layout(&self, id: ElementId) -> Option<&Computed> {
+    pub fn get_layout_computation(&self, id: ElementId) -> Option<&LayoutComputation> {
         self.layouts.get(id)
     }
 
-    pub fn get_layout_mut(&mut self, id: ElementId) -> Option<&mut Computed> {
+    pub fn get_layout_computation_mut(&mut self, id: ElementId) -> Option<&mut LayoutComputation> {
         self.layouts.get_mut(id)
     }
 
@@ -98,7 +98,7 @@ impl<'a> Document<'a> {
     /// Inserts a node at the given position.
     pub fn insert_at(&mut self, node: Element<'a>, at: At<ElementId>) -> ElementId {
         let id = self.elements.insert_at(node, at);
-        self.layouts.insert(id, Computed::default());
+        self.layouts.insert(id, LayoutComputation::default());
         self.mark_dirty(id);
         id
     }
@@ -128,13 +128,13 @@ impl<'a> Document<'a> {
     }
 
     pub fn mark_computed(&mut self, id: ElementId, flags: Dirty) {
-        if let Some(c) = self.get_layout_mut(id) {
+        if let Some(c) = self.get_layout_computation_mut(id) {
             c.mark(flags);
         }
     }
 
     pub fn unmark_computed(&mut self, id: ElementId, flags: Dirty) {
-        if let Some(c) = self.get_layout_mut(id) {
+        if let Some(c) = self.get_layout_computation_mut(id) {
             c.unmark(flags);
         }
     }
@@ -266,7 +266,7 @@ impl<'a> Document<'a> {
         self.layouts.clear();
 
         self.root_id = self.elements.insert(Element::Div());
-        self.layouts.insert(self.root_id, Computed::default());
+        self.layouts.insert(self.root_id, LayoutComputation::default());
     }
 
     fn paint_node<C: DrawingContext>(

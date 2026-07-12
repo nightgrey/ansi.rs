@@ -2,14 +2,14 @@ use geometry::{Bounded, Edges, Rect};
 use utils::bitflags;
 
 #[derive(Debug, Clone)]
-pub struct Computed {
+pub struct LayoutComputation {
     pub(crate) cache: taffy::Cache,
     pub(crate) unrounded: taffy::Layout,
     pub(crate) finalized: taffy::Layout,
     pub(crate) dirty: Dirty,
 }
 
-impl Computed {
+impl LayoutComputation {
     #[must_use]
     pub fn border(&self) -> Edges {
         Edges::new(
@@ -76,7 +76,7 @@ impl Computed {
     }
 }
 
-impl Bounded for Computed {
+impl Bounded for LayoutComputation {
     fn min_x(&self) -> u16 {
         self.finalized.location.x.max(0.0) as u16
     }
@@ -94,7 +94,7 @@ impl Bounded for Computed {
     }
 }
 
-impl Default for Computed {
+impl Default for LayoutComputation {
     fn default() -> Self {
         Self {
             cache: taffy::Cache::default(),

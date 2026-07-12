@@ -270,7 +270,7 @@ impl<'a, W: io::Write> Runtime<Document<'a>, W> {
             ));
             let rows = self
                 .context
-                .get_layout(self.context.root()).unwrap()
+                .get_layout_computation(self.context.root()).unwrap()
                 .max_y()
                 .clamp(1, self.size.height);
             self.fit_content(rows)?;

@@ -1,4 +1,4 @@
-use crate::layouting::{TextLayout, TextWrap};
+use crate::computation::{TextLayout, TextWrap};
 
 /// Adapts [`TextLayout::new`] to taffy's measure contract: a known or definite
 /// width wraps to it, min-/max-content map to [`TextWrap::MinContent`] /

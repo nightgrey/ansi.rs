@@ -1,4 +1,4 @@
-use crate::layouting::LineBuilder;
+use crate::computation::LineBuilder;
 use crate::{CellWidth, Cluster, TextAlign};
 use std::borrow::Cow;
 use std::ops::Range;

@@ -1,7 +1,7 @@
-use crate::Computed;
+use crate::LayoutComputation;
 use crate::elements::{Element, ElementId, ElementKind};
 use crate::layout::{Display, Layout, Space};
-use crate::layouting::measure_text;
+use crate::computation::measure_text;
 use compact_str::CompactString;
 use slotmap::Key;
 use smallvec::SmallVec;
@@ -13,14 +13,14 @@ use tree::{Id, Secondary, Tree};
 #[derive(Debug)]
 pub struct LayoutContext<'d, 'n, M: MeasureFunction<'n>> {
     pub tree: &'d mut Tree<ElementId, Element<'n>>,
-    pub layouts: &'d mut Secondary<ElementId, Computed>,
+    pub layouts: &'d mut Secondary<ElementId, LayoutComputation>,
     pub measure_function: M,
 }
 
 impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
     pub fn new(
         tree: &'d mut Tree<ElementId, Element<'n>>,
-        layouts: &'d mut Secondary<ElementId, Computed>,
+        layouts: &'d mut Secondary<ElementId, LayoutComputation>,
         measure_function: M,
     ) -> Self {
         Self {
@@ -55,12 +55,12 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
     }
 
     #[inline]
-    fn layout_node(&self, node_id: taffy::NodeId) -> &Computed {
+    fn layout_computation(&self, node_id: taffy::NodeId) -> &LayoutComputation {
         &self.layouts[Self::tree_id(node_id)]
     }
 
     #[inline]
-    fn layout_node_mut(&mut self, node_id: taffy::NodeId) -> &mut Computed {
+    fn layout_computation_mut(&mut self, node_id: taffy::NodeId) -> &mut LayoutComputation {
         &mut self.layouts[Self::tree_id(node_id)]
     }
 
@@ -120,7 +120,7 @@ impl<'n, M: MeasureFunction<'n>> taffy::LayoutPartialTree for LayoutContext<'_, 
 
     #[inline(always)]
     fn set_unrounded_layout(&mut self, node_id: taffy::NodeId, layout: &taffy::Layout) {
-        self.layout_node_mut(node_id).unrounded = *layout;
+        self.layout_computation_mut(node_id).unrounded = *layout;
     }
 
     fn compute_child_layout(
@@ -210,7 +210,7 @@ impl<'n, M: MeasureFunction<'n>> taffy::CacheTree for LayoutContext<'_, 'n, M> {
         node_id: taffy::NodeId,
         input: &taffy::LayoutInput,
     ) -> Option<taffy::LayoutOutput> {
-        self.layout_node(node_id).cache.get(input)
+        self.layout_computation(node_id).cache.get(input)
     }
 
     fn cache_store(
@@ -219,13 +219,13 @@ impl<'n, M: MeasureFunction<'n>> taffy::CacheTree for LayoutContext<'_, 'n, M> {
         input: &taffy::LayoutInput,
         layout_output: taffy::LayoutOutput,
     ) {
-        self.layout_node_mut(node_id)
+        self.layout_computation_mut(node_id)
             .cache
             .store(input, layout_output);
     }
 
     fn cache_clear(&mut self, node_id: taffy::NodeId) {
-        self.layout_node_mut(node_id).cache.clear();
+        self.layout_computation_mut(node_id).cache.clear();
     }
 }
 
@@ -304,11 +304,11 @@ impl<'n, M: MeasureFunction<'n>> taffy::LayoutBlockContainer for LayoutContext<'
 
 impl<'n, M: MeasureFunction<'n>> taffy::RoundTree for LayoutContext<'_, 'n, M> {
     fn get_unrounded_layout(&self, node_id: taffy::NodeId) -> taffy::Layout {
-        self.layout_node(node_id).unrounded
+        self.layout_computation(node_id).unrounded
     }
 
     fn set_final_layout(&mut self, node_id: taffy::NodeId, layout: &taffy::Layout) {
-        self.layout_node_mut(node_id).finalized = *layout;
+        self.layout_computation_mut(node_id).finalized = *layout;
     }
 }
 
@@ -341,7 +341,7 @@ impl<'n, M: MeasureFunction<'n>> taffy::PrintTree for LayoutContext<'_, 'n, M> {
     }
 
     fn get_final_layout(&self, node_id: taffy::NodeId) -> taffy::Layout {
-        self.layout_node(node_id).finalized
+        self.layout_computation(node_id).finalized
     }
 }
 

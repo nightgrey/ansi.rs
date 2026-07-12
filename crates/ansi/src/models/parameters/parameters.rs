@@ -6,9 +6,7 @@ use std::ops::{Index, IndexMut};
 use std::slice::SliceIndex;
 use std::str::FromStr;
 use thiserror::Error;
-use utils::{
-    Nested, NestedConstructor, NestedIndex, NestedIndexMut, NestedMut, NestedPush, NestedVec,
-};
+use utils::{Nested, NestedConstructor, NestedError, NestedIndex, NestedIndexMut, NestedMut, NestedPush, NestedVec};
 
 #[derive(Clone, Default, PartialEq, Eq, Into, From, IntoIterator, AsRef, AsMut)]
 #[as_ref(forward)]
@@ -180,15 +178,23 @@ impl<const N: usize> fmt::Debug for Parameters<N> {
 
 /// Error returned by [`Parameters::from_str`]
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
-pub enum ParseParamsError {
-    #[error("invalid byte at index {0}")]
-    InvalidByte(usize),
-    #[error("parameter value overflow at index {0}")]
-    Overflow(usize),
+pub enum ParseParametersError {
+    #[error("invalid byte at index")]
+    Invalid,
+    #[error("parameter value overflow")]
+    Overflow,
+}
+
+impl From<NestedError> for ParseParametersError {
+    fn from(value: NestedError) -> Self {
+        match value {
+            NestedError::Overflow => Self::Overflow,
+        }
+    }
 }
 
 impl<const N: usize> FromStr for Parameters<N> {
-    type Err = ParseParamsError;
+    type Err = ParseParametersError;
 
     /// Parses an ANSI-like parameter string.
     ///
@@ -225,7 +231,7 @@ impl<const N: usize> FromStr for Parameters<N> {
             .try_for_each(|transition| {
                 let byte = transition.byte();
                 if transition.state != State::CsiParam {
-                    return Err(ParseParamsError::InvalidByte(transition.pos));
+                    return Err(ParseParametersError::Invalid);
                 }
 
                 match byte {
@@ -237,7 +243,7 @@ impl<const N: usize> FromStr for Parameters<N> {
                             .and_then(|x| x.checked_add(digit))
                         {
                             Some(next) => current = Some(next),
-                            None => return Err(ParseParamsError::Overflow(transition.pos)),
+                            None => return Err(ParseParametersError::Overflow),
                         }
                     }
                     b':' => {

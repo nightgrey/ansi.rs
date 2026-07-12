@@ -32,6 +32,7 @@
 #![feature(macro_metavar_expr)]
 #![feature(try_trait_v2)]
 #![feature(try_blocks)]
+#![feature(is_ascii_octdigit)]
 extern crate core;
 
 mod color;

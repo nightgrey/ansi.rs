@@ -1,76 +1,87 @@
-use crate::DataString;
+use maybe::Maybe;
+use crate::{DataString, Final, Intermediates};
 use crate::models::sequences::traits::SequenceLike;
-use crate::models::sequences::{AsSeq, SequenceKind, ToSequence};
-use crate::{Control, Escape, Intermediates, Parameters, Params};
-use std::ascii::Char;
+use crate::models::sequences::{AsSeq, DcsSequence, SequenceKind, ToSequence};
+use crate::{Control, Escape, CharsExt, Inter, Parameters, Params};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OperatingSystemCommand {
+pub struct OscSequence {
     pub intermediates: Intermediates,
-    pub params: Parameters,
     pub data: DataString,
-    pub final_char: Char,
+    pub final_char: Final,
 }
+impl OscSequence {
+    pub fn with_intermediates<I: TryInto<Inter>>(mut self, intermediates: impl IntoIterator<Item = I>) -> Self {
+        self.intermediates.extend(intermediates.into_iter().filter_map(|i| i.try_into().ok()));
+        self
+    }
 
-impl SequenceLike for OperatingSystemCommand {
-    fn empty() -> Self {
+    pub fn with_data(mut self, data: &[u8]) -> Self {
+        self.data.extend_from_slice(data);
+        self
+    }
+
+    pub fn with_final_char<I: TryInto<Final>>(mut self, final_char: I) -> Self {
+        self.final_char = final_char.try_into().unwrap_or_default();
+        self
+    }
+}
+impl SequenceLike for OscSequence {
+    fn new() -> Self {
         Self {
             intermediates: Intermediates::empty(),
-            params: Parameters::empty(),
             data: DataString::empty(),
-            final_char: Char::Null,
+            final_char: Final::None,
         }
     }
     fn kind(&self) -> SequenceKind {
         SequenceKind::Osc
     }
-    fn intermediates(&self) -> &[Char] {
+    fn intermediates(&self) -> &[Inter] {
         self.intermediates.as_slice()
     }
-    fn final_char(&self) -> Option<&Char> {
-        Some(&self.final_char)
+    fn final_char(&self) -> Final {
+        self.final_char
     }
     fn params(&self) -> Option<Params<'_>> {
-        Some(self.params.as_ref())
+        None
     }
     fn data(&self) -> Option<&[u8]> {
         Some(&self.data)
     }
 }
 
-impl Escape for OperatingSystemCommand {
+impl Escape for OscSequence {
     fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
         Escape::escape(&self.as_seq(), w)
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Osc<'a> {
-    pub intermediates: &'a [Char],
-    pub params: Params<'a>,
+    pub intermediates: &'a [Inter],
     pub data: &'a [u8],
-    pub final_char: &'a Char,
+    pub final_char: &'a Final,
 }
 
 impl SequenceLike for Osc<'_> {
-    fn empty() -> Self {
+    fn new() -> Self {
         Self {
             intermediates: &[],
-            params: Params::empty(),
             data: &[],
-            final_char: &Char::Null,
+            final_char: &Final::None,
         }
     }
     fn kind(&self) -> SequenceKind {
         SequenceKind::Osc
     }
-    fn intermediates(&self) -> &[Char] {
+    fn intermediates(&self) -> &[Inter] {
         self.intermediates
     }
-    fn final_char(&self) -> Option<&Char> {
-        Some(self.final_char)
+    fn final_char(&self) -> Final {
+        *self.final_char
     }
     fn params(&self) -> Option<Params<'_>> {
-        Some(self.params)
+        None
     }
     fn data(&self) -> Option<&[u8]> {
         Some(self.data)
@@ -83,33 +94,32 @@ impl Escape for Osc<'_> {
 
         w.write_all(&[Control::ESC, Control::OSC])?;
         w.write_all(self.intermediates.as_bytes())?;
-        w.write_escape(self.params)?;
         w.write_all(self.data)?;
-        w.write_all(self.final_char.as_str().as_bytes())?;
+        if self.final_char.is_some() {
+            w.write_all(self.final_char.as_str().as_bytes())?;
+        }
 
         Ok(())
     }
 }
 
-impl<'a> AsSeq<'a, Osc<'a>> for OperatingSystemCommand {
+impl<'a> AsSeq<'a, Osc<'a>> for OscSequence {
     fn as_seq(&'a self) -> Osc<'a> {
         Osc {
             final_char: &self.final_char,
             intermediates: &self.intermediates,
-            params: self.params.as_ref(),
             data: &self.data,
         }
     }
 }
 impl<'a> ToSequence<'a> for Osc<'a> {
-    type Owned = OperatingSystemCommand;
+    type Owned = OscSequence;
 
     fn to_sequence(&'a self) -> Self::Owned {
-        OperatingSystemCommand {
+        OscSequence {
             final_char: *self.final_char,
             intermediates: Intermediates::from_iter(self.intermediates),
             data: DataString::new(self.data),
-            params: self.params.to_owned(),
         }
     }
 }

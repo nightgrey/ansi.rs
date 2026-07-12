@@ -1,22 +1,22 @@
 use super::{AsSeq, SequenceKind, SequenceLike, ToSequence};
-use super::{ControlSequence, Csi};
-use super::{Dcs, DeviceControlString};
-use super::{Esc, EscapeSequence};
-use super::{OperatingSystemCommand, Osc};
-use crate::{Escape, Params};
+use super::{CsiSequence, Csi};
+use super::{Dcs, DcsSequence};
+use super::{Esc, EscSequence};
+use super::{OscSequence, Osc};
+use crate::{Escape, Final, Params};
 use derive_more::From;
-use std::ascii::Char;
+use crate::Inter;
 
 #[derive(Debug, Clone, PartialEq, Eq, From)]
 pub enum Sequence {
-    Esc(EscapeSequence),
-    Csi(ControlSequence),
-    Dcs(DeviceControlString),
-    Osc(OperatingSystemCommand),
+    Esc(EscSequence),
+    Csi(CsiSequence),
+    Dcs(DcsSequence),
+    Osc(OscSequence),
 }
 impl SequenceLike for Sequence {
-    fn empty() -> Self {
-        Self::Esc(EscapeSequence::empty())
+    fn new() -> Self {
+        Self::Esc(EscSequence::new())
     }
     fn kind(&self) -> SequenceKind {
         match self {
@@ -26,7 +26,7 @@ impl SequenceLike for Sequence {
             Self::Osc(seq) => seq.kind(),
         }
     }
-    fn intermediates(&self) -> &[Char] {
+    fn intermediates(&self) -> &[Inter] {
         match self {
             Self::Esc(seq) => seq.intermediates(),
             Self::Csi(seq) => seq.intermediates(),
@@ -35,7 +35,7 @@ impl SequenceLike for Sequence {
         }
     }
 
-    fn final_char(&self) -> Option<&Char> {
+    fn final_char(&self) -> Final {
         match self {
             Self::Esc(seq) => seq.final_char(),
             Self::Csi(seq) => seq.final_char(),
@@ -88,8 +88,8 @@ pub enum Seq<'a> {
     Osc(Osc<'a>),
 }
 impl SequenceLike for Seq<'_> {
-    fn empty() -> Self {
-        Self::Esc(Esc::empty())
+    fn new() -> Self {
+        Self::Esc(Esc::new())
     }
 
     fn kind(&self) -> SequenceKind {
@@ -100,7 +100,7 @@ impl SequenceLike for Seq<'_> {
             Self::Osc(seq) => seq.kind(),
         }
     }
-    fn intermediates(&self) -> &[Char] {
+    fn intermediates(&self) -> &[Inter] {
         match self {
             Self::Esc(seq) => seq.intermediates(),
             Self::Csi(seq) => seq.intermediates(),
@@ -109,7 +109,7 @@ impl SequenceLike for Seq<'_> {
         }
     }
 
-    fn final_char(&self) -> Option<&Char> {
+    fn final_char(&self) -> Final {
         match self {
             Self::Esc(seq) => seq.final_char(),
             Self::Csi(seq) => seq.final_char(),

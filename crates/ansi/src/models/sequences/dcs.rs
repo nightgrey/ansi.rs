@@ -1,36 +1,64 @@
-use crate::DataString;
-use crate::models::sequences::{
-    AsSeq, SequenceKind, SequenceLike, ToSequence,
-};
-use crate::{Char, Control, Escape};
-use crate::{Intermediates, Parameters, Params};
+use crate::{DataString, Inter, CharsExt, Intermediates, Prefix, St};
+use crate::models::sequences::{AsSeq, CsiSequence, EscSequence, OscSequence, SequenceKind, SequenceLike, ToSequence};
+use crate::{Control, Escape};
+use crate::{Parameters, Params, Final};
 use std::io::Write;
+use maybe::Maybe;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeviceControlString {
-    pub intermediates: Intermediates,
+pub struct DcsSequence {
+    pub prefix: Prefix,
     pub params: Parameters,
+    pub intermediates: Intermediates,
     pub data: DataString,
-    pub final_char: Char,
+    pub final_char: St,
 }
 
-impl SequenceLike for DeviceControlString {
-    fn empty() -> Self {
+impl DcsSequence {
+    pub fn with_prefix<I: TryInto<Prefix>>(mut self, prefix: I) -> Self {
+        self.prefix = prefix.try_into().unwrap_or_default();
+        self
+    }
+    pub fn with_intermediates<I: TryInto<Inter>>(mut self, intermediates: impl IntoIterator<Item = I>) -> Self {
+        self.intermediates.extend(intermediates.into_iter().filter_map(|i| i.try_into().ok()));
+        self
+    }
+
+    pub fn with_params<Group: IntoIterator<Item = u16>, I: IntoIterator<Item = Group>>(mut self, params: I) -> Self {
+        for group in params {
+            self.params.push(group);
+        }
+        self
+    }
+
+    pub fn with_data(mut self, data: &[u8]) -> Self {
+        self.data.extend_from_slice(data);
+        self
+    }
+
+    pub fn with_final_char<I: TryInto<St>>(mut self, final_char: I) -> Self {
+        self.final_char = final_char.try_into().unwrap_or_default();
+        self
+    }
+}
+impl SequenceLike for DcsSequence {
+    fn new() -> Self {
         Self {
+            prefix: Prefix::None,
             intermediates: Intermediates::empty(),
             params: Parameters::empty(),
             data: DataString::empty(),
-            final_char: Char::Null,
+            final_char: St::None,
         }
     }
     fn kind(&self) -> SequenceKind {
         SequenceKind::Dcs
     }
-    fn intermediates(&self) -> &[Char] {
+    fn intermediates(&self) -> &[Inter] {
         self.intermediates.as_slice()
     }
-    fn final_char(&self) -> Option<&Char> {
-        Some(&self.final_char)
+    fn final_char(&self) -> Final {
+        self.final_char.into()
     }
     fn params(&self) -> Option<Params<'_>> {
         Some(self.params.as_ref())
@@ -40,7 +68,7 @@ impl SequenceLike for DeviceControlString {
     }
 }
 
-impl Escape for DeviceControlString {
+impl Escape for DcsSequence {
     fn escape(&self, w: &mut dyn Write) -> std::io::Result<()> {
         Escape::escape(&self.as_seq(), w)
     }
@@ -48,29 +76,31 @@ impl Escape for DeviceControlString {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dcs<'a> {
-    pub intermediates: &'a [Char],
+    pub prefix: &'a Prefix,
     pub params: Params<'a>,
+    pub intermediates: &'a [Inter],
     pub data: &'a [u8],
-    pub final_char: &'a Char,
+    pub final_char: &'a St,
 }
 
 impl SequenceLike for Dcs<'_> {
-    fn empty() -> Self {
+    fn new() -> Self {
         Self {
+            prefix: &Prefix::None,
             intermediates: &[],
             params: Params::empty(),
             data: &[],
-            final_char: &Char::Null,
+            final_char: &St::None,
         }
     }
     fn kind(&self) -> SequenceKind {
         SequenceKind::Dcs
     }
-    fn intermediates(&self) -> &[Char] {
+    fn intermediates(&self) -> &[Inter] {
         self.intermediates
     }
-    fn final_char(&self) -> Option<&Char> {
-        Some(self.final_char)
+    fn final_char(&self) -> Final {
+       self.final_char.into()
     }
     fn params(&self) -> Option<Params<'_>> {
         Some(self.params)
@@ -84,18 +114,24 @@ impl Escape for Dcs<'_> {
         use crate::Write;
 
         w.write_all(&[Control::ESC, Control::OSC])?;
-        w.write_all(self.intermediates.as_bytes())?;
         w.write_escape(self.params)?;
-        w.write_all(self.data)?;
-        w.write_all(self.final_char.as_str().as_bytes())?;
+        if !self.intermediates.is_empty() {
+            w.write_all(self.intermediates.as_bytes())?;
+        }
 
+        w.write_all(self.data)?;
+
+        if self.final_char.is_some() {
+            w.write_all(self.final_char.as_str().as_bytes())?;
+        }
         Ok(())
     }
 }
 
-impl<'a> AsSeq<'a, Dcs<'a>> for DeviceControlString {
+impl<'a> AsSeq<'a, Dcs<'a>> for DcsSequence {
     fn as_seq(&'a self) -> Dcs<'a> {
         Dcs {
+            prefix: &self.prefix,
             final_char: &self.final_char,
             intermediates: &self.intermediates,
             params: self.params.as_ref(),
@@ -104,10 +140,11 @@ impl<'a> AsSeq<'a, Dcs<'a>> for DeviceControlString {
     }
 }
 impl<'a> ToSequence<'a> for Dcs<'a> {
-    type Owned = DeviceControlString;
+    type Owned = DcsSequence;
 
     fn to_sequence(&'a self) -> Self::Owned {
-        DeviceControlString {
+        DcsSequence {
+            prefix: Prefix::None,
             final_char: *self.final_char,
             intermediates: Intermediates::from_iter(self.intermediates),
             params: self.params.to_owned(),

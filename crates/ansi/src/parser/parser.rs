@@ -190,51 +190,57 @@ memspan::skip_class! {
 
 #[cfg(test)]
 mod tests {
+    use std::ascii;
     use super::*;
 
-    use crate::{Intermediates, Parameters, Params};
+    use crate::{Inter, Fmt, Intermediates, Parameters, Params, Final, Prefix, St};
     use derive_more::{Deref, DerefMut};
     use maybe::Maybe;
-    use std::fmt::Debug;
+    use std::fmt::{Debug, Display};
+    use std::ops::Range;
+    use utils::EscapeAnsi;
+    use crate::models::sequences::{DcsSequence, CsiSequence, EscSequence, OscSequence, SequenceLike};
 
     #[derive(Clone, PartialEq, Eq)]
     pub enum Record {
-        Char(char),
         Print(Vec<u8>),
         Execute(u8),
-        Esc(Intermediates, u8),
-        Csi(Parameters, Intermediates, char),
-        Dcs(Parameters, Intermediates, char),
-        DcsData(Vec<u8>),
-        DcsEnd(u8),
-        Osc,
-        OscData(Vec<u8>),
-        OscEnd(u8),
+        Esc(EscSequence),
+        Csi(CsiSequence),
+        Dcs(DcsSequence),
+        Osc(OscSequence),
     }
 
     impl std::fmt::Debug for Record {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+
+
             match self {
-                Record::Char(c) => write!(f, "Char({})", c.escape_default()),
                 Record::Print(b) => write!(f, "Print({})", String::from_utf8_lossy(b)),
                 Record::Execute(b) => write!(f, "Execute({})", (*b as char).escape_default()),
-                Record::Esc(i, b) => {
-                    write!(f, "Esc({}{})", i, *b as char)
+                Record::Esc(s) => {
+                    let mut string = String::new();
+                    string.write_escape(s)?;
+
+                    f.debug_tuple("Esc").field(&EscapeAnsi(string.as_bytes())).finish()
                 }
-                Record::Csi(p, i, c) => {
-                    write!(f, "Csi({}{}{})", p, i, c)
+                Record::Csi(s) => {
+                    let mut string = String::new();
+                    string.write_escape(s)?;
+
+                    f.debug_tuple("Csi").field(&EscapeAnsi(string.as_bytes())).finish()
                 }
-                Record::Dcs(p, i, c) => {
-                    write!(f, "Dcs({}{}{})", p, i, (*c).escape_default())
+                Record::Dcs(s) => {
+                    let mut string = String::new();
+                    string.write_escape(s)?;
+
+                    f.debug_tuple("Dcs").field(&EscapeAnsi(string.as_bytes())).finish()
                 }
-                Record::DcsData(b) => write!(f, "DcsData({})", String::from_utf8_lossy(b)),
-                Record::DcsEnd(b) => {
-                    write!(f, "DcsEnd({})", (*b as char).escape_default())
-                }
-                Record::Osc => write!(f, "Osc"),
-                Record::OscData(b) => write!(f, "OscData({})", String::from_utf8_lossy(b)),
-                Record::OscEnd(b) => {
-                    write!(f, "OscEnd({})", (*b as char).escape_default())
+                Record::Osc(s) => {
+                    let mut string = String::new();
+                    string.write_escape(s)?;
+
+                    f.debug_tuple("Osc").field(&EscapeAnsi(string.as_bytes())).finish()
                 }
             }
         }
@@ -263,23 +269,25 @@ mod tests {
         }
 
         fn esc(&mut self, intermediates: &[u8], final_byte: u8) {
-            self.push(Record::Esc(
-                Intermediates::from_bytes(intermediates),
-                final_byte,
-            ));
+            self.push(Record::Esc(EscSequence {
+                intermediates: Intermediates::from_bytes(intermediates),
+                final_char: Final::new(final_byte)
+            }));
         }
         fn csi(
             &mut self,
-            _prefix: Option<char>,
-            _params: Params,
-            _intermediates: &[u8],
-            _final_char: char,
+            prefix: Option<char>,
+            params: Params,
+            intermediates: &[u8],
+            final_char: char,
         ) {
-            self.push(Record::Csi(
-                _params.to_parameters(),
-                Intermediates::from_iter(_intermediates),
-                _final_char,
-            ));
+            dbg!(prefix, final_char);
+            self.push(Record::Csi(CsiSequence {
+                prefix: Prefix::new(prefix),
+                params: params.to_parameters(),
+                intermediates: Intermediates::from_iter(intermediates),
+                final_char: Final::new(final_char),
+            }));
         }
         fn dcs(
             &mut self,
@@ -288,26 +296,46 @@ mod tests {
             _intermediates: &[u8],
             _final_char: char,
         ) {
-            self.push(Record::Dcs(
-                _params.to_parameters(),
-                Intermediates::new(_intermediates),
-                _final_char,
-            ));
+            self.push(Record::Dcs(DcsSequence {
+                prefix: Prefix::None,
+                params: _params.to_parameters(),
+                intermediates: Intermediates::new(_intermediates),
+                final_char: St::new(_final_char),
+                data: Default::default(),
+            }));
         }
         fn dcs_data(&mut self, bytes: &[u8]) {
-            self.push(Record::DcsData(bytes.to_vec()));
+
+            if let Some(Record::Dcs(dcs)) = self.last_mut() {
+                dcs.data.extend_from_slice(bytes);
+            } else {
+                panic!("Expected Dcs before DcsData");
+            }
         }
         fn dcs_end(&mut self, byte: u8) {
-            self.push(Record::DcsEnd(byte));
+            if let Some(Record::Dcs(dcs)) = self.last_mut() {
+                dcs.final_char = St::new(byte);
+            } else {
+                panic!("Expected Dcs before DcsEnd");
+            }
         }
         fn osc(&mut self) {
-            self.push(Record::Osc);
+            self.push(Record::Osc(OscSequence::new()));
         }
         fn osc_data(&mut self, bytes: &[u8]) {
-            self.push(Record::OscData(bytes.to_vec()));
+
+            if let Some(Record::Osc(osc)) = self.last_mut() {
+                osc.data.extend_from_slice(bytes);
+            } else {
+                panic!("Expected Osc before OscData");
+            }
         }
         fn osc_end(&mut self, byte: u8) {
-            self.push(Record::OscEnd(byte));
+            if let Some(Record::Osc(osc)) = self.last_mut() {
+                osc.final_char = Final::new(byte);
+            } else {
+                panic!("Expected Osc before OscEnd");
+            }
         }
     }
     impl Debug for Recorder {
@@ -352,7 +380,7 @@ mod tests {
     // ---- OSC ------------------------------------------------------------
     mod osc {
         use super::*;
-        use crate::assert_parser;
+        use crate::{assert_parser, DataString};
         use vte::{Params, Perform};
 
         /// vte: `parse_osc`. Payload is emitted as a single verbatim run (no
@@ -362,9 +390,11 @@ mod tests {
             assert_eq!(
                 Recorder::record(b"\x1b]2;jwilm@jwilm-desk: ~/code/alacritty\x07"),
                 vec![
-                    Record::Osc,
-                    Record::OscData(b"2;jwilm@jwilm-desk: ~/code/alacritty".to_vec()),
-                    Record::OscEnd(0x07),
+                    Record::Osc(OscSequence::new()
+                        .with_intermediates([(']')])
+                        .with_data(b"2;jwilm@jwilm-desk: ~/code/alacritty")
+                        .with_final_char((0x07))
+                    ),
                 ],
             );
         }
@@ -374,7 +404,7 @@ mod tests {
         fn parse_empty_osc() {
             assert_eq!(
                 Recorder::record(b"\x1b]\x07"),
-                vec![Record::Osc, Record::OscEnd(0x07)],
+                [Record::Osc(OscSequence::new().with_final_char((0x07))),],
             );
         }
 
@@ -384,9 +414,11 @@ mod tests {
             assert_eq!(
                 Recorder::record(b"\x1b]11;ff/00/ff\x07"),
                 vec![
-                    Record::Osc,
-                    Record::OscData(b"11;ff/00/ff".to_vec()),
-                    Record::OscEnd(0x07),
+                    Record::Osc(OscSequence::new()
+                        .with_intermediates([(']')])
+                        .with_data(b"11;ff/00/ff")
+                        .with_final_char((0x07))
+                    ),
                 ],
             );
         }
@@ -398,30 +430,34 @@ mod tests {
             assert_eq!(
                 Recorder::record(b"\x1b]11;ff/00/ff\x1b\\"),
                 vec![
-                    Record::Osc,
-                    Record::OscData(b"11;ff/00/ff".to_vec()),
-                    Record::OscEnd(0x1b),
-                    Record::Esc(Intermediates::empty(), b'\\'),
+                    Record::Osc(OscSequence::new()
+                        .with_intermediates([(']')])
+                        .with_data(b"11;ff/00/ff")
+                        .with_final_char((0x1b))
+                    ),
+                    Record::Esc(EscSequence::new().with_intermediates([('\\')]).with_final_char(('\\'))),
                 ],
             );
         }
         #[test]
         fn parse_osc_with_utf8_arguments() {
+
             assert_eq!(
                 Recorder::record(&[
-                    0x0D, 0x1B, 0x5D, 0x32, 0x3B, 0x65, 0x63, 0x68, 0x6F, 0x20, 0x27, 0xC2, 0xAF,
-                    0x5C, 0x5F, 0x28, 0xE3, 0x83, 0x84, 0x29, 0x5F, 0x2F, 0xC2, 0xAF, 0x27, 0x20,
-                    0x26, 0x26, 0x20, 0x73, 0x6C, 0x65, 0x65, 0x70, 0x20, 0x31, 0x07,
+                    b'\r',
+                    // OSC
+                    0x1B, 0x5D, 0x32, 0x3B, 0x65, 0x63, 0x68, 0x6F, 0x20, 0x27, 0xC2, 0xAF,
+                0x5C, 0x5F, 0x28, 0xE3, 0x83, 0x84, 0x29, 0x5F, 0x2F, 0xC2, 0xAF, 0x27, 0x20,
+                0x26, 0x26, 0x20, 0x73, 0x6C, 0x65, 0x65, 0x70, 0x20, 0x31, 0x07
                 ]),
                 vec![
                     Record::Execute(b'\r'),
-                    Record::Osc,
-                    Record::OscData(
-                        String::from("2;echo '¯\\_(ツ)_/¯' && sleep 1")
-                            .as_bytes()
-                            .to_vec()
-                    ),
-                    Record::OscEnd(0x07),
+                    Record::Osc(OscSequence::new()
+                        .with_data(&[
+                    0x32, 0x3B, 0x65, 0x63, 0x68, 0x6F, 0x20, 0x27, 0xC2, 0xAF,
+                0x5C, 0x5F, 0x28, 0xE3, 0x83, 0x84, 0x29, 0x5F, 0x2F, 0xC2, 0xAF, 0x27, 0x20,
+                0x26, 0x26, 0x20, 0x73, 0x6C, 0x65, 0x65, 0x70, 0x20, 0x31
+                ]).with_final_char((0x07))),
                 ],
             );
         }
@@ -433,10 +469,10 @@ mod tests {
             assert_parser!(
                 INPUT,
                 [
-                    Record::Osc,
-                    Record::OscData(b"2;\xe6\x9c\xab".to_vec()),
-                    Record::OscEnd(0x1b),
-                    Record::Esc(Intermediates::empty(), b'\\'),
+                    Record::Osc(OscSequence::new()
+                        .with_data(b"2;\xe6\x9c\xab")
+                        .with_intermediates([(']')]).with_final_char((0x1b))),
+                    Record::Esc(EscSequence::new().with_intermediates([('\\')]).with_final_char(('\\'))),
                 ]
             );
         }
@@ -449,10 +485,8 @@ mod tests {
             assert_eq!(
                 Recorder::record(b"\x1b];;;;;;;;;;;;;;;;;\x1b\\"),
                 vec![
-                    Record::Osc,
-                    Record::OscData(b";;;;;;;;;;;;;;;;;".to_vec()),
-                    Record::OscEnd(0x1b),
-                    Record::Esc(Intermediates::empty(), b'\\'),
+                    Record::Osc(OscSequence::new().with_intermediates([(']')]).with_final_char((0x1b)).with_data(b";;;;;;;;;;;;;;;;;")),
+                    Record::Esc(EscSequence::new().with_intermediates([('\\')]).with_final_char((b'\\'))),
                 ],
             );
         }
@@ -462,21 +496,27 @@ mod tests {
         #[test]
         fn large_osc_payload_is_not_truncated() {
             const NUM_BYTES: usize = 4096;
-            let mut input = Vec::from(b"\x1b]52;".as_slice());
-            input.extend(std::iter::repeat(b'a').take(NUM_BYTES));
+
+            let  data = b"52;".into_iter().chain(std::iter::repeat(&b'a').take(NUM_BYTES)).copied();
+            let mut input = Vec::from(b"\x1b]".as_slice());
+            input.extend(data.clone());
             input.push(0x07);
 
             let events = Recorder::record(&input);
+            dbg!(match &events[0] {
+                Record::Osc(s) => str::from_utf8(&s.data).unwrap(),
+                _ => panic!("expected an Osc dispatch"),
+            });
+
             assert_eq!(
                 events,
                 vec![
-                    Record::Osc,
-                    Record::OscData({
-                        let mut p = Vec::from(b"52;".as_slice());
-                        p.extend(std::iter::repeat(b'a').take(NUM_BYTES));
-                        p
-                    }),
-                    Record::OscEnd(0x07),
+                    Record::Osc(
+                        OscSequence::new()
+                            .with_intermediates([(']')])
+                            .with_data(data.collect::<Vec<_>>().as_slice())
+                            .with_final_char((0x07))
+                    ),
                 ]
             );
         }
@@ -493,7 +533,7 @@ mod tests {
         fn trailing_semicolon() {
             assert_eq!(
                 Recorder::record(b"\x1b[4;m"),
-                vec![Record::Csi(params![[4], [0]], Intermediates::empty(), 'm')],
+                [Record::Csi(CsiSequence::new().with_params([[4], [0]]).with_final_char('m'))],
             );
         }
 
@@ -502,7 +542,7 @@ mod tests {
         fn leading_semicolon() {
             assert_eq!(
                 Recorder::record(b"\x1b[;4m"),
-                vec![Record::Csi(params![[0], [4]], Intermediates::empty(), 'm')],
+                [Record::Csi(CsiSequence::new().with_params([[0], [4]]).with_final_char('m'))],
             );
         }
 
@@ -511,7 +551,7 @@ mod tests {
         fn long_param_saturates() {
             assert_eq!(
                 Recorder::record(b"\x1b[9223372036854775808m"),
-                vec![Record::Csi(params![[65535]], Intermediates::empty(), 'm')],
+                [Record::Csi(CsiSequence::new().with_params([[65535]]).with_final_char('m'))],
             );
         }
 
@@ -521,7 +561,7 @@ mod tests {
         fn reset_on_embedded_esc() {
             assert_eq!(
                 Recorder::record(b"\x1b[3;1\x1b[?1049h"),
-                vec![Record::Csi(params![[1049]], Intermediates::new(b"?"), 'h')],
+                [Record::Csi(CsiSequence::new().with_params([[1049]]).with_prefix('?').with_final_char('h'))],
             );
         }
 
@@ -530,11 +570,7 @@ mod tests {
         fn subparameters() {
             assert_eq!(
                 Recorder::record(b"\x1b[38:2:255:0:255;1m"),
-                vec![Record::Csi(
-                    params![[38, 2, 255, 0, 255], [1]],
-                    Intermediates::empty(),
-                    'm',
-                )],
+                [Record::Csi(CsiSequence::new().with_param([38, 2, 255, 0, 255]).with_param([1]).with_final_char('m'))],
             );
         }
 
@@ -550,12 +586,14 @@ mod tests {
             input.push(b'm');
 
             let events = Recorder::record(&input);
+
+            dbg!(&events);
             assert_eq!(events.len(), 1);
             match &events[0] {
-                Record::Csi(params, intermediates, c) => {
-                    assert_eq!(*c, 'm');
-                    assert!(intermediates.is_empty());
-                    assert_eq!(params.len(), params.capacity());
+                Record::Csi(s) => {
+                    assert_eq!(s.final_char, b'm');
+                    assert!(s.intermediates.is_empty());
+                    assert_eq!(s.params.len(), s.params.capacity());
                 }
                 other => panic!("expected a single Csi dispatch, got {other:?}"),
             }
@@ -566,28 +604,7 @@ mod tests {
         fn params_within_capacity() {
             assert_eq!(
                 Recorder::record(b"\x1b[1;2;3;4;5;6;7;8;9;10;11;12;13;14;15;16m"),
-                vec![Record::Csi(
-                    params!(
-                        [1],
-                        [2],
-                        [3],
-                        [4],
-                        [5],
-                        [6],
-                        [7],
-                        [8],
-                        [9],
-                        [10],
-                        [11],
-                        [12],
-                        [13],
-                        [14],
-                        [15],
-                        [16]
-                    ),
-                    Intermediates::empty(),
-                    'm',
-                )],
+                [Record::Csi(CsiSequence::new().with_params([[1], [2], [3], [4], [5], [6], [7], [8], [9], [10], [11], [12], [13], [14], [15], [16]]).with_final_char('m'))],
             );
         }
 
@@ -605,7 +622,7 @@ mod tests {
         fn del_inside_param_is_ignored() {
             assert_eq!(
                 Recorder::record(b"\x1b[1;2\x7fm"),
-                vec![Record::Csi(params![[1], [2]], Intermediates::empty(), 'm')],
+                [Record::Csi(CsiSequence::new().with_params([[1], [2]]).with_final_char('m'))],
             );
         }
 
@@ -614,7 +631,7 @@ mod tests {
         fn private_marker() {
             assert_eq!(
                 Recorder::record(b"\x1b[?25h"),
-                vec![Record::Csi(params![[25]], Intermediates::new(b"?"), 'h')],
+                [Record::Csi(CsiSequence::new().with_prefix('?').with_params([[25]]).with_final_char('h'))],
             );
         }
 
@@ -623,7 +640,7 @@ mod tests {
         fn intermediate() {
             assert_eq!(
                 Recorder::record(b"\x1b[2 q"),
-                vec![Record::Csi(params![[2]], Intermediates::new(b" "), 'q')],
+                [Record::Csi(CsiSequence::new().with_params([[2]]).with_intermediates([(' ')]).with_final_char('q'))],
             );
         }
     }
@@ -639,7 +656,7 @@ mod tests {
         fn reset() {
             assert_eq!(
                 Recorder::record(b"\x1b[3;1\x1b(A"),
-                vec![Record::Esc(Intermediates::new(b"("), b'A')],
+                [Record::Esc(EscSequence::new().with_intermediates([('(')]).with_final_char('A'))],
             );
         }
 
@@ -650,8 +667,8 @@ mod tests {
             assert_eq!(
                 Recorder::record(b"\x1b[?2004l\x1b#8"),
                 vec![
-                    Record::Csi(params![[2004]], Intermediates::new([b'?']), 'l'),
-                    Record::Esc(Intermediates::new([b'#']), b'8'),
+                    Record::Csi(CsiSequence::new().with_prefix('?').with_params([[2004]]).with_final_char('l')),
+                    Record::Esc(EscSequence::new().with_intermediates([('#')]).with_final_char('8')),
                 ],
             );
         }
@@ -670,10 +687,8 @@ mod tests {
             assert_eq!(
                 Recorder::record(b"\x1bP0;1|17/ab\x1b\\"),
                 vec![
-                    Record::Dcs(params![[0], [1]], Intermediates::empty(), '|'),
-                    Record::DcsData(b"17/ab".to_vec()),
-                    Record::DcsEnd(0x1b),
-                    Record::Esc(Intermediates::empty(), b'\\'),
+                    Record::Dcs(DcsSequence::new().with_params([[0], [1]]).with_intermediates([('|')]).with_final_char(0x1b).with_data(b"17/ab")),
+                    Record::Esc(EscSequence::new().with_intermediates([('\\')]).with_final_char('\\')),
                 ],
             );
         }
@@ -685,10 +700,8 @@ mod tests {
             assert_eq!(
                 Recorder::record(b"\x1b[3;1\x1bP1$tx\x1b\\"),
                 vec![
-                    Record::Dcs(params![[1]], Intermediates::new(b"$"), 't'),
-                    Record::DcsData(b"x".to_vec()),
-                    Record::DcsEnd(0x1b),
-                    Record::Esc(Intermediates::empty(), b'\\'),
+                    Record::Dcs(DcsSequence::new().with_params([[1]]).with_intermediates([('$')]).with_final_char(0x1b).with_data(b"x")),
+                    Record::Esc(EscSequence::new().with_intermediates([('\\')]).with_final_char('\\')),
                 ],
             );
         }
@@ -700,10 +713,8 @@ mod tests {
             assert_eq!(
                 Recorder::record(b"\x1bP=1sZZZ\x1b+\x5c"),
                 vec![
-                    Record::Dcs(params![[1]], Intermediates::new(b"="), 's'),
-                    Record::DcsData(b"ZZZ".to_vec()),
-                    Record::DcsEnd(0x1b),
-                    Record::Esc(Intermediates::new(b"+"), b'\\'),
+                    Record::Dcs(DcsSequence::new().with_params([[1]]).with_intermediates([('=')]).with_final_char(0x1b).with_data(b"ZZZ")),
+                    Record::Esc(EscSequence::new().with_intermediates([('+')]).with_final_char('\\')),
                 ],
             );
         }
@@ -719,7 +730,7 @@ mod tests {
         fn execute_anywhere() {
             assert_eq!(
                 Recorder::record(b"\x18\x1a"),
-                vec![Record::Execute(0x18), Record::Execute(0x1a)],
+                [Record::Execute(0x18), Record::Execute(0x1a)],
             );
         }
 

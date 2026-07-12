@@ -1,48 +1,76 @@
-use crate::Char;
-use crate::models::sequences::{AsSeq, SequenceKind, SequenceLike, ToSequence};
+use crate::models::sequences::{AsSeq, SequenceLike, ToSequence, SequenceKind};
 use crate::parser::{Action, InlineParser};
-use crate::{Control, Escape, Intermediates, Parameters, Params};
+use crate::{Control, Escape, Inter, CharsExt, Intermediates, Parameters, Params, Prefix, Final};
 use derive_more::FromStrError;
 use std::io::Write;
 use std::ops::ControlFlow;
 use std::str::FromStr;
+use maybe::Maybe;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ControlSequence {
-    pub prefix: Char,
+pub struct CsiSequence {
+    pub prefix: Prefix,
     pub params: Parameters,
     pub intermediates: Intermediates,
-    pub final_char: Char,
+    pub final_char: Final,
 }
 
-impl SequenceLike for ControlSequence {
-    fn empty() -> Self {
+impl CsiSequence {
+    pub fn with_prefix<I: TryInto<Prefix>>(mut self, prefix: I) -> Self {
+        self.prefix = prefix.try_into().unwrap_or_default();
+        self
+    }
+
+    pub fn with_intermediates<I: TryInto<Inter>>(mut self, intermediates: impl IntoIterator<Item = I>) -> Self {
+        self.intermediates.extend(intermediates.into_iter().filter_map(|i| i.try_into().ok()));
+        self
+    }
+
+    pub fn with_param<Group: IntoIterator<Item = u16>>(mut self, param: Group) -> Self {
+        self.params.push(param);
+        self
+    }
+
+    pub fn with_params<Group: IntoIterator<Item = u16>, I: IntoIterator<Item = Group>>(mut self, params: I) -> Self {
+        for group in params {
+            self.params.push(group);
+        }
+        self
+    }
+
+    pub fn with_final_char<I: TryInto<Final>>(mut self, final_char: I) -> Self {
+        self.final_char = final_char.try_into().unwrap_or_default();
+        self
+    }
+}
+impl SequenceLike for CsiSequence {
+    fn new() -> Self {
         Self {
-            prefix: Char::Null,
+            prefix: Prefix::None,
             intermediates: Intermediates::empty(),
             params: Parameters::empty(),
-            final_char: Char::Null,
+            final_char: Final::None,
         }
     }
     fn kind(&self) -> SequenceKind {
         SequenceKind::Csi
     }
-    fn intermediates(&self) -> &[Char] {
+    fn intermediates(&self) -> &[Inter] {
         &self.intermediates
     }
-    fn final_char(&self) -> Option<&Char> {
-        Some(&self.final_char)
+    fn final_char(&self) -> Final {
+        self.final_char
     }
     fn params(&self) -> Option<Params<'_>> {
         Some(self.params.as_ref())
     }
 }
-impl Escape for ControlSequence {
+impl Escape for CsiSequence {
     fn escape(&self, w: &mut dyn Write) -> std::io::Result<()> {
         Escape::escape(&self.as_seq(), w)
     }
 }
-impl FromStr for ControlSequence {
+impl FromStr for CsiSequence {
     type Err = FromStrError;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let bytes = s.as_bytes();
@@ -51,7 +79,7 @@ impl FromStr for ControlSequence {
         let mut in_group = false;
         let mut parser = InlineParser::new(bytes);
 
-        match parser.try_fold(ControlSequence::empty(), |mut csi, ctx| {
+        match parser.try_fold(CsiSequence::new(), |mut csi, ctx| {
             dbg!(&ctx);
             match ctx.action {
                 Action::Param => {
@@ -71,7 +99,7 @@ impl FromStr for ControlSequence {
                         }
                         // Private markers + prefixes
                         b' '..=b'/' | b'<'..=b'?' => {
-                            csi.prefix = unsafe { Char::from_u8_unchecked(ctx.byte) };
+                            csi.prefix = Prefix::new(ctx.byte);
                         }
 
                         b':' => {
@@ -108,7 +136,7 @@ impl FromStr for ControlSequence {
                 Action::Collect => {
                     if csi
                         .intermediates
-                        .try_push(unsafe { Char::from_u8_unchecked(ctx.byte) }).is_some()
+                        .try_push(unsafe { Inter::from_u8_unchecked(ctx.byte) }).is_some()
                     {
                         return ControlFlow::Break(Err(FromStrError::new(
                             "intermediates overflow",
@@ -124,7 +152,7 @@ impl FromStr for ControlSequence {
                         csi.params.push_one(param );
                     }
 
-                    csi.final_char = unsafe { Char::from_u8_unchecked(ctx.byte) } ;
+                    csi.final_char = Final::new(ctx.byte);
                     return ControlFlow::Break(Ok(csi));
                 }
                 Action::None => {}
@@ -143,29 +171,29 @@ impl FromStr for ControlSequence {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Csi<'a> {
-    pub prefix: &'a Char,
-    pub intermediates: &'a [Char],
+    pub prefix: &'a Prefix,
+    pub intermediates: &'a [Inter],
     pub params: Params<'a>,
-    pub final_char: &'a Char,
+    pub final_char: &'a Final,
 }
 
 impl SequenceLike for Csi<'_> {
-    fn empty() -> Self {
+    fn new() -> Self {
         Self {
-            prefix: &Char::Null,
+            prefix: &Prefix::None,
             intermediates: &[],
             params: Params::empty(),
-            final_char: &Char::Null,
+            final_char: &Final::None,
         }
     }
     fn kind(&self) -> SequenceKind {
         SequenceKind::Csi
     }
-    fn intermediates(&self) -> &[Char] {
+    fn intermediates(&self) -> &[Inter] {
         self.intermediates
     }
-    fn final_char(&self) -> Option<&Char> {
-        Some(self.final_char)
+    fn final_char(&self) -> Final {
+        *self.final_char
     }
     fn params(&self) -> Option<Params<'_>> {
         Some(self.params)
@@ -177,16 +205,23 @@ impl Escape for Csi<'_> {
         use crate::Write;
 
         w.write_all(&[Control::ESC, Control::CSI])?;
-        w.write_all(self.prefix.as_str().as_bytes())?;
-        w.write_escape(self.params)?;
-        w.write_all(self.intermediates.as_bytes())?;
-        w.write_all(self.final_char.as_str().as_bytes())?;
 
+        if self.prefix.is_some() {
+            w.write_all(self.prefix.as_str().as_bytes())?;
+        }
+
+        w.write_escape(self.params)?;
+
+        w.write_all(self.intermediates.as_bytes())?;
+
+        if self.final_char.is_some() {
+            w.write_all(self.final_char.as_str().as_bytes())?;
+        }
         Ok(())
     }
 }
 
-impl<'a> AsSeq<'a, Csi<'a>> for ControlSequence {
+impl<'a> AsSeq<'a, Csi<'a>> for CsiSequence {
     fn as_seq(&'a self) -> Csi<'a> {
         Csi {
             prefix: &self.prefix,
@@ -197,23 +232,14 @@ impl<'a> AsSeq<'a, Csi<'a>> for ControlSequence {
     }
 }
 impl<'a> ToSequence<'a> for Csi<'a> {
-    type Owned = ControlSequence;
+    type Owned = CsiSequence;
 
     fn to_sequence(&'a self) -> Self::Owned {
-        ControlSequence {
+        CsiSequence {
             prefix: *self.prefix,
             final_char: *self.final_char,
             intermediates: Intermediates::from_iter(self.intermediates),
             params: self.params.to_owned(),
         }
-    }
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn qwe() {
-        dbg!(ControlSequence::from_str("\x1b[1;2;3m"));
     }
 }

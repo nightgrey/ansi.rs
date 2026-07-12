@@ -44,7 +44,8 @@ pub mod byte_string;
 pub use byte_string::*;
 pub mod counting_writer;
 pub mod itoa;
-
+pub mod escape_ansi;
+pub use escape_ansi::*;
 pub use itoa::*;
 
 pub use counting_writer::*;

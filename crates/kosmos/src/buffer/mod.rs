@@ -40,7 +40,7 @@
 //! # Example
 //!
 //! ```ignore
-//! use ui::buffer::{Buffer, Cell, Cells, Graphemes};
+//! use kosmos::buffer::{Buffer, Cell, Cells, Graphemes};
 //! use ansi::Style;
 //!
 //! let mut arena = Graphemes::new();

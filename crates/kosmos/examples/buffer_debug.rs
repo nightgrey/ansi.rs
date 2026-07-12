@@ -2,7 +2,7 @@
 
 use ansi::styled::Styled;
 use ansi::{Attribute, Color, Style};
-use ui::{Buffer, Cell};
+use kosmos::{Buffer, Cell};
 
 fn main() {
     let title = Style {

@@ -4,7 +4,7 @@
 
 use geometry::Bounded;
 use tree::At;
-use ui::*;
+use kosmos::*;
 
 struct Painted {
     buffer: Buffer,

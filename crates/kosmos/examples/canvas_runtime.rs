@@ -1,7 +1,7 @@
 use ansi::{Color, EraseDisplay, Home, Mode, Reset, Style, escape};
 use geometry::Rect;
 use std::io::{self};
-use ui::*;
+use kosmos::*;
 
 fn main() -> io::Result<()> {
     let mut stdout = io::stdout();

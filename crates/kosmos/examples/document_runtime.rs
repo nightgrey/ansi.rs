@@ -1,6 +1,6 @@
 use ansi::{Color, Mode, Reset, escape};
 use std::io::{self};
-use ui::*;
+use kosmos::*;
 
 fn main() -> io::Result<()> {
     let mut stdout = io::stdout();

@@ -8,7 +8,7 @@ use ansi::{Color, Key, Meta};
 use crate::DocumentProgram;
 use std::io;
 use terminal::SessionOptions;
-use ui::*;
+use kosmos::*;
 
 fn main() -> io::Result<()> {
     let mut program = DocumentProgram::new(

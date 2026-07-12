@@ -70,7 +70,7 @@ that's why.
 
 ## `program` (`Program<Context>`, `Flow`, `Render`)
 
-The composition layer above `ui::Runtime`: `Program` owns `TerminalSession`
+The composition layer above `kosmos::Runtime`: `Program` owns `TerminalSession`
 (session) + `Listener` (events) + `ProgramRuntime<Context>`
 (= `Runtime<Context, BufWriter<File>>`). Field order **is** drop order:
 runtime (flushes its writer) before terminal (leaves the alt screen), or a
@@ -102,7 +102,7 @@ minus the stdin thread, the 33ms sleep cadence, and the manual cleanup.
 Enter to `insert_above` the line into the scrollback, Escape to quit with
 the prompt resuming below the UI.
 
-## `ui`
+## `kosmos`
 
 ### `runtime` (`Runtime`, `Document`)
 
@@ -242,7 +242,7 @@ and any display-based dispatch. Symptom: a child element "mysteriously"
 laid out as if its display were Block (caught because paragraph children
 kept getting real boxes despite the paragraph branch never running).
 
-## `ui::presenter` (`Presenter`, `Encoder`, `Commands`, `ScrollOp`)
+## `kosmos::presenter` (`Presenter`, `Encoder`, `Commands`, `ScrollOp`)
 
 Frame pipeline: `DirtySpans` (cell-level diff) → `Coalesce` (merge small
 gaps) → `Commands` (buffer diff → semantic `Command`s: `MoveTo`, `Style`,

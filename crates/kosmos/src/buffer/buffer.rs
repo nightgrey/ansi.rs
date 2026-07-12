@@ -45,7 +45,7 @@ use unicode_width::UnicodeWidthStr;
 /// # Example
 ///
 /// ```ignore
-/// use ui::buffer::{Buffer, Cell, Cells, Graphemes};
+/// use kosmos::buffer::{Buffer, Cell, Cells, Graphemes};
 /// let mut arena = Graphemes::new();
 /// let mut buf = Buffer::new(10, 3);
 /// buf[(0, 0)] = Cell::new('>').with_foreground(Color::Green);

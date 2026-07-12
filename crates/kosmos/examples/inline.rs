@@ -10,7 +10,7 @@ use ansi::events::{Event, KeyKind};
 use ansi::{Color, Key, Meta};
 use crate::DocumentProgram;
 use std::io;
-use ui::*;
+use kosmos::*;
 
 fn main() -> io::Result<()> {
     let mut program = DocumentProgram::inline()?;

@@ -1,5 +1,5 @@
 [package]
-name = "ui"
+name = "kosmos"
 version = "0.1.0"
 edition = "2024"
 
@@ -30,7 +30,6 @@ bon = { workspace = true }
 memchr = { workspace = true }
 arbitrary-int = { version = "2.1.1" }
 rapidhash = "4.5.1"
-packed_struct = "0.10.1"
 fast-strip-ansi = "0.13.1"
 vt-push-parser = "0.13.1"
 fixedbitset = "0.5.7"

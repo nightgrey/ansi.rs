@@ -8,7 +8,7 @@ use ansi::Mode::TextCursor;
 use ansi::{Color, EraseDisplay, EraseDisplayToEnd, EraseLineToStart, Home, Mode, Reset, escape};
 use std::io::{self};
 use tree::At;
-use ui::*;
+use kosmos::*;
 
 fn main() -> io::Result<()> {
     let mut stdout = io::stdout();

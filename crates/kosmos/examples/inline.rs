@@ -7,17 +7,19 @@
 //! submit the line into the history above, Escape/Ctrl+C to quit.
 
 use ansi::events::{Event, KeyKind};
-use ansi::{Color, Key, Meta};
+use ansi::{escape, Color, Key, Meta};
 use crate::DocumentProgram;
 use std::io;
 use kosmos::*;
 
 fn main() -> io::Result<()> {
+    let mut stdout = io::stdout();
+    escape!(&mut stdout, ansi::EraseDisplayToEnd, ansi::Home)?;
     let mut program = DocumentProgram::inline()?;
 
     let document = program.runtime().document_mut();
     document.map_layout(document.root(), |layout| layout.color(Color::White));
-    let header = document.insert(
+    document.insert(
         Element::Span("── inline demo — type · enter submits · esc quits ──")
             .color(Color::BrightBlack),
     );
@@ -25,6 +27,8 @@ fn main() -> io::Result<()> {
 
     let mut line = String::new();
     program.run(|runtime, event| {
+        escape!(&mut stdout, ansi::EraseLineToStart).unwrap();
+
         let Event::Key(k) = &event else {
             return Tick::Continue;
         };
@@ -49,7 +53,7 @@ fn main() -> io::Result<()> {
         }
         runtime
             .document_mut()
-            .set(body, Element::Span(format!("{line}▌")).color(Color::BrightBlue));
+            .map(body, |e| e.text(format!("{line}▌")));
         Tick::Draw
     })
 }

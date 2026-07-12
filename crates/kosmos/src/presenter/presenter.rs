@@ -177,6 +177,23 @@ impl<W: Write> Presenter<W> {
             self.encoder.encode(command, arena, &mut self.writer)?;
         }
 
+        // Inline frames end with the cursor parked at the region origin.
+        // Column 0 of row 0 is the one position a terminal-side reflow can
+        // never move relative to our content: rewrapping a line only grows
+        // continuation rows *below* its start, while a cursor left mid-row
+        // (where the last dirty span happened to end) gets dragged along
+        // with the rewrapped text. Parked here, the pen still matches the
+        // physical cursor when a width resize rewraps the region under us,
+        // so the resize repaint anchors exactly — leaving the cursor at the
+        // frame's last span instead abandoned the header's first wrapped
+        // fragment above the re-anchor on every shrink step (caught by the
+        // reflow-terminal harness). Costs a few bytes per frame; the real
+        // cursor is expected hidden while a session renders.
+        if self.encoder.options().relative_cursor {
+            self.encoder
+                .encode(Command::Move { x: 0, y: 0 }, arena, &mut self.writer)?;
+        }
+
         self.writer.write_escape(Reset(Mode::SynchronizedOutput))?;
         self.writer.flush()
     }
@@ -805,14 +822,16 @@ mod tests {
     #[test]
     fn relative_mode_first_frame_defines_the_origin() {
         // No CUP in relative/inline mode: the first move CRs to column 0
-        // and treats the row the cursor is on as the region origin.
+        // and treats the row the cursor is on as the region origin. The
+        // frame ends with the reflow-stable origin park (a lone CR here —
+        // the region is one row).
         let mut rig = Rig::new(5, 1);
         rig.presenter = Presenter::new(5, 1, rig.sink.clone()).with_options(EncoderOptions {
             relative_cursor: true,
             ..EncoderOptions::default()
         });
         let frame = rig.frame(Buffer::from_grid([row("hi   ")]));
-        assert_eq!(payload(&frame), "\rhi");
+        assert_eq!(payload(&frame), "\rhi\r");
     }
 
     #[test]

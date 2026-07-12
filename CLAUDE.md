@@ -296,8 +296,23 @@ Move-to-origin + ED and blanks `prev` — the reference's `clearUpdate` /
 `clearBelow(blank, 0)` — because after a width change the screen under
 the region is rewrapped junk the span diff would never touch (it skips
 blank→blank cells), which smeared stale fragments through every
-repainted frame. Post-reflow *row* drift remains best-effort and is
-accepted as inline artifacts, same as the reference.
+repainted frame. The piece that makes the *row* anchor survive terminal
+reflow: every inline `present` ends by **parking the pen at the region
+origin** (row 0, col 0) — the one position a rewrap can never move
+relative to the content, since wrapping a line only grows continuation
+rows *below* its start. A pen left where the last dirty span ended (say
+the body row) gets dragged down by the header's wrapped tail on every
+shrink step, so the CUU re-anchor lands on the tail and abandons the
+header's first fragment above — one junk fragment per resize event,
+later merged horizontally by further reflows (the user-reported smear).
+Parked at the origin, resize repaints are exact on reflowing *and*
+non-reflowing terminals — verified against a Python reflow-terminal
+model (xterm.js-style rewrap + cursor glued to its text offset) driving
+the inline example through a full width drag. Gotcha found the same
+session: `escape!`-style debug writes to `io::stdout()` in an app are
+line-buffered — escape sequences carry no `\n`, so they all flush at
+process exit as one blob (an absolute `Home` in there stomps the
+scrollback, after teardown).
 
 `Command::Move` runs through `move_to`/`relative_move`, translated from
 charm cellbuf's `moveCursor`/`relativeCursorMove`

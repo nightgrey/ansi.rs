@@ -73,15 +73,14 @@ impl Cells {
     /// apply it to `cells[0]` afterwards.
     pub fn write_grapheme(
         cells: &mut [Cell],
-        grapheme: &str,
+        grapheme: Grapheme,
         width: usize,
         style: Option<Style>,
-        graphemes: &mut Graphemes,
     ) -> usize {
         let span = width.max(1);
 
         if let Some((cell, rest)) = cells.split_first_mut() {
-            cell.set(Grapheme::new((grapheme, graphemes)), width);
+            cell.set(grapheme, width);
             if let Some(style) = style {
                 cell.replace(style);
             }
@@ -124,7 +123,7 @@ impl Cells {
             if span > rest.len() {
                 break;
             }
-            let advance = Cells::write_grapheme(rest, grapheme, width, style, graphemes);
+            let advance = Cells::write_grapheme(rest, graphemes.insert(grapheme), width, style);
             written += advance;
             rest = &mut rest[advance..];
         }

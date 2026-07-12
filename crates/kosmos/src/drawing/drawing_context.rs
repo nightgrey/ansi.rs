@@ -1,168 +1,219 @@
-use crate::{Border, Layout};
+use std::ops::Deref;
+use crate::{Border, FontStyle, FontWeight, Layout, TextAlign, TextDecoration};
 use bon::Builder;
-use geometry::{Bounded, Outer, Point, Rect, Size};
+use ansi::{Attribute, Color, Style};
+use geometry::{Bounded, Intersect, Outer, Point, Rect, Size, Translate};
+use maybe::Maybe;
 
-/// Per-call overrides for drawing operations.
 #[derive(Debug, Clone, Default, Builder, Copy)]
-pub struct DrawingOptions {
-    pub layout: Option<Layout>,
-    pub glyph: Option<char>,
-    pub border: Option<Border>,
+pub struct DrawingContextState {
+    pub clip: Rect,
+    pub origin: Point,
+    pub border_style: Option<Border>,
+    pub color: Option<Color>,
+    pub background: Option<Color>,
+    pub text_decoration: Option<TextDecoration>,
+    pub font_weight: Option<FontWeight>,
+    pub font_style: Option<FontStyle>,
 }
-
 /// Primitive operations implemented by a drawing backend.
 pub trait DrawingContext {
     type Error;
 
-    fn current_clip(&self) -> Rect;
-    fn current_style(&self) -> Layout;
-    fn current_glyph(&self) -> char;
-    fn current_border_style(&self) -> Border;
+    fn state(&self) -> &DrawingContextState;
+    fn state_mut(&mut self) -> &mut DrawingContextState;
 
-    fn style(&mut self, style: Layout) -> &mut Self;
-    fn glyph(&mut self, glyph: char) -> &mut Self;
-    fn border_style(&mut self, border: Border) -> &mut Self;
-
-    fn clip(&mut self, rect: Rect) -> &mut Self;
-    fn translate(&mut self, offset: Point) -> &mut Self;
-
-    fn rect_with(&mut self, rect: Rect, options: DrawingOptions) -> Result<&mut Self, Self::Error>;
-
-    /// Draw one line of text and return the number of display cells written.
-    ///
-    /// Control and zero-width graphemes are skipped. A wide grapheme is only
-    /// written when its complete display width fits inside the current clip.
-    fn text_with(
-        &mut self,
-        position: Point,
-        text: &str,
-        options: DrawingOptions,
-    ) -> Result<usize, Self::Error>;
-
-    /// Draw one scalar and return its display width, or zero when it is a
-    /// control/zero-width scalar or does not fit completely inside the clip.
-    fn char_with(
-        &mut self,
-        position: Point,
-        ch: char,
-        options: DrawingOptions,
-    ) -> Result<usize, Self::Error>;
-
-    fn save(&mut self) -> &mut Self;
-    fn restore(&mut self) -> &mut Self;
-
-    fn resize(&mut self, size: Size) -> Result<&mut Self, Self::Error>;
-    fn finish(&mut self) -> Result<&mut Self, Self::Error>;
-}
-
-/// Ergonomic and derived drawing operations shared by all backends.
-pub trait DrawingContextExtension: DrawingContext {
-    fn rect(&mut self, rect: impl Into<Rect>) -> Result<&mut Self, Self::Error> {
-        self.rect_with(rect.into(), DrawingOptions::default())
+    fn clip(&mut self, rect: impl Into<Rect>) -> &mut Self {
+        let rect = rect.into();
+        let origin = self.state().origin;
+        self.state_mut().clip = self.state().clip.intersect(&rect.translate(&origin));
+        self
     }
+
+    fn get_clip(&self) -> Rect {
+        self.state().clip
+    }
+
+    fn translate(&mut self, point: impl Into<Point>) -> &mut Self {
+        self.state_mut().origin += point.into();
+        self
+    }
+
+    fn get_origin(&self) -> Point {
+        self.state().origin
+    }
+
+    fn border_style(&mut self, border: impl Into<Option<Border>>) -> &mut Self {
+        self.state_mut().border_style = border.into();
+        self
+    }
+
+    fn get_border_style(&self) -> Option<Border> {
+        self.state().border_style
+    }
+
+    fn color(&mut self, color: impl Into<Option<Color>>) -> &mut Self {
+        self.state_mut().color = color.into();;
+        self
+    }
+
+    fn get_color(&self) -> Option<Color> {
+        self.state().color
+    }
+
+    fn background(&mut self, background: impl Into<Option<Color>>) -> &mut Self {
+        self.state_mut().background = background.into();;
+        self
+    }
+   
+    fn get_background(&self) -> Option<Color> {
+        self.state().background
+    }
+    
+    fn text_decoration(&mut self, decoration: impl Into<Option<TextDecoration>>) -> &mut Self {
+        self.state_mut().text_decoration = decoration.into();;
+        self
+    }
+
+    fn underline(&mut self) -> &mut Self {
+        self.text_decoration(TextDecoration::Underline)
+    }
+
+    fn get_text_decoration(&self) -> Option<TextDecoration> {
+        self.state().text_decoration
+    }
+
+    fn font_weight(&mut self, weight: impl Into<Option<FontWeight>>) -> &mut Self {
+        self.state_mut().font_weight = weight.into();;
+        self
+    }
+
+    fn bold(&mut self) -> &mut Self {
+        self.font_weight(FontWeight::Bold)
+    }
+    
+    fn get_font_weight(&self) -> Option<FontWeight> {
+        self.state().font_weight
+    }
+
+    fn font_style(&mut self, style: impl Into<Option<FontStyle>>) -> &mut Self {
+        self.state_mut().font_style = style.into();;
+        self
+    }
+
+    fn italic(&mut self) -> &mut Self {
+        self.font_style(FontStyle::Italic)
+    }
+
+    fn normal(&mut self) -> &mut Self {
+        self.font_style(FontStyle::Normal).font_weight(FontWeight::Normal)
+    }
+
+    fn get_font_style(&self) -> Option<FontStyle> {
+        self.state().font_style
+    }
+
+    fn layout(&mut self, layout: impl Into<Layout>) -> &mut Self {
+        let layout = layout.into();
+        let state = self.state_mut();
+
+        if let Some(color) = layout.color {
+            state.color.replace(color);
+        }
+        if let Some(background) = layout.background {
+            state.background.replace(background);
+        }
+        if let Some(decoration) = layout.text_decoration {
+            state.text_decoration.replace(decoration);
+        }
+        if let Some(weight) = layout.font_weight {
+            state.font_weight.replace(weight);
+        }
+        if let Some(style) = layout.font_style {
+            state.font_style.replace(style);
+        }
+        if let Some(border) = layout.border.maybe() {
+            state.border_style.replace(border);
+        }
+        self
+    }
+
+    fn style(&mut self, style: Style) -> &mut Self {
+        let state = self.state_mut();
+        state.color.replace(style.foreground);
+        state.background.replace(style.background);
+        if style.contains(Attribute::Bold) {
+            state.font_weight.replace(FontWeight::Bold);
+        }
+        if style.contains(Attribute::Italic) {
+            state.font_style.replace(FontStyle::Italic);
+        }
+        if style.contains(Attribute::Underline) {
+            state.text_decoration.replace(TextDecoration::Underline);
+        }
+        if style.contains(Attribute::Strikethrough) {
+            state.text_decoration.replace(TextDecoration::Strikethrough);
+        }
+        self
+    }
+
+        fn rect(&mut self, rect: impl Into<Rect>) -> Result<&mut Self, Self::Error>;
 
     fn text(
         &mut self,
         position: impl Into<Point>,
         text: impl AsRef<str>,
-    ) -> Result<usize, Self::Error> {
-        self.text_with(position.into(), text.as_ref(), DrawingOptions::default())
-    }
+    ) -> Result<usize, Self::Error>;
 
-    fn char(&mut self, position: impl Into<Point>, ch: char) -> Result<usize, Self::Error> {
-        self.char_with(position.into(), ch, DrawingOptions::default())
-    }
+    fn char(&mut self, position: impl Into<Point>, ch: char) -> Result<usize, Self::Error>;
 
     fn horizontal_line(
         &mut self,
         position: impl Into<Point>,
         length: u16,
-    ) -> Result<&mut Self, Self::Error> {
-        self.horizontal_line_with(position, length, DrawingOptions::default())
-    }
-
-    fn horizontal_line_with(
-        &mut self,
-        position: impl Into<Point>,
-        length: u16,
-        options: DrawingOptions,
-    ) -> Result<&mut Self, Self::Error> {
-        let position = position.into();
-        self.rect_with(Rect::new(position.x, position.y, length, 1), options)
-    }
+    ) -> Result<&mut Self, Self::Error>;
 
     fn vertical_line(
         &mut self,
         position: impl Into<Point>,
         length: u16,
-    ) -> Result<&mut Self, Self::Error> {
-        self.vertical_line_with(position, length, DrawingOptions::default())
-    }
-
-    fn vertical_line_with(
-        &mut self,
-        position: impl Into<Point>,
-        length: u16,
-        options: DrawingOptions,
-    ) -> Result<&mut Self, Self::Error> {
-        let position = position.into();
-        self.rect_with(Rect::new(position.x, position.y, 1, length), options)
-    }
+    ) -> Result<&mut Self, Self::Error>;
 
     fn outline(&mut self, rect: impl Into<Rect>) -> Result<&mut Self, Self::Error> {
-        self.outline_with(rect, DrawingOptions::default())
-    }
-
-    fn outline_with(
-        &mut self,
-        rect: impl Into<Rect>,
-        options: DrawingOptions,
-    ) -> Result<&mut Self, Self::Error> {
         let rect = rect.into();
 
-        self.horizontal_line_with(rect.min, rect.width(), options)?;
+        self.horizontal_line(rect.min, rect.width())?;
 
         if rect.height() > 1 {
-            self.horizontal_line_with(
+            self.horizontal_line(
                 Point::new(rect.left(), rect.bottom() - 1),
                 rect.width(),
-                options,
             )?;
         }
 
         if rect.height() > 2 {
-            self.vertical_line_with(
+            self.vertical_line(
                 Point::new(rect.left(), rect.top() + 1),
-                rect.height() - 2,
-                options,
+                rect.height() - 2
             )?;
         }
 
         if rect.width() > 1 && rect.height() > 2 {
-            self.vertical_line_with(
+            self.vertical_line(
                 Point::new(rect.right() - 1, rect.top() + 1),
-                rect.height() - 2,
-                options,
+                rect.height() - 2
             )?;
         }
 
         Ok(self)
     }
 
-    fn border(&mut self, rect: impl Into<Rect>) -> Result<&mut Self, Self::Error> {
-        self.border_with(rect, DrawingOptions::default())
-    }
-
-    fn border_with(
+    fn border(
         &mut self,
         rect: impl Into<Rect>,
-        options: DrawingOptions,
     ) -> Result<&mut Self, Self::Error> {
         let mut rect = rect.into();
-        let border = options
-            .border
-            .unwrap_or_else(|| self.current_border_style())
-            .into_symbols();
+        let border = self.get_border_style().unwrap_or(Border::None).into_symbols();
 
         rect.max.x = rect.max.x.saturating_sub(border.right_width() as u16);
         rect.max.y = rect.max.y.saturating_sub(border.bottom_width() as u16);
@@ -172,13 +223,9 @@ pub trait DrawingContextExtension: DrawingContext {
         }
 
         let draw = |ctx: &mut Self, position: Point, symbol: char| {
-            ctx.char_with(
+            ctx.char(
                 position,
-                symbol,
-                DrawingOptions {
-                    glyph: Some(symbol),
-                    ..options
-                },
+                symbol
             )
         };
 
@@ -217,15 +264,16 @@ pub trait DrawingContextExtension: DrawingContext {
 
     /// Reset an area to unstyled spaces, independently of the current state.
     fn clear(&mut self, rect: impl Into<Rect>) -> Result<&mut Self, Self::Error> {
-        self.rect_with(
-            rect.into(),
-            DrawingOptions {
-                layout: Some(Layout::DEFAULT),
-                glyph: Some(' '),
-                border: None,
-            },
+        self.rect(
+            rect
         )
     }
+
+    fn save(&mut self) -> &mut Self;
+    fn restore(&mut self) -> &mut Self;
+
+    fn resize(&mut self, size: Size) -> Result<&mut Self, Self::Error>;
+    fn finish(&mut self) -> Result<&mut Self, Self::Error>;
 
     fn with(&mut self, f: impl FnOnce(&mut Self)) -> &mut Self {
         self.save();
@@ -253,5 +301,3 @@ pub trait DrawingContextExtension: DrawingContext {
         })
     }
 }
-
-impl<T: DrawingContext + ?Sized> DrawingContextExtension for T {}

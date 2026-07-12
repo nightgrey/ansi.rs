@@ -35,6 +35,7 @@ use std::borrow::{Borrow, BorrowMut};
 use std::fmt::{Debug, Display, Formatter, Write};
 use std::ops;
 use unicode_width::UnicodeWidthStr;
+use crate::Grapheme;
 
 #[derive(Deref, DerefMut, IntoIterator, Clone, PartialEq)]
 /// A styled 2D grid of terminal cells — the framebuffer.
@@ -383,30 +384,21 @@ impl Buffer {
     pub fn set_grapheme(
         &mut self,
         index: impl BufferIndexExt<Output = Cell>,
-        grapheme: &str,
+        grapheme: Grapheme,
         width: usize,
         style: Option<Style>,
-        arena: &mut Graphemes,
     ) -> Option<usize> {
         let position = self.point_of(index);
-        if width == 0 || position.y >= self.height {
+        if width == 0 || position.x.checked_add(width as u16)? > self.width {
             return None;
         }
 
-        let start_x = position.x;
-        let end_x = start_x.checked_add(width as u16)?;
-
-        if end_x > self.width {
-            return None;
-        }
-
-        let start = position.y * self.width + start_x;
+        let index = position.y * self.width + position.x;
         Some(Cells::write_grapheme(
-            &mut self.inner[start as usize..(start + width as u16) as usize],
+            &mut self.inner[index as usize..(index + width as u16) as usize],
             grapheme,
             width,
             style,
-            arena,
         ))
     }
 

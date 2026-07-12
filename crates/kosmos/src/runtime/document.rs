@@ -1,7 +1,7 @@
 use crate::computation::{DEFAULT_TAB_WIDTH, TextLayout, TextWrap};
 use crate::measure_text;
 use crate::{
-    Border, LayoutComputation, Dirty, DrawingContext, DrawingContextExtension, DrawingOptions, Element,
+    Border, LayoutComputation, Dirty, DrawingContext, Element,
     ElementId, ElementKind, Layout, LayoutContext, Layouted, Length, Space,
 };
 use geometry::{Bounded, Point, Rect};
@@ -284,7 +284,7 @@ impl<'a> Document<'a> {
         ctx.try_with(|ctx| {
             ctx.translate(border_bounds.min)
                 .clip(Rect::from(border_bounds.size()))
-                .style(layout)
+                .layout(layout)
                 .border_style(node.border);
 
             let local_bounds = Rect::from(border_bounds.size());
@@ -364,16 +364,12 @@ impl<'a> Document<'a> {
             for fragment in &layout.fragments[line.fragments.clone()] {
                 let (text, run_style) = &runs[fragment.run];
 
-                ctx.text_with(
+                ctx.text(
                     Point::new(
                         content.min.x + offset + fragment.x,
                         content.min.y + row as u16,
                     ),
                     &text[fragment.range.clone()],
-                    DrawingOptions {
-                        layout: Some(*run_style),
-                        ..Default::default()
-                    },
                 )?;
             }
         }

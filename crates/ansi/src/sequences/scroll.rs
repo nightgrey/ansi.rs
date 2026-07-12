@@ -1,3 +1,5 @@
+use crate::CostModel;
+
 sequence!(
     /// [SU] — Scroll Up (Pan Down)
     ///
@@ -122,21 +124,8 @@ sequence!(
     }
 );
 
-sequence!(
-    /// [CUP] — Cursor Position (Home)
-    ///
-    /// Moves the cursor to the home position (1,1).
-    ///
-    /// ## Format
-    ///
-    /// **CSI** **H** (or **CSI** 1 **;** 1 **H**)
-    ///
-    /// ## Description
-    /// This is a convenience sequence that moves the cursor to the upper-left corner
-    /// of the screen (line 1, column 1), which is the home position.
-    ///
-    /// [`CUP`]: https://vt100.net/docs/vt510-rm/CUP.html
-    pub struct Home => |this, w| {
-        write!(w, "\x1B[H")
+impl CostModel for ReverseIndex {
+    fn cost(&self) -> usize {
+        2 // \x1B M
     }
-);
+}

@@ -1,5 +1,6 @@
-use crate::sequence;
+use crate::{sequence, CostModel};
 use derive_more::{Deref, DerefMut};
+use crate::sequences::relative_cursor_cost;
 
 sequence!(
     /// [DECSCUSR] - Set Cursor Style
@@ -34,8 +35,11 @@ sequence!(
     }
 );
 
-pub type DECSCUSR = SetCursorStyle;
-
+impl CostModel for SetCursorStyle {
+    fn cost(&self) -> usize {
+        2 + 1 + 1 + 1
+    }
+}
 sequence!(
     /// [CUP] - Cursor Position
     ///
@@ -59,8 +63,14 @@ sequence!(
     }
 );
 
-pub type CUP = CursorPosition;
 
+
+impl CostModel for CursorPosition {
+    fn cost(&self) -> usize {
+        // CSI Pl ; Pc H  →  \x1B [ digits ; digits H
+        2 + (self.0 + 1).cost() + 1 + (self.1 + 1).cost() + 1
+    }
+}
 sequence!(
     /// [CUB] - Cursor Backward
     ///
@@ -89,7 +99,16 @@ sequence!(
     }
 );
 
-pub type CUB = CursorBackward;
+impl CostModel for CursorBackward {
+    fn cost(&self) -> usize {
+        match self.0 {
+            0 => 0,
+            1 => 3,
+            // CSI Pn X — the parameter is written verbatim (no 1-based shift).
+            n => 2 + n.cost() + 1,
+        }
+    }
+}
 
 sequence!(
     /// [CUD] - Cursor Down
@@ -119,8 +138,11 @@ sequence!(
     }
 );
 
-pub type CUD = CursorDown;
-
+impl CostModel for CursorDown {
+    fn cost(&self) -> usize {
+        relative_cursor_cost(self.0)
+    }
+}
 sequence!(
     /// [CUF] - Cursor Forward
     ///
@@ -148,8 +170,11 @@ sequence!(
     }
 );
 
-pub type CUF = CursorForward;
-
+impl CostModel for CursorForward {
+    fn cost(&self) -> usize {
+        relative_cursor_cost(self.value())
+    }
+}
 sequence!(
     /// [CUU] - Cursor Up
     ///
@@ -178,7 +203,12 @@ sequence!(
     }
 );
 
-pub type CUU = CursorUp;
+
+impl CostModel for CursorUp {
+    fn cost(&self) -> usize {
+        relative_cursor_cost(self.value())
+    }
+}
 
 sequence!(
     /// [CPL] - Cursor Previous Line
@@ -308,6 +338,13 @@ sequence!(
     }
 );
 
+
+impl CostModel for CursorHorizontalAbsolute {
+    fn cost(&self) -> usize {
+        3 + (self.0.saturating_add(1)).cost()
+    }
+}
+
 sequence!(
     /// [VPA] — Vertical Position Absolute
     ///
@@ -331,6 +368,12 @@ sequence!(
     }
 );
 
+impl CostModel for VerticalPositionAbsolute {
+    fn cost(&self) -> usize {
+        // \x1B [ digits d
+        2 + (self.0 + 1).cost() + 1
+    }
+}
 sequence!(
     /// [HPA] — Horizontal Position Absolute
     ///
@@ -354,6 +397,12 @@ sequence!(
     }
 );
 
+impl CostModel for HorizontalPositionAbsolute {
+    fn cost(&self) -> usize {
+        // \x1B [ digits `
+        2 + (self.0 + 1).cost() + 1
+    }
+}
 sequence!(
     /// [DECSC] — Save Cursor
     ///
@@ -402,3 +451,30 @@ sequence!(
         write!(w, "\x1B8")
     }
 );
+
+
+sequence!(
+    /// [CUP] — Cursor Position (Home)
+    ///
+    /// Moves the cursor to the home position (1,1).
+    ///
+    /// ## Format
+    ///
+    /// **CSI** **H** (or **CSI** 1 **;** 1 **H**)
+    ///
+    /// ## Description
+    /// This is a convenience sequence that moves the cursor to the upper-left corner
+    /// of the screen (line 1, column 1), which is the home position.
+    ///
+    /// [`CUP`]: https://vt100.net/docs/vt510-rm/CUP.html
+    pub struct Home => |this, w| {
+        write!(w, "\x1B[H")
+    }
+);
+
+
+impl CostModel for Home {
+    fn cost(&self) -> usize {
+        3 // \x1B [ H
+    }
+}

@@ -55,7 +55,7 @@ impl<W: Write> Presenter<W> {
             self.encoder
                 .encode(Command::Move { x: 0, y: top }, arena, &mut self.writer)?;
             self.encoder
-                .encode(Command::EraseBelow, arena, &mut self.writer)?;
+                .encode(Command::EraseDisplayToEnd, arena, &mut self.writer)?;
             // Model the terminal, like `ScrollCommand::transform`: with the
             // rows blanked in `prev`, the ordinary diff skips them.
             let width = prev.width as usize;
@@ -76,7 +76,7 @@ impl<W: Write> Presenter<W> {
                 self.encoder
                     .encode(Command::Move { x: n - 1, y }, arena, &mut self.writer)?;
                 self.encoder
-                    .encode(Command::EraseToStart, arena, &mut self.writer)?;
+                    .encode(Command::EraseLineToStart, arena, &mut self.writer)?;
                 prev[start..start + usize::from(n)].fill(Cell::EMPTY);
             }
             match detect_shift(prev.get_row(y), next.get_row(y), caps) {
@@ -84,7 +84,7 @@ impl<W: Write> Presenter<W> {
                     self.encoder
                         .encode(Command::Move { x: at, y }, arena, &mut self.writer)?;
                     self.encoder
-                        .encode(Command::InsertBlanks { n }, arena, &mut self.writer)?;
+                        .encode(Command::InsertCharacter(n), arena, &mut self.writer)?;
                     let row = &mut prev[start + usize::from(at)..start + width];
                     row.rotate_right(usize::from(n));
                     row[..usize::from(n)].fill(Cell::EMPTY);
@@ -93,7 +93,7 @@ impl<W: Write> Presenter<W> {
                     self.encoder
                         .encode(Command::Move { x: at, y }, arena, &mut self.writer)?;
                     self.encoder
-                        .encode(Command::DeleteCells { n }, arena, &mut self.writer)?;
+                        .encode(Command::DeleteCharacter(n), arena, &mut self.writer)?;
                     let row = &mut prev[start + usize::from(at)..start + width];
                     row.rotate_left(usize::from(n));
                     let len = row.len();

@@ -1,3 +1,5 @@
+use crate::CostModel;
+
 sequence!(
     /// [EL] — Erase in Line (to end)
     ///
@@ -18,6 +20,12 @@ sequence!(
     }
 );
 
+impl CostModel for EraseLineToEnd {
+    fn cost(&self) -> usize {
+        3 // \x1B [ K
+    }
+}
+
 sequence!(
     /// [EL] — Erase in Line (to start)
     ///
@@ -36,6 +44,13 @@ sequence!(
         write!(w, "\x1B[1K")
     }
 );
+
+
+impl CostModel for EraseLineToStart {
+    fn cost(&self) -> usize {
+        4 // \x1B [ 1 K
+    }
+}
 
 sequence!(
     /// [ED] — Erase in Display (to end)
@@ -106,3 +121,13 @@ sequence!(
         }
     }
 );
+
+impl CostModel for EraseCharacter {
+    fn cost(&self) -> usize {
+        match self.0 {
+            0 => 0,
+            // \x1B [ digits X — the count is written verbatim, even for 1
+            n => 2 + (n as u16).cost() + 1,
+        }
+    }
+}

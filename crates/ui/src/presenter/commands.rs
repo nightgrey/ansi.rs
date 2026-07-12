@@ -5,33 +5,6 @@ use ansi::{Attribute, Color, Style};
 use maybe::Maybe;
 use std::fmt;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ScrollCommand {
-    pub top: u16,
-    pub bottom: u16, // inclusive region [top, bot]
-    pub by: i16,     // >0: content moved up (SU), <0: down (SD)
-}
-
-impl ScrollCommand {
-    /// Model the terminal: apply the same scroll to `prev`, so the
-    /// subsequent ordinary diff produces the residue for free. Rows are
-    /// contiguous in `content`, so the rotation is one slice op.
-    pub fn transform(&self, buffer: &mut Buffer) {
-        let w = buffer.width as usize;
-        let (top, bottom) = (self.top as usize, self.bottom as usize);
-        let region = &mut buffer[top * w..(bottom + 1) * w];
-        let k = self.by.unsigned_abs() as usize * w;
-        if self.by > 0 {
-            region.rotate_left(k);
-            let n = region.len();
-            region[n - k..].fill(Cell::default());
-        } else {
-            region.rotate_right(k);
-            region[..k].fill(Cell::default());
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     Move {
@@ -57,7 +30,7 @@ pub enum Command {
     /// `to_eol` (see [`erase_from`]), *every* cell from the cursor to the
     /// end of the row is that blank, so EL-to-end-of-line qualifies too.
     /// The encoder picks whichever is cheapest.
-    Erase {
+    EraseCharacter {
         n: u16,
         to_eol: bool,
     },
@@ -73,31 +46,27 @@ pub enum Command {
     /// the first row of an all-default-blank bottom region of `next` (the
     /// presenter rewrites `prev` to match, like a scroll). Same BCE
     /// invariant as `Scroll` — the encoder resets the background first.
-    EraseBelow,
+    EraseDisplayToEnd,
     /// Erase from the start of the line through the cursor (EL 1, cursor
     /// stays). Emitted by the presenter's `clear_leading` pre-pass with the
     /// cursor on the last cell of a leading all-`Cell::EMPTY` run in `next`
     /// (the presenter rewrites `prev` to match). Same BCE invariant as
     /// `Scroll` — the encoder resets the background first. Core ECMA-48,
     /// never capability-gated.
-    EraseToStart,
+    EraseLineToStart,
     /// Insert `n` blank cells at the cursor (ICH, cursor stays); the rest
     /// of the line shifts right, cells pushed past the margin are lost.
     /// Emitted by the presenter's shift pre-pass, which guarantees the
     /// pushed-off cells are blanks and gates on `Capabilities::ICH` —
     /// imperative by the time it reaches the encoder (`prev` was already
     /// rewritten), no fallback. BCE: the encoder resets the background.
-    InsertBlanks {
-        n: u16,
-    },
+    InsertCharacter(u16),
     /// Delete `n` cells at the cursor (DCH, cursor stays); the rest of the
     /// line shifts left, blanks fill in from the right margin. Same
-    /// pre-pass contract as [`Command::InsertBlanks`], gated on
+    /// pre-pass contract as [`Command::InsertCharacter`], gated on
     /// `Capabilities::DCH`. BCE: the encoder resets the background so the
     /// filled-in blanks are default (Go's `updatePen(blank)`).
-    DeleteCells {
-        n: u16,
-    },
+    DeleteCharacter(u16),
     Scroll(ScrollCommand),
 }
 
@@ -133,7 +102,7 @@ impl fmt::Display for Command {
                 }
                 Ok(())
             }
-            Self::Erase { n, to_eol } => {
+            Self::EraseCharacter { n, to_eol } => {
                 write!(f, "Erase({n}{})", if *to_eol { ", to eol" } else { "" })
             }
             Self::Repeat { grapheme, width, n } => {
@@ -147,13 +116,40 @@ impl fmt::Display for Command {
                 }
                 Ok(())
             }
-            Self::EraseBelow => write!(f, "EraseBelow"),
-            Self::EraseToStart => write!(f, "EraseToStart"),
-            Self::InsertBlanks { n } => write!(f, "InsertBlanks({n})"),
-            Self::DeleteCells { n } => write!(f, "DeleteCells({n})"),
+            Self::EraseDisplayToEnd => write!(f, "EraseBelow"),
+            Self::EraseLineToStart => write!(f, "EraseToStart"),
+            Self::InsertCharacter(n) => write!(f, "InsertBlanks({n})"),
+            Self::DeleteCharacter(n) => write!(f, "DeleteCells({n})"),
             Self::Scroll(ScrollCommand { top, bottom, by }) => {
                 write!(f, "Scroll({top}..={bottom} by {by})")
             }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScrollCommand {
+    pub top: u16,
+    pub bottom: u16, // inclusive region [top, bot]
+    pub by: i16,     // >0: content moved up (SU), <0: down (SD)
+}
+
+impl ScrollCommand {
+    /// Model the terminal: apply the same scroll to `prev`, so the
+    /// subsequent ordinary diff produces the residue for free. Rows are
+    /// contiguous in `content`, so the rotation is one slice op.
+    pub fn transform(&self, buffer: &mut Buffer) {
+        let w = buffer.width as usize;
+        let (top, bottom) = (self.top as usize, self.bottom as usize);
+        let region = &mut buffer[top * w..(bottom + 1) * w];
+        let k = self.by.unsigned_abs() as usize * w;
+        if self.by > 0 {
+            region.rotate_left(k);
+            let n = region.len();
+            region[n - k..].fill(Cell::default());
+        } else {
+            region.rotate_right(k);
+            region[..k].fill(Cell::default());
         }
     }
 }
@@ -268,7 +264,7 @@ impl<'a, I: Iterator<Item = Span>> Iterator for Commands<'a, I> {
                     if self.erase_from == Some(span.x.start) {
                         let n = span.x.end - span.x.start;
                         span.x.start = span.x.end;
-                        return Some(Command::Erase { n, to_eol: true });
+                        return Some(Command::EraseCharacter { n, to_eol: true });
                     }
 
                     // A run of identical cells? Wide heads never run (their
@@ -287,7 +283,7 @@ impl<'a, I: Iterator<Item = Span>> Iterator for Commands<'a, I> {
                         let ends_span = at + n == span.x.end as usize;
                         span.x.start += n as u16;
                         return Some(if erase_blank(cell) && ends_span {
-                            Command::Erase {
+                            Command::EraseCharacter {
                                 n: n as u16,
                                 to_eol: false,
                             }

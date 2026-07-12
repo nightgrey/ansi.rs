@@ -144,7 +144,7 @@ impl Encoder {
                     }
                 }
             }
-            Command::Erase { n, to_eol } => {
+            Command::EraseCharacter { n, to_eol } => {
                 // Producer guarantee (see `Command::Erase`): the next `n`
                 // cells in `next` are one blank whose style the pen already
                 // wears — EL/ECH (BCE: fill with pen bg) and printing `n`
@@ -207,20 +207,20 @@ impl Encoder {
                     }
                 }
             }
-            Command::EraseToStart => {
+            Command::EraseLineToStart => {
                 // BCE: EL 1 fills with the current background; the
                 // presenter's rewritten prev assumes Cell::EMPTY.
                 self.reset_background(w)?;
                 // EL leaves the cursor in place.
                 w.write_escape(EraseLineToStart)?;
             }
-            Command::InsertBlanks { n } => {
+            Command::InsertCharacter(n) => {
                 // BCE: the inserted blanks take the current background.
                 self.reset_background(w)?;
                 // ICH leaves the cursor in place.
                 w.write_escape(InsertCharacter(usize::from(n)))?;
             }
-            Command::DeleteCells { n } => {
+            Command::DeleteCharacter(n) => {
                 // BCE: the blanks shifting in from the right margin take
                 // the current background (the reference's
                 // `updatePen(blank)` before deleteCells).
@@ -228,7 +228,7 @@ impl Encoder {
                 // DCH leaves the cursor in place.
                 w.write_escape(DeleteCharacter(usize::from(n)))?;
             }
-            Command::EraseBelow => {
+            Command::EraseDisplayToEnd => {
                 // Same BCE invariant as Scroll: erased cells take the
                 // current background, and the presenter's rewritten prev
                 // assumes Cell::default().

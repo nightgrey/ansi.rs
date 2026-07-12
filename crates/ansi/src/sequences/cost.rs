@@ -8,26 +8,6 @@ pub trait CostModel {
     fn cost(&self) -> usize;
 }
 
-pub struct Cost<T: CostModel>(pub T);
-
-impl<T: CostModel + Copy + PartialEq> PartialEq for Cost<T> {
-    #[inline]
-    fn eq(&self, other: &Self) -> bool {
-        if self.0 == other.0 {
-            return true;
-        }
-
-        self.0.cost() == other.0.cost()
-    }
-}
-
-impl<T: CostModel> CostModel for Cost<T> {
-    #[inline]
-    fn cost(&self) -> usize {
-        self.0.cost()
-    }
-}
-
 impl CostModel for u8 {
     #[inline]
     fn cost(&self) -> usize {
@@ -57,7 +37,7 @@ impl CostModel for u16 {
 
 /// Cost of a CSI sequence that moves the cursor relative to its current position.
 #[inline(always)]
-fn relative_cursor_cost(n: u16) -> usize {
+pub(crate) fn relative_cursor_cost(n: u16) -> usize {
     match n {
         0 => 0,
         1 => 3,
@@ -66,128 +46,11 @@ fn relative_cursor_cost(n: u16) -> usize {
     }
 }
 
-impl CostModel for SetCursorStyle {
-    fn cost(&self) -> usize {
-        2 + 1 + 1 + 1
-    }
-}
-
-impl CostModel for CursorPosition {
-    fn cost(&self) -> usize {
-        // CSI Pl ; Pc H  →  \x1B [ digits ; digits H
-        2 + (self.0 + 1).cost() + 1 + (self.1 + 1).cost() + 1
-    }
-}
-
-impl CostModel for CursorBackward {
-    fn cost(&self) -> usize {
-        relative_cursor_cost(self.value())
-    }
-}
-
-impl CostModel for CursorDown {
-    fn cost(&self) -> usize {
-        relative_cursor_cost(self.value())
-    }
-}
-
-impl CostModel for CursorForward {
-    fn cost(&self) -> usize {
-        relative_cursor_cost(self.value())
-    }
-}
-
-impl CostModel for CursorUp {
-    fn cost(&self) -> usize {
-        relative_cursor_cost(self.value())
-    }
-}
-
-impl CostModel for CursorHorizontalAbsolute {
-    fn cost(&self) -> usize {
-        3 + (self.0.saturating_add(1)).cost()
-    }
-}
-
-impl CostModel for HorizontalPositionAbsolute {
-    fn cost(&self) -> usize {
-        // \x1B [ digits `
-        2 + (self.0 + 1).cost() + 1
-    }
-}
-
-impl CostModel for VerticalPositionAbsolute {
-    fn cost(&self) -> usize {
-        // \x1B [ digits d
-        2 + (self.0 + 1).cost() + 1
-    }
-}
-
-impl CostModel for Home {
-    fn cost(&self) -> usize {
-        3 // \x1B [ H
-    }
-}
-
-impl CostModel for EraseLineToEnd {
-    fn cost(&self) -> usize {
-        3 // \x1B [ K
-    }
-}
-
-impl CostModel for EraseLineToStart {
-    fn cost(&self) -> usize {
-        4 // \x1B [ 1 K
-    }
-}
-
-impl CostModel for EraseCharacter {
-    fn cost(&self) -> usize {
-        match self.0 {
-            0 => 0,
-            // \x1B [ digits X — the count is written verbatim, even for 1
-            n => 2 + (n as u16).cost() + 1,
-        }
-    }
-}
-
-impl CostModel for InsertCharacter {
-    fn cost(&self) -> usize {
-        match self.0 {
-            0 => 0,
-            // \x1B [ digits @ — the count is written verbatim, even for 1
-            n => 2 + (n as u16).cost() + 1,
-        }
-    }
-}
-
-impl CostModel for DeleteCharacter {
-    fn cost(&self) -> usize {
-        match self.0 {
-            0 => 0,
-            // \x1B [ digits P — the count is written verbatim, even for 1
-            n => 2 + (n as u16).cost() + 1,
-        }
-    }
-}
-
-impl CostModel for Repeat {
-    fn cost(&self) -> usize {
-        // \x1B [ digits b — the count is written verbatim
-        2 + (self.0 as u16).cost() + 1
-    }
-}
-
-impl CostModel for ReverseIndex {
-    fn cost(&self) -> usize {
-        2 // \x1B M
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::escape::{Escape, Fmt, Write};
+    use crate::escape::{Fmt};
 
     macro_rules! assert_cost {
         (@$sequence:expr) => {

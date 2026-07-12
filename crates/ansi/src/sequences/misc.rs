@@ -1,6 +1,6 @@
+use crate::CostModel;
+
 sequence!(
-    /// @TODO: Find documentation - which sequence is this? Documentation is LLM, find real one.
-    ///
     /// [REP] - Repeat
     ///
     /// Repeat the preceding character `n` times.
@@ -18,4 +18,9 @@ sequence!(
     }
 );
 
-pub type REP = Repeat;
+impl CostModel for Repeat {
+    fn cost(&self) -> usize {
+        // \x1B [ digits b — the count is written verbatim
+        2 + (self.0 as u16).cost() + 1
+    }
+}

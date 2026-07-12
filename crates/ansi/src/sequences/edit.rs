@@ -1,3 +1,5 @@
+use crate::CostModel;
+
 sequence!(
     /// [ICH] — Insert Character
     ///
@@ -25,6 +27,16 @@ sequence!(
         }
     }
 );
+
+impl CostModel for InsertCharacter {
+    fn cost(&self) -> usize {
+        match self.0 {
+            0 => 0,
+            // \x1B [ digits @ — the count is written verbatim, even for 1
+            n => 2 + (n as u16).cost() + 1,
+        }
+    }
+}
 
 sequence!(
     /// [DCH] — Delete Character
@@ -54,3 +66,14 @@ sequence!(
         }
     }
 );
+
+
+impl CostModel for DeleteCharacter {
+    fn cost(&self) -> usize {
+        match self.0 {
+            0 => 0,
+            // \x1B [ digits P — the count is written verbatim, even for 1
+            n => 2 + (n as u16).cost() + 1,
+        }
+    }
+}

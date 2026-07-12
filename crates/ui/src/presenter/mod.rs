@@ -144,7 +144,7 @@ mod tests {
                     grapheme: Grapheme::new("X"),
                     width: 1
                 },
-                Command::Erase { n: 3, to_eol: true },
+                Command::EraseCharacter { n: 3, to_eol: true },
             ]
         );
     }
@@ -167,7 +167,7 @@ mod tests {
                     width: 1,
                     n: 5
                 },
-                Command::Erase {
+                Command::EraseCharacter {
                     n: 2,
                     to_eol: false
                 },
@@ -188,7 +188,7 @@ mod tests {
             vec![
                 Command::Move { y: 0, x: 1 },
                 Command::Style(Style::default()),
-                Command::Erase {
+                Command::EraseCharacter {
                     n: 3,
                     to_eol: false
                 },

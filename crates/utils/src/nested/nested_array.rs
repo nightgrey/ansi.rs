@@ -1,8 +1,5 @@
 use crate::nested::error::NestedError;
-use crate::{
-    Nested, NestedConstructor, NestedIter, NestedIterMut, NestedMut, NestedPush, NestedSliceMut,
-    TryNestedMut,
-};
+use crate::{Nested, NestedConstructor, NestedIter, NestedIterMut, NestedMut, NestedPush, NestedSliceMut, TryNestedMut};
 use core::ops::Index;
 use std::fmt::{Debug, Display};
 use std::ops::IndexMut;
@@ -18,7 +15,7 @@ pub struct NestedArray<T, const N: usize, const M: usize = N> {
     pub(super) starts_len: usize,
 }
 
-impl<T: Default + Copy, const N: usize, const M: usize> NestedConstructor<T>
+impl<T: Default + Copy, const N: usize, const M: usize> NestedConstructor<'_, T>
     for NestedArray<T, N, M>
 {
     #[inline]
@@ -30,8 +27,35 @@ impl<T: Default + Copy, const N: usize, const M: usize> NestedConstructor<T>
             starts_len: 0,
         }
     }
+    #[inline]
+    fn from_raw_parts(values: &[T], starts: &[usize]) -> Self {
+        debug_assert!(
+            if starts.is_empty() {
+                values.is_empty()
+            } else {
+                starts.last().copied() == Some(values.len())
+            },
+            "Invalid parts for nested array. Starts: {:?}, Values: {:?}",
+            starts,
+            values.len()
+        );
+
+        let mut inner_array = [T::default(); N];
+        let mut starts_array = [0; M];
+
+        inner_array.copy_from_slice(values);
+        starts_array.copy_from_slice(starts);
+
+        Self {
+            inner: inner_array,
+            starts: starts_array,
+            inner_len: values.len(),
+            starts_len: starts.len(),
+        }
+    }
 
 }
+
 
 impl<T, const N: usize, const M: usize> Nested<T> for NestedArray<T, N, M> {
     fn as_inner(&self) -> &[T] {

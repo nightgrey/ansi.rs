@@ -83,11 +83,11 @@ transition! {
         0x19       => (State::CsiEntry, Action::Execute),
         0x1c..=0x1f => (State::CsiEntry, Action::Execute),
         0x7f       => (State::CsiEntry, Action::Ignore),
-        0x20..=0x2f => (State::CsiIntermediate, Action::Collect),
+        0x20..=0x2f => (State::CsiParam, Action::Param),
         0x3a       => (State::CsiIgnore, Action::None),
         0x30..=0x39 => (State::CsiParam, Action::Param),
         0x3b       => (State::CsiParam, Action::Param),
-        0x3c..=0x3f => (State::CsiParam, Action::Collect),
+        0x3c..=0x3f => (State::CsiParam, Action::Param),
         0x40..=0x7e => (State::Ground, Action::CsiDispatch),
     },
 

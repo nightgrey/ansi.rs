@@ -3,7 +3,11 @@ use std::fmt::Display;
 pub const trait Escape {
     fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()>;
 }
-
+impl<E: Escape> Escape for &E {
+    fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
+        Escape::escape(*self, w)
+    }
+}
 pub const trait Write {
     fn write_escape(&mut self, escape: impl Escape) -> std::io::Result<()>;
 }
@@ -12,7 +16,7 @@ pub const trait Fmt {
     fn write_escape(&mut self, escape: impl Escape) -> std::fmt::Result;
 }
 
-impl<T: AsRef<[u8]>> Escape for T {
+impl Escape for &[u8] {
     #[inline]
     fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
         w.write_all(self.as_ref())

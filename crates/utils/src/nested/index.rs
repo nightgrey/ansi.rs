@@ -1,4 +1,4 @@
-use crate::{Nested, NestedMut, NestedSlice};
+use crate::{Nested, NestedConstructor, NestedMut, NestedSlice};
 
 pub trait NestedIndex<'a, T> {
     type Output;
@@ -118,7 +118,7 @@ unsafe fn subview<T>(
         let values = nested
             .as_inner()
             .get_unchecked(..starts.last().copied().unwrap());
-        NestedSlice::from_raw(values, starts)
+        NestedSlice::from_raw_parts(values, starts)
     }
 }
 

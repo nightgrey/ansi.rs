@@ -11,7 +11,7 @@ macro_rules! nested {
     };
     // [_]
     ($($elem:literal),+ $(,)?) => (
-        $crate::NestedVec::from_values([$($elem),*])
+        $crate::NestedVec::from_iter([$($elem),*])
     );
     // [[_]]
     ($([$($elem:literal),* $(,)?]),+ $(,)?) => (

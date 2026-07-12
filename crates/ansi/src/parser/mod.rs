@@ -11,4 +11,6 @@ pub mod state;
 pub use state::*;
 
 mod internals;
+mod inline_parser;
+pub use inline_parser::*;
 use internals::*;

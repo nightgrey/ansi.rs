@@ -30,6 +30,8 @@
 #![feature(const_result_unwrap_unchecked)]
 #![feature(const_heap)]
 #![feature(macro_metavar_expr)]
+#![feature(try_trait_v2)]
+#![feature(try_blocks)]
 extern crate core;
 
 mod color;

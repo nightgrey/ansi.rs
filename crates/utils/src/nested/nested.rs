@@ -38,7 +38,7 @@ use std::slice::SliceIndex;
 ///
 /// The trait provides indexing via [`Index<usize>`] returning `&[T]` (the group at that index).
 /// For more flexible indexing (e.g. by a range of groups), see [`NestedIndex`].
-pub trait Nested<T>: AsRef<[T]> + Index<usize, Output = [T]> {
+pub trait Nested<T> {
     /// Returns the flat array of all element values (concatenated group contents).
     fn as_inner(&self) -> &[T];
 
@@ -109,8 +109,8 @@ pub trait Nested<T>: AsRef<[T]> + Index<usize, Output = [T]> {
     }
 
     /// Converts this nested structure into a borrowed [`NestedSlice`].
-    fn as_nested_slice(&self) -> NestedSlice<'_, T> {
-        NestedSlice::from_raw(self.as_inner(), self.as_indexes())
+    fn as_nested_slice(&self) -> NestedSlice<'_, T> where Self: Sized {
+        NestedSlice::from_nested(self)
     }
 
     /// Creates a new [`NestedVec<T, N, M>`] by cloning all group contents.
@@ -154,7 +154,7 @@ pub trait Nested<T>: AsRef<[T]> + Index<usize, Output = [T]> {
 /// - [`NestedVec`](crate::NestedVec)
 /// - [`NestedArray`](crate::NestedArray)
 /// - [`NestedSliceMut`](crate::NestedSliceMut)
-pub trait NestedMut<T>: Nested<T> + IndexMut<usize, Output = [T]> {
+pub trait NestedMut<T>: Nested<T> {
     /// Returns a mutable reference to the flat array of all element values.
     fn as_inner_mut(&mut self) -> &mut [T];
 
@@ -322,7 +322,7 @@ pub trait TryNestedMut<T>: NestedMut<T> {
 ///
 /// - [`NestedVec`](crate::NestedVec)
 /// - [`NestedArray`](crate::NestedArray)
-pub trait NestedConstructor<T> {
+pub trait NestedConstructor<'a, T> {
     /// Creates a new, empty nested structure.
     ///
     /// # Examples
@@ -333,4 +333,11 @@ pub trait NestedConstructor<T> {
     /// assert!(vec.is_empty());
     /// ```
     fn new() -> Self;
+
+    /// Creates a `NestedVec` with the specified capacity for total elements.
+    /// The `starts` array will have `capacity + 1` entries (one more than elements).
+    fn from_raw_parts(values: &'a [T], starts: &'a [usize]) -> Self;
+    fn from_nested(nested: &'a impl Nested<T>) -> Self where Self: Sized, T: 'a {
+        Self::from_raw_parts(nested.as_inner(), nested.as_indexes())
+    }
 }

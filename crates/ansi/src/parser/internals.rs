@@ -1,4 +1,3 @@
-use crate::params::Param;
 use crate::parser::{Action, State};
 use arrayvec::ArrayVec;
 use derive_more::{Deref, DerefMut};
@@ -158,10 +157,12 @@ impl ParametersAccumulator {
     /// Returns a slice of the finished parameters.
     #[inline]
     pub fn as_params(&self) -> Params<'_> {
-        Params::from_raw(self.params.as_inner(), self.params.as_indexes())
+        Params::from_raw_parts(self.params.as_inner(), self.params.as_indexes())
     }
 
 }
+
+pub type IntermediatesAccumulator = tinyvec::ArrayVec<[u8; 2]>;
 
 const UTF8_CONTINUATION_MASK: u8 = 0b0011_1111;
 

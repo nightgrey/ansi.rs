@@ -1,30 +1,47 @@
+use std::borrow::Borrow;
 use crate::parameters::parameters::Parameters;
 use derive_more::{Deref, DerefMut, From, Into, IntoIterator};
 use std::fmt;
 use std::fmt::{Debug, Display};
+use std::io::Write;
 use std::ops::Index;
-use utils::{Nested, NestedSlice};
+use utils::{Nested, NestedConstructor, NestedSlice};
+use crate::Escape;
 
-#[derive(Clone, Default, PartialEq, Eq, Into, From, IntoIterator, Deref, DerefMut)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Into, From, IntoIterator, Deref, DerefMut)]
 pub struct Params<'a>(NestedSlice<'a, u16>);
 
 impl<'a> Params<'a> {
+    #[inline]
+    pub fn empty() -> Self {
+        Self(NestedSlice::new())
+    }
+
+    #[inline]
+    pub fn new() -> Self {
+        Self(NestedSlice::new())
+    }
+
     #[inline]
     pub fn from_parameters<const N: usize>(parameters: &'a Parameters<N>) -> Self {
         Self(NestedSlice::from_nested(&parameters.0))
     }
 
     #[inline]
-    pub fn from_raw(values: &'a [u16], starts: &'a [usize]) -> Self {
-        Self(NestedSlice::from_raw(values, starts))
+    pub fn from_raw_parts(values: &'a [u16], starts: &'a [usize]) -> Self {
+        Self(NestedSlice::from_raw_parts(values, starts))
     }
 
     #[inline]
     pub fn to_parameters(self) -> Parameters {
        Parameters::from_params(self)
     }
-}
 
+    #[inline]
+    pub fn to_owned(self) -> Parameters {
+        Parameters::from_params(self)
+    }
+}
 impl<'a> Index<usize> for Params<'a> {
     type Output = [u16];
 
@@ -59,5 +76,22 @@ impl<'a> Debug for Params<'a> {
                     .map(|p| fmt::from_fn(|f2| f2.debug_list().entries(p.iter()).finish())),
             )
             .finish()
+    }
+}
+
+impl Escape for Params<'_> {
+    fn escape(&self, w: &mut dyn Write) -> std::io::Result<()> {
+        for (i, param) in self.iter().enumerate() {
+            if i > 0 {
+               w.write(b";")?;
+            }
+            for (j, value) in param.iter().enumerate() {
+                if j > 0 {
+                    w.write(b":")?;
+                }
+                write!(w, "{value}")?;
+            }
+        }
+        Ok(())
     }
 }

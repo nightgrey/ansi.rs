@@ -230,7 +230,7 @@ mod consistency_tests {
 
     #[test]
     fn from_iter_and_indexing() {
-        let nv: NestedVec<u8> = NestedVec::from_iter([[10], [20], [30]]);
+        let nv: NestedVec<u8> = nested![[10], [20], [30]];
         assert_eq!(nv.len(), 3);
         assert_eq!(&nv[0], &[10]);
         assert_eq!(&nv[1], &[20]);

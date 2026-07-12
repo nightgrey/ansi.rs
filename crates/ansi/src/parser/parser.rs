@@ -1,14 +1,11 @@
 use super::*;
-use crate::Params;
-use arrayvec::ArrayVec;
-use maybe::Maybe;
-use std::fmt::from_fn;
 
 #[derive(Debug, Default)]
 pub struct Parser {
     pub state: State,
+    pub prefix: Option<u8>,
     pub params: ParametersAccumulator,
-    pub intermediates: ArrayVec<u8, 2>,
+    pub intermediates: IntermediatesAccumulator
 }
 
 impl Parser {
@@ -54,6 +51,7 @@ impl Parser {
     }
 
     pub fn clear(&mut self) {
+        self.prefix = None;
         self.params.clear();
         self.intermediates.clear();
     }
@@ -110,12 +108,16 @@ impl Parser {
             Action::Execute => {
                 handler.control(byte);
             }
-
             Action::Collect => {
                 self.intermediates.push(byte);
             }
 
             Action::Param => match byte {
+                // Private markers + prefixes
+                b' '..=b'/' | b'<'..=b'?' => {
+                    debug_assert!(self.prefix.is_none());
+                    self.prefix = Some(byte)
+                },
                 b'0'..=b'9' => self.params.digit(byte),
                 b':' => self.params.separate(Separator::Sub),
                 b';' => self.params.separate(Separator::Main),
@@ -128,6 +130,7 @@ impl Parser {
             Action::CsiDispatch => {
                 self.params.flush();
                 handler.csi(
+                    self.prefix.map(|b| b as char),
                     self.params.as_params(),
                     &self.intermediates,
                     byte as char,
@@ -137,6 +140,7 @@ impl Parser {
             Action::Dcs => {
                 self.params.flush();
                 handler.dcs(
+                    self.prefix.map(|b| b as char),
                     self.params.as_params(),
                     &self.intermediates,
                     byte as char,
@@ -188,7 +192,7 @@ memspan::skip_class! {
 mod tests {
     use super::*;
 
-    use crate::{Intermediates, Parameters, Params, params};
+    use crate::{Intermediates, Parameters, Params};
     use derive_more::{Deref, DerefMut};
     use maybe::Maybe;
     use std::fmt::Debug;
@@ -259,19 +263,19 @@ mod tests {
         }
 
         fn esc(&mut self, intermediates: &[u8], final_byte: u8) {
-            self.push(Record::Esc(Intermediates::from(intermediates), final_byte));
+            self.push(Record::Esc(Intermediates::from_bytes(intermediates), final_byte));
         }
-        fn csi(&mut self, _params: Params, _intermediates: &[u8], _final_char: char) {
+        fn csi(&mut self, _prefix: Option<char>, _params: Params, _intermediates: &[u8], _final_char: char) {
             self.push(Record::Csi(
                 _params.to_parameters(),
-                Intermediates::from(_intermediates),
+                Intermediates::from_iter(_intermediates),
                 _final_char,
             ));
         }
-        fn dcs(&mut self, _params: Params, _intermediates: &[u8], _final_char: char) {
+        fn dcs(&mut self, _prefix: Option<char>, _params: Params, _intermediates: &[u8], _final_char: char) {
             self.push(Record::Dcs(
                 _params.to_parameters(),
-                Intermediates::from(_intermediates),
+                Intermediates::new(_intermediates),
                 _final_char,
             ));
         }
@@ -465,6 +469,7 @@ mod tests {
 
     // ---- CSI ------------------------------------------------------------
     mod csi {
+        use crate::params;
         use super::*;
 
         /// vte: `parse_csi_params_trailing_semicolon`. A trailing `;` yields an
@@ -501,7 +506,7 @@ mod tests {
         fn reset_on_embedded_esc() {
             assert_eq!(
                 Recorder::record(b"\x1b[3;1\x1b[?1049h"),
-                vec![Record::Csi(params![[1049]], Intermediates::from(b"?"), 'h')],
+                vec![Record::Csi(params![[1049]], Intermediates::new(b"?"), 'h')],
             );
         }
 
@@ -594,7 +599,7 @@ mod tests {
         fn private_marker() {
             assert_eq!(
                 Recorder::record(b"\x1b[?25h"),
-                vec![Record::Csi(params![[25]], Intermediates::from(b"?"), 'h')],
+                vec![Record::Csi(params![[25]], Intermediates::new(b"?"), 'h')],
             );
         }
 
@@ -603,13 +608,14 @@ mod tests {
         fn intermediate() {
             assert_eq!(
                 Recorder::record(b"\x1b[2 q"),
-                vec![Record::Csi(params![[2]], Intermediates::from(b" "), 'q')],
+                vec![Record::Csi(params![[2]], Intermediates::new(b" "), 'q')],
             );
         }
     }
 
     // ---- ESC ------------------------------------------------------------
     mod esc {
+        use crate::params;
         use super::*;
 
         /// vte: `esc_reset`. An in-flight CSI is abandoned by ESC, and the
@@ -618,7 +624,7 @@ mod tests {
         fn reset() {
             assert_eq!(
                 Recorder::record(b"\x1b[3;1\x1b(A"),
-                vec![Record::Esc(Intermediates::from(b"("), b'A')],
+                vec![Record::Esc(Intermediates::new(b"("), b'A')],
             );
         }
 
@@ -629,8 +635,8 @@ mod tests {
             assert_eq!(
                 Recorder::record(b"\x1b[?2004l\x1b#8"),
                 vec![
-                    Record::Csi(params![[2004]], Intermediates::from(b"?"), 'l'),
-                    Record::Esc(Intermediates::from(b"#"), b'8'),
+                    Record::Csi(params![[2004]], Intermediates::new([b'?']), 'l'),
+                    Record::Esc(Intermediates::new([b'#']), b'8'),
                 ],
             );
         }
@@ -638,6 +644,7 @@ mod tests {
 
     // ---- DCS ------------------------------------------------------------
     mod dcs {
+        use crate::params;
         use super::*;
 
         /// vte: `parse_dcs`. `vte`'s per-byte `put` becomes a single batched
@@ -663,7 +670,7 @@ mod tests {
             assert_eq!(
                 Recorder::record(b"\x1b[3;1\x1bP1$tx\x1b\\"),
                 vec![
-                    Record::Dcs(params![[1]], Intermediates::from(b"$"), 't'),
+                    Record::Dcs(params![[1]], Intermediates::new(b"$"), 't'),
                     Record::DcsData(b"x".to_vec()),
                     Record::DcsEnd(0x1b),
                     Record::Esc(Intermediates::empty(), b'\\'),
@@ -678,10 +685,10 @@ mod tests {
             assert_eq!(
                 Recorder::record(b"\x1bP=1sZZZ\x1b+\x5c"),
                 vec![
-                    Record::Dcs(params![[1]], Intermediates::from(b"="), 's'),
+                    Record::Dcs(params![[1]], Intermediates::new(b"="), 's'),
                     Record::DcsData(b"ZZZ".to_vec()),
                     Record::DcsEnd(0x1b),
-                    Record::Esc(Intermediates::from(b"+"), b'\\'),
+                    Record::Esc(Intermediates::new(b"+"), b'\\'),
                 ],
             );
         }

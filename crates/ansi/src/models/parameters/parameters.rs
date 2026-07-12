@@ -1,21 +1,41 @@
 use super::Params;
-use crate::parser::State;
-use derive_more::{From, Into, IntoIterator};
+use crate::parser::{State, InlineParser, Next};
+use crate::{Char, ParseIntermediatesError};
+use derive_more::{AsMut, AsRef, From, Into, IntoIterator};
 use std::fmt;
 use std::ops::{Index, IndexMut};
 use std::slice::SliceIndex;
 use std::str::FromStr;
 use thiserror::Error;
+use geometry::p;
 use utils::{
     Nested, NestedConstructor, NestedIndex, NestedIndexMut, NestedMut, NestedPush, NestedVec,
 };
-#[derive(Clone, Default, PartialEq, Eq, Into, From, IntoIterator)]
+
+#[derive(Clone, Default, PartialEq, Eq, Into, From, IntoIterator, AsRef, AsMut)]
+#[as_ref(forward)]
+#[as_mut(forward)]
 pub struct Parameters<const N: usize = 2>(pub(crate) NestedVec<u16, N, N>);
 
 impl<const N: usize> Parameters<N> {
     #[inline]
-    pub fn new() -> Self {
+    pub fn empty() -> Self {
         Self(NestedVec::new())
+    }
+
+    #[inline]
+    pub fn new<I>(intermediates: impl IntoIterator<Item = I>) -> Self
+    where
+        Self: FromIterator<I>,
+    {
+        Self::from_iter(intermediates)
+    }
+
+    #[inline]
+    pub fn from_groups<Group: IntoIterator<Item = u16>, I: IntoIterator<Item = Group>>(
+        iter: I,
+    ) -> Self {
+        Self(NestedVec::from_groups(iter))
     }
 
     #[inline]
@@ -26,29 +46,11 @@ impl<const N: usize> Parameters<N> {
     }
 
     #[inline]
-    pub fn from_values<P>(values: impl IntoIterator<Item = P>) -> Self
-    where
-        P: Into<u16>,
-    {
-        Self(NestedVec::from_values(values.into_iter().map(Into::into)))
-    }
-
-    /// Build from grouped values, e.g. `Params::from_groups([&[38, 2, 255, 0, 0][..], &[1]])`.
-    pub fn from_groups<'a, I, P>(groups: I) -> Self
-    where
-        I: IntoIterator<Item = &'a [P]>,
-        P: Into<u16> + Copy + 'a,
-    {
-        Self(NestedVec::from_iter(
-            groups
-                .into_iter()
-                .map(|g| g.iter().copied().map(Into::into)),
-        ))
-    }
-
-    #[inline]
     pub fn from_params(params: Params<'_>) -> Self {
-        Self(NestedVec::from_raw(params.as_inner(), params.as_indexes()))
+        Self(NestedVec::from_raw_parts(
+            params.as_inner(),
+            params.as_indexes(),
+        ))
     }
 
     #[inline]
@@ -117,10 +119,14 @@ impl<const N: usize> Parameters<N> {
     }
 
     #[inline]
-    pub fn as_params(&self) -> Params<'_> {
+    pub fn as_ref(&self) -> Params<'_> {
         Params::from_parameters(self)
     }
 
+    #[inline]
+    pub fn as_params(&self) -> Params<'_> {
+        self.as_ref()
+    }
     #[inline]
     pub fn to_vec(self) -> Vec<u16> {
         self.0.as_inner().to_vec()
@@ -130,7 +136,7 @@ impl<const N: usize> Parameters<N> {
     pub fn len(&self) -> usize {
         self.0.len()
     }
-    
+
     #[inline]
     pub fn capacity(&self) -> usize {
         self.0.capacity()
@@ -155,13 +161,13 @@ impl<const N: usize> IndexMut<usize> for Parameters<N> {
 
 impl<const N: usize> fmt::Display for Parameters<N> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.as_params(), f)
+        fmt::Display::fmt(&self.as_ref(), f)
     }
 }
 
 impl<const N: usize> fmt::Debug for Parameters<N> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&self.as_params(), f)
+        fmt::Debug::fmt(&self.as_ref(), f)
     }
 }
 
@@ -193,10 +199,10 @@ impl<const N: usize> FromStr for Parameters<N> {
     /// ```
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if s.is_empty() {
-            return Ok(Self::new());
+            return Ok(Self::empty());
         }
-
         let bytes = s.as_bytes();
+
         let mut params = Self::with_capacity(
             1 + s
                 .as_bytes()
@@ -204,17 +210,13 @@ impl<const N: usize> FromStr for Parameters<N> {
                 .filter(|&&byte| byte == b';' || byte == b':')
                 .count(),
         );
-
-        let mut state = State::CsiEntry;
-        let mut i = 0;
         let mut current: Option<u16> = None;
         let mut in_group = false;
 
-        while i < bytes.len() {
-            let byte = bytes[i];
-            let (new_state, _action) = state.transition(byte);
 
-            if new_state != State::CsiParam {
+        InlineParser::new(bytes).with(State::CsiParam).try_for_each(|ctx| {
+            let Next { state, byte, i, .. } = ctx;
+            if state != State::CsiParam {
                 return Err(ParseParamsError::InvalidByte(i));
             }
 
@@ -260,10 +262,9 @@ impl<const N: usize> FromStr for Parameters<N> {
                 }
                 _ => {}
             }
+            Ok(())
+        })?;
 
-            i += 1;
-            state = new_state;
-        }
 
         if let Some(value) = current {
             if (in_group) {
@@ -274,5 +275,54 @@ impl<const N: usize> FromStr for Parameters<N> {
         }
 
         Ok(params)
+    }
+}
+impl<const N: usize> Nested<u16> for Parameters<N> {
+    fn as_inner(&self) -> &[u16] {
+        self.0.as_inner()
+    }
+
+    fn as_indexes(&self) -> &[usize] {
+        self.0.as_indexes()
+    }
+}
+
+impl<const N: usize> FromIterator<u16> for Parameters<N> {
+    #[inline]
+    fn from_iter<T>(iter: T) -> Self
+    where
+        T: IntoIterator<Item = u16>,
+    {
+        Self(NestedVec::from_iter(iter))
+    }
+}
+
+impl<'a, const N: usize> FromIterator<&'a u16> for Parameters<N> {
+    #[inline]
+    fn from_iter<T>(iter: T) -> Self
+    where
+        T: IntoIterator<Item = &'a u16>,
+    {
+        Self(NestedVec::from_iter(iter.into_iter().copied()))
+    }
+}
+
+impl<const N: usize, I> Extend<I> for Parameters<N>
+where
+    NestedVec<u16, N, N>: Extend<I>,
+{
+    fn extend<T: IntoIterator<Item = I>>(&mut self, iter: T) {
+        Extend::extend(&mut self.0, iter);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn qwe() {
+        dbg!(Parameters::<32>::from_str("1;2:3"));
+
     }
 }

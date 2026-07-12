@@ -1,6 +1,4 @@
-use crate::{
-    Nested, NestedConstructor, NestedIter, NestedIterMut, NestedMut, NestedPush, NestedSliceMut,
-};
+use crate::{Nested, NestedConstructor, NestedIter, NestedIterMut, NestedMut, NestedPush, NestedSliceMut};
 use core::ops::Index;
 use smallvec::SmallVec;
 use std::fmt::{Debug, Display};
@@ -20,6 +18,28 @@ pub struct NestedVec<T, const N: usize, const M: usize = N> {
 
 impl<T, const N: usize, const M: usize> NestedVec<T, N, M> {
     #[inline]
+    fn new() -> Self {
+        Self {
+            inner: SmallVec::new(),
+            starts: SmallVec::new(),
+        }
+    }
+
+    pub fn from_groups<Group: IntoIterator<Item = T>, I: IntoIterator<Item = Group>>(iter: I) -> Self {
+        let iter = iter.into_iter();
+        let mut nested = match iter.size_hint() {
+            (0, None) => Self::new(),
+            (_, Some(l)) | (l, None) => Self::with_capacity(l),
+        };
+
+        for group in iter {
+            nested.push(group);
+        }
+
+        nested
+    }
+    
+    #[inline]
     /// Creates a `NestedVec` with the specified capacity for total elements.
     /// The `starts` array will have `capacity + 1` entries (one more than elements).
     pub fn with_capacity(capacity: usize) -> Self {
@@ -30,17 +50,21 @@ impl<T, const N: usize, const M: usize> NestedVec<T, N, M> {
     }
 
     #[inline]
-    pub fn from_values(values: impl IntoIterator<Item = T>) -> Self {
-        let inner = SmallVec::from_iter(values);
+    pub fn capacity(&self) -> usize {
+        self.inner.capacity()
+    }
+}
+
+impl<'a, T: Clone, const N: usize, const M: usize> NestedConstructor<'a, T> for NestedVec<T, N, M> {
+    #[inline]
+    fn new() -> Self {
         Self {
-            starts: SmallVec::from_iter(0..=inner.len()),
-            inner,
+            inner: SmallVec::new(),
+            starts: SmallVec::new(),
         }
     }
-
-
     #[inline]
-    pub fn from_raw(values: &[T], starts: &[usize]) -> Self where T: Copy {
+    fn from_raw_parts(values: &'a [T], starts: &'a [usize]) -> Self {
         debug_assert!(
             if starts.is_empty() {
                 values.is_empty()
@@ -53,27 +77,11 @@ impl<T, const N: usize, const M: usize> NestedVec<T, N, M> {
         );
 
         Self {
-            inner: SmallVec::from_slice_copy(values),
-            starts: SmallVec::from_slice_copy(starts),
-        }
-    }
-    
-    #[inline]
-    pub fn capacity(&self) -> usize {
-        self.inner.capacity()
-    }
-}
-
-impl<T, const N: usize, const M: usize> NestedConstructor<T> for NestedVec<T, N, M> {
-    #[inline]
-    fn new() -> Self {
-        Self {
-            inner: SmallVec::new(),
-            starts: SmallVec::new(),
+            inner: SmallVec::from(values),
+            starts: SmallVec::from(starts),
         }
     }
 }
-
 impl<T, const N: usize, const M: usize> Index<usize> for NestedVec<T, N, M> {
     type Output = [T];
 
@@ -200,25 +208,42 @@ impl<'a, T, const N: usize, const M: usize> IntoIterator for &'a mut NestedVec<T
     }
 }
 
-impl<T, Group: IntoIterator<Item = T>, const N: usize, const M: usize> FromIterator<Group>
-    for NestedVec<T, N, M>
+// impl<T: Clone, Group: IntoIterator<Item = T>, const N: usize, const M: usize> FromIterator<Group>
+//     for NestedVec<T, N, M>
+// {
+//     #[inline]
+//     fn from_iter<I: IntoIterator<Item = Group>>(iter: I) -> Self {
+//         let iter = iter.into_iter();
+//         let mut nested = match iter.size_hint() {
+//             (0, None) => Self::new(),
+//             (_, Some(l)) | (l, None) => Self::with_capacity(l),
+//         };
+//
+//         for group in iter {
+//             nested.push(group);
+//         }
+//
+//         nested
+//     }
+// }
+
+impl<T, const N: usize, const M: usize> FromIterator<T> for NestedVec<T, N, M>
 {
     #[inline]
-    fn from_iter<I: IntoIterator<Item = Group>>(iter: I) -> Self {
+    fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
         let iter = iter.into_iter();
         let mut nested = match iter.size_hint() {
             (0, None) => Self::new(),
             (_, Some(l)) | (l, None) => Self::with_capacity(l),
         };
 
-        for group in iter {
-            nested.push(group);
+        for item in iter {
+            nested.push_one(item);
         }
 
         nested
     }
 }
-
 impl<T, const N: usize, const M: usize> Default for NestedVec<T, N, M> {
     #[inline]
     fn default() -> Self {

@@ -1,4 +1,4 @@
-use crate::{Nested, NestedIter};
+use crate::{Nested, NestedConstructor, NestedIter};
 use core::ops::Index;
 use std::fmt::{Debug, Display};
 
@@ -8,43 +8,10 @@ use std::fmt::{Debug, Display};
 /// elements in a single contiguous buffer, with a separate index array tracking
 /// where each group begins and ends. This avoids per-group allocations while
 /// still providing slice-based access to individual groups.
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub struct NestedSlice<'a, T> {
     pub(super) values: &'a [T],
     pub(super) starts: &'a [usize],
-}
-
-/// Compares group-wise, so views with different start offsets (e.g. a
-/// mid-collection subview from range indexing) still compare equal when
-/// their groups are equal.
-impl<'a, 'b, T: PartialEq> PartialEq<NestedSlice<'b, T>> for NestedSlice<'a, T> {
-    fn eq(&self, other: &NestedSlice<'b, T>) -> bool {
-        self.iter().eq(other.iter())
-    }
-}
-
-impl<'a, T: Eq> Eq for NestedSlice<'a, T> {}
-
-impl<'a, T> NestedSlice<'a, T> {
-    #[inline]
-    pub fn from_nested(nested: &'a impl Nested<T>) -> Self {
-        Self::from_raw(nested.as_inner(), nested.as_indexes())
-    }
-
-    #[inline]
-    pub fn from_raw(values: &'a [T], starts: &'a [usize]) -> Self {
-        debug_assert!(
-            if starts.is_empty() {
-                values.is_empty()
-            } else {
-                starts.last().copied() == Some(values.len())
-            },
-            "Invalid parts for nested slice. Starts: {:?}, Values: {:?}",
-            starts,
-            values.len()
-        );
-        Self { starts, values }
-    }
 }
 
 impl<'a, T> Nested<T> for NestedSlice<'a, T> {
@@ -57,6 +24,27 @@ impl<'a, T> Nested<T> for NestedSlice<'a, T> {
     }
 }
 
+impl<'a, T> NestedConstructor<'a, T> for NestedSlice<'a, T> {
+    #[inline]
+    fn new() -> Self {
+        Self {
+            values: &[],
+            starts: &[],
+        }
+    }
+    #[inline]
+    fn from_raw_parts(values: &'a [T], starts: &'a [usize]) -> Self {
+        Self { values, starts }
+    }
+    
+    #[inline]
+    fn from_nested(nested: &'a impl Nested<T>) -> Self {
+        Self {
+            values: nested.as_inner(),
+            starts: nested.as_indexes(),
+        }
+    }
+}
 impl<'a, T> Default for NestedSlice<'a, T> {
     #[inline]
     fn default() -> Self {
@@ -123,3 +111,14 @@ impl<'a, T, N: Nested<T>> From<&'a N> for NestedSlice<'a, T> {
         Self::from_nested(nested)
     }
 }
+
+/// Compares group-wise, so views with different start offsets (e.g. a
+/// mid-collection subview from range indexing) still compare equal when
+/// their groups are equal.
+impl<'a, 'b, T: PartialEq> PartialEq<NestedSlice<'b, T>> for NestedSlice<'a, T> {
+    fn eq(&self, other: &NestedSlice<'b, T>) -> bool {
+        self.iter().eq(other.iter())
+    }
+}
+
+impl<'a, T: Eq> Eq for NestedSlice<'a, T> {}

@@ -15,6 +15,8 @@ unicode-segmentation = { workspace = true }
 compact_str = { workspace = true }
 paste = { workspace = true }
 arrayvec = { workspace = true }
+
+itertools = "0.15.0"
 smallvec = { workspace = true }
 filedescriptor = "0.8.3"
 signal-hook = "0.4.4"
@@ -24,6 +26,7 @@ compact_bytes = "0.2.1"
 memspan = "0.1.0"
 tinyvec = "1.11.0"
 bytemuck = "1.25.0"
+log = "0.4.32"
 [dev-dependencies]
 criterion = { version = "0.8.2", features = ["html_reports"] }
 vte = "0.15.0"

@@ -276,7 +276,18 @@ resize can reflow/move content in terminal-specific ways the tracked
 position can't be trusted through. An *unknown* pen resolves via CUP,
 except under `relative_cursor`, where there is no absolute addressing:
 the first move CRs to column 0 and *defines* the current row as the
-region origin (screen.go `moveCursor`'s first-move branch).
+region origin (screen.go `moveCursor`'s first-move branch). That branch
+is why inline terminal resizes go through `Encoder::reflow` (via
+`Presenter::reflow`), **not** `resize`: with no CUP to recover with, the
+pen is the only anchor tying logical row 0 to a screen row — forgetting
+it made the next repaint re-define the origin at the cursor's row (the
+region *bottom*), shifting the region down one row and leaving a stale
+copy behind on *every* resize event (the "stacked headers" bug, caught
+on a PTY width-drag). `reflow` keeps the pen (column clamped into the
+new width, like the terminal clamps its cursor), resets `scroll_height`,
+and matches the reference's `Screen.Resize`, which keeps `s.cur`;
+post-reflow drift is accepted as inline artifacts, same as the
+reference.
 
 `Command::Move` runs through `move_to`/`relative_move`, translated from
 charm cellbuf's `moveCursor`/`relativeCursorMove`

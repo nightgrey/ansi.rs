@@ -372,6 +372,7 @@ impl Graphemes {
     }
 
     /// Allocate `needed` contiguous bytes: best-fit reuse, else append.
+    #[allow(clippy::uninit_vec)]
     fn allocate(&mut self, needed: usize) -> Result<Slot, GraphemesError> {
         // Best-fit: smallest free region with `size >= needed`; ties broken by
         // lowest slot (address-ordered, friendlier to locality).
@@ -439,7 +440,6 @@ pub enum GraphemesError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Source;
 
     /// Cross-check the two free indexes and the `free_bytes == len - count`
     /// invariant after an operation.

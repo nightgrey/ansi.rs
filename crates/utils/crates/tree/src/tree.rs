@@ -880,6 +880,7 @@ mod tests {
     }
 
     mod iter {
+        use crate::NodeEdge;
         use super::*;
 
         #[test]

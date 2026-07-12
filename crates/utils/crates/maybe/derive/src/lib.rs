@@ -172,7 +172,7 @@ fn derive_maybe_inner(input: &DeriveInput, is_const: bool) -> TokenStream2 {
     generate_impls(
         name,
         &impl_generic,
-        generic,
+        &generic,
         where_clause,
         none_ident,
         default_ident,

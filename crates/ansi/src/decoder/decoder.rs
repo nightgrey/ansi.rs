@@ -23,8 +23,7 @@
 //! (`CSI _` input mode, control-key-state translation), and all `text`
 //! synthesis — [`KeyEvent`] carries no text.
 
-use crate::events::Event;
-use crate::events::{GeneralEvent, MetaEvent};
+use crate::events::{GeneralEvent, MetaEvent, Event, ColorScheme, KeyEvent, KeyKind, KeypadKey, Meta, ModifierKey};
 use std::iter::FusedIterator;
 use utils::bitflags;
 
@@ -209,7 +208,7 @@ impl<T: AsRef<[u8]>> DecodeExt for T {
 mod tests {
     use super::*;
     use crate::decoder::Decoding;
-    use crate::{PointerButton, PointerEvent, PointerKind};
+    use crate::{Key, KeyEvent, KeyKind, KeypadKey, Meta, PointerButton, PointerEvent, PointerKind};
     use crate::{ScrollButton, ScrollEvent, ScrollKind};
     use geometry::{Point, Size};
 

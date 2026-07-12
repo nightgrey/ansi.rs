@@ -31,19 +31,19 @@ impl<'a> Document<'a> {
             layouts,
         }
     }
-    
+
     pub fn root(&self) -> ElementId {
         self.root_id
     }
-    
+
     pub fn get_root(&self) -> &Element<'a> {
         &self.elements[self.root_id]
     }
-    
+
     pub fn get_root_mut(&mut self) -> &mut Element<'a> {
         &mut self.elements[self.root_id]
     }
-    
+
     pub fn get_layout_computation(&self, id: ElementId) -> Option<&LayoutComputation> {
         self.layouts.get(id)
     }

@@ -20,6 +20,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 pub struct BufferDrawingContext<'a> {
     buffer: &'a mut Buffer,
     arena: &'a mut Graphemes,
+    glyph: Option<char>,
     state: DrawingContextState,
     stacks: SmallVec<DrawingContextState, 16>,
 }
@@ -41,11 +42,12 @@ impl<'buf> BufferDrawingContext<'buf> {
                 font_weight: None,
                 font_style: None,
             },
+            glyph: None,
             stacks: SmallVec::new(),
         }
     }
 
-    fn style(&self) -> Option<Style> {
+    pub fn style(&self) -> Option<Style> {
         if self.state.text_decoration.is_none()
             && self.state.font_weight.is_none()
             && self.state.font_style.is_none()
@@ -119,7 +121,7 @@ impl<'buf> BufferDrawingContext<'buf> {
         Some(style)
     }
 
-    fn styled(&mut self, style: Option<Style>) -> &mut Self {
+    pub fn styled(&mut self, style: Option<Style>) -> &mut Self {
         if let Some(style) = style {
             if style.contains(Attribute::Italic) {
                 self.state.font_style.replace(FontStyle::Italic);
@@ -147,12 +149,27 @@ impl<'buf> BufferDrawingContext<'buf> {
         self
     }
 
-    fn to_local<T: Into<U>, U: Translate<Point>>(&self, value: T) -> U::Output {
+    pub fn glyph(&mut self, glyph: impl Into<Option<char>>) -> &mut Self {
+        self.glyph = glyph.into();
+        self
+    }
+
+    pub fn get_glyph(&self) -> Option<char> {
+        self.glyph
+    }
+
+    // Internal helpers
+    
+    fn resolve_grapheme(&self) -> Grapheme {
+        self.glyph.map(Grapheme::new).unwrap_or(Grapheme::SPACE)
+    }
+
+    fn local<T: Into<U>, U: Translate<Point>>(&self, value: T) -> U::Output {
         value.into().translate(&self.state.origin)
     }
 }
 
-impl DrawingContext for BufferDrawingContext<'_> {
+impl<'a> DrawingContext for BufferDrawingContext<'a> {
     type Error = DrawingContextError;
 
     fn state(&self) -> &DrawingContextState {
@@ -170,8 +187,9 @@ impl DrawingContext for BufferDrawingContext<'_> {
     }
 
     fn rect(&mut self, rect: impl Into<Rect>) -> Result<&mut Self, Self::Error> {
-        let rect = self.to_local(rect);
+        let rect = self.local(rect);
 
+        let grapheme = self.resolve_grapheme();
         if let Some(clipped) = self.state.clip.try_intersect(&rect) {
             let width = ' '.width().unwrap_or(0) as u16;
             for y in clipped.top()..clipped.bottom() {
@@ -179,7 +197,7 @@ impl DrawingContext for BufferDrawingContext<'_> {
 
                 while x.saturating_add(width) <= clipped.right() {
                     self.buffer
-                        .set_grapheme((x, y), Grapheme::SPACE, width as usize, self.style());
+                        .set_grapheme((x, y), grapheme, width as usize, self.style());
                     x = x.saturating_add(width);
                 }
             }
@@ -193,7 +211,7 @@ impl DrawingContext for BufferDrawingContext<'_> {
         position: impl Into<Point>,
         text: impl AsRef<str>,
     ) -> Result<usize, Self::Error> {
-        let position = self.to_local(position);
+        let position = self.local(position);
         let clip = self.state.clip;
 
         if position.y < clip.min.y || position.y >= clip.max.y {
@@ -248,7 +266,7 @@ impl DrawingContext for BufferDrawingContext<'_> {
 
         let width = char.width().unwrap_or(0);
 
-        let position = self.to_local(position);
+        let position = self.local(position);
 
         if width == 0 || position.x.saturating_add(width as u16) > self.state().clip.width() {
             return Ok(0);
@@ -257,7 +275,7 @@ impl DrawingContext for BufferDrawingContext<'_> {
         let grapheme = Grapheme::new(char);
 
         self.buffer
-            .set_grapheme(position, grapheme, width as usize, self.style())
+            .set_grapheme(position, grapheme, width, self.style())
             .ok_or(DrawingContextError::Text)
     }
 

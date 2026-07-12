@@ -17,14 +17,14 @@ fn main() -> io::Result<()> {
 
     let document = program.runtime().document_mut();
     document.map_layout(document.root(), |layout| layout.color(Color::White));
-    document.insert(
+    let header = document.insert(
         Element::Span("── inline demo — type · enter submits · esc quits ──")
             .color(Color::BrightBlack),
     );
     let body = document.insert(Element::Span("▌").color(Color::BrightBlue));
 
     let mut line = String::new();
-    program.run(move |runtime, event| {
+    program.run(|runtime, event| {
         let Event::Key(k) = &event else {
             return Tick::Continue;
         };

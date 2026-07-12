@@ -552,15 +552,23 @@ impl Encoder {
     /// row the cursor happens to be on — the region's bottom row — shifting
     /// the region down and leaving a stale copy behind on every resize event.
     /// The reference (`Screen.Resize`) likewise keeps `s.cur` and only resets
-    /// `scrollHeight`. The pen may be off after a terminal-side reflow
-    /// (artifacts accepted, as everywhere inline); the column is clamped into
-    /// the new width the way the terminal clamps its cursor.
+    /// `scrollHeight`.
+    ///
+    /// The *column*, though, is untrustworthy: terminals clamp it into the
+    /// new width, and reflowing ones move it with the rewrapped text —
+    /// planning CUB/CUF from a stale column paints the next frame at a
+    /// horizontal offset. Unlike the row, the column has an absolute
+    /// recovery that works everywhere: CR. Parking the kept pen at
+    /// `x == width` (the delayed-wrap state) makes the next `Move` open
+    /// with exactly that CR — same mechanism, same guarantee. The row
+    /// remains best-effort on terminals that reflow (artifacts accepted,
+    /// as everywhere inline).
     pub(crate) fn resize_inline(&mut self, width: u16, height: u16) {
         self.width = width;
         self.height = height;
         self.scroll_height = 0;
         if let Some(point) = self.pen.point.as_mut() {
-            point.x = point.x.min(width);
+            point.x = width;
         }
     }
 

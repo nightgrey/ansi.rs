@@ -18,6 +18,10 @@ pub struct Presenter<W: Write> {
     /// `queueAbove`). Only ever fills without the alt screen, which has no
     /// "above" to write into.
     queue_above: Vec<String>,
+    /// A terminal resize invalidated the screen under us: the next frame
+    /// opens with Move-to-origin + ED (the reference's `clearUpdate` /
+    /// `clearBelow(blank, 0)`) so it repaints onto a blank slate.
+    pending_clear: bool,
 }
 
 impl<W: Write> Presenter<W> {
@@ -28,6 +32,7 @@ impl<W: Write> Presenter<W> {
             encoder: Encoder::new(width, height),
             writer: CountingWriter::new(BufWriter::new(writer)),
             queue_above: Vec::new(),
+            pending_clear: false,
         }
     }
 
@@ -83,6 +88,21 @@ impl<W: Write> Presenter<W> {
             self.encoder
                 .insert_above(&self.queue_above, arena, &mut self.writer)?;
             self.queue_above.clear();
+        }
+
+        // A resize left unknown content on screen (a reflowing terminal
+        // rewraps our old rows): erase from the origin down and blank
+        // `prev` to match, so the frame repaints everything onto a blank
+        // slate — the reference's `clearUpdate`. The first move opens with
+        // CR (the pen column was parked at `width` by the resize), which
+        // re-establishes the column absolutely; the row stays best-effort.
+        if self.pending_clear {
+            self.pending_clear = false;
+            self.encoder
+                .encode(Command::Move { x: 0, y: 0 }, arena, &mut self.writer)?;
+            self.encoder
+                .encode(Command::EraseDisplayToEnd, arena, &mut self.writer)?;
+            prev[0usize..].fill(Cell::EMPTY);
         }
 
         // DECSTBM addresses absolute screen rows — meaningless when the
@@ -182,9 +202,16 @@ impl<W: Write> Presenter<W> {
 
     /// Terminal resize for a relative-cursor (inline) presenter: the pen is
     /// the only anchor to the region origin, so it survives — see
-    /// [`Encoder::resize_inline`].
+    /// [`Encoder::resize_inline`]. Also schedules the reference's
+    /// `clearUpdate` for the next frame: move to the region origin and
+    /// erase below it, so the repaint starts from a blank slate. Without
+    /// it, cells the new frame leaves blank keep showing whatever the
+    /// resize reflowed into them — the diff never touches a blank-to-blank
+    /// cell, and after a width change the screen under us is anything but
+    /// blank.
     pub fn resize_inline(&mut self, width: u16, height: u16) {
         self.encoder.resize_inline(width, height);
+        self.pending_clear = true;
     }
 
     /// Fits the screen model to a new inline content height. Gentle,
@@ -647,6 +674,44 @@ mod tests {
         let short = Buffer::from_grid([row("abcde")]);
         p.present(&mut prev, &short, &arena).unwrap();
         assert_eq!(sink.take(), format!("\r\x1bM\x1b[J{SYNC_ON}{SYNC_OFF}"));
+    }
+
+    #[test]
+    fn resize_inline_reanchors_at_the_origin_and_clears() {
+        // A terminal *width* resize in inline mode. Three promises: the
+        // pen row survives (it's the only anchor to the region origin —
+        // forgetting it re-anchored at the region bottom, stacking a
+        // stale copy per resize event); the pen column does *not* — it
+        // re-establishes absolutely via the delayed-wrap CR (a reflowing
+        // terminal drags the cursor column with the rewrapped text);
+        // and the frame opens with Move-to-origin + ED and a blanked
+        // `prev`, so the repaint never diffs against rewrapped junk.
+        let sink = Sink::default();
+        let mut p = Presenter::new(8, 2, sink.clone()).with_options(EncoderOptions {
+            relative_cursor: true,
+            ..EncoderOptions::default()
+        });
+        let arena = Graphemes::new();
+        let mut prev = Buffer::new(8, 2);
+        let first = Buffer::from_grid([row("abcdefgh"), row("ijkl    ")]);
+        p.present(&mut prev, &first, &arena).unwrap();
+        sink.take();
+
+        p.resize_inline(6, 2);
+        // `next` equal to the screen model: without the pending clear
+        // blanking `prev`, this frame would be empty.
+        let mut prev = Buffer::from_grid([row("abcdef"), row("ijkl  ")]);
+        let next = Buffer::from_grid([row("abcdef"), row("ijkl  ")]);
+        p.present(&mut prev, &next, &arena).unwrap();
+        let frame = payload(&sink.take());
+        // CR out of the parked column, up to the origin, blank slate…
+        assert!(frame.starts_with('\r'), "{frame:?}");
+        let up = frame.contains("\x1b[A") || frame.contains("\x1bM");
+        assert!(up, "{frame:?}");
+        assert!(frame.contains("\x1b[J"), "{frame:?}");
+        // …then a full repaint, even though prev == next going in.
+        assert!(frame.contains("abcdef"), "{frame:?}");
+        assert!(frame.contains("ijkl"), "{frame:?}");
     }
 
     #[test]

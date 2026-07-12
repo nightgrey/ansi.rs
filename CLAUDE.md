@@ -171,7 +171,7 @@ core: the default root is `Length::MAX = Percent(1.0)`, and a percentage
 resolved against `Available::Max` (indefinite) falls back to auto — so
 the stock document *shrink-wraps* in inline mode with zero configuration.
 Each document `render()` re-derives the height from layout and calls
-`fit_content`: `Presenter::set_height` (gentle, unlike `resize` — pen and
+`fit_content`: `Presenter::resize_height` (gentle, unlike `resize` — pen and
 `scroll_height` survive since the *terminal* didn't change; shrinking
 first emits Move + ED below the new bottom, the reference's
 `partialClear`) plus a content-preserving `Buffer::resize` (grown rows
@@ -181,8 +181,8 @@ Canvas runtimes declare their height via `set_content_height`.
 drop) parks the cursor on a fresh line below the content — Move to the
 bottom row, SGR reset, `\r\n` — so the shell resumes *under* the UI and
 the frames stay in the scrollback. Inline `resize()`: width change or a
-cap cutting into the content → clamp + hard `Presenter::resize` +
-invalidate (repaint re-anchors at the CR-defined origin; artifacts after
+cap cutting into the content → clamp + `Presenter::resize_inline` +
+invalidate (pen-preserving — see the Encoder paragraph; artifacts after
 a reflow are accepted, as in the reference); height-only growth of the
 cap is free. Integration tests live in `runtime.rs`; the `inline`
 example + a PTY script verify the wire end-to-end (no 1049/CUP/VPA/HPA,
@@ -277,17 +277,27 @@ position can't be trusted through. An *unknown* pen resolves via CUP,
 except under `relative_cursor`, where there is no absolute addressing:
 the first move CRs to column 0 and *defines* the current row as the
 region origin (screen.go `moveCursor`'s first-move branch). That branch
-is why inline terminal resizes go through `Encoder::reflow` (via
-`Presenter::reflow`), **not** `resize`: with no CUP to recover with, the
-pen is the only anchor tying logical row 0 to a screen row — forgetting
-it made the next repaint re-define the origin at the cursor's row (the
-region *bottom*), shifting the region down one row and leaving a stale
-copy behind on *every* resize event (the "stacked headers" bug, caught
-on a PTY width-drag). `reflow` keeps the pen (column clamped into the
-new width, like the terminal clamps its cursor), resets `scroll_height`,
-and matches the reference's `Screen.Resize`, which keeps `s.cur`;
-post-reflow drift is accepted as inline artifacts, same as the
-reference.
+is why inline terminal resizes go through `Encoder::resize_inline` (via
+`Presenter::resize_inline`), **not** `resize`: with no CUP to recover
+with, the pen is the only anchor tying logical row 0 to a screen row —
+forgetting it made the next repaint re-define the origin at the cursor's
+row (the region *bottom*), shifting the region down one row and leaving
+a stale copy behind on *every* resize event (the "stacked headers" bug,
+caught on a PTY width-drag). `resize_inline` keeps the pen *row* and
+resets `scroll_height`, matching the reference's `Screen.Resize` (which
+keeps `s.cur`) — but deliberately parks the pen *column* at `x == width`
+(the delayed-wrap state): the column is untrustworthy after a resize
+(clamped, or dragged along by a reflowing terminal), and the phantom
+state makes the next `Move` open with CR, the one column recovery every
+terminal agrees on. Trusting the stale column instead painted frames at
+a horizontal offset (side-by-side duplicate rows). It also sets the
+presenter's `pending_clear`: the next `present` opens with
+Move-to-origin + ED and blanks `prev` — the reference's `clearUpdate` /
+`clearBelow(blank, 0)` — because after a width change the screen under
+the region is rewrapped junk the span diff would never touch (it skips
+blank→blank cells), which smeared stale fragments through every
+repainted frame. Post-reflow *row* drift remains best-effort and is
+accepted as inline artifacts, same as the reference.
 
 `Command::Move` runs through `move_to`/`relative_move`, translated from
 charm cellbuf's `moveCursor`/`relativeCursorMove`

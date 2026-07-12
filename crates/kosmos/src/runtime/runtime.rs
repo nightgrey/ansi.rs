@@ -202,12 +202,14 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
                     let rows = rows.min(height).max(1);
                     self.inline = Some(rows);
                     self.buffer.resize(width, rows);
-                    // `reflow`, not `resize`: the pen must survive — it is
-                    // the only anchor to the region origin (no absolute
-                    // addressing inline). Forgetting it re-defined the
-                    // origin at the cursor's row (the region *bottom*) on
-                    // every resize event, stacking a stale copy of the
-                    // region per event.
+                    // `resize_inline`, not `resize`: the pen row must
+                    // survive — it is the only anchor to the region origin
+                    // (no absolute addressing inline). Forgetting it
+                    // re-defined the origin at the cursor's row (the region
+                    // *bottom*) on every resize event, stacking a stale
+                    // copy of the region per event. It also schedules the
+                    // origin-anchored ED that gives the repaint a blank
+                    // slate.
                     self.presenter.resize_inline(width, rows);
                     self.invalidate();
                 }

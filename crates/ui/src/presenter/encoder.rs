@@ -105,6 +105,39 @@ impl Encoder {
         self.width
     }
 
+    #[must_use]
+    pub(crate) fn height(&self) -> u16 {
+        self.height
+    }
+
+    /// Ends inline output — the reference's `Close`: park on the content's
+    /// bottom row, reset whatever SGR the last frame left (the shell
+    /// inherits the terminal's live style), and break onto a fresh line
+    /// below the content, so what follows starts *under* the UI. The pen
+    /// is cleared: a later frame re-anchors wherever the cursor then is.
+    pub(crate) fn finish(
+        &mut self,
+        arena: &Graphemes,
+        w: &mut (impl io::Write + ansi::Write),
+    ) -> io::Result<()> {
+        if self.pen.point().is_some() && self.height > 0 {
+            self.encode(
+                Command::Move {
+                    x: 0,
+                    y: self.height - 1,
+                },
+                arena,
+                w,
+            )?;
+        }
+        if self.pen.style != Style::default() {
+            w.write_escape(SelectGraphicRendition::Diff(self.pen.style, Style::default()))?;
+        }
+        w.write_all(b"\r\n")?;
+        self.pen.clear();
+        Ok(())
+    }
+
     pub fn encode(
         &mut self,
         cmd: Command,
@@ -510,6 +543,15 @@ impl Encoder {
         // A resize reflows/moves screen content in terminal-specific ways;
         // the tracked position is no longer trustworthy.
         self.pen.home();
+    }
+
+    /// Inline content growth/shrink — the terminal wasn't resized, our
+    /// region was: unlike [`resize`](Self::resize) the pen survives, and
+    /// so does `scroll_height` (rows created on the terminal don't stop
+    /// existing when the content shrinks past them; re-entering them later
+    /// needs no `\n`).
+    pub(crate) fn resize_inline(&mut self, height: u16) {
+        self.height = height;
     }
 
     pub fn clear(&mut self) {

@@ -36,6 +36,14 @@ impl<W: Write> Presenter<W> {
         self
     }
 
+    /// Ends inline output: parks the cursor on a fresh line below the
+    /// content and flushes, so whatever follows (the shell prompt) starts
+    /// under the UI instead of over it — the reference's `Close`.
+    pub fn finish(&mut self, arena: &Graphemes) -> io::Result<()> {
+        self.encoder.finish(arena, &mut self.writer)?;
+        self.writer.flush()
+    }
+
     /// Queues `text` to be written above the session's rows on the next
     /// frame — scrollback history, not managed by any buffer (the
     /// reference's `InsertAbove`). Multi-line text queues one entry per
@@ -167,10 +175,30 @@ impl<W: Write> Presenter<W> {
             region[..k].fill(Cell::default());
         }
     }
+
     pub fn resize(&mut self, width: u16, height: u16) {
         self.encoder.resize(width, height);
     }
 
+    /// Fits the screen model to a new inline content height. Gentle,
+    /// unlike [`resize`](Self::resize): the *terminal* didn't change — our
+    /// region did — so the pen and the encoder's created-rows bookkeeping
+    /// survive. Shrinking first erases the abandoned rows (the reference's
+    /// `partialClear`): everything below an inline session's content is
+    /// its own, and blank is what the model assumes. The bytes ride the
+    /// buffered writer into the next frame's flush.
+    pub fn resize_inline(&mut self, height: u16, arena: &Graphemes) -> io::Result<()> {
+        if height < self.encoder.height() {
+            // Park on the first abandoned row (legal under the old
+            // height) and erase to the end of the display.
+            self.encoder
+                .encode(Command::Move { x: 0, y: height }, arena, &mut self.writer)?;
+            self.encoder
+                .encode(Command::EraseDisplayToEnd, arena, &mut self.writer)?;
+        }
+        self.encoder.resize_inline(height);
+        Ok(())
+    }
     /// Forgets all tracked terminal state (cursor, SGR); the next frame
     /// re-establishes it explicitly.
     pub fn clear(&mut self) {
@@ -591,6 +619,76 @@ mod tests {
         );
         let frame = rig.frame(Buffer::from_grid([row("        ef")]));
         assert!(payload(&frame).contains("\x1b[1K"), "{frame:?}");
+    }
+
+    #[test]
+    fn set_height_shrink_erases_the_abandoned_rows() {
+        // Content shrank 3 → 1: the pre-frame erase parks on the first
+        // abandoned row (CR out of delayed wrap + RI, the pen survived)
+        // and EDs the rest of the display; the frame itself has nothing
+        // left to do. The erase rides in front of the sync bracket.
+        let sink = Sink::default();
+        let mut p = Presenter::new(5, 3, sink.clone());
+        let arena = Graphemes::new();
+        let mut prev = Buffer::new(5, 3);
+        let tall = Buffer::from_grid([row("abcde"), row("fghij"), row("klmno")]);
+        p.present(&mut prev, &tall, &arena).unwrap();
+        sink.take();
+
+        p.resize_inline(1, &arena).unwrap();
+        let mut prev = Buffer::from_grid([row("abcde")]);
+        let short = Buffer::from_grid([row("abcde")]);
+        p.present(&mut prev, &short, &arena).unwrap();
+        assert_eq!(sink.take(), format!("\r\x1bM\x1b[J{SYNC_ON}{SYNC_OFF}"));
+    }
+
+    #[test]
+    fn set_height_growth_erases_nothing_and_keeps_the_pen() {
+        // Content grew 3 → 5: nothing to erase, and the new rows are
+        // reached relatively (CR out of delayed wrap + a created `\n`) —
+        // the pen survived the height change.
+        let sink = Sink::default();
+        let mut p = Presenter::new(5, 3, sink.clone());
+        let arena = Graphemes::new();
+        let mut prev = Buffer::new(5, 3);
+        let short = Buffer::from_grid([row("abcde"), row("fghij"), row("klmno")]);
+        p.present(&mut prev, &short, &arena).unwrap();
+        sink.take();
+
+        p.resize_inline(5, &arena).unwrap();
+        let mut prev = Buffer::from_grid([
+            row("abcde"),
+            row("fghij"),
+            row("klmno"),
+            row("     "),
+            row("     "),
+        ]);
+        let tall = Buffer::from_grid([
+            row("abcde"),
+            row("fghij"),
+            row("klmno"),
+            row("xxxxx"),
+            row("     "),
+        ]);
+        p.present(&mut prev, &tall, &arena).unwrap();
+        assert_eq!(sink.take(), format!("{SYNC_ON}\r\nxxxxx{SYNC_OFF}"));
+    }
+
+    #[test]
+    fn finish_parks_below_the_content() {
+        // The pen sat in delayed wrap on the bottom row: CR resolves it
+        // (already at the target), and the explicit \r\n breaks onto a
+        // fresh line below the content for whatever comes next.
+        let sink = Sink::default();
+        let mut p = Presenter::new(5, 2, sink.clone());
+        let arena = Graphemes::new();
+        let mut prev = Buffer::new(5, 2);
+        let next = Buffer::from_grid([row("abcde"), row("fghij")]);
+        p.present(&mut prev, &next, &arena).unwrap();
+        sink.take();
+
+        p.finish(&arena).unwrap();
+        assert_eq!(sink.take(), "\r\r\n");
     }
 
     #[test]

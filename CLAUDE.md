@@ -74,7 +74,17 @@ The composition layer above `ui::Runtime`: `Program` owns `TerminalSession`
 (session) + `Listener` (events) + `ProgramRuntime<Context>`
 (= `Runtime<Context, BufWriter<File>>`). Field order **is** drop order:
 runtime (flushes its writer) before terminal (leaves the alt screen), or a
-buffered frame splatters onto the primary screen.
+buffered frame splatters onto the primary screen. `Program` also has an
+explicit `Drop`: it calls `runtime.finish()` (inline park-below-content;
+fullscreen no-op) *before* the fields drop, while the writer is alive and
+the session hasn't restored its modes yet.
+
+Two front doors: `Program::fullscreen()` (default `SessionOptions`) and
+`Program::inline()` (`alternate_screen(false)`). `new(options)` derives
+everything from `alternate_screen`: `false` ⇒ an inline session —
+`Runtime::inline` + `EncoderOptions { relative_cursor: true, alt_screen:
+false }` (inline rows have no absolute addresses; see the runtime and
+presenter sections for the machinery).
 
 `run(update)` is the damage-driven loop: block on events, drain the whole
 burst through `update` (a paste is one frame, not hundreds), render once
@@ -88,6 +98,9 @@ because each mode's `render()` is an inherent method on a concrete
 
 `examples/events.rs` is the port of `ui/examples/events.rs` — same demo,
 minus the stdin thread, the 33ms sleep cadence, and the manual cleanup.
+`examples/inline.rs` is the inline showcase: type to grow the region,
+Enter to `insert_above` the line into the scrollback, Escape to quit with
+the prompt resuming below the UI.
 
 ## `ui`
 
@@ -123,7 +136,12 @@ Pipeline, in order, matching the method names:
 
 - `compute_layout()` — lays the document out against `self.size`.
 - `paint()` — clears the back buffer, paints the document into it via
-  `BufferDrawingContext`.
+  `BufferDrawingContext`. The clear is load-bearing: after the swap the
+  back buffer holds the frame from *two* frames ago, and painting over it
+  leaves residue wherever the document covers fewer cells than it did
+  then (this doc claimed the clear long before the code did it — the
+  missing clear was caught on an inline PTY run as a shrinking span's
+  old tail lingering on screen).
 - `present()` — diffs back against front through `Presenter::present`,
   writes + flushes the frame, then swaps (front now holds what's on screen).
 - `render()` = the three above, plus: if `invalidate()` was called since the
@@ -133,16 +151,42 @@ Pipeline, in order, matching the method names:
 
 Root sizing: `Document::new()` sizes the root `Length::MAX` on both axes (so
 it fills whatever `Space` it's laid out against by default) — **not**
-auto/shrink-wrap. Layout size vs. layout constraint are two different knobs:
+auto/shrink-wrap against a definite axis; against an *indefinite* one
+(`Available::Max`, the inline vertical constraint) the percentage falls
+back to auto, which is what makes inline shrink-wrap for free. Layout size vs. layout constraint are two different knobs:
 `Length` (`Element::size`/`width`/`height`, in `layout/core/values.rs`) is a
 style property resolved against the parent; `Space`/`Available`
 (`Runtime::size`, in `layout/core/values.rs`) is the constraint the layout
 pass is run under (`Available::Pixel(n)` / `Min` / `Max`, mirroring taffy's
 `AvailableSpace`). Fullscreen mode uses `Space::from(runtime.size)`
-(definite on both axes); an inline mode would use
-`Space::new(width, Available::Max)` and read the computed root height back
-out — nothing below `Runtime` currently resizes anything, so that's a clean
-seam if/when inline mode gets built.
+(definite on both axes); inline mode uses
+`Space::new(width, Available::Max)` and reads the computed root height
+back out (`Bounded::max_y` on the root's `Computed`).
+
+**Inline mode** (`Runtime::inline(width, height, w)`, `inline:
+Option<u16>` = content rows): the frame is a region growing at the
+prompt; `size` stays the *terminal* viewport (layout width + height cap)
+while the buffers and presenter track the content height. The ergonomic
+core: the default root is `Length::MAX = Percent(1.0)`, and a percentage
+resolved against `Available::Max` (indefinite) falls back to auto — so
+the stock document *shrink-wraps* in inline mode with zero configuration.
+Each document `render()` re-derives the height from layout and calls
+`fit_content`: `Presenter::set_height` (gentle, unlike `resize` — pen and
+`scroll_height` survive since the *terminal* didn't change; shrinking
+first emits Move + ED below the new bottom, the reference's
+`partialClear`) plus a content-preserving `Buffer::resize` (grown rows
+are blank, exactly what the terminal's freshly created rows will be).
+Canvas runtimes declare their height via `set_content_height`.
+`Runtime::finish` (inline only; `Program` calls it unconditionally on
+drop) parks the cursor on a fresh line below the content — Move to the
+bottom row, SGR reset, `\r\n` — so the shell resumes *under* the UI and
+the frames stay in the scrollback. Inline `resize()`: width change or a
+cap cutting into the content → clamp + hard `Presenter::resize` +
+invalidate (repaint re-anchors at the CR-defined origin; artifacts after
+a reflow are accepted, as in the reference); height-only growth of the
+cap is free. Integration tests live in `runtime.rs`; the `inline`
+example + a PTY script verify the wire end-to-end (no 1049/CUP/VPA/HPA,
+IL dance on insert_above, final `\r\n`).
 
 `resize()`/`clear()` on `Runtime` are one-stop: they propagate through
 `DoubleBuffer` + `Presenter` + `Document` and call `invalidate()` so the next
@@ -304,20 +348,14 @@ Gotchas worth knowing before touching this again:
 Ordered; the SimTerm oracle (done) is the safety net for all of them.
 Done so far: **EL-right, ECH, REP, ED-below, capabilities + env wiring,
 ICH/DCH + EL-left, inline groundwork (phantom/scroll_height/ONLCR/
-InsertAbove)** (see below).
+InsertAbove), inline mode proper** (`Runtime::inline` + `Program::inline`
+— see the runtime/program sections; the presenter details below).
 
 1. **Live capability negotiation** (DA1 & friends) — the forcing function
    for the open `TerminalSession` capability decision and the
    `@RESTORE`'d decoder replies; the static `$TERM` tier is wired.
 2. **Hard tabs** (TabStops + literal `\t`s forward / CBT back) — extra
    `Step` candidates in `relative_move`; CBT gated on `Capabilities::CBT`.
-3. **Inline mode proper** — a `Runtime`/`Program` session that renders at
-   the prompt instead of the alt screen: `relative_cursor` +
-   `alt_screen: false` options, root laid out against
-   `Space::new(width, Available::Max)` with the computed height read back,
-   height growth via the `\n`-forcing that already exists, and the
-   post-resize `partialClear`. The encoder-level groundwork (below) is
-   done and oracle-tested; this item is the session/runtime plumbing.
 
 **Capabilities**: `ansi::Capabilities` (bitflags: VPA/HPA/CHT/CBT/REP/ECH/
 ICH/SD/SU/DCH) + `from_term($TERM)`, the reference's `xtermCaps` table

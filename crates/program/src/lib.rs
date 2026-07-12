@@ -10,6 +10,7 @@
 use ansi::events::{Event, EventListener, Waker};
 use std::fs::File;
 use std::io::{self, BufWriter};
+use std::ops::ControlFlow;
 use std::time::Duration;
 use terminal::{SessionOptions, TerminalSession};
 use ui::Document;
@@ -33,6 +34,9 @@ pub enum Flow {
     /// drops).
     Quit,
 }
+
+pub type Flow2 = ControlFlow<Flow, Flow>;
+
 
 impl Flow {
     /// Combines the outcomes of an event burst: `Quit` dominates, one
@@ -71,7 +75,7 @@ impl<W: io::Write> Render for Runtime<Canvas, W> {
 /// # use program::{DocumentProgram, Flow};
 /// # use ansi::events::Event;
 /// # fn main() -> std::io::Result<()> {
-/// let mut program = DocumentProgram::new()?;
+/// let mut program = DocumentProgram::fullscreen()?;
 /// program.run(|runtime, event| match event {
 ///     Event::Key(_) => Flow::Quit,
 ///     _ => Flow::Continue,
@@ -91,15 +95,33 @@ impl<Context: RuntimeContext> Program<Context>
 where
     ProgramRuntime<Context>: Render,
 {
-    /// Enters a session with default [`SessionOptions`] (raw mode, alternate
-    /// screen, hidden cursor).
+    /// A fullscreen session: alternate screen, raw mode, hidden cursor.
+    pub fn fullscreen() -> io::Result<Self> {
+        Self::new(SessionOptions::default())
+    }
+
+    /// An *inline* session: the UI renders at the prompt on the primary
+    /// screen, its height following the content, and stays in the
+    /// scrollback on exit (with the cursor parked on a fresh line below,
+    /// so the shell resumes under it). [`Runtime::insert_above`] writes
+    /// history above the live region.
+    pub fn inline() -> io::Result<Self> {
+        Self::new(SessionOptions::default().alternate_screen(false))
+    }
+
+    /// Enters a session with the given [`SessionOptions`].
+    /// `alternate_screen: false` means an inline session — see
+    /// [`inline`](Self::inline).
     pub fn new(options: SessionOptions) -> io::Result<Self> {
         // The encoder plans escape sequences around what this terminal
         // supports (`$TERM`, first tier — an unknown terminal degrades to
         // the core VT100 set) and whether `\n` may scroll (alt screen).
-        // Raw mode disables ONLCR, so that stays false.
+        // Inline rows have no absolute addresses, so those sessions plan
+        // relative-only. Raw mode disables ONLCR, so that stays false.
+        let inline = !options.alternate_screen;
         let encoder = ui::EncoderOptions {
             alt_screen: options.alternate_screen,
+            relative_cursor: inline,
             capabilities: ansi::Capabilities::from_term(&std::env::var("TERM").unwrap_or_default()),
             ..ui::EncoderOptions::default()
         };
@@ -107,11 +129,12 @@ where
         let terminal = TerminalSession::new(options)?;
         let size = terminal.size()?;
         let listener = EventListener::new()?;
-        let runtime = Runtime::new(
-            size.width,
-            size.height,
-            BufWriter::new(terminal.as_inner()?),
-        )
+        let writer = BufWriter::new(terminal.as_inner()?);
+        let runtime = if inline {
+            Runtime::inline(size.width, size.height, writer)
+        } else {
+            Runtime::new(size.width, size.height, writer)
+        }
         .with_options(encoder);
         Ok(Self {
             runtime,
@@ -194,5 +217,16 @@ where
             _ => Flow::Continue,
         };
         baseline.merge(update(&mut self.runtime, event))
+    }
+}
+
+impl<Context: RuntimeContext> Drop for Program<Context> {
+    /// Inline sessions park the cursor on a fresh line below the content
+    /// (the UI stays in the scrollback; the prompt returns *under* it) —
+    /// this must run while the runtime's writer is still alive, before
+    /// the session restores its modes. Fullscreen sessions no-op here;
+    /// leaving the alternate screen handles everything.
+    fn drop(&mut self) {
+        let _ = self.runtime.finish();
     }
 }

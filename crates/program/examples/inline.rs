@@ -1,0 +1,54 @@
+//! Inline mode: the UI renders at the prompt instead of the alternate
+//! screen, its height follows the content, and everything survives in the
+//! scrollback — submitted lines land *above* the live region via
+//! `insert_above`, and on exit the shell resumes on a fresh line below.
+//!
+//! Type to grow the region (text wraps), Backspace to shrink it, Enter to
+//! submit the line into the history above, Escape/Ctrl+C to quit.
+
+use ansi::events::{Event, KeyKind};
+use ansi::{Color, Key, Meta};
+use program::{DocumentProgram, Flow};
+use std::io;
+use ui::*;
+
+fn main() -> io::Result<()> {
+    let mut program = DocumentProgram::inline()?;
+
+    let document = program.runtime().document_mut();
+    document.map_root(|div| div.color(Color::White));
+    document.insert(
+        Element::Span("── inline demo — type · enter submits · esc quits ──")
+            .color(Color::BrightBlack),
+    );
+    let body = document.insert(Element::Span("▌").color(Color::BrightBlue));
+
+    let mut line = String::new();
+    program.run(move |runtime, event| {
+        let Event::Key(k) = &event else {
+            return Flow::Continue;
+        };
+        if k.kind != KeyKind::Down {
+            return Flow::Continue;
+        }
+        match &k.code {
+            Key::Escape => return Flow::Quit,
+            Key::Char('c' | 'd') if k.meta.contains(Meta::Ctrl) => return Flow::Quit,
+            Key::Char(c) => line.push(*c),
+            Key::Backspace => {
+                line.pop();
+            }
+            Key::Enter => {
+                if !line.is_empty() {
+                    runtime.insert_above(&format!("· {line}"));
+                    line.clear();
+                }
+            }
+            _ => return Flow::Continue,
+        }
+        runtime
+            .document_mut()
+            .set(body, Element::Span(format!("{line}▌")).color(Color::BrightBlue));
+        Flow::Draw
+    })
+}

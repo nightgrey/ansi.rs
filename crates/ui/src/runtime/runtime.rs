@@ -1,4 +1,4 @@
-use crate::{BufferDrawingContext, Document, DoubleBuffer, Graphemes, Presenter};
+use crate::{BufferDrawingContext, Document, DoubleBuffer, EncoderOptions, Graphemes, Presenter};
 use geometry::Size;
 use std::io;
 
@@ -66,6 +66,14 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
             invalidated: true,
             context: Context::new(),
         }
+    }
+
+    /// Presenter/encoder tuning — terminal capabilities, alt-screen and
+    /// inline-mode knobs. The session layer decides these (e.g. from
+    /// `$TERM`); the runtime just passes them through.
+    pub fn with_options(mut self, options: EncoderOptions) -> Self {
+        self.presenter = self.presenter.with_options(options);
+        self
     }
 
     pub fn size(&self) -> Size {

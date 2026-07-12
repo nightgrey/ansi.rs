@@ -2,6 +2,7 @@ use super::{Coalesce, DirtySpans, RangedCursor, Span};
 use crate::{Buffer, Cell, Grapheme};
 use ansi::styled::Styled;
 use ansi::{Attribute, Color, Style};
+use maybe::Maybe;
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -45,6 +46,34 @@ pub enum Command {
         grapheme: Grapheme,
         width: u16,
     },
+    /// Erase the next `n` cells rightward from the cursor. Producer
+    /// guarantees: the `n` cells in `next` are the same attribute-free,
+    /// foreground-free blank, the preceding [`Command::Style`] carried its
+    /// style — so ECH (BCE: fills with the pen background) and printing `n`
+    /// spaces realize the same cells — and **this always ends its span**:
+    /// EL/ECH leave the cursor in place, and mid-span positioning relies on
+    /// print-through, so an interior blank run must go through
+    /// [`Command::Repeat`] instead (spaces print, and printing moves). With
+    /// `to_eol` (see [`erase_from`]), *every* cell from the cursor to the
+    /// end of the row is that blank, so EL-to-end-of-line qualifies too.
+    /// The encoder picks whichever is cheapest.
+    Erase {
+        n: u16,
+        to_eol: bool,
+    },
+    /// A run of `n` identical cells (same grapheme, same style, each
+    /// `width` columns). The encoder picks REP or plain repetition.
+    Repeat {
+        grapheme: Grapheme,
+        width: u16,
+        n: u16,
+    },
+    /// Erase from the cursor to the end of the screen (ED). Emitted by the
+    /// presenter's `clear_bottom` pre-pass with the cursor at column 0 of
+    /// the first row of an all-default-blank bottom region of `next` (the
+    /// presenter rewrites `prev` to match, like a scroll). Same BCE
+    /// invariant as `Scroll` — the encoder resets the background first.
+    EraseBelow,
     Scroll(ScrollCommand),
 }
 
@@ -80,6 +109,21 @@ impl fmt::Display for Command {
                 }
                 Ok(())
             }
+            Self::Erase { n, to_eol } => {
+                write!(f, "Erase({n}{})", if *to_eol { ", to eol" } else { "" })
+            }
+            Self::Repeat { grapheme, width, n } => {
+                match grapheme.try_as_inline_str() {
+                    Some(s) => write!(f, "{s:?}")?,
+                    None => write!(f, "{grapheme:?}")?,
+                }
+                write!(f, " ×{n}")?;
+                if *width > 1 {
+                    write!(f, " (w{width})")?;
+                }
+                Ok(())
+            }
+            Self::EraseBelow => write!(f, "EraseBelow"),
             Self::Scroll(ScrollCommand { top, bottom, by }) => {
                 write!(f, "Scroll({top}..={bottom} by {by})")
             }
@@ -95,6 +139,9 @@ pub struct Commands<'a, I> {
     /// encoded immediately; delete the field if you ever reorder/buffer
     /// them (the encoder dedups anyway).
     cursor: RangedCursor,
+    /// Column where the current span's erasable blank suffix begins
+    /// (see [`erase_from`]); recomputed when a span is pulled.
+    erase_from: Option<u16>,
 }
 
 impl<'a, I: Iterator<Item = Span>> Commands<'a, I> {
@@ -103,8 +150,36 @@ impl<'a, I: Iterator<Item = Span>> Commands<'a, I> {
             buf,
             spans,
             cursor: RangedCursor::default(),
+            erase_from: None,
         }
     }
+}
+
+/// An EL-realizable blank: renders as a space and carries nothing EL
+/// wouldn't reproduce — no attributes (underline/inverse/… paint on
+/// blanks) and no foreground (invisible, but the screen model compares
+/// cells exactly). The background is free: EL fills with the pen's.
+fn erase_blank(cell: &Cell) -> bool {
+    cell.is_blank()
+        && cell.style().attributes.is_none()
+        && cell.style().foreground.is_none()
+}
+
+/// The column where `span`'s erasable suffix starts, if EL could realize
+/// it: the suffix and *everything beyond the span to the end of the row*
+/// must be one uniform [`erase_blank`] — EL erases to end-of-line, so a
+/// single differing tail cell (styled blank, text, wide pair) disqualifies.
+fn erase_from(row: &[Cell], span: &Span) -> Option<u16> {
+    let end = span.x.end as usize;
+    let blank = *row.last()?;
+    if !erase_blank(&blank) || row[end..].iter().any(|c| *c != blank) {
+        return None;
+    }
+    let mut from = end;
+    while from > span.x.start as usize && row[from - 1] == blank {
+        from -= 1;
+    }
+    (from < end).then_some(from as u16)
 }
 
 impl<'a> Commands<'a, Coalesce<DirtySpans<'a>>> {
@@ -127,6 +202,7 @@ impl<'a, I: Iterator<Item = Span>> Iterator for Commands<'a, I> {
                 None => {
                     let span = self.spans.next()?;
                     self.cursor.span = Some(span);
+                    self.erase_from = erase_from(self.buf.get_row(span.y), &span);
                     // Emitted unconditionally; the *encoder* elides it when
                     // its tracked cursor already matches. Cost knowledge
                     // stays in one place.
@@ -158,6 +234,43 @@ impl<'a, I: Iterator<Item = Span>> Iterator for Commands<'a, I> {
                     if self.cursor.style != Some(style) {
                         self.cursor.style = Some(style);
                         return Some(Command::Style(style));
+                    }
+
+                    // The rest of the span (and row) is one uniform blank —
+                    // hand it over whole; the encoder picks EL vs. spaces.
+                    if self.erase_from == Some(span.x.start) {
+                        let n = span.x.end - span.x.start;
+                        span.x.start = span.x.end;
+                        return Some(Command::Erase { n, to_eol: true });
+                    }
+
+                    // A run of identical cells? Wide heads never run (their
+                    // continuation breaks the equality), so runs are always
+                    // single-width. A blank run that *ends* the span erases
+                    // (EL/ECH leave the cursor put — fine, a Move follows);
+                    // anything mid-span must keep the print-through cursor
+                    // honest, so it repeats (spaces included). Cost stays in
+                    // the encoder — it expands small runs into plain prints.
+                    let at = span.x.start as usize;
+                    let mut n = 1;
+                    while at + n < span.x.end as usize && row[at + n] == *cell {
+                        n += 1;
+                    }
+                    if n > 1 {
+                        let ends_span = at + n == span.x.end as usize;
+                        span.x.start += n as u16;
+                        return Some(if erase_blank(cell) && ends_span {
+                            Command::Erase {
+                                n: n as u16,
+                                to_eol: false,
+                            }
+                        } else {
+                            Command::Repeat {
+                                grapheme: cell.grapheme(),
+                                width: 1,
+                                n: n as u16,
+                            }
+                        });
                     }
 
                     // Consume head + its continuation cells.

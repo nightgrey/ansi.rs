@@ -251,6 +251,26 @@ wiring this up: `relative_cursor_cost` in `ansi` counted digits of `n + 1`
 digit boundary (9, 99, …), caught by the crate's own `assert_cost!` tests,
 which now pass.
 
+The end-to-end safety net is the **SimTerm oracle** (`presenter/sim.rs`,
+test-only): a simulated terminal that interprets exactly the sequences the
+pipeline can emit (CUP/CUF/CUB/CUU/CUD/VPA/HPA/Home/BS/CR/LF/RI/DECSTBM/
+SU/SD/SGR/sync), fed thousands of random/mutated/scrolled frames across
+three screen geometries, asserting grid == frame cell-for-cell after every
+`present()`. It models BCE (scrolls fill with current-bg blanks) and is
+deliberately *strict* where the encoder makes promises instead of relying
+on terminal clamping: out-of-bounds targets and relative moves in the
+delayed-wrap (phantom) state panic, so pen drift is caught at the guilty
+move, not as a downstream grid mismatch. Its first run caught a real
+cross-frame bug: `Commands`' per-stream style dedup started at
+`Style::default()`, so a frame whose first dirty cells were unstyled never
+emitted `Style(None)` while the encoder's pen still carried last frame's
+SGR — `RangedCursor::style` is now `Option<Style>` (starts *unknown*; the
+first style of every stream is emitted and the encoder elides it, same
+division of labor as `Move`). Parse-back caveat baked into its alphabet:
+the crate sets UnderlineCurly with SGR "23", which is also reset-Italic —
+the oracle reads it as the standard reset and simply never generates the
+ambiguous attributes (UnderlineCurly/UnderlineDouble/RapidBlink/Encircle).
+
 Gotchas worth knowing before touching this again:
 
 - **`ansi::CursorPosition(a, b)` is row-major**: it emits `ESC[a+1;b+1H`, so
@@ -267,6 +287,73 @@ Gotchas worth knowing before touching this again:
   never construct a throwaway `Graphemes::new()` mid-pipeline, or any
   cluster too large for `Grapheme`'s inline storage silently resolves to
   `""`.
+
+#### Presenter roadmap (screen.go translations still open)
+
+Ordered; the SimTerm oracle (done) is the safety net for all of them.
+Done so far: **EL-right, ECH, REP, ED-below, capabilities + env wiring**
+(see below). EL-*left* (EL 1, the leading-blank branch of
+`transformLine`) moved into the ICH/DCH item — standalone it only beats
+printing spaces past ~7 cells (spaces double as cursor movement toward
+the text that follows), and the line-level analysis it needs is exactly
+transformLine's.
+
+1. **ICH/DCH + EL-left** (`insertCells`/`deleteCells`/`transformLine`) —
+   needs a per-line common-prefix/suffix alignment pre-pass beside the
+   span diff; biggest lift.
+2. **Live capability negotiation** (DA1 & friends) — the forcing function
+   for the open `TerminalSession` capability decision and the
+   `@RESTORE`'d decoder replies; the static `$TERM` tier is wired.
+3. **Hard tabs** (TabStops + literal `\t`s forward / CBT back) — extra
+   `Step` candidates in `relative_move`; CBT gated on `Capabilities::CBT`.
+4. **Inline mode groundwork** — `scroll_height` starts at 0 (not
+   `height`), ONLCR, `InsertAbove`/`queueAbove`, phantom-wrap bookkeeping.
+   (`Program` already sets `EncoderOptions.alt_screen` from
+   `SessionOptions`, so inline sessions inherit the right `\n` planning.)
+
+**Capabilities**: `ansi::Capabilities` (bitflags: VPA/HPA/CHT/CBT/REP/ECH/
+ICH/SD/SU) + `from_term($TERM)`, the reference's `xtermCaps` table
+(alacritty lacks CHT, GNU screen lacks REP, linux console keeps only
+VPA/HPA/ECH/ICH, unknown terminals get none). `EncoderOptions.caps`
+defaults to `All`; `Presenter::with_options` → `Runtime::with_options` →
+`Program::new` wires the real thing: `caps` from `$TERM`, `alt_screen`
+from `SessionOptions.alternate_screen`. The encoder gates VPA/HPA in
+`relative_move` and REP/ECH below; CUP/CUU/CUD/CUF/CUB/EL/ED/RI/SGR are
+core and never gated. The oracle runs profiles `All`, `None`, and `linux`
+to cover the fallbacks; PTY-smoke-tested that `TERM=dumb` keeps gated
+sequences off the wire end-to-end.
+
+**`Command::EraseBelow`** (ED, from `clearBottom`): a pre-pass in
+`Presenter::present` right after scroll detection. `clear_bottom(prev,
+next)` finds the all-`Cell::EMPTY` bottom region of `next` (default style
+only — the strictest blank) and returns its first row that still differs
+in `prev`, requiring **two+ differing rows** (below that, the per-row EL
+the ordinary diff emits costs the same). The presenter emits `Move{0,top}`
++ `EraseBelow` (`ESC[J`, cursor stays; same BCE bg-reset as Scroll via
+`Encoder::reset_background`) and blanks `prev`'s rows like
+`ScrollCommand::transform` does, so the span diff skips the region.
+
+**`Command::Erase { n, to_eol }`** (EL-right + ECH, from `clearToEnd`/
+`emitRange`): `Commands` computes `erase_from` per span — a blank
+qualifies only with no attributes and no foreground (attributes paint on
+blanks; the screen model compares cells exactly); background is free
+(EL/ECH fill with the pen bg, which the run's preceding `Style` set).
+`to_eol` additionally requires everything beyond the span to end-of-row
+in `next` to be that same blank. **Erase always ends its span** — EL/ECH
+leave the cursor in place and mid-span positioning relies on
+print-through, so interior blank runs go through `Repeat` (spaces print).
+Encoder choice: EL when `to_eol && n ≥ 3` (also rewrites the clean tail —
+self-healing), else ECH when gated-in and strictly cheaper than `n`
+spaces, else spaces (which keep the delayed-wrap insurance).
+
+**`Command::Repeat { grapheme, width, n }`** (REP, from `emitRange`): any
+run of ≥ 2 identical cells (wide heads never run — their continuation
+breaks equality). Encoder emits print + `ESC[n-1 b` only when: REP is in
+caps, the grapheme is one non-control ASCII byte (REP repeats the last
+*character* — clusters break), the run stays strictly left of the wrap
+column (REP × delayed-wrap is terminal-specific), and it's strictly
+cheaper; otherwise it prints the run plain. The SimTerm models REP
+strictly: anything but a print immediately before invalidates it.
 
 #### Layout: `Space` / `Available` (`layout/core/values.rs`)
 

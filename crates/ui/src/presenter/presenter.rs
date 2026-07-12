@@ -1,5 +1,5 @@
-use crate::presenter::encoder::Encoder;
-use crate::presenter::{Command, Commands, scroll_detection};
+use crate::presenter::encoder::{Encoder, EncoderOptions};
+use crate::presenter::{Command, Commands};
 use crate::{Buffer, Cell, Graphemes, ScrollDetection};
 use ansi::{Mode, Reset, Set, Write as _};
 use std::io;
@@ -21,6 +21,11 @@ impl<W: Write> Presenter<W> {
         }
     }
 
+    pub fn with_options(mut self, options: EncoderOptions) -> Self {
+        self.encoder = self.encoder.with_options(options);
+        self
+    }
+
     /// Writes one complete frame: the diff that turns `prev` into `next`,
     /// bracketed by synchronized-output and flushed to the terminal.
     ///
@@ -39,8 +44,19 @@ impl<W: Write> Presenter<W> {
         if let Some(scroll) = ScrollDetection(prev, next).is_some() {
             self.encoder
                 .encode(Command::Scroll(scroll), arena, &mut self.writer)?;
-            
+
             scroll.transform(prev);
+        }
+
+        if let Some(top) = clear_bottom(prev, next) {
+            self.encoder
+                .encode(Command::Move { x: 0, y: top }, arena, &mut self.writer)?;
+            self.encoder
+                .encode(Command::EraseBelow, arena, &mut self.writer)?;
+            // Model the terminal, like `ScrollCommand::transform`: with the
+            // rows blanked in `prev`, the ordinary diff skips them.
+            let width = prev.width as usize;
+            prev[top as usize * width..].fill(Cell::EMPTY);
         }
 
         for command in Commands::from_coalesced_spans(prev, next) {
@@ -60,6 +76,28 @@ impl<W: Write> Presenter<W> {
     pub fn clear(&mut self) {
         self.encoder.clear();
     }
+}
+
+/// The row from which one ED (erase to end of screen) realizes `next` —
+/// translated from cellbuf's `clearBottom`. Every row from the returned
+/// row down is entirely default blanks in `next`; the returned row is the
+/// first that still differs in `prev`. Requires at least *two* differing
+/// rows: below that, the per-row EL the ordinary diff emits costs the same
+/// as the ED and skips the move.
+fn clear_bottom(prev: &Buffer, next: &Buffer) -> Option<u16> {
+    let mut top = next.height();
+    for y in (0..next.height()).rev() {
+        if next.get_row(y).iter().all(|c| *c == Cell::EMPTY) {
+            top = y;
+        } else {
+            break;
+        }
+    }
+
+    let mut dirty = (top..next.height()).filter(|&y| prev.get_row(y) != next.get_row(y));
+    let first = dirty.next()?;
+    dirty.next()?;
+    Some(first)
 }
 
 #[cfg(test)]
@@ -189,6 +227,107 @@ mod tests {
             Cell::EMPTY,
         ]]));
         assert_eq!(payload(&frame), "\x08X");
+    }
+
+    #[test]
+    fn line_clear_is_a_single_el() {
+        let mut rig = Rig::new(5, 1);
+        rig.frame(Buffer::from_grid([row("hello")]));
+        let frame = rig.frame(Buffer::from_grid([row("     ")]));
+        assert_eq!(payload(&frame), "\x1b[1;1H\x1b[K");
+    }
+
+    #[test]
+    fn short_blank_tail_prints_spaces() {
+        // Two blanks are cheaper printed than EL'd (3 bytes).
+        let mut rig = Rig::new(6, 1);
+        rig.frame(Buffer::from_grid([row("abcdef")]));
+        let frame = rig.frame(Buffer::from_grid([row("abcd  ")]));
+        assert_eq!(payload(&frame), "\x1b[1;5H  ");
+    }
+
+    #[test]
+    fn bottom_clear_is_one_ed() {
+        let mut rig = Rig::new(5, 4);
+        rig.frame(Buffer::from_grid([
+            row("aaaaa"),
+            row("bbbbb"),
+            row("ccccc"),
+            row("ddddd"),
+        ]));
+        let frame = rig.frame(Buffer::from_grid([
+            row("aaaaa"),
+            row("     "),
+            row("     "),
+            row("     "),
+        ]));
+        assert_eq!(payload(&frame), "\x1b[2;1H\x1b[J");
+    }
+
+    #[test]
+    fn single_blank_row_stays_el() {
+        // One dirty row in the blank region: ED buys nothing over the EL
+        // the ordinary diff already emits.
+        let mut rig = Rig::new(5, 4);
+        rig.frame(Buffer::from_grid([
+            row("aaaaa"),
+            row("bbbbb"),
+            row("ccccc"),
+            row("ddddd"),
+        ]));
+        let frame = rig.frame(Buffer::from_grid([
+            row("aaaaa"),
+            row("bbbbb"),
+            row("ccccc"),
+            row("     "),
+        ]));
+        assert_eq!(payload(&frame), "\x1b[4;1H\x1b[K");
+    }
+
+    #[test]
+    fn repeated_cells_use_rep() {
+        // Eight identical cells, clear of the wrap column: one print + REP.
+        let mut rig = Rig::new(10, 1);
+        let frame = rig.frame(Buffer::from_grid([row("aaaaaaaa  ")]));
+        assert_eq!(payload(&frame), "\x1b[1;1Ha\x1b[7b");
+    }
+
+    #[test]
+    fn span_tail_blank_run_uses_ech() {
+        // Six blanks with clean text after them on the row: EL would eat
+        // the text, ECH erases exactly six and the cursor stays put.
+        let mut rig = Rig::new(12, 1);
+        rig.frame(Buffer::from_grid([row("abcdefghijkl")]));
+        let frame = rig.frame(Buffer::from_grid([row("ab      ijkl")]));
+        assert_eq!(payload(&frame), "\x1b[1;3H\x1b[6X");
+    }
+
+    #[test]
+    fn caps_gate_rep_and_ech() {
+        // GNU screen: no REP — the run prints plain. Then no ECH either
+        // (Capabilities::None) — the blank run prints as spaces.
+        use ansi::Capabilities;
+        let mut rig = Rig::new(10, 1);
+        rig.presenter = Presenter::new(10, 1, rig.sink.clone()).with_options(EncoderOptions {
+            caps: Capabilities::from_term("screen-256color"),
+            ..EncoderOptions::default()
+        });
+        let frame = rig.frame(Buffer::from_grid([row("aaaaaaaa  ")]));
+        assert_eq!(payload(&frame), "\x1b[1;1Haaaaaaaa");
+    }
+
+    #[test]
+    fn styled_blank_tail_disqualifies_el() {
+        // A trailing blank carrying a foreground isn't what EL leaves
+        // behind — the run must be printed, not erased.
+        let mut rig = Rig::new(5, 1);
+        rig.frame(Buffer::from_grid([row("hello")]));
+        let blank = Cell::EMPTY.replaced(Style {
+            foreground: Color::Red,
+            ..Style::default()
+        });
+        let frame = rig.frame(Buffer::from_grid([vec![blank; 5]]));
+        assert!(!payload(&frame).contains("\x1b[K"), "{frame:?}");
     }
 
     #[test]

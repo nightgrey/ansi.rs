@@ -20,7 +20,10 @@ impl ScrollDetection<'_> {
     pub fn is_some(&self) -> Option<ScrollCommand> {
         let prev = self.0;
         let next = self.1;
-        let (ph, nh) = (ScrollDetection::hash_buffer(prev), ScrollDetection::hash_buffer(next));
+        let (ph, nh) = (
+            ScrollDetection::hash_buffer(prev),
+            ScrollDetection::hash_buffer(next),
+        );
         let blank = ScrollDetection::empty_hash(prev.width);
 
         let votes = ScrollDetection::vote_shifts(&ph, &nh, blank);
@@ -76,7 +79,9 @@ impl ScrollDetection<'_> {
     }
 
     fn hash_buffer(buf: &Buffer) -> Vec<u64> {
-        (0..buf.height).map(|y| ScrollDetection::hash(buf.get_row(y))).collect()
+        (0..buf.height)
+            .map(|y| ScrollDetection::hash(buf.get_row(y)))
+            .collect()
     }
 
     fn empty_hash(width: u16) -> u64 {
@@ -133,5 +138,4 @@ impl ScrollDetection<'_> {
         }
         best
     }
-
 }

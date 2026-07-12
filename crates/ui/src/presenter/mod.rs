@@ -127,6 +127,75 @@ mod tests {
         );
     }
 
+    #[test]
+    fn commands_emit_erase_for_blank_tails() {
+        // The span's tail and everything beyond it to end-of-row is one
+        // uniform blank → handed over whole as Erase.
+        let prev = Buffer::from_grid(vec![row("abcde")]);
+        let next = Buffer::from_grid(vec![row("aX   ")]);
+
+        let cmds: Vec<_> = Commands::from_coalesced_spans(&prev, &next).collect();
+        assert_eq!(
+            cmds,
+            vec![
+                Command::Move { y: 0, x: 1 },
+                Command::Style(Style::default()),
+                Command::Grapheme {
+                    grapheme: Grapheme::new("X"),
+                    width: 1
+                },
+                Command::Erase { n: 3, to_eol: true },
+            ]
+        );
+    }
+
+    #[test]
+    fn commands_run_length_identical_cells() {
+        // "aaaaa" is one Repeat; the interior blank pair (text follows on
+        // the row, so not to-eol) is an Erase.
+        let prev = Buffer::from_grid(vec![row("12345678")]);
+        let next = Buffer::from_grid(vec![row("aaaaa  8")]);
+
+        let cmds: Vec<_> = Commands::from_coalesced_spans(&prev, &next).collect();
+        assert_eq!(
+            cmds,
+            vec![
+                Command::Move { y: 0, x: 0 },
+                Command::Style(Style::default()),
+                Command::Repeat {
+                    grapheme: Grapheme::new("a"),
+                    width: 1,
+                    n: 5
+                },
+                Command::Erase {
+                    n: 2,
+                    to_eol: false
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn erase_needs_the_whole_row_tail_blank() {
+        // EL erases to end-of-line — a clean text cell beyond the span
+        // downgrades the blank run to a span-tail erase (ECH territory).
+        let prev = Buffer::from_grid(vec![row("abcde")]);
+        let next = Buffer::from_grid(vec![row("a   e")]);
+
+        let cmds: Vec<_> = Commands::from_coalesced_spans(&prev, &next).collect();
+        assert_eq!(
+            cmds,
+            vec![
+                Command::Move { y: 0, x: 1 },
+                Command::Style(Style::default()),
+                Command::Erase {
+                    n: 3,
+                    to_eol: false
+                },
+            ]
+        );
+    }
+
     // ── SGR oracle ──────────────────────────────────────────────────────
 
     /// Simulated terminal SGR state machine — including the
@@ -194,7 +263,9 @@ mod tests {
         next_rows.push(row("fresh2"));
         let next = Buffer::from_grid(next_rows);
 
-        let op = ScrollDetection(&prev, &next).is_some().expect("scroll detected");
+        let op = ScrollDetection(&prev, &next)
+            .is_some()
+            .expect("scroll detected");
         assert_eq!(op.by, 2);
         assert_eq!((op.top, op.bottom), (0, 7));
 

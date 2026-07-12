@@ -2,16 +2,17 @@ use crate::Graphemes;
 use crate::presenter::pen::Pen;
 use crate::presenter::{Command, ScrollCommand};
 use ansi::{
-    Color, Control, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition,
-    CursorUp, DECSTBM, Escape, Home, HorizontalPositionAbsolute, ReverseIndex, ScrollDown,
-    ScrollUp, SelectGraphicRendition, Style, VerticalPositionAbsolute,
+    Capabilities, Color, Control, CostModel, CursorBackward, CursorDown, CursorForward,
+    CursorPosition, CursorUp, DECSTBM, Escape, EraseCharacter, EraseDisplayToEnd, EraseLineToEnd,
+    Home, HorizontalPositionAbsolute, Repeat, ReverseIndex, ScrollDown, ScrollUp,
+    SelectGraphicRendition, Style, VerticalPositionAbsolute,
 };
 use geometry::Point;
 use maybe::Maybe;
 use std::io;
 use std::io::Write;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct EncoderOptions {
     /// Whether to use relative cursor movements only (no CUP/VPA/HPA). This is
     /// useful when alt-screen is not used or when using inline mode, where
@@ -22,6 +23,22 @@ pub struct EncoderOptions {
     /// newline/linefeed (`\n`) to carriage return + line feed (`\r\n`).
     /// Setting the terminal to raw mode disables ONLCR.
     pub onlcr: bool,
+    /// Optional sequences the terminal supports. Defaults to
+    /// [`Capabilities::All`] (matches every modern terminal in the static
+    /// table); wire [`Capabilities::from_term`] when the session knows
+    /// `$TERM`.
+    pub caps: Capabilities,
+}
+
+impl Default for EncoderOptions {
+    fn default() -> Self {
+        Self {
+            relative_cursor: false,
+            alt_screen: false,
+            onlcr: false,
+            caps: Capabilities::All,
+        }
+    }
 }
 
 /// Turns [`Command`]s into the cheapest escape sequences that realize them,
@@ -57,6 +74,20 @@ impl Encoder {
     pub fn with_options(mut self, options: EncoderOptions) -> Self {
         self.options = options;
         self
+    }
+
+    /// BCE prep: erase/scroll operations fill exposed cells with the
+    /// *current* background — reset it so they erase to default blanks.
+    fn reset_background(&mut self, w: &mut (impl io::Write + ansi::Write)) -> io::Result<()> {
+        if self.pen.style.background.is_some() {
+            let reset = Style {
+                background: Color::None,
+                ..self.pen.style
+            };
+            w.write_escape(SelectGraphicRendition::Diff(self.pen.style, reset))?;
+            self.pen.style = reset;
+        }
+        Ok(())
     }
 
     pub fn encode(
@@ -101,6 +132,78 @@ impl Encoder {
                     }
                 }
             }
+            Command::Erase { n, to_eol } => {
+                // Producer guarantee (see `Command::Erase`): the next `n`
+                // cells in `next` are one blank whose style the pen already
+                // wears — EL/ECH (BCE: fill with pen bg) and printing `n`
+                // spaces realize the same cells. Pick by cost. EL first when
+                // the whole row tail is blank (`to_eol`): it's never beaten
+                // and also rewrites the clean tail, self-healing if the
+                // screen model ever drifts. ECH must win strictly — spaces
+                // double as cursor movement.
+                let spaces = usize::from(n);
+                let ech = EraseCharacter(spaces);
+                if to_eol && EraseLineToEnd.cost() <= spaces {
+                    // EL leaves the cursor in place.
+                    w.write_escape(EraseLineToEnd)?;
+                } else if self.options.caps.contains(Capabilities::ECH) && ech.cost() < spaces {
+                    // So does ECH.
+                    w.write_escape(ech)?;
+                } else {
+                    for _ in 0..n {
+                        w.write_all(b" ")?;
+                    }
+                    if let Some(c) = self.pen.as_mut() {
+                        c.x += n;
+                        // Same delayed-wrap insurance as `Grapheme`.
+                        if c.x >= self.width {
+                            self.pen.home();
+                        }
+                    }
+                }
+            }
+            Command::Repeat { grapheme, width, n } => {
+                // A run of `n` identical cells. REP repeats the *preceding
+                // graphic character*, so it's gated to single-byte ASCII
+                // (multi-codepoint clusters and wide cells repeat per rune,
+                // not per cluster — xterm and friends disagree) and held
+                // away from the wrap column, where the repeat interacts
+                // with delayed-wrap in terminal-specific ways.
+                let s = grapheme.as_str(arena);
+                let total = width * n;
+                let rep = Repeat(usize::from(n) - 1);
+                let fits = self
+                    .pen
+                    .point()
+                    .is_some_and(|c| usize::from(c.x) + usize::from(total) < usize::from(self.width));
+                if self.options.caps.contains(Capabilities::REP)
+                    && s.len() == 1
+                    && !s.as_bytes()[0].is_ascii_control()
+                    && fits
+                    && s.len() + rep.cost() < s.len() * usize::from(n)
+                {
+                    w.write_all(s.as_bytes())?;
+                    w.write_escape(rep)?;
+                } else {
+                    for _ in 0..n {
+                        w.write_all(s.as_bytes())?;
+                    }
+                }
+                if let Some(c) = self.pen.as_mut() {
+                    c.x += total;
+                    if c.x >= self.width {
+                        self.pen.home();
+                    }
+                }
+            }
+            Command::EraseBelow => {
+                // Same BCE invariant as Scroll: erased cells take the
+                // current background, and the presenter's rewritten prev
+                // assumes Cell::default().
+                self.reset_background(w)?;
+                // ED leaves the cursor in place.
+                w.write_escape(EraseDisplayToEnd)?;
+            }
             Command::Scroll(ScrollCommand {
                 top,
                 bottom: bot,
@@ -109,15 +212,8 @@ impl Encoder {
                 // Invariant (BCE): terminal bg must be default when this
                 // executes — exposed lines are erased with the *current*
                 // background color, and our rewritten prev assumes
-                // Cell::default(). Presenter calls reset_bg() first.
-                if self.pen.style.background.is_some() {
-                    let reset = Style {
-                        background: Color::None,
-                        ..self.pen.style
-                    };
-                    w.write_escape(SelectGraphicRendition::Diff(self.pen.style, reset))?;
-                    self.pen.style = reset;
-                }
+                // Cell::default().
+                self.reset_background(w)?;
 
                 w.write_escape(DECSTBM::Some(top, bot))?;
                 if by > 0 {
@@ -171,8 +267,8 @@ impl Encoder {
         let cr = self.relative_move(Point { x: 0, y: from.y }, to);
 
         // Method #3: Home, then relative movement from the origin.
-        let home = (!self.options.relative_cursor)
-            .then(|| self.relative_move(Point { x: 0, y: 0 }, to));
+        let home =
+            (!self.options.relative_cursor).then(|| self.relative_move(Point { x: 0, y: 0 }, to));
 
         let rel_cost = rel.0.cost() + rel.1.cost();
         let cr_cost = 1 + cr.0.cost() + cr.1.cost();
@@ -218,7 +314,7 @@ impl Encoder {
     fn relative_move(&mut self, mut from: Point, to: Point) -> (Step, Step) {
         let mut y_step = Step::None;
         if to.y != from.y {
-            if !self.options.relative_cursor {
+            if self.options.caps.contains(Capabilities::VPA) && !self.options.relative_cursor {
                 y_step = Step::Vpa(VerticalPositionAbsolute(to.y));
             }
 
@@ -256,7 +352,7 @@ impl Encoder {
 
         let mut x_step = Step::None;
         if to.x != from.x {
-            if !self.options.relative_cursor {
+            if self.options.caps.contains(Capabilities::HPA) && !self.options.relative_cursor {
                 x_step = Step::Hpa(HorizontalPositionAbsolute(to.x));
             }
 

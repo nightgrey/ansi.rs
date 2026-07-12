@@ -94,6 +94,16 @@ where
     /// Enters a session with default [`SessionOptions`] (raw mode, alternate
     /// screen, hidden cursor).
     pub fn new(options: SessionOptions) -> io::Result<Self> {
+        // The encoder plans escape sequences around what this terminal
+        // supports (`$TERM`, first tier — an unknown terminal degrades to
+        // the core VT100 set) and whether `\n` may scroll (alt screen).
+        // Raw mode disables ONLCR, so that stays false.
+        let encoder = ui::EncoderOptions {
+            alt_screen: options.alternate_screen,
+            caps: ansi::Capabilities::from_term(&std::env::var("TERM").unwrap_or_default()),
+            ..ui::EncoderOptions::default()
+        };
+
         let terminal = TerminalSession::new(options)?;
         let size = terminal.size()?;
         let listener = EventListener::new()?;
@@ -101,7 +111,8 @@ where
             size.width,
             size.height,
             BufWriter::new(terminal.as_inner()?),
-        );
+        )
+        .with_options(encoder);
         Ok(Self {
             runtime,
             listener,

@@ -43,9 +43,11 @@ pub use control::*;
 pub mod events;
 pub use events::*;
 
+mod capabilities;
 mod decoder;
 mod models;
 mod sequences;
+pub use capabilities::*;
 pub use decoder::*;
 
 pub use color::*;

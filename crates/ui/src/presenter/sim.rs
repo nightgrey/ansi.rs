@@ -11,17 +11,21 @@
 //! that exposes it rather than as a mysterious grid mismatch later.
 //!
 //! Known model choices (kept in sync with the encoder's contract):
-//! - BCE: scrolls (SU/SD) fill exposed lines with a blank carrying the
-//!   *current* background — the encoder's reset-bg-before-scroll invariant
-//!   is verified by construction, since our `next` buffers assume default.
+//! - BCE: scrolls (SU/SD) and erases (EL/ECH) fill with a blank carrying
+//!   the *current* background — the encoder's reset-bg-before-scroll
+//!   invariant is verified by construction, since our `next` buffers
+//!   assume default.
+//! - REP repeats the last *printed* grapheme, strictly: any control or
+//!   escape other than REP itself invalidates it, because that's the only
+//!   shape the encoder emits (print, then repeat, atomically).
 //! - SGR "23" is parsed as reset-Italic (standard ANSI). The crate also uses
 //!   "23" to *set* UnderlineCurly, so the random alphabet below excludes
 //!   UnderlineCurly (and its cousins with ambiguous codes).
 
-use crate::presenter::Presenter;
+use crate::presenter::{EncoderOptions, Presenter};
 use crate::{Buffer, Cell, Graphemes};
 use ansi::styled::Styled;
-use ansi::{Attribute, Color, Style};
+use ansi::{Attribute, Capabilities, Color, Style};
 use std::cell::RefCell;
 use std::io;
 use std::io::Write;
@@ -40,6 +44,10 @@ struct SimTerm {
     /// Printed through the last column: the cursor is in the delayed-wrap
     /// state real terminals disagree about — only absolute moves may follow.
     phantom: bool,
+    /// The last *graphic character* printed, for REP. Strict model: any
+    /// control or escape invalidates it — ECMA-48 only defines REP right
+    /// after the character it repeats, and the encoder emits it that way.
+    last_print: Option<String>,
 }
 
 impl SimTerm {
@@ -53,6 +61,7 @@ impl SimTerm {
             style: Style::None,
             margins: None,
             phantom: false,
+            last_print: None,
         }
     }
 
@@ -66,15 +75,18 @@ impl SimTerm {
             i += match bytes[i] {
                 0x1B => self.escape(&bytes[i..]),
                 b'\r' => {
+                    self.last_print = None;
                     self.x = 0;
                     self.phantom = false;
                     1
                 }
                 b'\n' => {
+                    self.last_print = None;
                     self.line_feed();
                     1
                 }
                 0x08 => {
+                    self.last_print = None;
                     self.relative("BS");
                     assert!(self.x > 0, "BS at column 0");
                     self.x -= 1;
@@ -144,6 +156,7 @@ impl SimTerm {
         if self.x >= self.width {
             self.phantom = true;
         }
+        self.last_print = Some(grapheme.to_owned());
     }
 
     fn line_feed(&mut self) {
@@ -202,6 +215,7 @@ impl SimTerm {
     fn escape(&mut self, s: &[u8]) -> usize {
         match s.get(1) {
             Some(b'M') => {
+                self.last_print = None;
                 self.reverse_index();
                 2
             }
@@ -246,7 +260,14 @@ impl SimTerm {
             return;
         }
 
-        let p = |i: usize, default: u16| params.get(i).copied().flatten().unwrap_or(default) as usize;
+        let p =
+            |i: usize, default: u16| params.get(i).copied().flatten().unwrap_or(default) as usize;
+
+        if fin != b'b' {
+            // Any sequence other than REP itself breaks the "preceding
+            // graphic character" chain (strict model — see `last_print`).
+            self.last_print = None;
+        }
 
         match fin {
             b'H' => self.jump(p(1, 1) - 1, p(0, 1) - 1), // CUP: row;col
@@ -286,6 +307,47 @@ impl SimTerm {
             }
             b'S' => self.scroll_up(p(0, 1)),
             b'T' => self.scroll_down(p(0, 1)),
+            b'K' => {
+                // EL — erase in line, BCE-filled, cursor stays.
+                self.relative("EL");
+                let blank = self.blank();
+                let row = &mut self.grid[self.y];
+                match p(0, 0) {
+                    0 => row[self.x..].fill(blank),
+                    1 => row[..=self.x].fill(blank),
+                    2 => row.fill(blank),
+                    n => panic!("unhandled EL parameter {n}"),
+                }
+            }
+            b'X' => {
+                // ECH — erase n characters, BCE-filled, cursor stays.
+                self.relative("ECH");
+                let n = p(0, 1);
+                assert!(self.x + n <= self.width, "ECH past the right edge");
+                let blank = self.blank();
+                self.grid[self.y][self.x..self.x + n].fill(blank);
+            }
+            b'J' => {
+                // ED — erase from the cursor to the end of the screen,
+                // BCE-filled, cursor stays.
+                self.relative("ED");
+                assert_eq!(p(0, 0), 0, "only ED-to-end is emitted");
+                let blank = self.blank();
+                self.grid[self.y][self.x..].fill(blank);
+                for row in &mut self.grid[self.y + 1..] {
+                    row.fill(blank);
+                }
+            }
+            b'b' => {
+                // REP — repeat the preceding graphic character n times.
+                let g = self
+                    .last_print
+                    .take()
+                    .expect("REP with no preceding graphic character");
+                for _ in 0..p(0, 1) {
+                    self.print(&g);
+                }
+            }
             b'm' => self.sgr(params),
             other => panic!("unhandled CSI final {:?}", other as char),
         }
@@ -293,7 +355,10 @@ impl SimTerm {
 
     /// Absolute positioning — the only movement allowed out of phantom state.
     fn jump(&mut self, x: usize, y: usize) {
-        assert!(x < self.width && y < self.height, "jump out of bounds ({x}, {y})");
+        assert!(
+            x < self.width && y < self.height,
+            "jump out of bounds ({x}, {y})"
+        );
         self.x = x;
         self.y = y;
         self.phantom = false;
@@ -369,11 +434,7 @@ impl SimTerm {
                         }
                         2 => {
                             i += 4;
-                            Color::Rgb(
-                                params[i - 2] as u8,
-                                params[i - 1] as u8,
-                                params[i] as u8,
-                            )
+                            Color::Rgb(params[i - 2] as u8, params[i - 1] as u8, params[i] as u8)
                         }
                         other => panic!("unhandled color space {other}"),
                     };
@@ -418,9 +479,13 @@ struct Rig {
 
 impl Rig {
     fn new(width: u16, height: u16) -> Self {
+        Self::with_options(width, height, EncoderOptions::default())
+    }
+
+    fn with_options(width: u16, height: u16, options: EncoderOptions) -> Self {
         let sink = Sink::default();
         Self {
-            presenter: Presenter::new(width, height, sink.clone()),
+            presenter: Presenter::new(width, height, sink.clone()).with_options(options),
             sink,
             term: SimTerm::new(width, height),
             front: Buffer::new(width, height),
@@ -445,12 +510,7 @@ impl Rig {
         if got != self.front {
             let mut diff = String::new();
             for y in 0..self.front.height() {
-                for (x, (t, e)) in got
-                    .get_row(y)
-                    .iter()
-                    .zip(self.front.get_row(y))
-                    .enumerate()
-                {
+                for (x, (t, e)) in got.get_row(y).iter().zip(self.front.get_row(y)).enumerate() {
                     if t != e {
                         diff += &format!("({x}, {y}): terminal {t:?} ≠ expected {e:?}\n");
                     }
@@ -515,14 +575,19 @@ fn rand_style(rng: &mut Rng) -> Style {
 
 fn rand_single(rng: &mut Rng) -> Cell {
     const CHARS: [char; 8] = ['a', 'b', 'c', 'x', 'y', '.', ':', '~'];
-    if rng.below(100) < 35 {
-        Cell::EMPTY
-    } else {
-        let cell = Cell::new(CHARS[rng.below(8)]);
-        if rng.below(2) == 0 {
-            cell.replaced(rand_style(rng))
-        } else {
-            cell
+    match rng.below(100) {
+        // plain blank — the erasable common case
+        0..35 => Cell::EMPTY,
+        // styled blank — erasable only when bg-only; fg/attrs must
+        // disqualify EL and go through the space-printing path
+        35..45 => Cell::EMPTY.replaced(rand_style(rng)),
+        _ => {
+            let cell = Cell::new(CHARS[rng.below(8)]);
+            if rng.below(2) == 0 {
+                cell.replaced(rand_style(rng))
+            } else {
+                cell
+            }
         }
     }
 }
@@ -543,6 +608,12 @@ fn rand_row(rng: &mut Rng, width: usize) -> Vec<Cell> {
         if row.len() + 2 <= width && rng.below(100) < 12 {
             row.push(rand_wide(rng));
             row.push(Cell::CONTINUATION);
+        } else if rng.below(100) < 12 {
+            // a run of one repeated cell — REP/ECH territory
+            let cell = rand_single(rng);
+            for _ in 0..(2 + rng.below(8)).min(width - row.len()) {
+                row.push(cell);
+            }
         } else {
             row.push(rand_single(rng));
         }
@@ -564,7 +635,8 @@ fn clear_pair(rows: &mut [Vec<Cell>], x: usize, y: usize) {
     rows[y][x] = Cell::EMPTY;
 }
 
-/// One random single-cell (or wide-pair) mutation, keeping pair invariants.
+/// One random single-cell, wide-pair, or run mutation, keeping pair
+/// invariants.
 fn poke(rng: &mut Rng, rows: &mut [Vec<Cell>]) {
     let (width, height) = (rows[0].len(), rows.len());
     let y = rng.below(height);
@@ -574,6 +646,13 @@ fn poke(rng: &mut Rng, rows: &mut [Vec<Cell>]) {
         clear_pair(rows, x + 1, y);
         rows[y][x] = rand_wide(rng);
         rows[y][x + 1] = Cell::CONTINUATION;
+    } else if rng.below(100) < 20 {
+        // a run — dirties several cells at once so the diff sees it whole
+        let cell = rand_single(rng);
+        for i in 0..(2 + rng.below(8)).min(width - x) {
+            clear_pair(rows, x + i, y);
+            rows[y][x + i] = cell;
+        }
     } else {
         clear_pair(rows, x, y);
         rows[y][x] = rand_single(rng);
@@ -593,8 +672,22 @@ fn scrolled(rng: &mut Rng, prev: &[Vec<Cell>], by: usize) -> Vec<Vec<Cell>> {
 }
 
 fn run_random_frames(seed: u64, width: usize, height: usize, frames: usize) {
+    run_random_frames_with(seed, width, height, frames, Capabilities::All);
+}
+
+fn run_random_frames_with(
+    seed: u64,
+    width: usize,
+    height: usize,
+    frames: usize,
+    caps: Capabilities,
+) {
     let mut rng = Rng(seed);
-    let mut rig = Rig::new(width as u16, height as u16);
+    let options = EncoderOptions {
+        caps,
+        ..EncoderOptions::default()
+    };
+    let mut rig = Rig::with_options(width as u16, height as u16, options);
     let mut last = vec![vec![Cell::EMPTY; width]; height];
 
     for frame in 0..frames {
@@ -606,6 +699,15 @@ fn run_random_frames(seed: u64, width: usize, height: usize, frames: usize) {
             2 | 3 => {
                 let by = 1 + rng.below(height / 2);
                 scrolled(&mut rng, &last, by)
+            }
+            // bottom cleared — exercises the ED pre-pass
+            4 => {
+                let mut rows = last.clone();
+                let from = 1 + rng.below(height - 1);
+                for row in &mut rows[from..] {
+                    row.fill(Cell::EMPTY);
+                }
+                rows
             }
             // sparse mutations — the damage-driven common case: spans,
             // relative moves, backspaces, \r\n, RI
@@ -637,6 +739,19 @@ fn random_frames_medium() {
 fn random_frames_wide_rows() {
     // Skinny-but-tall and short-but-wide exercise different move planning.
     run_random_frames(0xBADC0DE, 80, 3, 500);
+}
+
+#[test]
+fn random_frames_no_caps() {
+    // A terminal with no optional sequences: no VPA/HPA in move planning,
+    // no REP/ECH — every gated path must fall back cleanly.
+    run_random_frames_with(0xD1CE, 24, 8, 400, Capabilities::None);
+}
+
+#[test]
+fn random_frames_linux_console_caps() {
+    // The linux console profile: ECH but no REP — exercises the mixed case.
+    run_random_frames_with(0xFEED, 24, 8, 400, Capabilities::from_term("linux"));
 }
 
 // ── SimTerm self-checks ─────────────────────────────────────────────────

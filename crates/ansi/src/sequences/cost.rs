@@ -42,7 +42,7 @@ impl CostModel for u16 {
     #[inline]
     fn cost(&self) -> usize {
         let mut v = *self;
-        
+
         if v == 0 {
             return 1;
         }
@@ -129,6 +129,29 @@ impl CostModel for Home {
     }
 }
 
+impl CostModel for EraseLineToEnd {
+    fn cost(&self) -> usize {
+        3 // \x1B [ K
+    }
+}
+
+impl CostModel for EraseCharacter {
+    fn cost(&self) -> usize {
+        match self.0 {
+            0 => 0,
+            // \x1B [ digits X — the count is written verbatim, even for 1
+            n => 2 + (n as u16).cost() + 1,
+        }
+    }
+}
+
+impl CostModel for Repeat {
+    fn cost(&self) -> usize {
+        // \x1B [ digits b — the count is written verbatim
+        2 + (self.0 as u16).cost() + 1
+    }
+}
+
 impl CostModel for ReverseIndex {
     fn cost(&self) -> usize {
         2 // \x1B M
@@ -208,6 +231,21 @@ mod tests {
     #[test]
     fn reverse_index_cost() {
         assert_cost!(@ReverseIndex);
+    }
+
+    #[test]
+    fn erase_line_to_end_cost() {
+        assert_cost!(@EraseLineToEnd);
+    }
+
+    #[test]
+    fn erase_character_cost() {
+        assert_cost!(PARAMS.iter().map(|&n| EraseCharacter(n as usize)));
+    }
+
+    #[test]
+    fn repeat_cost() {
+        assert_cost!(PARAMS.iter().map(|&n| Repeat(n as usize)));
     }
 
     #[test]

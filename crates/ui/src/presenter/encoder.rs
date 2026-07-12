@@ -1,6 +1,6 @@
 use crate::Graphemes;
 use crate::presenter::pen::Pen;
-use crate::presenter::{Command, ScrollCommand};
+use crate::presenter::{Command, Scroll};
 use ansi::{
     Capabilities, Color, Control, CostModel, CursorBackward, CursorDown, CursorForward,
     CursorPosition, CursorUp, DECSTBM, DeleteCharacter, EraseCharacter, EraseDisplayToEnd,
@@ -28,7 +28,7 @@ pub struct EncoderOptions {
     /// [`Capabilities::All`] (matches every modern terminal in the static
     /// table); wire [`Capabilities::from_term`] when the session knows
     /// `$TERM`.
-    pub caps: Capabilities,
+    pub capabilities: Capabilities,
 }
 
 impl Default for EncoderOptions {
@@ -37,7 +37,7 @@ impl Default for EncoderOptions {
             relative_cursor: false,
             alt_screen: false,
             onlcr: false,
-            caps: Capabilities::All,
+            capabilities: Capabilities::All,
         }
     }
 }
@@ -84,22 +84,8 @@ impl Encoder {
     /// before the encoder runs, so there is no fallback) must gate on this
     /// up front.
     #[must_use]
-    pub fn caps(&self) -> Capabilities {
-        self.options.caps
-    }
-
-    /// BCE prep: erase/scroll operations fill exposed cells with the
-    /// *current* background — reset it so they erase to default blanks.
-    fn reset_background(&mut self, w: &mut (impl io::Write + ansi::Write)) -> io::Result<()> {
-        if self.pen.style.background.is_some() {
-            let reset = Style {
-                background: Color::None,
-                ..self.pen.style
-            };
-            w.write_escape(SelectGraphicRendition::Diff(self.pen.style, reset))?;
-            self.pen.style = reset;
-        }
-        Ok(())
+    pub fn capabilities(&self) -> Capabilities {
+        self.options.capabilities
     }
 
     pub fn encode(
@@ -158,7 +144,7 @@ impl Encoder {
                 if to_eol && EraseLineToEnd.cost() <= spaces {
                     // EL leaves the cursor in place.
                     w.write_escape(EraseLineToEnd)?;
-                } else if self.options.caps.contains(Capabilities::ECH) && ech.cost() < spaces {
+                } else if self.options.capabilities.contains(Capabilities::ECH) && ech.cost() < spaces {
                     // So does ECH.
                     w.write_escape(ech)?;
                 } else {
@@ -187,7 +173,7 @@ impl Encoder {
                 let fits = self.pen.point().is_some_and(|c| {
                     usize::from(c.x) + usize::from(total) < usize::from(self.width)
                 });
-                if self.options.caps.contains(Capabilities::REP)
+                if self.options.capabilities.contains(Capabilities::REP)
                     && s.len() == 1
                     && !s.as_bytes()[0].is_ascii_control()
                     && fits
@@ -236,18 +222,18 @@ impl Encoder {
                 // ED leaves the cursor in place.
                 w.write_escape(EraseDisplayToEnd)?;
             }
-            Command::Scroll(ScrollCommand {
+            Command::Scroll {
                 top,
-                bottom: bot,
+                bottom,
                 by,
-            }) => {
+            } => {
                 // Invariant (BCE): terminal bg must be default when this
                 // executes — exposed lines are erased with the *current*
                 // background color, and our rewritten prev assumes
                 // Cell::default().
                 self.reset_background(w)?;
 
-                w.write_escape(DECSTBM::Some(top, bot))?;
+                w.write_escape(DECSTBM::Some(top, bottom))?;
                 if by > 0 {
                     w.write_escape(ScrollUp(by as usize))?;
                 } else {
@@ -260,6 +246,17 @@ impl Encoder {
             }
         }
 
+        Ok(())
+    }
+
+    /// BCE prep: erase/scroll operations fill exposed cells with the
+    /// *current* background — reset it so they erase to default blanks.
+    fn reset_background(&mut self, w: &mut (impl io::Write + ansi::Write)) -> io::Result<()> {
+        if self.pen.style.background.is_some() {
+            let reset = self.pen.style.background(Color::None);
+            w.write_escape(SelectGraphicRendition::Diff(self.pen.style, reset))?;
+            self.pen.style = reset;
+        }
         Ok(())
     }
 
@@ -293,14 +290,14 @@ impl Encoder {
         };
 
         // Method #1: relative movement from where we are.
-        let rel = self.relative_move(from, to);
+        let rel = self.move_to_relative(from, to);
 
         // Method #2: CR, then relative movement from column 0.
-        let cr = self.relative_move(Point { x: 0, y: from.y }, to);
+        let cr = self.move_to_relative(Point { x: 0, y: from.y }, to);
 
         // Method #3: Home, then relative movement from the origin.
         let home =
-            (!self.options.relative_cursor).then(|| self.relative_move(Point { x: 0, y: 0 }, to));
+            (!self.options.relative_cursor).then(|| self.move_to_relative(Point { x: 0, y: 0 }, to));
 
         let rel_cost = rel.0.cost() + rel.1.cost();
         let cr_cost = 1 + cr.0.cost() + cr.1.cost();
@@ -329,7 +326,7 @@ impl Encoder {
     }
 
     /// Plans the cheapest *relative* cursor movement `from` → `to`, one
-    /// [`Step`] per axis (y first — the y step can reset the column under
+    /// [`Plan`] per axis (y first — the y step can reset the column under
     /// ONLCR, which the x step must see). Translated from cellbuf's
     /// `relativeCursorMove` (screen.go); returns a plan instead of writing so
     /// [`move_to`](Self::move_to) can cost whole alternatives against each
@@ -343,25 +340,25 @@ impl Encoder {
     /// `scroll_height` at *plan* time, even if the plan is then discarded.
     /// Harmless today — every candidate plan within one `move_to` targets the
     /// same row, so they all bump it identically.
-    fn relative_move(&mut self, mut from: Point, to: Point) -> (Step, Step) {
-        let mut y_step = Step::None;
+    fn move_to_relative(&mut self, mut from: Point, to: Point) -> (Plan, Plan) {
+        let mut y_step = Plan::None;
         if to.y != from.y {
-            if self.options.caps.contains(Capabilities::VPA) && !self.options.relative_cursor {
-                y_step = Step::Vpa(VerticalPositionAbsolute(to.y));
+            if self.options.capabilities.contains(Capabilities::VPA) && !self.options.relative_cursor {
+                y_step = Plan::Vpa(VerticalPositionAbsolute(to.y));
             }
 
             if to.y > from.y {
                 let n = to.y - from.y;
                 let cud = CursorDown(n);
                 if y_step.is_none() || cud.cost() < y_step.cost() {
-                    y_step = Step::Cud(cud);
+                    y_step = Plan::Cud(cud);
                 }
                 // `\n` is one byte per line — and in inline mode the only way
                 // to *create* rows below everything drawn so far.
                 let should_scroll = !self.options.alt_screen && to.y >= self.scroll_height;
                 if should_scroll || (to.y < self.height && usize::from(n) < y_step.cost()) {
                     // TODO: Ensure we're not unintentionally scrolling the screen down.
-                    y_step = Step::Newlines(n);
+                    y_step = Plan::Newlines(n);
                     self.scroll_height = self.scroll_height.max(to.y);
                     if self.options.onlcr {
                         from.x = 0; // the terminal turns each \n into \r\n
@@ -371,39 +368,39 @@ impl Encoder {
                 let n = from.y - to.y;
                 let cuu = CursorUp(n);
                 if y_step.is_none() || cuu.cost() < y_step.cost() {
-                    y_step = Step::Cuu(cuu);
+                    y_step = Plan::Cuu(cuu);
                 }
                 if n == 1 && from.y - 1 > 0 {
                     // Two bytes, beats everything above. The guard keeps us
                     // off row 0, where RI at the top margin scrolls down.
                     // TODO: Ensure we're not unintentionally scrolling the screen up.
-                    y_step = Step::ReverseIndex;
+                    y_step = Plan::ReverseIndex;
                 }
             }
         }
 
-        let mut x_step = Step::None;
+        let mut x_step = Plan::None;
         if to.x != from.x {
-            if self.options.caps.contains(Capabilities::HPA) && !self.options.relative_cursor {
-                x_step = Step::Hpa(HorizontalPositionAbsolute(to.x));
+            if self.options.capabilities.contains(Capabilities::HPA) && !self.options.relative_cursor {
+                x_step = Plan::Hpa(HorizontalPositionAbsolute(to.x));
             }
 
             if to.x > from.x {
                 let cuf = CursorForward(to.x - from.x);
                 if x_step.is_none() || cuf.cost() < x_step.cost() {
-                    x_step = Step::Cuf(cuf);
+                    x_step = Plan::Cuf(cuf);
                 }
             } else {
                 let n = from.x - to.x;
                 let cub = CursorBackward(n);
                 if x_step.is_none() || cub.cost() < x_step.cost() {
-                    x_step = Step::Cub(cub);
+                    x_step = Plan::Cub(cub);
                 }
                 // The reference gates this on an opt-in Backspace option; BS
                 // is universal, so we always consider it (strictly cheaper
                 // only — that's n ≤ 2, or n = 3 vs. HPA/CUB's 4).
                 if usize::from(n) < x_step.cost() {
-                    x_step = Step::Backspaces(n);
+                    x_step = Plan::Backspaces(n);
                 }
             }
         }
@@ -439,9 +436,9 @@ fn not_local(cols: u16, from: Point, to: Point) -> bool {
 
 /// One axis of a planned cursor move: the candidate that won its axis's cost
 /// comparison, held as a value (not bytes) so whole plans stay comparable.
-enum Step {
+enum Plan {
     /// Nothing to do on this axis — a finished plan's `None` costs 0; during
-    /// planning it means "no candidate yet" (guarded via [`Step::is_none`]).
+    /// planning it means "no candidate yet" (guarded via [`Plan::is_none`]).
     None,
     Vpa(VerticalPositionAbsolute),
     Hpa(HorizontalPositionAbsolute),
@@ -457,51 +454,52 @@ enum Step {
     ReverseIndex,
 }
 
-impl Step {
+impl Plan {
     fn is_none(&self) -> bool {
-        matches!(self, Step::None)
+        matches!(self, Plan::None)
     }
 }
 
-impl CostModel for Step {
+impl CostModel for Plan {
     fn cost(&self) -> usize {
         match self {
-            Step::None => 0,
-            Step::Vpa(c) => c.cost(),
-            Step::Hpa(c) => c.cost(),
-            Step::Cud(c) => c.cost(),
-            Step::Cuu(c) => c.cost(),
-            Step::Cuf(c) => c.cost(),
-            Step::Cub(c) => c.cost(),
-            Step::Newlines(n) | Step::Backspaces(n) => usize::from(*n),
-            Step::ReverseIndex => ReverseIndex.cost(),
+            Plan::None => 0,
+            Plan::Vpa(c) => c.cost(),
+            Plan::Hpa(c) => c.cost(),
+            Plan::Cud(c) => c.cost(),
+            Plan::Cuu(c) => c.cost(),
+            Plan::Cuf(c) => c.cost(),
+            Plan::Cub(c) => c.cost(),
+            Plan::Newlines(n) | Plan::Backspaces(n) => usize::from(*n),
+            Plan::ReverseIndex => ReverseIndex.cost(),
         }
     }
 }
 
-impl Escape for Step {
+impl Escape for Plan {
     fn escape(&self, w: &mut dyn io::Write) -> io::Result<()> {
         match self {
-            Step::None => Ok(()),
-            Step::Vpa(c) => c.escape(w),
-            Step::Hpa(c) => c.escape(w),
-            Step::Cud(c) => c.escape(w),
-            Step::Cuu(c) => c.escape(w),
-            Step::Cuf(c) => c.escape(w),
-            Step::Cub(c) => c.escape(w),
-            Step::Newlines(n) => {
+            Plan::None => Ok(()),
+            Plan::Vpa(c) => c.escape(w),
+            Plan::Hpa(c) => c.escape(w),
+            Plan::Cud(c) => c.escape(w),
+            Plan::Cuu(c) => c.escape(w),
+            Plan::Cuf(c) => c.escape(w),
+            Plan::Cub(c) => c.escape(w),
+            Plan::Newlines(n) => {
                 for _ in 0..*n {
                     w.write_all(&[Control::LF])?;
                 }
                 Ok(())
             }
-            Step::Backspaces(n) => {
-                for _ in 0..*n {
+            Plan::Backspaces(n) => {
+
+                for _ in 0..*n as usize {
                     w.write_all(&[Control::BS])?;
                 }
                 Ok(())
             }
-            Step::ReverseIndex => ReverseIndex.escape(w),
+            Plan::ReverseIndex => ReverseIndex.escape(w),
         }
     }
 }

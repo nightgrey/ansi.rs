@@ -2,7 +2,7 @@
 // Scroll detection — hash, vote, verify
 // ═══════════════════════════════════════════════════════════════════════
 
-use crate::{Buffer, Cell, ScrollCommand};
+use crate::{Buffer, Cell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::iter;
@@ -18,7 +18,7 @@ impl ScrollDetection<'_> {
     const MIN_VOTES: u32 = 3;
 
     #[must_use]
-    pub fn is_some(&self) -> Option<ScrollCommand> {
+    pub fn is_some(&self) -> Option<Scroll> {
         let prev = self.0;
         let next = self.1;
         let (ph, nh) = (
@@ -64,11 +64,7 @@ impl ScrollDetection<'_> {
         };
         debug_assert!(bot < h);
 
-        Some(ScrollCommand {
-            top,
-            bottom: bot,
-            by: k,
-        })
+        Some(Scroll { top, bottom: bot, by: k })
     }
 
     fn hash<'a>(cells: impl IntoIterator<Item = &'a Cell>) -> u64 {
@@ -138,5 +134,28 @@ impl ScrollDetection<'_> {
             }
         }
         best
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Scroll {
+    pub top: u16,
+    pub bottom: u16,
+    pub by: i16,
+}
+impl Scroll {
+    pub fn apply(self, buffer: &mut Buffer) {
+        let w = buffer.width as usize;
+        let (top, bottom) = (self.top as usize, self.bottom as usize);
+        let region = &mut buffer[top * w..(bottom + 1) * w];
+        let k = self.by.unsigned_abs() as usize * w;
+        if self.by > 0 {
+            region.rotate_left(k);
+            let n = region.len();
+            region[n - k..].fill(Cell::default());
+        } else {
+            region.rotate_right(k);
+            region[..k].fill(Cell::default());
+        }
     }
 }

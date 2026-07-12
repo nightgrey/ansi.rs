@@ -1,6 +1,6 @@
 use crate::presenter::encoder::{Encoder, EncoderOptions};
 use crate::presenter::{Command, Commands};
-use crate::{Buffer, Cell, Graphemes, ScrollDetection};
+use crate::{Buffer, Cell, Graphemes, Scroll, ScrollDetection};
 use ansi::{
     Capabilities, CostModel, DeleteCharacter, EraseLineToEnd, EraseLineToStart, InsertCharacter,
     Mode, Reset, Set, Write as _,
@@ -46,9 +46,13 @@ impl<W: Write> Presenter<W> {
 
         if let Some(scroll) = ScrollDetection(prev, next).is_some() {
             self.encoder
-                .encode(Command::Scroll(scroll), arena, &mut self.writer)?;
+                .encode(Command::Scroll {
+                    top: scroll.top,
+                    bottom: scroll.bottom,
+                    by: scroll.by,
+                }, arena, &mut self.writer)?;
 
-            scroll.transform(prev);
+            Self::scroll(scroll, prev);
         }
 
         if let Some(top) = clear_bottom(prev, next) {
@@ -68,7 +72,7 @@ impl<W: Write> Presenter<W> {
         // Like the passes above, each hit rewrites `prev` to model the
         // terminal. The commands are imperative by then, so ICH/DCH are
         // capability-gated *here*, not in the encoder.
-        let caps = self.encoder.caps();
+        let caps = self.encoder.capabilities();
         let width = prev.width as usize;
         for y in 0..next.height() {
             let start = y as usize * width;
@@ -111,6 +115,20 @@ impl<W: Write> Presenter<W> {
         self.writer.flush()
     }
 
+    pub fn scroll(by: Scroll, buffer: &mut Buffer) {
+        let w = buffer.width as usize;
+        let (top, bottom) = (by.top as usize, by.bottom as usize);
+        let region = &mut buffer[top * w..(bottom + 1) * w];
+        let k = by.by.unsigned_abs() as usize * w;
+        if by.by > 0 {
+            region.rotate_left(k);
+            let n = region.len();
+            region[n - k..].fill(Cell::default());
+        } else {
+            region.rotate_right(k);
+            region[..k].fill(Cell::default());
+        }
+    }
     pub fn resize(&mut self, width: u16, height: u16) {
         self.encoder.resize(width, height);
     }
@@ -459,7 +477,7 @@ mod tests {
         use ansi::Capabilities;
         let mut rig = Rig::new(10, 1);
         rig.presenter = Presenter::new(10, 1, rig.sink.clone()).with_options(EncoderOptions {
-            caps: Capabilities::from_term("screen-256color"),
+            capabilities: Capabilities::from_term("screen-256color"),
             ..EncoderOptions::default()
         });
         let frame = rig.frame(Buffer::from_grid([row("aaaaaaaa  ")]));
@@ -505,7 +523,7 @@ mod tests {
         use ansi::Capabilities;
         let mut rig = Rig::new(10, 1);
         rig.presenter = Presenter::new(10, 1, rig.sink.clone()).with_options(EncoderOptions {
-            caps: Capabilities::None,
+            capabilities: Capabilities::None,
             ..EncoderOptions::default()
         });
         rig.frame(Buffer::from_grid([row("abcXYZdef ")]));

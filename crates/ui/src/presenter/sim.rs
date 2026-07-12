@@ -756,7 +756,7 @@ fn run_random_frames_with(
 ) {
     let mut rng = Rng(seed);
     let options = EncoderOptions {
-        caps,
+        capabilities: caps,
         ..EncoderOptions::default()
     };
     let mut rig = Rig::with_options(width as u16, height as u16, options);

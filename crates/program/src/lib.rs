@@ -100,7 +100,7 @@ where
         // Raw mode disables ONLCR, so that stays false.
         let encoder = ui::EncoderOptions {
             alt_screen: options.alternate_screen,
-            caps: ansi::Capabilities::from_term(&std::env::var("TERM").unwrap_or_default()),
+            capabilities: ansi::Capabilities::from_term(&std::env::var("TERM").unwrap_or_default()),
             ..ui::EncoderOptions::default()
         };
 

@@ -67,7 +67,11 @@ pub enum Command {
     /// `Capabilities::DCH`. BCE: the encoder resets the background so the
     /// filled-in blanks are default (Go's `updatePen(blank)`).
     DeleteCharacter(u16),
-    Scroll(ScrollCommand),
+    Scroll {
+        top: u16,
+        bottom: u16,
+        by: i16,
+    },
 }
 
 impl fmt::Display for Command {
@@ -120,39 +124,13 @@ impl fmt::Display for Command {
             Self::EraseLineToStart => write!(f, "EraseToStart"),
             Self::InsertCharacter(n) => write!(f, "InsertBlanks({n})"),
             Self::DeleteCharacter(n) => write!(f, "DeleteCells({n})"),
-            Self::Scroll(ScrollCommand { top, bottom, by }) => {
+            Self::Scroll { top, bottom, by } => {
                 write!(f, "Scroll({top}..={bottom} by {by})")
             }
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ScrollCommand {
-    pub top: u16,
-    pub bottom: u16, // inclusive region [top, bot]
-    pub by: i16,     // >0: content moved up (SU), <0: down (SD)
-}
-
-impl ScrollCommand {
-    /// Model the terminal: apply the same scroll to `prev`, so the
-    /// subsequent ordinary diff produces the residue for free. Rows are
-    /// contiguous in `content`, so the rotation is one slice op.
-    pub fn transform(&self, buffer: &mut Buffer) {
-        let w = buffer.width as usize;
-        let (top, bottom) = (self.top as usize, self.bottom as usize);
-        let region = &mut buffer[top * w..(bottom + 1) * w];
-        let k = self.by.unsigned_abs() as usize * w;
-        if self.by > 0 {
-            region.rotate_left(k);
-            let n = region.len();
-            region[n - k..].fill(Cell::default());
-        } else {
-            region.rotate_right(k);
-            region[..k].fill(Cell::default());
-        }
-    }
-}
 
 pub struct Commands<'a, I> {
     buf: &'a Buffer, // the `next` buffer — the truth to paint
@@ -339,11 +317,11 @@ mod tests {
             "\"世\" (w2)"
         );
         assert_eq!(
-            Command::Scroll(ScrollCommand {
+            Command::Scroll {
                 top: 0,
                 bottom: 7,
                 by: 2
-            })
+            }
             .to_string(),
             "Scroll(0..=7 by 2)"
         );

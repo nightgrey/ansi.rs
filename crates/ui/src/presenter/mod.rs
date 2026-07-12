@@ -263,14 +263,14 @@ mod tests {
         next_rows.push(row("fresh2"));
         let next = Buffer::from_grid(next_rows);
 
-        let op = ScrollDetection(&prev, &next)
+        let scroll = ScrollDetection(&prev, &next)
             .is_some()
             .expect("scroll detected");
-        assert_eq!(op.by, 2);
-        assert_eq!((op.top, op.bottom), (0, 7));
+        assert_eq!(scroll.by, 2);
+        assert_eq!((scroll.top, scroll.bottom), (0, 7));
 
         let mut model = prev.clone();
-        op.transform(&mut model);
+        scroll.apply(&mut model);
 
         // residue must be confined to the exposed rows
         let dirty_rows: std::collections::HashSet<u16> =

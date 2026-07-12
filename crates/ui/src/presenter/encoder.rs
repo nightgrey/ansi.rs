@@ -3,9 +3,10 @@ use crate::presenter::pen::Pen;
 use crate::presenter::{Command, ScrollCommand};
 use ansi::{
     Capabilities, Color, Control, CostModel, CursorBackward, CursorDown, CursorForward,
-    CursorPosition, CursorUp, DECSTBM, EraseCharacter, EraseDisplayToEnd, EraseLineToEnd, Escape,
-    Home, HorizontalPositionAbsolute, Repeat, ReverseIndex, ScrollDown, ScrollUp,
-    SelectGraphicRendition, Style, VerticalPositionAbsolute,
+    CursorPosition, CursorUp, DECSTBM, DeleteCharacter, EraseCharacter, EraseDisplayToEnd,
+    EraseLineToEnd, EraseLineToStart, Escape, Home, HorizontalPositionAbsolute, InsertCharacter,
+    Repeat, ReverseIndex, ScrollDown, ScrollUp, SelectGraphicRendition, Style,
+    VerticalPositionAbsolute,
 };
 use geometry::Point;
 use maybe::Maybe;
@@ -76,6 +77,15 @@ impl Encoder {
     pub fn with_options(mut self, options: EncoderOptions) -> Self {
         self.options = options;
         self
+    }
+
+    /// The capability set commands will be encoded under. Pre-passes that
+    /// emit *imperative* commands (the shift pre-pass rewrites `prev`
+    /// before the encoder runs, so there is no fallback) must gate on this
+    /// up front.
+    #[must_use]
+    pub fn caps(&self) -> Capabilities {
+        self.options.caps
     }
 
     /// BCE prep: erase/scroll operations fill exposed cells with the
@@ -196,6 +206,27 @@ impl Encoder {
                         self.pen.home();
                     }
                 }
+            }
+            Command::EraseToStart => {
+                // BCE: EL 1 fills with the current background; the
+                // presenter's rewritten prev assumes Cell::EMPTY.
+                self.reset_background(w)?;
+                // EL leaves the cursor in place.
+                w.write_escape(EraseLineToStart)?;
+            }
+            Command::InsertBlanks { n } => {
+                // BCE: the inserted blanks take the current background.
+                self.reset_background(w)?;
+                // ICH leaves the cursor in place.
+                w.write_escape(InsertCharacter(usize::from(n)))?;
+            }
+            Command::DeleteCells { n } => {
+                // BCE: the blanks shifting in from the right margin take
+                // the current background (the reference's
+                // `updatePen(blank)` before deleteCells).
+                self.reset_background(w)?;
+                // DCH leaves the cursor in place.
+                w.write_escape(DeleteCharacter(usize::from(n)))?;
             }
             Command::EraseBelow => {
                 // Same BCE invariant as Scroll: erased cells take the

@@ -1,7 +1,10 @@
 use crate::presenter::encoder::{Encoder, EncoderOptions};
 use crate::presenter::{Command, Commands};
 use crate::{Buffer, Cell, Graphemes, ScrollDetection};
-use ansi::{Mode, Reset, Set, Write as _};
+use ansi::{
+    Capabilities, CostModel, DeleteCharacter, EraseLineToEnd, EraseLineToStart, InsertCharacter,
+    Mode, Reset, Set, Write as _,
+};
 use std::io;
 use std::io::{BufWriter, Write};
 use utils::CountingWriter;
@@ -59,6 +62,47 @@ impl<W: Write> Presenter<W> {
             prev[top as usize * width..].fill(Cell::EMPTY);
         }
 
+        // Per-row alignment pre-pass, from cellbuf's `transformLine`: grown
+        // leading blanks erase with one EL 1; a shifted row realigns with
+        // one ICH/DCH so the span diff repaints only the shift residue.
+        // Like the passes above, each hit rewrites `prev` to model the
+        // terminal. The commands are imperative by then, so ICH/DCH are
+        // capability-gated *here*, not in the encoder.
+        let caps = self.encoder.caps();
+        let width = prev.width as usize;
+        for y in 0..next.height() {
+            let start = y as usize * width;
+            if let Some(n) = clear_leading(prev.get_row(y), next.get_row(y)) {
+                self.encoder
+                    .encode(Command::Move { x: n - 1, y }, arena, &mut self.writer)?;
+                self.encoder
+                    .encode(Command::EraseToStart, arena, &mut self.writer)?;
+                prev[start..start + usize::from(n)].fill(Cell::EMPTY);
+            }
+            match detect_shift(prev.get_row(y), next.get_row(y), caps) {
+                Some(Shift::Insert { at, n }) => {
+                    self.encoder
+                        .encode(Command::Move { x: at, y }, arena, &mut self.writer)?;
+                    self.encoder
+                        .encode(Command::InsertBlanks { n }, arena, &mut self.writer)?;
+                    let row = &mut prev[start + usize::from(at)..start + width];
+                    row.rotate_right(usize::from(n));
+                    row[..usize::from(n)].fill(Cell::EMPTY);
+                }
+                Some(Shift::Delete { at, n }) => {
+                    self.encoder
+                        .encode(Command::Move { x: at, y }, arena, &mut self.writer)?;
+                    self.encoder
+                        .encode(Command::DeleteCells { n }, arena, &mut self.writer)?;
+                    let row = &mut prev[start + usize::from(at)..start + width];
+                    row.rotate_left(usize::from(n));
+                    let len = row.len();
+                    row[len - usize::from(n)..].fill(Cell::EMPTY);
+                }
+                None => {}
+            }
+        }
+
         for command in Commands::from_coalesced_spans(prev, next) {
             self.encoder.encode(command, arena, &mut self.writer)?;
         }
@@ -75,6 +119,112 @@ impl<W: Write> Presenter<W> {
     /// re-establishes it explicitly.
     pub fn clear(&mut self) {
         self.encoder.clear();
+    }
+}
+
+/// The width of `next`'s leading all-[`Cell::EMPTY`] run, when EL 1 (erase
+/// line to start, cursor on its last cell) realizes it more cheaply than
+/// printing — the EL-left branch of cellbuf's `transformLine`. The run
+/// must outgrow `prev`'s by more than EL 1 costs (prev's own leading
+/// blanks erase for free, so only the growth counts), and the erase must
+/// not split a wide pair straddling its end. A whole-blank `next` row is
+/// left to the ordinary diff: EL-right from column 0 is cheaper.
+fn clear_leading(prev_row: &[Cell], next_row: &[Cell]) -> Option<u16> {
+    let n_first = next_row.iter().position(|c| *c != Cell::EMPTY)?;
+    let o_first = prev_row
+        .iter()
+        .take(n_first)
+        .take_while(|c| **c == Cell::EMPTY)
+        .count();
+    let cheaper = n_first - o_first > EraseLineToStart.cost();
+    (cheaper && !prev_row[n_first].is_continuation()).then_some(n_first as u16)
+}
+
+/// A row realignment: `n` blanks inserted (ICH) or cells deleted (DCH) at
+/// column `at`, cursor staying put.
+enum Shift {
+    Insert { at: u16, n: u16 },
+    Delete { at: u16, n: u16 },
+}
+
+/// Detects whether `next_row` is `prev_row` with a run of cells inserted
+/// or deleted mid-row — the ICH/DCH branches of cellbuf's `transformLine`.
+///
+/// The alignment is anchored at the *last non-blank* cell of each row
+/// (strict [`Cell::EMPTY`] blanks, like every pre-pass): if those cells
+/// are equal but sit at different columns, walk the matching suffix
+/// backwards to the last pair that really differs; the shift happens just
+/// right of the walk's end, and everything from there on rides it —
+/// beyond the anchors both tails are blank, so the match extends to the
+/// margin by construction. Left of the shift the ordinary diff paints as
+/// usual (for an insert that includes the `n` opened cells: the caller
+/// blanks them in `prev`, realizing the reference's insertCells print).
+///
+/// Bails, rather than falling back, when a wide pair straddles the cursor
+/// or a cut boundary (the nudge right stays sound because the walked
+/// suffix pairs are equal), when `next`'s last column isn't blank (an
+/// insertion that fills the row pushes real content off — the reference's
+/// gate), and when the plain paint is cheaper (per the reference: an
+/// insert competes against printing through the pre-walk anchors, a
+/// delete against EL-right past `next`'s anchor).
+fn detect_shift(prev_row: &[Cell], next_row: &[Cell], caps: Capabilities) -> Option<Shift> {
+    let width = next_row.len();
+    // Untouched row — and the pre-walk below must see a real difference.
+    prev_row.iter().zip(next_row).position(|(p, n)| p != n)?;
+    if next_row[width - 1] != Cell::EMPTY {
+        return None;
+    }
+    let o_nb = prev_row.iter().rposition(|c| *c != Cell::EMPTY)?;
+    let n_nb = next_row.iter().rposition(|c| *c != Cell::EMPTY)?;
+    if o_nb == n_nb || prev_row[o_nb] != next_row[n_nb] {
+        return None;
+    }
+
+    // Walk the matching suffix back to the last really-differing pair.
+    let (mut ol, mut nl) = (o_nb, n_nb);
+    while ol > 0 && nl > 0 && prev_row[ol - 1] == next_row[nl - 1] {
+        ol -= 1;
+        nl -= 1;
+    }
+
+    let k = ol.abs_diff(nl);
+    let mut at = ol.min(nl) + 1;
+    let insert = nl > ol;
+    // Nudge off wide-pair seams: the cursor cell in either buffer, and for
+    // a delete the far cut boundary (an insert's far boundary is the
+    // push-off at `width - k`, which doesn't move — bail below).
+    while at + k <= width
+        && (prev_row[at].is_continuation()
+            || next_row[at].is_continuation()
+            || (!insert && at + k < width && prev_row[at + k].is_continuation()))
+    {
+        at += 1;
+    }
+    if at + k > width || (insert && prev_row[width - k].is_continuation()) {
+        return None;
+    }
+
+    if insert {
+        let ich = InsertCharacter(k);
+        // ICH + the k opened cells painted by the diff, vs. printing
+        // through the pre-walk anchors (the reference's putRange). Kept
+        // additive: nudging can push `at` past the anchors.
+        let m = o_nb.max(n_nb);
+        (caps.contains(Capabilities::ICH) && ich.cost() + k + at <= m + 1).then_some(
+            Shift::Insert {
+                at: at as u16,
+                n: k as u16,
+            },
+        )
+    } else {
+        let dch = DeleteCharacter(k);
+        // DCH vs. printing through next's anchor and erasing the excess.
+        // Kept additive: the anchor may sit left of a nudged cursor.
+        (caps.contains(Capabilities::DCH) && dch.cost() + at <= EraseLineToEnd.cost() + n_nb)
+            .then_some(Shift::Delete {
+                at: at as u16,
+                n: k as u16,
+            })
     }
 }
 
@@ -314,6 +464,58 @@ mod tests {
         });
         let frame = rig.frame(Buffer::from_grid([row("aaaaaaaa  ")]));
         assert_eq!(payload(&frame), "\x1b[1;1Haaaaaaaa");
+    }
+
+    #[test]
+    fn mid_row_deletion_is_dch() {
+        // "XYZ" deleted mid-row: one DCH realigns the tail; the diff then
+        // paints only the one residue cell ('d', reached by backspace).
+        let mut rig = Rig::new(10, 1);
+        rig.frame(Buffer::from_grid([row("abcXYZdef ")]));
+        let frame = rig.frame(Buffer::from_grid([row("abcdef    ")]));
+        // (the pen is still known from frame 1's EL, so HPA reaches col 5)
+        assert_eq!(payload(&frame), "\x1b[5`\x1b[3P\x08d");
+    }
+
+    #[test]
+    fn mid_row_insertion_is_ich() {
+        // "XY" inserted mid-row: one ICH shifts the tail right; the diff
+        // paints the opened cells (plus the changed one before them).
+        let mut rig = Rig::new(12, 1);
+        rig.frame(Buffer::from_grid([row("abcdefgh    ")]));
+        let frame = rig.frame(Buffer::from_grid([row("abXYcdefgh  ")]));
+        assert_eq!(payload(&frame), "\x1b[4`\x1b[2@\x08XYc");
+    }
+
+    #[test]
+    fn leading_blank_growth_is_el1() {
+        // Eight leading blanks replace text that keeps its tail: EL 1 from
+        // the run's last cell erases them all; nothing else repaints.
+        let mut rig = Rig::new(10, 1);
+        rig.frame(Buffer::from_grid([row("abcdefghij")]));
+        let frame = rig.frame(Buffer::from_grid([row("        ij")]));
+        assert_eq!(payload(&frame), "\x1b[1;8H\x1b[1K");
+    }
+
+    #[test]
+    fn caps_gate_ich_and_dch_but_not_el1() {
+        // No optional capabilities: shifts fall back to plain painting
+        // (gated in the presenter — the commands are imperative), while
+        // EL 1 is core ECMA-48 and still fires.
+        use ansi::Capabilities;
+        let mut rig = Rig::new(10, 1);
+        rig.presenter = Presenter::new(10, 1, rig.sink.clone()).with_options(EncoderOptions {
+            caps: Capabilities::None,
+            ..EncoderOptions::default()
+        });
+        rig.frame(Buffer::from_grid([row("abcXYZdef ")]));
+        let frame = rig.frame(Buffer::from_grid([row("abcdef    ")]));
+        assert!(
+            !payload(&frame).contains('@') && !payload(&frame).contains('P'),
+            "{frame:?}"
+        );
+        let frame = rig.frame(Buffer::from_grid([row("        ef")]));
+        assert!(payload(&frame).contains("\x1b[1K"), "{frame:?}");
     }
 
     #[test]

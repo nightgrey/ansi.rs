@@ -327,6 +327,40 @@ impl SimTerm {
                 let blank = self.blank();
                 self.grid[self.y][self.x..self.x + n].fill(blank);
             }
+            b'@' => {
+                // ICH — insert n blanks at the cursor, BCE-filled, cursor
+                // stays; the rest of the line shifts right off the margin.
+                // Strict: a pair split at the cursor or at the push-off
+                // boundary is terminal-specific orphan territory.
+                self.relative("ICH");
+                let n = p(0, 1);
+                assert!(self.x + n <= self.width, "ICH past the right edge");
+                let blank = self.blank();
+                let row = &mut self.grid[self.y];
+                assert!(
+                    !row[self.x].is_continuation() && !row[self.width - n].is_continuation(),
+                    "ICH splits a wide pair"
+                );
+                row[self.x..].rotate_right(n);
+                row[self.x..self.x + n].fill(blank);
+            }
+            b'P' => {
+                // DCH — delete n cells at the cursor, cursor stays; the
+                // rest of the line shifts left, BCE blanks fill in from
+                // the margin. Strict about pair splits, like ICH.
+                self.relative("DCH");
+                let n = p(0, 1);
+                assert!(self.x + n <= self.width, "DCH past the right edge");
+                let blank = self.blank();
+                let row = &mut self.grid[self.y];
+                assert!(
+                    !row[self.x].is_continuation()
+                        && (self.x + n == self.width || !row[self.x + n].is_continuation()),
+                    "DCH splits a wide pair"
+                );
+                row[self.x..].rotate_left(n);
+                row[self.width - n..].fill(blank);
+            }
             b'J' => {
                 // ED — erase from the cursor to the end of the screen,
                 // BCE-filled, cursor stays.
@@ -671,6 +705,44 @@ fn scrolled(rng: &mut Rng, prev: &[Vec<Cell>], by: usize) -> Vec<Vec<Cell>> {
     rows
 }
 
+/// `prev` with a run of cells inserted or deleted mid-row on a few rows —
+/// the shape the ICH/DCH pre-pass recognizes. Tails are blanked first so
+/// insertions usually keep the last column clear (the pre-pass gate);
+/// rows where they don't still make honest frames — the detector bails
+/// and the ordinary diff paints.
+fn shifted(rng: &mut Rng, prev: &[Vec<Cell>]) -> Vec<Vec<Cell>> {
+    let mut rows = prev.to_vec();
+    let (width, height) = (rows[0].len(), rows.len());
+    for _ in 0..1 + rng.below(3) {
+        let y = rng.below(height);
+        let x = rng.below(width - 1);
+        let k = 1 + rng.below((width - x - 1).min(8));
+        // Blank enough tail that the cells an insertion rotates into the
+        // last columns are clear (pair-safe).
+        for i in width - (2 * k).min(width - x)..width {
+            clear_pair(&mut rows, i, y);
+        }
+        clear_pair(&mut rows, x, y);
+        if rng.below(2) == 0 {
+            // insert k fresh cells at x — the rest shifts right
+            let row = &mut rows[y];
+            row[x..].rotate_right(k);
+            for cell in &mut row[x..x + k] {
+                *cell = rand_single(rng);
+            }
+        } else {
+            // delete k cells at x — the rest shifts left, blanks fill in
+            if x + k < width {
+                clear_pair(&mut rows, x + k, y);
+            }
+            let row = &mut rows[y];
+            row[x..].rotate_left(k);
+            row[width - k..].fill(Cell::EMPTY);
+        }
+    }
+    rows
+}
+
 fn run_random_frames(seed: u64, width: usize, height: usize, frames: usize) {
     run_random_frames_with(seed, width, height, frames, Capabilities::All);
 }
@@ -691,7 +763,7 @@ fn run_random_frames_with(
     let mut last = vec![vec![Cell::EMPTY; width]; height];
 
     for frame in 0..frames {
-        let kind = if frame == 0 { 0 } else { rng.below(10) };
+        let kind = if frame == 0 { 0 } else { rng.below(12) };
         let rows = match kind {
             // fresh random screen — full repaints, heavy style traffic
             0 | 1 => rand_rows(&mut rng, width, height),
@@ -706,6 +778,20 @@ fn run_random_frames_with(
                 let from = 1 + rng.below(height - 1);
                 for row in &mut rows[from..] {
                     row.fill(Cell::EMPTY);
+                }
+                rows
+            }
+            // rows shifted mid-line — exercises the ICH/DCH pre-pass
+            5 => shifted(&mut rng, &last),
+            // leading blanks grown — exercises the EL 1 pre-pass
+            6 => {
+                let mut rows = last.clone();
+                for _ in 0..1 + rng.below(3) {
+                    let y = rng.below(height);
+                    let n = 6.min(width - 1) + rng.below(width - 6.min(width - 1) + 1);
+                    for x in 0..n {
+                        clear_pair(&mut rows, x, y);
+                    }
                 }
                 rows
             }

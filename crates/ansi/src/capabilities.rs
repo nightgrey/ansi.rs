@@ -25,6 +25,8 @@ bitflags!(
         SD = 7,
         /// Scroll Up (`CSI Pn S`).
         SU = 8,
+        /// Delete Character (`CSI Pn P`).
+        DCH = 9,
     }
 );
 
@@ -44,7 +46,7 @@ impl Capabilities {
             // https://www.gnu.org/software/screen/manual/screen.html#Control-Sequences-1
             "screen" => Self::All.difference(Self::REP),
             // https://man7.org/linux/man-pages/man4/console_codes.4.html
-            "linux" => Self::VPA | Self::HPA | Self::ECH | Self::ICH,
+            "linux" => Self::VPA | Self::HPA | Self::ECH | Self::ICH | Self::DCH,
             _ => Self::None,
         }
     }

@@ -291,30 +291,23 @@ Gotchas worth knowing before touching this again:
 #### Presenter roadmap (screen.go translations still open)
 
 Ordered; the SimTerm oracle (done) is the safety net for all of them.
-Done so far: **EL-right, ECH, REP, ED-below, capabilities + env wiring**
-(see below). EL-*left* (EL 1, the leading-blank branch of
-`transformLine`) moved into the ICH/DCH item — standalone it only beats
-printing spaces past ~7 cells (spaces double as cursor movement toward
-the text that follows), and the line-level analysis it needs is exactly
-transformLine's.
+Done so far: **EL-right, ECH, REP, ED-below, capabilities + env wiring,
+ICH/DCH + EL-left** (see below).
 
-1. **ICH/DCH + EL-left** (`insertCells`/`deleteCells`/`transformLine`) —
-   needs a per-line common-prefix/suffix alignment pre-pass beside the
-   span diff; biggest lift.
-2. **Live capability negotiation** (DA1 & friends) — the forcing function
+1. **Live capability negotiation** (DA1 & friends) — the forcing function
    for the open `TerminalSession` capability decision and the
    `@RESTORE`'d decoder replies; the static `$TERM` tier is wired.
-3. **Hard tabs** (TabStops + literal `\t`s forward / CBT back) — extra
+2. **Hard tabs** (TabStops + literal `\t`s forward / CBT back) — extra
    `Step` candidates in `relative_move`; CBT gated on `Capabilities::CBT`.
-4. **Inline mode groundwork** — `scroll_height` starts at 0 (not
+3. **Inline mode groundwork** — `scroll_height` starts at 0 (not
    `height`), ONLCR, `InsertAbove`/`queueAbove`, phantom-wrap bookkeeping.
    (`Program` already sets `EncoderOptions.alt_screen` from
    `SessionOptions`, so inline sessions inherit the right `\n` planning.)
 
 **Capabilities**: `ansi::Capabilities` (bitflags: VPA/HPA/CHT/CBT/REP/ECH/
-ICH/SD/SU) + `from_term($TERM)`, the reference's `xtermCaps` table
+ICH/SD/SU/DCH) + `from_term($TERM)`, the reference's `xtermCaps` table
 (alacritty lacks CHT, GNU screen lacks REP, linux console keeps only
-VPA/HPA/ECH/ICH, unknown terminals get none). `EncoderOptions.caps`
+VPA/HPA/ECH/ICH/DCH, unknown terminals get none). `EncoderOptions.caps`
 defaults to `All`; `Presenter::with_options` → `Runtime::with_options` →
 `Program::new` wires the real thing: `caps` from `$TERM`, `alt_screen`
 from `SessionOptions.alternate_screen`. The encoder gates VPA/HPA in
@@ -345,6 +338,38 @@ print-through, so interior blank runs go through `Repeat` (spaces print).
 Encoder choice: EL when `to_eol && n ≥ 3` (also rewrites the clean tail —
 self-healing), else ECH when gated-in and strictly cheaper than `n`
 spaces, else spaces (which keep the delayed-wrap insurance).
+
+**ICH/DCH + EL-left** (`transformLine`/`insertCells`/`deleteCells`): a
+per-row pre-pass in `present` after `clear_bottom`, same prev-rewrite
+pattern. Because `prev` is rewritten *before* the encoder runs, the
+resulting commands (`EraseToStart`, `InsertBlanks{n}`, `DeleteCells{n}`)
+are **imperative** — no encoder fallback — so ICH/DCH are gated on
+`Encoder::caps()` in the *presenter*; EL 1 is core, never gated. All
+three arms BCE-reset the background and leave the cursor put. Blanks are
+strict `Cell::EMPTY` throughout (stricter than the reference's styled
+`blank`). `clear_leading`: fires when `next`'s leading blank run outgrows
+`prev`'s by more than EL 1's 4 bytes (prev's own leading blanks erase
+free) — emits `Move{n_first−1}` + `EraseToStart`, blanks `prev[..n_first]`;
+whole-blank rows stay with the ordinary diff (EL-right from col 0 is
+cheaper). `detect_shift`: anchors at each row's *last non-blank* — if
+equal cells at different columns, walk the matching suffix back to the
+last really-differing pair; the shift sits just right of the walk
+(`at = min+1`, `k = |Δ|`), and beyond the anchors both tails are blank so
+the match extends to the margin by construction. Cursor/cut cells nudge
+right off wide-pair seams (sound: walked pairs are equal); an insert
+whose push-off boundary `prev[width−k]` splits a pair bails outright.
+Cost gates follow the reference: insert = ICH bytes + k repainted cells
+vs. printing through the pre-walk anchors (Go's opaque
+`nLastCell < nLastNonBlank` putRange condition deliberately dropped);
+delete = DCH bytes vs. EL + printing through `next`'s anchor — both kept
+in *additive* form because nudging can push `at` past an anchor
+(subtraction underflows). The prev rewrite is one rotate + fill per row
+(insert: `rotate_right(k)` + blank the opened gap — the span diff then
+paints the gap, which realizes the reference's insertCells-prints-inline;
+delete: `rotate_left(k)` + blank the tail, matching DCH's BCE fill). The
+SimTerm models `@`/`P` strictly (bounds + pair-split asserts); generator
+frame kinds 5 (mid-row insert/delete shifts) and 6 (leading-blank growth)
+exercise the pass across all capability profiles.
 
 **`Command::Repeat { grapheme, width, n }`** (REP, from `emitRange`): any
 run of ≥ 2 identical cells (wide heads never run — their continuation

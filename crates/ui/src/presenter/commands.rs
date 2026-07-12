@@ -74,6 +74,30 @@ pub enum Command {
     /// presenter rewrites `prev` to match, like a scroll). Same BCE
     /// invariant as `Scroll` — the encoder resets the background first.
     EraseBelow,
+    /// Erase from the start of the line through the cursor (EL 1, cursor
+    /// stays). Emitted by the presenter's `clear_leading` pre-pass with the
+    /// cursor on the last cell of a leading all-`Cell::EMPTY` run in `next`
+    /// (the presenter rewrites `prev` to match). Same BCE invariant as
+    /// `Scroll` — the encoder resets the background first. Core ECMA-48,
+    /// never capability-gated.
+    EraseToStart,
+    /// Insert `n` blank cells at the cursor (ICH, cursor stays); the rest
+    /// of the line shifts right, cells pushed past the margin are lost.
+    /// Emitted by the presenter's shift pre-pass, which guarantees the
+    /// pushed-off cells are blanks and gates on `Capabilities::ICH` —
+    /// imperative by the time it reaches the encoder (`prev` was already
+    /// rewritten), no fallback. BCE: the encoder resets the background.
+    InsertBlanks {
+        n: u16,
+    },
+    /// Delete `n` cells at the cursor (DCH, cursor stays); the rest of the
+    /// line shifts left, blanks fill in from the right margin. Same
+    /// pre-pass contract as [`Command::InsertBlanks`], gated on
+    /// `Capabilities::DCH`. BCE: the encoder resets the background so the
+    /// filled-in blanks are default (Go's `updatePen(blank)`).
+    DeleteCells {
+        n: u16,
+    },
     Scroll(ScrollCommand),
 }
 
@@ -124,6 +148,9 @@ impl fmt::Display for Command {
                 Ok(())
             }
             Self::EraseBelow => write!(f, "EraseBelow"),
+            Self::EraseToStart => write!(f, "EraseToStart"),
+            Self::InsertBlanks { n } => write!(f, "InsertBlanks({n})"),
+            Self::DeleteCells { n } => write!(f, "DeleteCells({n})"),
             Self::Scroll(ScrollCommand { top, bottom, by }) => {
                 write!(f, "Scroll({top}..={bottom} by {by})")
             }

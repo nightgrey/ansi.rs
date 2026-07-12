@@ -1,4 +1,4 @@
-use super::{SetCursorStyle, CursorPosition, CursorBackward, CursorDown, CursorForward, CursorUp, CursorHorizontalAbsolute, HorizontalPositionAbsolute, VerticalPositionAbsolute, Home, EraseLineToEnd, EraseCharacter, Repeat, ReverseIndex};
+use super::{SetCursorStyle, CursorPosition, CursorBackward, CursorDown, CursorForward, CursorUp, CursorHorizontalAbsolute, HorizontalPositionAbsolute, VerticalPositionAbsolute, Home, EraseLineToEnd, EraseLineToStart, EraseCharacter, InsertCharacter, DeleteCharacter, Repeat, ReverseIndex};
 
 /// Byte-length calculation for escape sequences.
 ///
@@ -135,11 +135,37 @@ impl CostModel for EraseLineToEnd {
     }
 }
 
+impl CostModel for EraseLineToStart {
+    fn cost(&self) -> usize {
+        4 // \x1B [ 1 K
+    }
+}
+
 impl CostModel for EraseCharacter {
     fn cost(&self) -> usize {
         match self.0 {
             0 => 0,
             // \x1B [ digits X — the count is written verbatim, even for 1
+            n => 2 + (n as u16).cost() + 1,
+        }
+    }
+}
+
+impl CostModel for InsertCharacter {
+    fn cost(&self) -> usize {
+        match self.0 {
+            0 => 0,
+            // \x1B [ digits @ — the count is written verbatim, even for 1
+            n => 2 + (n as u16).cost() + 1,
+        }
+    }
+}
+
+impl CostModel for DeleteCharacter {
+    fn cost(&self) -> usize {
+        match self.0 {
+            0 => 0,
+            // \x1B [ digits P — the count is written verbatim, even for 1
             n => 2 + (n as u16).cost() + 1,
         }
     }
@@ -239,8 +265,23 @@ mod tests {
     }
 
     #[test]
+    fn erase_line_to_start_cost() {
+        assert_cost!(@EraseLineToStart);
+    }
+
+    #[test]
     fn erase_character_cost() {
         assert_cost!(PARAMS.iter().map(|&n| EraseCharacter(n as usize)));
+    }
+
+    #[test]
+    fn insert_character_cost() {
+        assert_cost!(PARAMS.iter().map(|&n| InsertCharacter(n as usize)));
+    }
+
+    #[test]
+    fn delete_character_cost() {
+        assert_cost!(PARAMS.iter().map(|&n| DeleteCharacter(n as usize)));
     }
 
     #[test]

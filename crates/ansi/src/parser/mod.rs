@@ -10,6 +10,11 @@ pub mod state;
 pub use state::*;
 
 mod inline_parser;
-mod internals;
 pub use inline_parser::*;
-use internals::{ParametersAccumulator, IntermediatesAccumulator, Separator};
+
+mod internals;
+use internals::*;
+
+pub mod accumulating_parameters;
+pub use accumulating_parameters::*;
+

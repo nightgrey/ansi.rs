@@ -1,11 +1,11 @@
-use super::{State, ParametersAccumulator, IntermediatesAccumulator, Handler, Action, Separator};
+use super::{State, AccumulatingParameters, AccumulatingIntermediates, Handler, Action, Separator};
 
 #[derive(Debug, Default)]
 pub struct Parser {
     pub state: State,
     pub prefix: Option<u8>,
-    pub params: ParametersAccumulator,
-    pub intermediates: IntermediatesAccumulator,
+    pub params: AccumulatingParameters,
+    pub intermediates: AccumulatingIntermediates,
 }
 
 impl Parser {
@@ -118,7 +118,7 @@ impl Parser {
                     debug_assert!(self.prefix.is_none());
                     self.prefix = Some(byte);
                 }
-                b'0'..=b'9' => self.params.digit(byte),
+                b'0'..=b'9' => self.params.add(byte),
                 b':' => self.params.separate(Separator::Sub),
                 b';' => self.params.separate(Separator::Main),
                 _ => {}

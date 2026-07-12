@@ -180,6 +180,13 @@ impl<W: Write> Presenter<W> {
         self.encoder.resize(width, height);
     }
 
+    /// Terminal resize for a relative-cursor (inline) presenter: the pen is
+    /// the only anchor to the region origin, so it survives — see
+    /// [`Encoder::resize_inline`].
+    pub fn resize_inline(&mut self, width: u16, height: u16) {
+        self.encoder.resize_inline(width, height);
+    }
+
     /// Fits the screen model to a new inline content height. Gentle,
     /// unlike [`resize`](Self::resize): the *terminal* didn't change — our
     /// region did — so the pen and the encoder's created-rows bookkeeping
@@ -187,7 +194,7 @@ impl<W: Write> Presenter<W> {
     /// `partialClear`): everything below an inline session's content is
     /// its own, and blank is what the model assumes. The bytes ride the
     /// buffered writer into the next frame's flush.
-    pub fn resize_inline(&mut self, height: u16, arena: &Graphemes) -> io::Result<()> {
+    pub fn resize_height(&mut self, height: u16, arena: &Graphemes) -> io::Result<()> {
         if height < self.encoder.height() {
             // Park on the first abandoned row (legal under the old
             // height) and erase to the end of the display.
@@ -196,7 +203,7 @@ impl<W: Write> Presenter<W> {
             self.encoder
                 .encode(Command::EraseDisplayToEnd, arena, &mut self.writer)?;
         }
-        self.encoder.resize_inline(height);
+        self.encoder.resize_height(height);
         Ok(())
     }
     /// Forgets all tracked terminal state (cursor, SGR); the next frame
@@ -635,7 +642,7 @@ mod tests {
         p.present(&mut prev, &tall, &arena).unwrap();
         sink.take();
 
-        p.resize_inline(1, &arena).unwrap();
+        p.resize_height(1, &arena).unwrap();
         let mut prev = Buffer::from_grid([row("abcde")]);
         let short = Buffer::from_grid([row("abcde")]);
         p.present(&mut prev, &short, &arena).unwrap();
@@ -655,7 +662,7 @@ mod tests {
         p.present(&mut prev, &short, &arena).unwrap();
         sink.take();
 
-        p.resize_inline(5, &arena).unwrap();
+        p.resize_height(5, &arena).unwrap();
         let mut prev = Buffer::from_grid([
             row("abcde"),
             row("fghij"),

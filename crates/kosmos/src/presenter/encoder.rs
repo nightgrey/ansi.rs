@@ -545,12 +545,31 @@ impl Encoder {
         self.pen.home();
     }
 
+    /// Terminal resize under `relative_cursor` — unlike [`resize`](Self::resize)
+    /// the pen survives: with no absolute addressing, the tracked position is
+    /// the *only* anchor tying logical row 0 to a screen row. Forgetting it
+    /// would make the next frame's first move re-define the origin at whatever
+    /// row the cursor happens to be on — the region's bottom row — shifting
+    /// the region down and leaving a stale copy behind on every resize event.
+    /// The reference (`Screen.Resize`) likewise keeps `s.cur` and only resets
+    /// `scrollHeight`. The pen may be off after a terminal-side reflow
+    /// (artifacts accepted, as everywhere inline); the column is clamped into
+    /// the new width the way the terminal clamps its cursor.
+    pub(crate) fn resize_inline(&mut self, width: u16, height: u16) {
+        self.width = width;
+        self.height = height;
+        self.scroll_height = 0;
+        if let Some(point) = self.pen.point.as_mut() {
+            point.x = point.x.min(width);
+        }
+    }
+
     /// Inline content growth/shrink — the terminal wasn't resized, our
     /// region was: unlike [`resize`](Self::resize) the pen survives, and
     /// so does `scroll_height` (rows created on the terminal don't stop
     /// existing when the content shrinks past them; re-entering them later
     /// needs no `\n`).
-    pub(crate) fn resize_inline(&mut self, height: u16) {
+    pub(crate) fn resize_height(&mut self, height: u16) {
         self.height = height;
     }
 

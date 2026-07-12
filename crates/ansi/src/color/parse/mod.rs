@@ -30,3 +30,5 @@ pub enum EncodeError {
     #[error("I/O error during encoding.")]
     IoError(io::Error),
 }
+
+

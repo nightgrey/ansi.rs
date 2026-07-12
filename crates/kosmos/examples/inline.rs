@@ -35,6 +35,7 @@ fn main() -> io::Result<()> {
             Key::Escape => return Tick::Quit,
             Key::Char('c' | 'd') if k.meta.contains(Meta::Ctrl) => return Tick::Quit,
             Key::Char(c) => line.push(*c),
+            Key::Space => line.push(' '),
             Key::Backspace => {
                 line.pop();
             }

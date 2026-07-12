@@ -364,13 +364,16 @@ impl<'a> Document<'a> {
             for fragment in &layout.fragments[line.fragments.clone()] {
                 let (text, run_style) = &runs[fragment.run];
 
-                ctx.text(
-                    Point::new(
-                        content.min.x + offset + fragment.x,
-                        content.min.y + row as u16,
-                    ),
-                    &text[fragment.range.clone()],
-                )?;
+                ctx.try_with(|ctx| {
+                    ctx.layout(*run_style);
+                    ctx.text(
+                        Point::new(
+                            content.min.x + offset + fragment.x,
+                            content.min.y + row as u16,
+                        ),
+                        &text[fragment.range.clone()],
+                    )
+                })?;
             }
         }
 

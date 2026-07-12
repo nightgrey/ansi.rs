@@ -1,7 +1,4 @@
-use crate::{
-    Available, BufferDrawingContext, Document, DoubleBuffer, EncoderOptions, Graphemes, Presenter,
-    Space,
-};
+use crate::{Available, BufferDrawingContext, Document, DoubleBuffer, DrawingContextError, EncoderOptions, Graphemes, Presenter, Space};
 use geometry::{Bounded, Size};
 use std::io;
 
@@ -252,7 +249,7 @@ impl<'a, W: io::Write> Runtime<Document<'a>, W> {
         self.context.paint(&mut BufferDrawingContext::new(
             &mut self.buffer.back,
             &mut self.arena,
-        ))
+        )).map_err(Into::into)
     }
 
     /// One full frame: layout → paint → present. Inline runtimes let the

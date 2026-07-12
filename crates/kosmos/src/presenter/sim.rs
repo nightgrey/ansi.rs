@@ -1,6 +1,7 @@
-//! The SimTerm oracle: a simulated terminal that interprets exactly the
-//! sequences the presenter pipeline can emit, fed multi-frame random buffers
-//! and checked cell-for-cell after every `present()`.
+//! Oracle
+//!
+//! A simulated terminal that interprets exactly the sequences the presenter pipeline can emit,
+//! fed multi-frame random buffers and checked cell-for-cell after every `present()`.
 //!
 //! This is the one test that catches encoder state *drift* — the tracked pen
 //! disagreeing with where a real terminal's cursor would be — which no
@@ -32,7 +33,7 @@ use std::io::Write;
 use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
 
-struct SimTerm {
+struct Oracle {
     grid: Vec<Vec<Cell>>,
     width: usize,
     height: usize,
@@ -50,7 +51,7 @@ struct SimTerm {
     last_print: Option<String>,
 }
 
-impl SimTerm {
+impl Oracle {
     fn new(width: u16, height: u16) -> Self {
         Self {
             grid: vec![vec![Cell::EMPTY; width as usize]; height as usize],
@@ -505,7 +506,7 @@ impl Write for Sink {
 struct Rig {
     presenter: Presenter<Sink>,
     sink: Sink,
-    term: SimTerm,
+    term: Oracle,
     front: Buffer,
     back: Buffer,
     arena: Graphemes,
@@ -521,7 +522,7 @@ impl Rig {
         Self {
             presenter: Presenter::new(width, height, sink.clone()).with_options(options),
             sink,
-            term: SimTerm::new(width, height),
+            term: Oracle::new(width, height),
             front: Buffer::new(width, height),
             back: Buffer::new(width, height),
             arena: Graphemes::new(),
@@ -873,7 +874,7 @@ fn random_frames_relative_inline() {
 
 #[test]
 fn sim_prints_and_wraps_state() {
-    let mut term = SimTerm::new(3, 2);
+    let mut term = Oracle::new(3, 2);
     term.feed(b"\x1b[1;1Habc");
     assert!(term.phantom, "printing the last column arms delayed wrap");
     term.feed(b"\x1b[2;1Hx");
@@ -886,7 +887,7 @@ fn sim_prints_and_wraps_state() {
 
 #[test]
 fn sim_scrolls_within_margins() {
-    let mut term = SimTerm::new(2, 4);
+    let mut term = Oracle::new(2, 4);
     term.feed(b"\x1b[1;1Hab\x1b[2;1Hcd\x1b[3;1Hef\x1b[4;1Hgh");
     // Scroll rows 2-3 (1-based) up by one: cd/ef → ef/blank.
     term.feed(b"\x1b[2;3r\x1b[1S\x1b[r");
@@ -902,7 +903,7 @@ fn sim_scrolls_within_margins() {
 
 #[test]
 fn sim_wide_overwrite_blanks_the_orphan() {
-    let mut term = SimTerm::new(4, 1);
+    let mut term = Oracle::new(4, 1);
     term.feed("\x1b[1;1H世ab".as_bytes());
     term.feed(b"\x1b[1;1Hx"); // overwrite the head → continuation orphaned
     let expected = Buffer::from_grid([vec![

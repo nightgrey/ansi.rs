@@ -5,7 +5,7 @@ use std::num::NonZero;
 pub struct InlineParser<'a> {
     pub state: State,
     pub bytes: &'a [u8],
-    pub i: usize,
+    pub pos: usize,
 }
 
 impl<'a> InlineParser<'a> {
@@ -14,7 +14,7 @@ impl<'a> InlineParser<'a> {
         Self {
             state: State::Ground,
             bytes: input,
-            i: 0,
+            pos: 0,
         }
     }
 
@@ -24,60 +24,66 @@ impl<'a> InlineParser<'a> {
     }
 
     pub fn remaining(&self) -> &[u8] {
-        &self.bytes[self.i..]
+        &self.bytes[self.pos..]
     }
 
     pub fn clear(&mut self) {
-        self.i = 0;
+        self.pos = 0;
         self.state = State::Ground;
     }
 }
 
 #[derive(Debug)]
-pub struct Next<'a> {
+pub struct Transition<'a> {
     pub state: State,
     pub action: Action,
-    pub byte: u8,
-    pub i: usize,
     pub bytes: &'a [u8],
+    pub pos: usize,
 }
-
+impl<'a> Transition<'a> {
+    pub fn byte(&self) -> u8 {
+        self.bytes[self.pos]
+    }
+}
 impl<'a> Iterator for InlineParser<'a> {
-    type Item = Next<'a>;
+    type Item = Transition<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.i >= self.bytes.len() {
+        if self.pos >= self.bytes.len() {
             return None;
         }
 
-        let byte = self.bytes[self.i];
+        let byte = self.bytes[self.pos];
         let (next_state, next_action) = self.state.transition(byte);
-        let context = Next {
+        let context = Transition {
             state: next_state,
             action: next_action,
-            byte,
-            i: self.i,
+
             bytes: self.bytes,
+            pos: self.pos,
         };
-        self.i += 1;
+        self.pos += 1;
         self.state = next_state;
         Some(context)
     }
+
 
     fn count(self) -> usize
     where
         Self: Sized + Destruct,
         Self::Item: Destruct,
     {
-        self.bytes.len() - self.i
+        self.bytes.len() - self.pos
     }
 
     fn advance_by(&mut self, n: usize) -> Result<(), NonZero<usize>> {
-        if self.i + n <= self.bytes.len() {
-            self.i += n;
+        let next_pos = self.pos + n;
+        let len = self.bytes.len();
+        if next_pos <= len {
+            self.pos = next_pos;
             Ok(())
         } else {
-            Err(NonZero::new(n).unwrap())
+            Err(unsafe { NonZero::new_unchecked(len - self.pos) })
         }
     }
 }

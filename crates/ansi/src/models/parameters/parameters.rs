@@ -1,5 +1,5 @@
 use super::Params;
-use crate::parser::{InlineParser, Next, State};
+use crate::parser::{InlineParser, Transition, State};
 use derive_more::{AsMut, AsRef, From, Into, IntoIterator};
 use std::fmt;
 use std::ops::{Index, IndexMut};
@@ -222,10 +222,10 @@ impl<const N: usize> FromStr for Parameters<N> {
 
         InlineParser::new(bytes)
             .with(State::CsiParam)
-            .try_for_each(|ctx| {
-                let Next { state, byte, i, .. } = ctx;
-                if state != State::CsiParam {
-                    return Err(ParseParamsError::InvalidByte(i));
+            .try_for_each(|transition| {
+                let byte = transition.byte();
+                if transition.state != State::CsiParam {
+                    return Err(ParseParamsError::InvalidByte(transition.pos));
                 }
 
                 match byte {
@@ -237,7 +237,7 @@ impl<const N: usize> FromStr for Parameters<N> {
                             .and_then(|x| x.checked_add(digit))
                         {
                             Some(next) => current = Some(next),
-                            None => return Err(ParseParamsError::Overflow(i)),
+                            None => return Err(ParseParamsError::Overflow(transition.pos)),
                         }
                     }
                     b':' => {

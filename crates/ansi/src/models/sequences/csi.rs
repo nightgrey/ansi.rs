@@ -79,13 +79,13 @@ impl FromStr for CsiSequence {
         let mut in_group = false;
         let mut parser = InlineParser::new(bytes);
 
-        match parser.try_fold(CsiSequence::new(), |mut csi, ctx| {
-            dbg!(&ctx);
-            match ctx.action {
+        match parser.try_fold(CsiSequence::new(), |mut csi, transition| {
+            dbg!(&transition);
+            match transition.action {
                 Action::Param => {
-                    match ctx.byte {
+                    match transition.byte() {
                         b'0'..=b'9' => {
-                            let digit = u16::from(ctx.byte - b'0');
+                            let digit = u16::from(transition.byte() - b'0');
                             match current
                                 .unwrap_or(0)
                                 .checked_mul(10)
@@ -99,7 +99,7 @@ impl FromStr for CsiSequence {
                         }
                         // Private markers + prefixes
                         b' '..=b'/' | b'<'..=b'?' => {
-                            csi.prefix = Prefix::new(ctx.byte);
+                            csi.prefix = Prefix::new(transition.byte());
                         }
 
                         b':' => {
@@ -136,7 +136,7 @@ impl FromStr for CsiSequence {
                 Action::Collect => {
                     if csi
                         .intermediates
-                        .try_push(unsafe { Inter::from_u8_unchecked(ctx.byte) }).is_some()
+                        .try_push(unsafe { Inter::from_u8_unchecked(transition.byte()) }).is_some()
                     {
                         return ControlFlow::Break(Err(FromStrError::new(
                             "intermediates overflow",
@@ -152,7 +152,7 @@ impl FromStr for CsiSequence {
                         csi.params.push_one(param );
                     }
 
-                    csi.final_char = Final::new(ctx.byte);
+                    csi.final_char = Final::new(transition.byte());
                     return ControlFlow::Break(Ok(csi));
                 }
                 Action::None => {}

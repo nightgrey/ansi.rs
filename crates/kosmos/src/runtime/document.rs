@@ -1,5 +1,5 @@
 use crate::computation::{DEFAULT_TAB_WIDTH, TextLayout, TextWrap};
-use crate::measure_text;
+use crate::{measure_text, DrawingContextExt};
 use crate::{
     Border, LayoutComputation, Dirty, DrawingContext, Element,
     ElementId, ElementKind, Layout, LayoutContext, Layouted, Length, Space,
@@ -283,7 +283,7 @@ impl<'a> Document<'a> {
 
         ctx.try_with(|ctx| {
             ctx.translate(border_bounds.min)
-                .clip(Rect::from(border_bounds.size()))
+                .intersect(Rect::from(border_bounds.size()))
                 .layout(layout)
                 .border_style(node.border);
 
@@ -299,7 +299,7 @@ impl<'a> Document<'a> {
             }
 
             ctx.try_with(|ctx| {
-                ctx.clip(content_clip);
+                ctx.intersect(content_clip);
 
                 match &node.kind {
                     // A paragraph draws its span children itself, as runs of

@@ -46,12 +46,12 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
 
     #[inline]
     fn node(&self, node_id: taffy::NodeId) -> &tree::Node<ElementId, Element<'n>> {
-        &self.tree[Self::tree_id(node_id)]
+        self.tree.get_node(Self::tree_id(node_id)).expect("node must exist")
     }
 
     #[inline]
     fn node_mut(&mut self, node_id: taffy::NodeId) -> &mut tree::Node<ElementId, Element<'n>> {
-        &mut self.tree[Self::tree_id(node_id)]
+        self.tree.get_node_mut(Self::tree_id(node_id)).expect("node must exist")
     }
 
     #[inline]

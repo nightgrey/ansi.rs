@@ -58,7 +58,7 @@ fn paragraph_wraps_multiple_styled_runs_as_one_text() {
     document.compute_layout(geometry::Size::new(6, 10));
 
     // "Hello wide 肏!" at width 6: "Hello " / "wide " / "肏!".
-    let computed = document.computed(paragraph).unwrap();
+    let computed = document.get_layout(paragraph).unwrap();
     assert_eq!(computed.content_bounds().height(), 3);
 
     let painted = paint(&document, 6, 10);
@@ -105,6 +105,6 @@ fn paragraph_children_have_no_boxes_of_their_own() {
 
     document.compute_layout(geometry::Size::new(10, 4));
 
-    let computed = document.computed(span).unwrap();
+    let computed = document.get_layout(span).unwrap();
     assert_eq!(computed.content_bounds().size(), geometry::Size::new(0, 0));
 }

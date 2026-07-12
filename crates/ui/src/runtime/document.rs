@@ -7,7 +7,7 @@ use crate::{
 use geometry::{Bounded, Point, Rect};
 use smallvec::SmallVec;
 use std::ops::{Index, IndexMut};
-use tree::{At, Secondary, Tree};
+use tree::{Ancestors, At, Children, Descendants, FollowingSiblings, PrecedingSiblings, Predecessors, ReverseTraverse, Secondary, Traverse, Tree};
 
 #[derive(Debug, Clone)]
 pub struct Document<'a> {
@@ -31,50 +31,35 @@ impl<'a> Document<'a> {
             layouts,
         }
     }
-
-    #[must_use]
-    pub fn root(&self) -> &Element<'a> {
-        &self.elements[self.root_id]
-    }
-
-    pub fn root_mut(&mut self) -> &mut Element<'a> {
-        &mut self.elements[self.root_id]
-    }
-
-    /// Sets the root node.
-    pub fn set_root(&mut self, node: Element<'a>) {
-        self.set(self.root_id, node);
-    }
-
-    /// Applies a function to the root element.
-    pub fn map_root(&mut self, f: impl FnOnce(Element<'a>) -> Element<'a>) -> &mut Element<'a> {
-        let root = self.root_mut();
-        *root = f(root.clone());
-        self.mark_dirty(self.root_id);
-        self.root_mut()
-    }
-
-    #[must_use]
-    pub fn root_id(&self) -> ElementId {
+    
+    pub fn root(&self) -> ElementId {
         self.root_id
     }
-
-    #[must_use]
-    pub fn element(&self, id: ElementId) -> Option<&Element<'a>> {
-        self.elements.get(id)
+    
+    pub fn get_root(&self) -> &Element<'a> {
+        &self.elements[self.root_id]
     }
-
-    pub fn element_mut(&mut self, id: ElementId) -> Option<&mut Element<'a>> {
-        self.elements.get_mut(id)
+    
+    pub fn get_root_mut(&mut self) -> &mut Element<'a> {
+        &mut self.elements[self.root_id]
     }
-
-    #[must_use]
-    pub fn computed(&self, id: ElementId) -> Option<&Computed> {
+    
+    pub fn get_layout(&self, id: ElementId) -> Option<&Computed> {
         self.layouts.get(id)
     }
 
-    pub fn computed_mut(&mut self, id: ElementId) -> Option<&mut Computed> {
+    pub fn get_layout_mut(&mut self, id: ElementId) -> Option<&mut Computed> {
         self.layouts.get_mut(id)
+    }
+
+
+    #[must_use]
+    pub fn get(&self, id: ElementId) -> Option<&Element<'a>> {
+        self.elements.get(id)
+    }
+
+    pub fn get_mut(&mut self, id: ElementId) -> Option<&mut Element<'a>> {
+        self.elements.get_mut(id)
     }
 
     /// Sets the node at the given id.
@@ -82,17 +67,27 @@ impl<'a> Document<'a> {
         self.elements.set(id, node);
         self.mark_dirty(id);
     }
-
+    /// Applies a function to the element with the given id.
+    pub fn map_layout(
+        &mut self,
+        id: ElementId,
+        f: impl FnOnce(Layout) -> Layout,
+    ) -> Option<&mut Layout> {
+        self.elements.get_mut(id).map(|node| {
+            node.layout = f(node.layout);
+            &mut node.layout
+        })
+    }
     /// Applies a function to the element with the given id.
     pub fn map(
         &mut self,
         id: ElementId,
         f: impl FnOnce(Element<'a>) -> Element<'a>,
     ) -> Option<&mut Element<'a>> {
-        let element = self.element_mut(id)?;
+        let element = self.get_mut(id)?;
         *element = f(element.clone());
         self.mark_dirty(id);
-        self.element_mut(id)
+        self.get_mut(id)
     }
 
     /// Inserts a node as the last child of the root.
@@ -132,20 +127,91 @@ impl<'a> Document<'a> {
         }
     }
 
-    pub fn children(&self, id: ElementId) -> impl Iterator<Item = ElementId> + '_ {
-        self.elements.children(id)
-    }
-
     pub fn mark_computed(&mut self, id: ElementId, flags: Dirty) {
-        if let Some(c) = self.computed_mut(id) {
+        if let Some(c) = self.get_layout_mut(id) {
             c.mark(flags);
         }
     }
 
     pub fn unmark_computed(&mut self, id: ElementId, flags: Dirty) {
-        if let Some(c) = self.computed_mut(id) {
+        if let Some(c) = self.get_layout_mut(id) {
             c.unmark(flags);
         }
+    }
+
+    /// Returns the parent of the given node, or `None` if it is a root.
+    pub fn parent(&self, id: ElementId) -> Option<ElementId> {
+        self.elements.parent(id)
+    }
+
+    /// Returns the first child of the given node, or `None` if it is a leaf.
+    pub fn first_child(&self, id: ElementId) -> Option<ElementId> {
+        self.elements.first_child(id)
+    }
+
+    /// Returns the last child of the given node, or `None` if it is a leaf.
+    pub fn last_child(&self, id: ElementId) -> Option<ElementId> {
+        self.elements.last_child(id)
+    }
+
+    /// Returns the next sibling, or `None` if this is the last child.
+    pub fn next_sibling(&self, id: ElementId) -> Option<ElementId> {
+        self.elements.next_sibling(id)
+    }
+
+    /// Returns the previous sibling, or `None` if this is the first child.
+    pub fn prev_sibling(&self, id: ElementId) -> Option<ElementId> {
+        self.elements.prev_sibling(id)
+    }
+
+    /// Returns `true` if the node has no children.
+    pub fn is_leaf(&self, id: ElementId) -> bool {
+        self.elements.is_leaf(id)
+    }
+
+    /// Returns `true` if the node has no parent.
+    pub fn is_top_level(&self, id: ElementId) -> bool {
+        self.elements.is_top_level(id)
+    }
+
+    /// Returns a double-ended iterator over the direct children of a node.
+    pub fn children(&self, id: ElementId) -> Children<'_, ElementId, Element<'a>> {
+        self.elements.children(id)
+    }
+
+    /// Returns an iterator over all descendants in pre-order (depth-first).
+    pub fn descendants(&self, id: ElementId) -> Descendants<'_, ElementId, Element<'a>> {
+        self.elements.descendants(id)
+    }
+
+    /// Returns an iterator that walks upward through the node's ancestors.
+    pub fn ancestors(&self, id: ElementId) -> Ancestors<'_, ElementId, Element<'a>> {
+        self.elements.ancestors(id)
+    }
+
+    /// Returns an iterator over this node, its preceding siblings, then ancestors.
+    pub fn predecessors(&self, id: ElementId) -> Predecessors<'_, ElementId, Element<'a>> {
+        self.elements.predecessors(id)
+    }
+
+    /// Returns a double-ended iterator over the node and its following siblings.
+    pub fn following_siblings(&self, id: ElementId) -> FollowingSiblings<'_, ElementId, Element<'a>> {
+        self.elements.following_siblings(id)
+    }
+
+    /// Returns a double-ended iterator over the node and its preceding siblings.
+    pub fn preceding_siblings(&self, id: ElementId) -> PrecedingSiblings<'_, ElementId, Element<'a>> {
+        self.elements.preceding_siblings(id)
+    }
+
+    /// Returns a pre-order traversal iterator yielding [`NodeEdge`] events.
+    pub fn traverse(&self, id: ElementId) -> Traverse<'_, ElementId, Element<'a>> {
+        self.elements.traverse(id)
+    }
+
+    /// Returns a reverse (post-order) traversal iterator yielding [`NodeEdge`] events.
+    pub fn reverse_traverse(&self, id: ElementId) -> ReverseTraverse<'_, ElementId, Element<'a>> {
+        self.elements.reverse_traverse(id)
     }
 
     /// Measures the intrinsic size of a leaf node. All the actual text policy
@@ -333,5 +399,117 @@ impl<'a> Index<ElementId> for Document<'a> {
 impl IndexMut<ElementId> for Document<'_> {
     fn index_mut(&mut self, index: ElementId) -> &mut Self::Output {
         &mut self.elements[index]
+    }
+}
+
+pub struct DocumentNode<'a> {
+    document: &'a mut Document<'a>,
+    id: ElementId,
+}
+
+impl<'a> DocumentNode<'a> {
+    pub fn id(&self) -> ElementId {
+        self.id
+    }
+
+    /// Returns the parent of the given node, or `None` if it is a root.
+    pub fn parent(&self) -> Option<ElementId> {
+        self.document.parent(self.id)
+    }
+
+    /// Returns the first child of the given node, or `None` if it is a leaf.
+    pub fn first_child(&self) -> Option<ElementId> {
+        self.document.first_child(self.id)
+    }
+
+    /// Returns the last child of the given node, or `None` if it is a leaf.
+    pub fn last_child(&self) -> Option<ElementId> {
+        self.document.last_child(self.id)
+    }
+
+    /// Returns the next sibling, or `None` if this is the last child.
+    pub fn next_sibling(&self) -> Option<ElementId> {
+        self.document.next_sibling(self.id)
+    }
+
+    /// Returns the previous sibling, or `None` if this is the first child.
+    pub fn prev_sibling(&self) -> Option<ElementId> {
+        self.document.prev_sibling(self.id)
+    }
+
+    /// Returns `true` if the node has no children.
+    pub fn is_leaf(&self) -> bool {
+        self.document.is_leaf(self.id)
+    }
+
+    /// Returns `true` if the node has no parent.
+    pub fn is_top_level(&self) -> bool {
+        self.document.is_top_level(self.id)
+    }
+
+    /// Returns a double-ended iterator over the direct children of a node.
+    pub fn children(&self) -> Children<'_, ElementId, Element<'a>> {
+        self.document.children(self.id)
+    }
+
+    /// Returns an iterator over all descendants in pre-order (depth-first).
+    pub fn descendants(&self) -> Descendants<'_, ElementId, Element<'a>> {
+        self.document.descendants(self.id)
+    }
+
+    /// Returns an iterator that walks upward through the node's ancestors.
+    pub fn ancestors(&self) -> Ancestors<'_, ElementId, Element<'a>> {
+        self.document.ancestors(self.id)
+    }
+
+    /// Returns an iterator over this node, its preceding siblings, then ancestors.
+    pub fn predecessors(&self) -> Predecessors<'_, ElementId, Element<'a>> {
+        self.document.predecessors(self.id)
+    }
+
+    /// Returns a double-ended iterator over the node and its following siblings.
+    pub fn following_siblings(&self) -> FollowingSiblings<'_, ElementId, Element<'a>> {
+        self.document.following_siblings(self.id)
+    }
+
+    /// Returns a double-ended iterator over the node and its preceding siblings.
+    pub fn preceding_siblings(&self) -> PrecedingSiblings<'_, ElementId, Element<'a>> {
+        self.document.preceding_siblings(self.id)
+    }
+
+    /// Returns a pre-order traversal iterator yielding [`NodeEdge`] events.
+    pub fn traverse(&self) -> Traverse<'_, ElementId, Element<'a>> {
+        self.document.traverse(self.id)
+    }
+
+    /// Returns a reverse (post-order) traversal iterator yielding [`NodeEdge`] events.
+    pub fn reverse_traverse(&self) -> ReverseTraverse<'_, ElementId, Element<'a>> {
+        self.document.reverse_traverse(self.id)
+    }
+}
+
+impl<'a> AsRef<Element<'a>> for DocumentNode<'a> {
+    fn as_ref(&self) -> &Element<'a> {
+        &self.document[self.id]
+    }
+}
+
+impl<'a> Layouted for DocumentNode<'a> {
+    fn layout(&self) -> &Layout {
+       &self.document.elements[self.id].layout
+    }
+
+    fn layout_mut(&mut self) -> &mut Layout {
+        &mut self.document.elements[self.id].layout
+    }
+}
+
+impl<'a> Layouted for &'a mut DocumentNode<'a> {
+    fn layout(&self) -> &Layout {
+        &self.document.elements[self.id].layout
+    }
+
+    fn layout_mut(&mut self) -> &mut Layout {
+        &mut self.document.elements[self.id].layout
     }
 }

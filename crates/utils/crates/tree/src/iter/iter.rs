@@ -73,7 +73,7 @@ impl<'a, K: 'a + Id, V: 'a> Ancestors<'a, K, V> {
     pub fn new(tree: &'a Tree<K, V>, node: K) -> Self {
         Self(Iter {
             tree,
-            node: tree[node].parent(),
+            node: tree.parent(node).unwrap_or_default(),
         })
     }
 }
@@ -84,7 +84,7 @@ impl<'a, K: 'a + Id, V: 'a> Iterator for Ancestors<'a, K, V> {
     fn next(&mut self) -> Option<K> {
         match self.0.node.maybe() {
             Some(node) => {
-                self.0.node = self.0.tree[node].parent();
+                self.0.node = self.0.tree.parent(node).unwrap_or_default();
                 Some(node)
             }
             None => None,
@@ -118,9 +118,7 @@ impl<'a, K: 'a + Id, V: 'a> Iterator for Predecessors<'a, K, V> {
             return None;
         }
 
-        self.0.node = self.0.tree[key]
-            .prev_sibling()
-            .or_else(|| self.0.tree[key].parent());
+        self.0.node = self.0.tree.prev_sibling(key).or_else(|| self.0.tree.parent(key))?;
 
         Some(key)
     }
@@ -141,8 +139,8 @@ impl<'a, K: 'a + Id, V: 'a> Children<'a, K, V> {
     pub fn new(tree: &'a Tree<K, V>, node: K) -> Self {
         Self(DoubleEndedIter {
             tree,
-            head: tree[node].first_child(),
-            tail: tree[node].last_child(),
+            head: tree.first_child(node).unwrap_or_default(),
+            tail: tree.last_child(node).unwrap_or_default(),
         })
     }
 }
@@ -151,7 +149,7 @@ impl<'a, K: 'a + Id, V: 'a> Iterator for Children<'a, K, V> {
     type Item = K;
 
     fn next(&mut self) -> Option<K> {
-        self.0.next_head(|tree, node| tree[node].next_sibling())
+        self.0.next_head(|tree, node| tree.next_sibling(node).unwrap_or_default())
     }
 }
 
@@ -165,7 +163,7 @@ impl<'a, K: 'a + Id, V: 'a> DoubleEndedIterator for Children<'a, K, V> {
                 Some(result)
             }
             (None | Some(_), Some(tail)) => {
-                self.0.tail = self.0.tree[tail].prev_sibling();
+                self.0.tail = self.0.tree.prev_sibling(tail).unwrap_or_default();
                 Some(tail)
             }
             (Some(_) | None, None) => None,
@@ -187,9 +185,7 @@ impl<'a, K: 'a + Id, V: 'a> PrecedingSiblings<'a, K, V> {
         Self(DoubleEndedIter {
             tree,
             head: key,
-            tail: tree[key]
-                .parent()
-                .and_then(|parent_id| tree[parent_id].first_child()),
+            tail: tree.parent(key).and_then(|parent_id| tree.first_child(parent_id)).unwrap_or_default(),
         })
     }
 }
@@ -198,13 +194,13 @@ impl<'a, K: 'a + Id, V: 'a> Iterator for PrecedingSiblings<'a, K, V> {
     type Item = K;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.0.next_head(|tree, node| tree[node].prev_sibling())
+        self.0.next_head(|tree, node| tree.prev_sibling(node).unwrap_or_default())
     }
 }
 
 impl<'a, K: 'a + Id, V: 'a> DoubleEndedIterator for PrecedingSiblings<'a, K, V> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.0.next_tail(|tree, node| tree[node].next_sibling())
+        self.0.next_tail(|tree, node| tree.next_sibling(node).unwrap_or_default())
     }
 }
 
@@ -222,9 +218,7 @@ impl<'a, K: 'a + Id, V: 'a> FollowingSiblings<'a, K, V> {
         Self(DoubleEndedIter {
             tree,
             head: key,
-            tail: tree[key]
-                .parent()
-                .and_then(|parent_id| tree[parent_id].last_child()),
+            tail: tree.parent(key).and_then(|parent_id| tree.last_child(parent_id)).unwrap_or_default(),
         })
     }
 }
@@ -233,13 +227,13 @@ impl<'a, K: 'a + Id, V: 'a> Iterator for FollowingSiblings<'a, K, V> {
     type Item = K;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.0.next_head(|tree, node| tree[node].next_sibling())
+        self.0.next_head(|tree, node| tree.next_sibling(node).unwrap_or_default())
     }
 }
 
 impl<'a, K: 'a + Id, V: 'a> DoubleEndedIterator for FollowingSiblings<'a, K, V> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.0.next_tail(|tree, node| tree[node].prev_sibling())
+        self.0.next_tail(|tree, node| tree.prev_sibling(node).unwrap_or_default())
     }
 }
 
@@ -280,18 +274,17 @@ impl<K: Id, V> Iterator for Traverse<'_, K, V> {
         self.next = match next {
             NodeEdge::End(key) if key == self.root => None,
 
-            NodeEdge::Start(node) => match self.tree[node].first_child().maybe() {
+            NodeEdge::Start(node) => match self.tree.first_child(node) {
                 Some(first_child) => Some(NodeEdge::Start(first_child)),
                 None => Some(NodeEdge::End(node)),
             },
             NodeEdge::End(node) => {
-                let node = &self.tree[node];
-                match node.next_sibling().maybe() {
+                match self.tree.next_sibling(node) {
                     Some(next_sibling) => Some(NodeEdge::Start(next_sibling)),
                     // `node.parent()` here can only be `None` if the tree has
                     // been modified during iteration, but silently stopping
                     // iteration seems a more sensible behavior than panicking.
-                    None => node.parent().maybe().map(NodeEdge::End),
+                    None => self.tree.parent(node).map(NodeEdge::End),
                 }
             }
         };
@@ -334,14 +327,13 @@ impl<K: Id, V> Iterator for ReverseTraverse<'_, K, V> {
         // Next of next
         self.next = match next {
             NodeEdge::Start(id) if id == self.root => None,
-            NodeEdge::End(id) => match self.tree[id].last_child().maybe() {
+            NodeEdge::End(id) => match self.tree.last_child(id)?.maybe() {
                 Some(last_child) => Some(NodeEdge::End(last_child)),
                 None => Some(NodeEdge::Start(id)),
             },
             NodeEdge::Start(id) => {
-                let node = &self.tree[id];
-                node.prev_sibling().map_or_else(
-                    || node.parent().map(NodeEdge::Start),
+                self.tree.prev_sibling(id).map_or_else(
+                    || self.tree.parent(id).map(NodeEdge::Start),
                     |id| Some(NodeEdge::End(id)),
                 )
             }

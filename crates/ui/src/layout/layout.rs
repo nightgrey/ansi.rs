@@ -1041,3 +1041,12 @@ pub trait Layouted: Sized {
     //     self
     // }
 }
+
+impl Layouted for &mut Layout {
+    fn layout(&self) -> &Layout {
+        self
+    }
+    fn layout_mut(&mut self) -> &mut Layout {
+        self
+    }
+}

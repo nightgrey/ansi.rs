@@ -10,11 +10,10 @@
 use ansi::events::{Event, EventListener, Waker};
 use std::fs::File;
 use std::io::{self, BufWriter};
-use std::ops::ControlFlow;
 use std::time::Duration;
 use terminal::{SessionOptions, TerminalSession};
-use ui::Document;
-use ui::runtime::{Canvas, Runtime, RuntimeContext};
+use crate::Document;
+use crate::runtime::{Canvas, Runtime, RuntimeContext};
 
 /// The runtime a [`Program`] drives: frames go through a buffered writer
 /// onto the session's TTY.
@@ -25,7 +24,7 @@ pub type DocumentProgram<'a> = Program<Document<'a>>;
 
 /// What the app's update function wants done after handling an event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Flow {
+pub enum Tick {
     /// Nothing changed; keep waiting.
     Continue,
     /// State changed; render after the current event burst is drained.
@@ -35,17 +34,14 @@ pub enum Flow {
     Quit,
 }
 
-pub type Flow2 = ControlFlow<Flow, Flow>;
-
-
-impl Flow {
+impl Tick {
     /// Combines the outcomes of an event burst: `Quit` dominates, one
     /// `Draw` means the burst draws.
-    fn merge(self, other: Flow) -> Flow {
+    fn merge(self, other: Tick) -> Tick {
         match (self, other) {
-            (Flow::Quit, _) | (_, Flow::Quit) => Flow::Quit,
-            (Flow::Draw, _) | (_, Flow::Draw) => Flow::Draw,
-            _ => Flow::Continue,
+            (Tick::Quit, _) | (_, Tick::Quit) => Tick::Quit,
+            (Tick::Draw, _) | (_, Tick::Draw) => Tick::Draw,
+            _ => Tick::Continue,
         }
     }
 }
@@ -72,13 +68,13 @@ impl<W: io::Write> Render for Runtime<Canvas, W> {
 /// A terminal application: session + events + frame pipeline, composed.
 ///
 /// ```no_run
-/// # use program::{DocumentProgram, Flow};
+/// # use program::{DocumentProgram, Tick};
 /// # use ansi::events::Event;
 /// # fn main() -> std::io::Result<()> {
 /// let mut program = DocumentProgram::fullscreen()?;
 /// program.run(|runtime, event| match event {
-///     Event::Key(_) => Flow::Quit,
-///     _ => Flow::Continue,
+///     Event::Key(_) => Tick::Quit,
+///     _ => Tick::Continue,
 /// })
 /// # }
 /// ```
@@ -119,11 +115,11 @@ where
         // Inline rows have no absolute addresses, so those sessions plan
         // relative-only. Raw mode disables ONLCR, so that stays false.
         let inline = !options.alternate_screen;
-        let encoder = ui::EncoderOptions {
+        let encoder = crate::EncoderOptions {
             alt_screen: options.alternate_screen,
             relative_cursor: inline,
             capabilities: ansi::Capabilities::from_term(&std::env::var("TERM").unwrap_or_default()),
-            ..ui::EncoderOptions::default()
+            ..crate::EncoderOptions::default()
         };
 
         let terminal = TerminalSession::new(options)?;
@@ -135,7 +131,7 @@ where
         } else {
             Runtime::new(size.width, size.height, writer)
         }
-        .with_options(encoder);
+            .with_options(encoder);
         Ok(Self {
             runtime,
             listener,
@@ -177,10 +173,10 @@ where
     /// The damage-driven run loop: renders the initial frame, then blocks
     /// for events, drains each burst through `update`, and renders once
     /// if any of them asked to draw. Returns when `update` says
-    /// [`Flow::Quit`].
+    /// [`Tick::Quit`].
     pub fn run<F>(&mut self, mut update: F) -> io::Result<()>
     where
-        F: FnMut(&mut ProgramRuntime<Context>, Event) -> Flow,
+        F: FnMut(&mut ProgramRuntime<Context>, Event) -> Tick,
     {
         self.runtime.render()?;
         loop {
@@ -191,7 +187,7 @@ where
 
             // Drain the whole burst before drawing, so a paste or a
             // flood of key repeats becomes one frame, not hundreds.
-            while flow != Flow::Quit {
+            while flow != Tick::Quit {
                 match self.wait(Some(Duration::ZERO))? {
                     Some(event) => flow = flow.merge(self.dispatch(event, &mut update)),
                     None => break,
@@ -199,24 +195,26 @@ where
             }
 
             match flow {
-                Flow::Quit => return Ok(()),
-                Flow::Draw => self.runtime.render()?,
-                Flow::Continue => {}
+                Tick::Quit => return Ok(()),
+                Tick::Draw => self.runtime.render()?,
+                Tick::Continue => {}
             }
         }
     }
 
-    fn dispatch<F>(&mut self, event: Event, update: &mut F) -> Flow
+    fn dispatch<F>(&mut self, event: Event, update: &mut F) -> Tick
     where
-        F: FnMut(&mut ProgramRuntime<Context>, Event) -> Flow,
+        F: FnMut(&mut ProgramRuntime<Context>, Event) -> Tick,
     {
         // A resize already invalidated the runtime; the redraw must not
         // depend on the app remembering to ask for it.
         let baseline = match event {
-            Event::Resize(_) => Flow::Draw,
-            _ => Flow::Continue,
+            Event::Resize(_) => Tick::Draw,
+            _ => Tick::Continue,
         };
-        baseline.merge(update(&mut self.runtime, event))
+        let after = update(&mut self.runtime, event);
+
+        baseline.merge(after)
     }
 }
 

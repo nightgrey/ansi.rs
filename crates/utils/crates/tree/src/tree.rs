@@ -3,7 +3,7 @@ use derive_more::{Index, IndexMut, IntoIterator};
 use smallvec::SmallVec;
 use std::fmt::Debug;
 use std::iter::FusedIterator;
-use std::ops::Deref;
+use std::ops::{Deref, Index, IndexMut};
 
 /// An arena-allocated tree with O(1) node access and linked-list child ordering.
 ///
@@ -26,13 +26,12 @@ use std::ops::Deref;
 ///
 /// Rich iterators are available for children, ancestors, descendants,
 /// siblings, and full pre-/post-order traversal.
-#[derive(Index, IndexMut, IntoIterator)]
+#[derive(IntoIterator)]
 #[into_iterator(owned, ref, ref_mut)]
 #[repr(transparent)]
 pub struct Tree<K: Id, V> {
     pub(crate) inner: slotmap::SlotMap<K, Node<K, V>>,
 }
-
 impl<K: Id, V> Tree<K, V> {
     /// Creates a new tree with a default capacity of 16 nodes.
     #[must_use]
@@ -53,12 +52,20 @@ impl<K: Id, V> Tree<K, V> {
         self.inner.contains_key(key)
     }
 
+    pub fn get_node(&self, key: K) -> Option<&Node<K, V>> {
+        self.inner.contains_key(key).then_some(&self.inner[key])
+    }
+
+    pub fn get_node_mut(&mut self, key: K) -> Option<&mut Node<K, V>> {
+        self.inner.contains_key(key).then_some(&mut self.inner[key])
+    }
+
     pub fn get(&self, key: K) -> Option<&V> {
-        self.inner.get(key).map(|n| &n.inner)
+        self.inner.get(key).map(|n| &n.value)
     }
 
     pub fn get_mut(&mut self, key: K) -> Option<&mut V> {
-        self.inner.get_mut(key).map(|n| &mut n.inner)
+        self.inner.get_mut(key).map(|n| &mut n.value)
     }
 
     /// Resolves an [`At`] position relative to `key`, returning the
@@ -146,7 +153,7 @@ impl<K: Id, V> Tree<K, V> {
 
         self.inner
             .get_mut(key)
-            .map(|n| std::mem::replace(&mut n.inner, value))
+            .map(|n| std::mem::replace(&mut n.value, value))
     }
 
     /// Inserts a node at the specified position.
@@ -157,31 +164,6 @@ impl<K: Id, V> Tree<K, V> {
     /// Use [`try_insert_at`](Self::try_insert_at) for a fallible version.
     pub fn insert_at(&mut self, value: V, at: At<K>) -> K {
         self.try_insert_at(value, at).unwrap()
-    }
-
-    pub fn insertion(&mut self, value: V) -> Insertion<'_, K, V> {
-        let key = self.insert(value);
-        Insertion::new(self, key)
-    }
-
-    /// Inserts a node at the specified position.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the position references a missing node or would create a cycle.
-    /// Use [`try_insert_at`](Self::try_insert_at) for a fallible version.
-    pub fn insertion_at(&mut self, value: V, at: At<K>) -> Insertion<'_, K, V> {
-        self.try_insertion_at(value, at).unwrap()
-    }
-
-    /// Inserts a node at the specified position, returning an error on failure.
-    pub fn try_insertion_at(
-        &mut self,
-        value: V,
-        at: At<K>,
-    ) -> Result<Insertion<'_, K, V>, Error<K>> {
-        let id = self.try_insert_at(value, at)?;
-        Ok(Insertion::new(self, id))
     }
 
     // --- Mutation ----------------------------------------------------------
@@ -368,7 +350,7 @@ impl<K: Id, V> Tree<K, V> {
     }
 
     /// Returns `true` if the node has no parent.
-    pub fn is_root(&self, id: K) -> bool {
+    pub fn is_top_level(&self, id: K) -> bool {
         self.inner.get(id).is_some_and(|n| n.parent().is_none())
     }
 
@@ -566,6 +548,19 @@ impl<K: Id, V> Tree<K, V> {
     }
 }
 
+impl<K: Id, V> Index<K> for Tree<K, V> {
+    type Output = V;
+
+    fn index(&self, index: K) -> &Self::Output {
+        self.inner[index].value()
+    }
+}
+
+impl<K: Id, V> IndexMut<K> for Tree<K, V> {
+    fn index_mut(&mut self, index: K) -> &mut Self::Output {
+        self.inner[index].value_mut()
+    }
+}
 impl<K: Id, V> Clone for Tree<K, V>
 where
     V: Clone,
@@ -590,58 +585,6 @@ impl<K: Id, V> Default for Tree<K, V> {
 impl<K: Id, V: Debug> Debug for Tree<K, V> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_map().entries(self.iter()).finish()
-    }
-}
-
-/// A handle returned by [`Tree::insert`] / [`Tree::insert_at`] for
-/// chaining `.with()` and `.with_children()` calls.
-#[derive(Debug)]
-pub struct Insertion<'a, K: Id, V> {
-    tree: &'a mut Tree<K, V>,
-    pub id: K,
-}
-
-impl<'a, K: Id, V> Insertion<'a, K, V> {
-    pub fn new(tree: &'a mut Tree<K, V>, id: K) -> Self {
-        Self { tree, id }
-    }
-
-    /// Returns the id of the inserted node.
-    pub fn id(&self) -> K {
-        self.id
-    }
-
-    /// Mutates the inserted node via a callback.
-    pub fn with(self, f: impl FnOnce(&mut Node<K, V>)) -> Self {
-        f(&mut self.tree[self.id]);
-        self
-    }
-
-    /// Inserts children under the inserted node.
-    pub fn and(self, children: impl IntoIterator<Item = V>) -> Self {
-        for child in children {
-            self.tree.insert_at(child, At::Child(self.id));
-        }
-        self
-    }
-
-    /// Moves existing nodes under the inserted node.
-    pub fn and_from(self, children: impl IntoIterator<Item = K>) -> Self {
-        for child in children {
-            self.tree.move_to(child, At::Child(self.id));
-        }
-        self
-    }
-}
-impl<K: Id, V> AsRef<Node<K, V>> for Insertion<'_, K, V> {
-    fn as_ref(&self) -> &Node<K, V> {
-        &self.tree[self.id]
-    }
-}
-
-impl<K: Id, V> AsMut<Node<K, V>> for Insertion<'_, K, V> {
-    fn as_mut(&mut self) -> &mut Node<K, V> {
-        &mut self.tree[self.id]
     }
 }
 
@@ -751,7 +694,7 @@ mod tests {
 
         let kids: Vec<_> = tree
             .children(root)
-            .map(|id| tree[id].inner().clone())
+            .map(|id| tree[id].clone())
             .collect();
         assert_eq!(kids, vec!["a", "x", "b", "y", "c"]);
     }
@@ -826,25 +769,6 @@ mod tests {
         let kids: Vec<_> = tree.children(root).collect();
         assert_eq!(kids, vec![a, c]);
         assert_eq!(tree.next_sibling(a), Some(c));
-    }
-
-    #[test]
-    fn insert_with_children() {
-        let Test {
-            root,
-            a,
-            b,
-            c,
-            mut tree,
-        } = Test::default();
-
-        let insertion = tree
-            .insertion_at("root", At::Child(root))
-            .and_from([a, b, c]);
-        let id = insertion.id;
-        let kids: Vec<_> = tree.children(id).collect();
-        assert_eq!(kids, vec![a, b, c]);
-        assert_eq!(tree.parent(b), Some(id));
     }
 
     #[test]

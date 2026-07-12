@@ -8,7 +8,7 @@
 
 use ansi::events::{Event, KeyKind};
 use ansi::{Color, Key, Meta};
-use program::{DocumentProgram, Flow};
+use crate::DocumentProgram;
 use std::io;
 use ui::*;
 
@@ -16,7 +16,7 @@ fn main() -> io::Result<()> {
     let mut program = DocumentProgram::inline()?;
 
     let document = program.runtime().document_mut();
-    document.map_root(|div| div.color(Color::White));
+    document.map_layout(document.root(), |layout| layout.color(Color::White));
     document.insert(
         Element::Span("── inline demo — type · enter submits · esc quits ──")
             .color(Color::BrightBlack),
@@ -26,14 +26,14 @@ fn main() -> io::Result<()> {
     let mut line = String::new();
     program.run(move |runtime, event| {
         let Event::Key(k) = &event else {
-            return Flow::Continue;
+            return Tick::Continue;
         };
         if k.kind != KeyKind::Down {
-            return Flow::Continue;
+            return Tick::Continue;
         }
         match &k.code {
-            Key::Escape => return Flow::Quit,
-            Key::Char('c' | 'd') if k.meta.contains(Meta::Ctrl) => return Flow::Quit,
+            Key::Escape => return Tick::Quit,
+            Key::Char('c' | 'd') if k.meta.contains(Meta::Ctrl) => return Tick::Quit,
             Key::Char(c) => line.push(*c),
             Key::Backspace => {
                 line.pop();
@@ -44,11 +44,11 @@ fn main() -> io::Result<()> {
                     line.clear();
                 }
             }
-            _ => return Flow::Continue,
+            _ => return Tick::Continue,
         }
         runtime
             .document_mut()
             .set(body, Element::Span(format!("{line}▌")).color(Color::BrightBlue));
-        Flow::Draw
+        Tick::Draw
     })
 }

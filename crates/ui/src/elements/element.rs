@@ -23,16 +23,6 @@ pub struct Element<'a> {
 
 #[allow(non_snake_case)]
 impl<'a> Element<'a> {
-    pub fn Span(text: impl Into<Cow<'a, str>>) -> Self {
-        Self {
-            kind: ElementKind::Span(text.into()),
-            layout: Layout {
-                display: Display::Inline,
-                ..Default::default()
-            },
-        }
-    }
-
     /// A block-level element that lays its direct [`Span`](Self::Span)
     /// children out as one flowing text: runs concatenate in tree order,
     /// wrap at UAX #14 break opportunities, and align per
@@ -62,9 +52,29 @@ impl<'a> Element<'a> {
             },
         }
     }
+
+    pub fn Span(text: impl Into<Cow<'a, str>>) -> Self {
+        Self {
+            kind: ElementKind::Span(text.into()),
+            layout: Layout {
+                display: Display::Inline,
+                ..Default::default()
+            },
+        }
+    }
+
 }
 
 impl Layouted for Element<'_> {
+    fn layout(&self) -> &Layout {
+        &self.layout
+    }
+    fn layout_mut(&mut self) -> &mut Layout {
+        &mut self.layout
+    }
+}
+
+impl Layouted for &mut Element<'_> {
     fn layout(&self) -> &Layout {
         &self.layout
     }

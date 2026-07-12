@@ -86,12 +86,14 @@ impl Graphemes {
     pub const MAX_CAPACITY: usize = (1 << 24) - 1; // 0x00FF_FFFF = 16,777,215
 
     /// Create a new, empty arena.
+    #[must_use]
     pub const fn new() -> Self {
         Self::EMPTY
     }
 
     /// Create an arena with pre-allocated capacity (in bytes), clamped to
     /// [`MAX_CAPACITY`](Self::MAX_CAPACITY).
+    #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             inner: Vec::with_capacity(capacity.min(Self::MAX_CAPACITY)),
@@ -105,6 +107,7 @@ impl Graphemes {
     /// - Extended graphemes borrow from the arena.
     /// - Empty graphemes yield `None`.
     #[inline]
+    #[must_use]
     pub fn get<'a>(&'a self, grapheme: &'a Grapheme) -> Option<&'a str> {
         if grapheme.is_empty() {
             None
@@ -125,12 +128,14 @@ impl Graphemes {
     /// - Extended graphemes borrow from the arena.
     /// - Empty graphemes yield `default`.
     #[inline]
+    #[must_use]
     pub fn get_or<'a>(&'a self, grapheme: &'a Grapheme, default: &'a str) -> &'a str {
         self.get(grapheme).unwrap_or(default)
     }
 
     /// Returns `true` if the arena contains the given slot.
     #[inline]
+    #[must_use]
     pub fn contains(&self, grapheme: Grapheme) -> bool {
         match Slot::try_from(grapheme) {
             Ok(slot) => self.try_get_len(slot).is_ok(),
@@ -230,6 +235,7 @@ impl Graphemes {
 
     /// High-water mark of the backing buffer, in bytes (live + interior free).
     #[inline]
+    #[must_use]
     pub fn count_total(&self) -> usize {
         self.inner.len()
     }
@@ -243,6 +249,7 @@ impl Graphemes {
     /// includes only interior gaps, never the region past the high-water
     /// mark.
     #[inline]
+    #[must_use]
     pub fn count_free(&self) -> usize {
         self.count_total() - self.len
     }
@@ -253,6 +260,7 @@ impl Graphemes {
     /// A healthy arena should have 0 or 1 free regions at steady state;
     /// higher counts indicate fragmentation. Zero-cost to query.
     #[inline]
+    #[must_use]
     pub fn count_regions(&self) -> usize {
         self.slots.len()
     }
@@ -262,6 +270,7 @@ impl Graphemes {
     /// This is the `Vec<u8>` capacity — it may exceed
     /// [`count_total`](Self::count_total).
     #[inline]
+    #[must_use]
     pub fn capacity(&self) -> usize {
         self.inner.capacity()
     }
@@ -271,6 +280,7 @@ impl Graphemes {
     ///
     /// After [`clear`](Self::clear) this is always `true`.
     #[inline]
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
@@ -279,6 +289,7 @@ impl Graphemes {
     /// Bytes occupied by live entries (including their 2-byte length
     /// prefixes).
     #[inline]
+    #[must_use]
     pub fn count_occupied(&self) -> usize {
         self.len
     }

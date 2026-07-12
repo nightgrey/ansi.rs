@@ -36,6 +36,7 @@ const impl<T> Rect<T> {
 }
 
 const impl Rect {
+    #[must_use]
     pub fn new(x: u16, y: u16, width: u16, height: u16) -> Self {
         Self {
             min: Point::new(x, y),
@@ -53,6 +54,7 @@ const impl Rect {
 }
 
 impl Rect {
+    #[must_use]
     pub fn iter(&self) -> Steps<Self> {
         Steps::new(*self)
     }

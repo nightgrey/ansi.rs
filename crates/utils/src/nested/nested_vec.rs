@@ -1,4 +1,6 @@
-use crate::{Nested, NestedConstructor, NestedIter, NestedIterMut, NestedMut, NestedPush, NestedSliceMut};
+use crate::{
+    Nested, NestedConstructor, NestedIter, NestedIterMut, NestedMut, NestedPush, NestedSliceMut,
+};
 use core::ops::Index;
 use smallvec::SmallVec;
 use std::fmt::{Debug, Display};
@@ -25,7 +27,9 @@ impl<T, const N: usize, const M: usize> NestedVec<T, N, M> {
         }
     }
 
-    pub fn from_groups<Group: IntoIterator<Item = T>, I: IntoIterator<Item = Group>>(iter: I) -> Self {
+    pub fn from_groups<Group: IntoIterator<Item = T>, I: IntoIterator<Item = Group>>(
+        iter: I,
+    ) -> Self {
         let iter = iter.into_iter();
         let mut nested = match iter.size_hint() {
             (0, None) => Self::new(),
@@ -38,10 +42,11 @@ impl<T, const N: usize, const M: usize> NestedVec<T, N, M> {
 
         nested
     }
-    
+
     #[inline]
     /// Creates a `NestedVec` with the specified capacity for total elements.
     /// The `starts` array will have `capacity + 1` entries (one more than elements).
+    #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             inner: SmallVec::with_capacity(capacity),
@@ -227,8 +232,7 @@ impl<'a, T, const N: usize, const M: usize> IntoIterator for &'a mut NestedVec<T
 //     }
 // }
 
-impl<T, const N: usize, const M: usize> FromIterator<T> for NestedVec<T, N, M>
-{
+impl<T, const N: usize, const M: usize> FromIterator<T> for NestedVec<T, N, M> {
     #[inline]
     fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
         let iter = iter.into_iter();

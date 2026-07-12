@@ -14,13 +14,17 @@ pub struct Intermediates<const N: usize = 2>(ArrayVec<[Char; N]>);
 
 impl<const N: usize> Intermediates<N> {
     #[inline]
+    #[must_use]
     pub fn empty() -> Self {
         Self(ArrayVec::default())
     }
 
     #[inline]
-    pub fn new<I>(intermediates: impl IntoIterator<Item = I>) -> Self where Self: FromIterator<I> {
-       Self::from_iter(intermediates)
+    pub fn new<I>(intermediates: impl IntoIterator<Item = I>) -> Self
+    where
+        Self: FromIterator<I>,
+    {
+        Self::from_iter(intermediates)
     }
 
     #[inline]
@@ -29,34 +33,42 @@ impl<const N: usize> Intermediates<N> {
         I: IntoIterator<Item = Result<Char, ParseIntermediatesError>>,
     {
         iter.into_iter()
-            .try_fold(ArrayVec::<[Char; N]>::default(), |mut array, maybe_intermediate| {
-                // `try_push` returns `Some(item)` when the array is full
-                if array.try_push(maybe_intermediate?).is_some() {
-                    return Err(ParseIntermediatesError::TooMany);
-                }
+            .try_fold(
+                ArrayVec::<[Char; N]>::default(),
+                |mut array, maybe_intermediate| {
+                    // `try_push` returns `Some(item)` when the array is full
+                    if array.try_push(maybe_intermediate?).is_some() {
+                        return Err(ParseIntermediatesError::TooMany);
+                    }
 
-                Ok(array)
-            })
+                    Ok(array)
+                },
+            )
             .map(Self)
     }
 
     #[inline]
     fn from_iter_lossy<I, T>(iter: I) -> Self
     where
-        I: IntoIterator<Item =T>,
-        T: Into<Option<Char>>
+        I: IntoIterator<Item = T>,
+        T: Into<Option<Char>>,
     {
-      Self(ArrayVec::from_iter(iter.into_iter().filter_map(Into::into).take(N)))
+        Self(ArrayVec::from_iter(
+            iter.into_iter().filter_map(Into::into).take(N),
+        ))
     }
 
     #[inline]
     pub fn try_from_bytes(bytes: &[u8]) -> Result<Self, ParseIntermediatesError> {
-        Self::try_from_iter(bytes.iter().map(|&byte| {
-            Char::from_u8(byte).ok_or(ParseIntermediatesError::Invalid)
-        }))
+        Self::try_from_iter(
+            bytes
+                .iter()
+                .map(|&byte| Char::from_u8(byte).ok_or(ParseIntermediatesError::Invalid)),
+        )
     }
 
     #[inline]
+    #[must_use]
     pub fn from_bytes(bytes: &[u8]) -> Self {
         Self::from_iter(bytes)
     }
@@ -69,32 +81,37 @@ impl<const N: usize> Intermediates<N> {
     }
 
     #[inline]
+    #[must_use]
     pub fn from_str(string: &str) -> Self {
         Self::from_iter(string.chars())
     }
 
     #[inline]
     pub fn try_from_chars(chars: &[char]) -> Result<Self, ParseIntermediatesError> {
-        Self::try_from_iter(chars.iter().map(|&char| {
-            char.as_ascii().ok_or(ParseIntermediatesError::Invalid)
-        }))
+        Self::try_from_iter(
+            chars
+                .iter()
+                .map(|&char| char.as_ascii().ok_or(ParseIntermediatesError::Invalid)),
+        )
     }
 
     #[inline]
+    #[must_use]
     pub fn from_chars(chars: &[char]) -> Self {
         Self::from_iter(chars)
     }
 
     #[inline]
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
-        unsafe { &*(self.0.as_slice() as *const [Char] as *const [u8]) }
+        unsafe { &*(std::ptr::from_ref::<[Char]>(self.0.as_slice()) as *const [u8]) }
     }
 
     #[inline]
+    #[must_use]
     pub fn as_str(&self) -> &str {
         unsafe { str::from_utf8_unchecked(self.as_bytes()) }
     }
-
 }
 
 impl<const N: usize> fmt::Display for Intermediates<N> {
@@ -299,7 +316,7 @@ impl<const N: usize> From<[char; N]> for Intermediates<N> {
 }
 
 impl<const N: usize> FromIterator<Char> for Intermediates<N> {
-    fn from_iter<__T: IntoIterator<Item =Char>>(iter: __T) -> Self {
+    fn from_iter<__T: IntoIterator<Item = Char>>(iter: __T) -> Self {
         Self(ArrayVec::from_iter(iter))
     }
 }
@@ -312,7 +329,7 @@ impl<'a, const N: usize> FromIterator<&'a Char> for Intermediates<N> {
 
 impl<const N: usize> FromIterator<u8> for Intermediates<N> {
     fn from_iter<__T: IntoIterator<Item = u8>>(iter: __T) -> Self {
-        Self::from_iter_lossy(iter.into_iter().map(|byte| Char::from_u8(byte)))
+        Self::from_iter_lossy(iter.into_iter().map(Char::from_u8))
     }
 }
 
@@ -330,39 +347,37 @@ impl<'a, const N: usize> FromIterator<char> for Intermediates<N> {
 
 impl<'a, const N: usize> FromIterator<&'a char> for Intermediates<N> {
     fn from_iter<__T: IntoIterator<Item = &'a char>>(iter: __T) -> Self {
-        Self::from_iter_lossy(iter.into_iter().map(|char| char.as_ascii()))
-
+        Self::from_iter_lossy(iter.into_iter().map(char::as_ascii))
     }
 }
 
 impl<const N: usize> Extend<Char> for Intermediates<N> {
     #[inline]
-    fn extend<I: IntoIterator<Item =Char>>(&mut self, iter: I) {
-        Extend::extend(&mut self.0, iter)
+    fn extend<I: IntoIterator<Item = Char>>(&mut self, iter: I) {
+        Extend::extend(&mut self.0, iter);
     }
 }
 
 impl<const N: usize> Extend<u8> for Intermediates<N> {
     #[inline]
     fn extend<I: IntoIterator<Item = u8>>(&mut self, iter: I) {
-        Extend::extend(self, iter.into_iter().filter_map(Char::from_u8))
+        Extend::extend(self, iter.into_iter().filter_map(Char::from_u8));
     }
 }
 
 impl<const N: usize> Extend<char> for Intermediates<N> {
     #[inline]
     fn extend<I: IntoIterator<Item = char>>(&mut self, iter: I) {
-        Extend::extend(self, iter.into_iter().filter_map(|c| c.as_ascii()))
+        Extend::extend(self, iter.into_iter().filter_map(|c| c.as_ascii()));
     }
 }
 
 impl<'a, const N: usize> Extend<&'a str> for Intermediates<N> {
     #[inline]
     fn extend<I: IntoIterator<Item = &'a str>>(&mut self, iter: I) {
-        Extend::extend(self, iter.into_iter().flat_map(|s| s.chars()))
+        Extend::extend(self, iter.into_iter().flat_map(|s| s.chars()));
     }
 }
-
 
 #[cfg(test)]
 mod tests {

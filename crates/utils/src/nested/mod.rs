@@ -450,5 +450,4 @@ mod consistency_tests {
         assert_eq!(nv.to_string(), "[[1, 2], [3]]");
         assert_eq!(format!("{}", nv.as_nested_slice()), format!("{nv:?}"));
     }
-
 }

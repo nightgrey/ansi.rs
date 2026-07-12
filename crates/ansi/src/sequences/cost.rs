@@ -1,4 +1,4 @@
-use super::*;
+use super::{SetCursorStyle, CursorPosition, CursorBackward, CursorDown, CursorForward, CursorUp, CursorHorizontalAbsolute, HorizontalPositionAbsolute, VerticalPositionAbsolute, Home, EraseLineToEnd, EraseCharacter, Repeat, ReverseIndex};
 
 /// Byte-length calculation for escape sequences.
 ///

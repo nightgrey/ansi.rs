@@ -81,6 +81,7 @@ impl Buffer {
     /// assert_eq!(buf.height(), 24);
     /// assert_eq!(buf.len(), 80 * 24);
     /// ```
+    #[must_use]
     pub fn new(width: u16, height: u16) -> Self {
         Self {
             inner: vec![Cell::EMPTY; (width * height) as usize],
@@ -194,12 +195,14 @@ impl Buffer {
 
     /// The width of the buffer in terminal columns.
     #[inline]
+    #[must_use]
     pub fn width(&self) -> u16 {
         self.width
     }
 
     /// The height of the buffer in terminal rows.
     #[inline]
+    #[must_use]
     pub fn height(&self) -> u16 {
         self.height
     }
@@ -233,6 +236,7 @@ impl Buffer {
     }
 
     #[inline]
+    #[must_use]
     pub fn get_row(&self, y: u16) -> &[Cell] {
         &self[Row(y)]
     }
@@ -484,7 +488,6 @@ impl Buffer {
         (0..width).map(move |col| self[col..].iter().step_by(width))
     }
 
-
     /// Convert `index` to a flat `usize` offset into the backing `Vec<Cell>`.
     ///
     /// This is the `y * width + x` calculation for point-like indices and the
@@ -542,7 +545,6 @@ impl Buffer {
     pub fn end_of(&self, index: impl BufferIndexExt) -> usize {
         index.end(self)
     }
-
 
     /// Reset every cell in the buffer to [`Cell::EMPTY`].
     ///
@@ -630,7 +632,7 @@ impl Display for Buffer {
             let end = start + self.width;
 
             for cell in &self.inner[(start as usize)..(end as usize)] {
-                write!(f, "{:?}", cell)?;
+                write!(f, "{cell:?}")?;
             }
         }
         Ok(())

@@ -1,8 +1,7 @@
 // ---- Mouse -----------------------------------------------------------------
 
-use crate::Control::*;
-use crate::decoder::*;
-use crate::events::*;
+use crate::decoder::Params;
+use crate::events::{Event, Meta, PointerButton, ScrollEvent, ScrollButton, ScrollKind, PointerEvent, PointerKind};
 use geometry::Point;
 
 /// Decodes the button bitfield shared by the X10 and SGR encodings.
@@ -121,14 +120,14 @@ pub fn parse_sgr_mouse(final_byte: u8, pa: Params) -> Event {
 pub fn parse_x10_mouse(v: &[u8]) -> Event {
     const X10_MOUSE_BYTE_OFFSET: u16 = 32;
 
-    let mut b = v[0] as u16;
+    let mut b = u16::from(v[0]);
     if b >= X10_MOUSE_BYTE_OFFSET {
         // b < 32 should be impossible, but be defensive.
         b -= X10_MOUSE_BYTE_OFFSET;
     }
     // (1,1) is the upper left; normalize to (0,0).
-    let x = v[1] as u16 - X10_MOUSE_BYTE_OFFSET - 1;
-    let y = v[2] as u16 - X10_MOUSE_BYTE_OFFSET - 1;
+    let x = u16::from(v[1]) - X10_MOUSE_BYTE_OFFSET - 1;
+    let y = u16::from(v[2]) - X10_MOUSE_BYTE_OFFSET - 1;
 
     parse_x10_sgr_mouse_event(b, x, y, false)
 }

@@ -18,7 +18,7 @@ pub fn optional_punct(iter: &mut Peekable<token_stream::IntoIter>, c: char) -> b
 pub fn expect_punct(iter: &mut impl Iterator<Item = TokenTree>, c: char) {
     match iter.next() {
         Some(TokenTree::Punct(ref punct)) if punct.as_char() == c => (),
-        token => panic!("Expected punctuation '{}', but got {:?}", c, token),
+        token => panic!("Expected punctuation '{c}', but got {token:?}"),
     }
 }
 
@@ -32,13 +32,13 @@ pub fn next_usize(iter: &mut impl Iterator<Item = TokenTree>) -> usize {
                 literal.parse::<usize>().unwrap()
             }
         }
-        token => panic!("Expected literal, but got {:?}", token),
+        token => panic!("Expected literal, but got {token:?}"),
     }
 }
 
 pub fn next_group(iter: &mut impl Iterator<Item = TokenTree>) -> TokenStream {
     match iter.next() {
         Some(TokenTree::Group(group)) => group.stream(),
-        token => panic!("Expected group, but got {:?}", token),
+        token => panic!("Expected group, but got {token:?}"),
     }
 }

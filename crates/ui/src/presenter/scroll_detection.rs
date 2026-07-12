@@ -8,15 +8,16 @@ use std::hash::{Hash, Hasher};
 use std::iter;
 use std::ops::Range;
 
-/// One ScrollComamnd per frame, biggest win only — the diff eats the rest.
+/// One `ScrollComamnd` per frame, biggest win only — the diff eats the rest.
 /// (Full hashmap.c handles multiple simultaneous regions; consciously
-/// out of scope. The seam for later: return SmallVec<ScrollComamnd>, apply
+/// out of scope. The seam for later: return `SmallVec`<ScrollComamnd>, apply
 /// each in sequence.)
 pub struct ScrollDetection<'a>(pub &'a Buffer, pub &'a Buffer);
 
 impl ScrollDetection<'_> {
     const MIN_VOTES: u32 = 3;
 
+    #[must_use]
     pub fn is_some(&self) -> Option<ScrollCommand> {
         let prev = self.0;
         let next = self.1;

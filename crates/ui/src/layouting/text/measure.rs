@@ -20,8 +20,8 @@ pub fn measure_text(
     let layout = TextLayout::new(runs, wrap, DEFAULT_TAB_WIDTH);
 
     taffy::Size {
-        width: layout.width as f32,
-        height: layout.height as f32,
+        width: f32::from(layout.width),
+        height: f32::from(layout.height),
     }
 }
 

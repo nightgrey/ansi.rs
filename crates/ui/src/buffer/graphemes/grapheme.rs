@@ -80,6 +80,7 @@ impl Grapheme {
     /// The caller guarantees that `bytes` contains 0..=4 UTF-8 bytes
     /// (zero-padded if shorter than 4). No checks are performed — invalid
     /// input produces an unresolvable or garbled grapheme.
+    #[must_use]
     pub const fn from_bytes_unchecked(bytes: [u8; Grapheme::MAX_LEN]) -> Self {
         Self { inner: bytes }
     }
@@ -87,41 +88,49 @@ impl Grapheme {
     /// `true` if stored inline (≤4 UTF-8 bytes). [`EMPTY`](Self::EMPTY) counts
     /// as inline; the extended tag does not.
     #[inline]
+    #[must_use]
     pub const fn is_inline(self) -> bool {
         self.inner[3] != Self::EXTENDED_TAG
     }
 
     /// `true` if stored in an [`Graphemes`].
     #[inline]
+    #[must_use]
     pub const fn is_extended(self) -> bool {
         self.inner[3] == Self::EXTENDED_TAG
     }
 
     /// `true` if empty (no character).
     #[inline]
+    #[must_use]
     pub const fn is_empty(self) -> bool {
         self == Self::EMPTY
     }
 
     /// Returns `true` if this grapheme is a space character.
     #[inline]
+    #[must_use]
     pub const fn is_space(self) -> bool {
         self == Self::inline(' ')
     }
 
+    #[must_use]
     pub fn try_as_str<'a>(&'a self, arena: &'a Graphemes) -> Option<&'a str> {
         arena.get(self)
     }
 
+    #[must_use]
     pub fn as_str<'a>(&'a self, arena: &'a Graphemes) -> &'a str {
         arena.get(self).unwrap_or("")
     }
 
+    #[must_use]
     pub fn as_str_or<'a>(&'a self, arena: &'a Graphemes, default: &'a str) -> &'a str {
         arena.get_or(self, default)
     }
 
     #[inline]
+    #[must_use]
     pub fn try_as_inline_str(&self) -> Option<&str> {
         // SAFETY: every inline grapheme is constructed from valid UTF-8.
         self.is_inline()
@@ -129,17 +138,20 @@ impl Grapheme {
     }
 
     #[inline]
+    #[must_use]
     pub fn as_inline_str(&self) -> &str {
         self.try_as_inline_str().unwrap_or("")
     }
 
     #[inline]
+    #[must_use]
     pub fn as_inline_str_or<'a>(&'a self, default: &'a str) -> &'a str {
         self.try_as_inline_str().unwrap_or(default)
     }
 
     /// The inner byte representation.
     #[inline]
+    #[must_use]
     pub const fn as_inner(&self) -> &[u8; Grapheme::MAX_LEN] {
         &self.inner
     }

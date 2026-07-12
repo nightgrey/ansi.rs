@@ -1,4 +1,4 @@
-use crate::layout::*;
+use crate::layout::{Display, Size, Edges, Border, FlexDirection, FlexWrap, Length, Gap, AlignItems, AlignSelf, AlignContent, JustifyItems, JustifySelf, JustifyContent, TextDecoration, FontWeight, FontStyle, TextAlign};
 use ansi::Color;
 use compact_str::CompactString;
 
@@ -70,10 +70,12 @@ impl Layout {
         text_align: None,
     };
 
+    #[must_use]
     pub const fn new() -> Self {
         Self::DEFAULT
     }
 
+    #[must_use]
     pub fn inherit(self, parent: Self) -> Self {
         let mut next = self;
 
@@ -96,6 +98,7 @@ impl Layout {
         next
     }
 
+    #[must_use]
     pub fn is_default(&self) -> bool {
         self == &Self::DEFAULT
     }
@@ -133,20 +136,20 @@ impl From<Layout> for ansi::Style {
         let mut attributes = ansi::Attribute::empty();
 
         if let Some(FontWeight::Bold) = style.font_weight {
-            attributes.insert(ansi::Attribute::Bold)
-        };
+            attributes.insert(ansi::Attribute::Bold);
+        }
 
         match style.text_decoration {
             Some(TextDecoration::Underline) => attributes.insert(ansi::Attribute::Underline),
             Some(TextDecoration::Strikethrough) => {
-                attributes.insert(ansi::Attribute::Strikethrough)
+                attributes.insert(ansi::Attribute::Strikethrough);
             }
             _ => (),
-        };
+        }
 
         if let Some(FontStyle::Italic) = style.font_style {
-            attributes.insert(ansi::Attribute::Italic)
-        };
+            attributes.insert(ansi::Attribute::Italic);
+        }
 
         ansi::Style {
             attributes,
@@ -236,15 +239,15 @@ impl taffy::FlexboxContainerStyle for Layout {
     }
     #[inline(always)]
     fn align_content(&self) -> Option<taffy::AlignContent> {
-        self.align_content.map(|a| a.into())
+        self.align_content.map(std::convert::Into::into)
     }
     #[inline(always)]
     fn align_items(&self) -> Option<taffy::AlignItems> {
-        self.align_items.map(|a| a.into())
+        self.align_items.map(std::convert::Into::into)
     }
     #[inline(always)]
     fn justify_content(&self) -> Option<taffy::JustifyContent> {
-        self.justify_content.map(|a| a.into())
+        self.justify_content.map(std::convert::Into::into)
     }
 }
 
@@ -263,7 +266,7 @@ impl taffy::FlexboxItemStyle for Layout {
     }
     #[inline(always)]
     fn align_self(&self) -> Option<taffy::AlignSelf> {
-        self.align_self.map(|a| a.into())
+        self.align_self.map(std::convert::Into::into)
     }
 }
 

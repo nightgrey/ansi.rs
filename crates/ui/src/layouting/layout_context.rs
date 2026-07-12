@@ -75,7 +75,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
     }
 }
 
-impl<'d, 'n, M: MeasureFunction<'n>> taffy::TraversePartialTree for LayoutContext<'d, 'n, M> {
+impl<'n, M: MeasureFunction<'n>> taffy::TraversePartialTree for LayoutContext<'_, 'n, M> {
     type ChildIter<'a>
         = LayoutChildren<'a>
     where
@@ -99,9 +99,9 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::TraversePartialTree for LayoutContex
     }
 }
 
-impl<'d, 'n, M: MeasureFunction<'n>> taffy::TraverseTree for LayoutContext<'d, 'n, M> {}
+impl<'n, M: MeasureFunction<'n>> taffy::TraverseTree for LayoutContext<'_, 'n, M> {}
 
-impl<'d, 'n, M: MeasureFunction<'n>> taffy::LayoutPartialTree for LayoutContext<'d, 'n, M> {
+impl<'n, M: MeasureFunction<'n>> taffy::LayoutPartialTree for LayoutContext<'_, 'n, M> {
     type CoreContainerStyle<'a>
         = &'a Layout
     where
@@ -132,7 +132,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::LayoutPartialTree for LayoutContext<
     }
 }
 
-impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
+impl<'n, M: MeasureFunction<'n>> LayoutContext<'_, 'n, M> {
     /// The single display dispatch behind both `compute_child_layout` and
     /// `compute_block_child_layout` — mirroring taffy's own `TaffyView`,
     /// where the block algorithm's per-child hook re-enters the same
@@ -204,7 +204,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
     }
 }
 
-impl<'d, 'n, M: MeasureFunction<'n>> taffy::CacheTree for LayoutContext<'d, 'n, M> {
+impl<'n, M: MeasureFunction<'n>> taffy::CacheTree for LayoutContext<'_, 'n, M> {
     fn cache_get(
         &self,
         node_id: taffy::NodeId,
@@ -229,7 +229,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::CacheTree for LayoutContext<'d, 'n, 
     }
 }
 
-impl<'d, 'n, M: MeasureFunction<'n>> taffy::LayoutFlexboxContainer for LayoutContext<'d, 'n, M> {
+impl<'n, M: MeasureFunction<'n>> taffy::LayoutFlexboxContainer for LayoutContext<'_, 'n, M> {
     type FlexboxContainerStyle<'a>
         = &'a Layout
     where
@@ -270,7 +270,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::LayoutFlexboxContainer for LayoutCon
 //     }
 // }
 
-impl<'d, 'n, M: MeasureFunction<'n>> taffy::LayoutBlockContainer for LayoutContext<'d, 'n, M> {
+impl<'n, M: MeasureFunction<'n>> taffy::LayoutBlockContainer for LayoutContext<'_, 'n, M> {
     type BlockContainerStyle<'a>
         = &'a Layout
     where
@@ -302,7 +302,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::LayoutBlockContainer for LayoutConte
     }
 }
 
-impl<'d, 'n, M: MeasureFunction<'n>> taffy::RoundTree for LayoutContext<'d, 'n, M> {
+impl<'n, M: MeasureFunction<'n>> taffy::RoundTree for LayoutContext<'_, 'n, M> {
     fn get_unrounded_layout(&self, node_id: taffy::NodeId) -> taffy::Layout {
         self.layout_node(node_id).unrounded
     }
@@ -312,7 +312,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::RoundTree for LayoutContext<'d, 'n, 
     }
 }
 
-impl<'d, 'n, M: MeasureFunction<'n>> taffy::PrintTree for LayoutContext<'d, 'n, M> {
+impl<'n, M: MeasureFunction<'n>> taffy::PrintTree for LayoutContext<'_, 'n, M> {
     fn get_debug_label(&self, node_id: taffy::NodeId) -> &'static str {
         let style = self.style(node_id);
 
@@ -348,7 +348,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> taffy::PrintTree for LayoutContext<'d, 'n, 
 /// Iterates over the children of a node, returning the [`taffy::NodeId`] of each.
 pub struct LayoutChildren<'a>(tree::iter::Children<'a, ElementId, Element<'a>>);
 
-impl<'a> Iterator for LayoutChildren<'a> {
+impl Iterator for LayoutChildren<'_> {
     type Item = taffy::NodeId;
 
     fn next(&mut self) -> Option<Self::Item> {

@@ -27,7 +27,6 @@ pub trait NestedIndex<'a, T> {
 
 pub trait NestedIndexMut<'a, T> {
     type Output;
-    
 
     /// Returns a mutable reference to the output at this location, if in bounds.
     fn get_mut(self, nested: &'a mut (impl NestedMut<T> + ?Sized)) -> Option<Self::Output>;
@@ -39,10 +38,8 @@ pub trait NestedIndexMut<'a, T> {
     /// is *[undefined behavior]* even if the resulting pointer is not used.
     ///
     /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
-    unsafe fn get_unchecked_mut(
-        self,
-        nested: &'a mut (impl NestedMut<T> + ?Sized),
-    ) -> Self::Output;
+    unsafe fn get_unchecked_mut(self, nested: &'a mut (impl NestedMut<T> + ?Sized))
+    -> Self::Output;
 
     /// Returns a mutable reference to the output at this location, panicking
     /// if out of bounds.
@@ -50,7 +47,10 @@ pub trait NestedIndexMut<'a, T> {
     fn index_mut(self, nested: &'a mut (impl NestedMut<T> + ?Sized)) -> Self::Output;
 }
 
-impl<'a, T> NestedIndex<'a, T> for usize where T: 'a {
+impl<'a, T> NestedIndex<'a, T> for usize
+where
+    T: 'a,
+{
     type Output = &'a [T];
 
     fn get(self, nested: &'a (impl Nested<T> + ?Sized)) -> Option<Self::Output> {
@@ -122,7 +122,10 @@ unsafe fn subview<T>(
     }
 }
 
-impl<'a, T> NestedIndexMut<'a, T> for usize where T: 'a {
+impl<'a, T> NestedIndexMut<'a, T> for usize
+where
+    T: 'a,
+{
     type Output = &'a mut [T];
 
     fn get_mut(self, nested: &'a mut (impl NestedMut<T> + ?Sized)) -> Option<Self::Output> {
@@ -161,19 +164,13 @@ impl<'a, T> NestedIndexMut<'a, T> for usize where T: 'a {
 #[cfg_attr(panic = "immediate-abort", inline)]
 #[track_caller]
 fn nested_index_fail(start: usize, end: usize, len: usize) -> ! {
-    if start > len {
-        panic!("range start index {start} out of range for nested slice of length {len}",)
-    }
+    assert!(start <= len, "range start index {start} out of range for nested slice of length {len}");
 
-    if end > len {
-        panic!("range end index {end} out of range for nested slice of length {len}",)
-    }
+    assert!(end <= len, "range end index {end} out of range for nested slice of length {len}");
 
-    if start > end {
-        panic!("nested index starts at {start} but ends at {end}",)
-    }
+    assert!(start <= end, "nested index starts at {start} but ends at {end}");
 
     // Only reachable if the range was a `RangeInclusive` or a
     // `RangeToInclusive`, with `end == len`.
-    panic!("range end index {end} out of range for nested slice of length {len}",)
+    panic!("range end index {end} out of range for nested slice of length {len}")
 }

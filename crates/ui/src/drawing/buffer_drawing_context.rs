@@ -81,7 +81,7 @@ impl<'buf> BufferDrawingContext<'buf> {
     }
 }
 
-impl<'a> DrawingContext for BufferDrawingContext<'a> {
+impl DrawingContext for BufferDrawingContext<'_> {
     type Error = io::Error;
 
     fn current_clip(&self) -> Rect {

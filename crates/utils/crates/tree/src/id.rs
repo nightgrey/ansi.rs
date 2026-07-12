@@ -44,6 +44,7 @@ macro_rules! id {
 pub trait Id: slotmap::Key {
     /// Returns the null (absent) sentinel for this key type.
     #[inline]
+    #[must_use]
     fn none() -> Self {
         Self::null()
     }
@@ -63,10 +64,7 @@ pub trait Id: slotmap::Key {
     /// Converts to `Option<Self>`, returning `None` for the null sentinel.
     #[inline]
     fn maybe(self) -> Option<Self> {
-        match self.is_none() {
-            true => None,
-            false => Some(self),
-        }
+        if self.is_none() { None } else { Some(self) }
     }
 
     /// Unconditionally overwrites this id with `value`, returning `&mut Self`.
@@ -83,10 +81,7 @@ pub trait Id: slotmap::Key {
     where
         F: FnOnce(Self) -> U,
     {
-        match self.is_some() {
-            true => Some(f(self)),
-            false => None,
-        }
+        if self.is_some() { Some(f(self)) } else { None }
     }
 
     /// Applies `f` if non-null, or returns `default`.
@@ -95,10 +90,7 @@ pub trait Id: slotmap::Key {
     where
         F: FnOnce(Self) -> U,
     {
-        match self.is_some() {
-            true => f(self),
-            false => default,
-        }
+        if self.is_some() { f(self) } else { default }
     }
 
     /// Applies `f` if non-null, or lazily evaluates `default`.
@@ -108,10 +100,7 @@ pub trait Id: slotmap::Key {
         D: FnOnce() -> U,
         F: FnOnce(Self) -> U,
     {
-        match self.is_some() {
-            true => f(self),
-            false => default(),
-        }
+        if self.is_some() { f(self) } else { default() }
     }
 
     /// Applies `f` if non-null, or returns `U::default()`.
@@ -121,10 +110,7 @@ pub trait Id: slotmap::Key {
         U: Default,
         F: FnOnce(Self) -> U,
     {
-        match self.is_some() {
-            true => f(self),
-            false => U::default(),
-        }
+        if self.is_some() { f(self) } else { U::default() }
     }
 
     /// Sets `self` to `value` if it is currently null, then returns `&mut Self`.
@@ -158,19 +144,13 @@ pub trait Id: slotmap::Key {
     /// Returns `f(self)` if non-null, or the null sentinel otherwise.
     #[inline]
     fn and_then<F: FnOnce(Self) -> Self>(self, f: F) -> Self {
-        match self.is_none() {
-            true => Self::none(),
-            false => f(self),
-        }
+        if self.is_none() { Self::none() } else { f(self) }
     }
 
     /// Returns `self` if non-null, or `default`.
     #[inline]
     fn or(self, default: Self) -> Self {
-        match self.is_none() {
-            true => default,
-            false => self,
-        }
+        if self.is_none() { default } else { self }
     }
 
     /// Returns `self` if non-null, or lazily evaluates `f`.
@@ -180,10 +160,7 @@ pub trait Id: slotmap::Key {
     where
         F: FnOnce() -> Self,
     {
-        match self.is_some() {
-            true => self,
-            false => f(),
-        }
+        if self.is_some() { self } else { f() }
     }
 
     /// Returns `self` if non-null, or `Self::default()`.
@@ -192,10 +169,7 @@ pub trait Id: slotmap::Key {
     where
         Self: Default,
     {
-        match self.is_some() {
-            true => self,
-            false => Self::default(),
-        }
+        if self.is_some() { self } else { Self::default() }
     }
 }
 

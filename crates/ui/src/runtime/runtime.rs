@@ -30,10 +30,10 @@ impl RuntimeContext for Document<'_> {
         Document::new()
     }
     fn clear(&mut self) {
-        Document::clear(self)
+        Document::clear(self);
     }
     fn invalidate(&mut self) {
-        Document::invalidate(self)
+        Document::invalidate(self);
     }
 }
 

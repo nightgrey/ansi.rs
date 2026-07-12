@@ -1,5 +1,8 @@
 use crate::nested::error::NestedError;
-use crate::{Nested, NestedConstructor, NestedIter, NestedIterMut, NestedMut, NestedPush, NestedSliceMut, TryNestedMut};
+use crate::{
+    Nested, NestedConstructor, NestedIter, NestedIterMut, NestedMut, NestedPush, NestedSliceMut,
+    TryNestedMut,
+};
 use core::ops::Index;
 use std::fmt::{Debug, Display};
 use std::ops::IndexMut;
@@ -53,9 +56,7 @@ impl<T: Default + Copy, const N: usize, const M: usize> NestedConstructor<'_, T>
             starts_len: starts.len(),
         }
     }
-
 }
-
 
 impl<T, const N: usize, const M: usize> Nested<T> for NestedArray<T, N, M> {
     fn as_inner(&self) -> &[T] {

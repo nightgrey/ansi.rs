@@ -1,12 +1,11 @@
+use crate::Char;
+use crate::models::sequences::{AsSeq, SequenceKind, SequenceLike, ToSequence};
+use crate::parser::{Action, InlineParser};
+use crate::{Control, Escape, Intermediates, Parameters, Params};
+use derive_more::FromStrError;
 use std::io::Write;
 use std::ops::ControlFlow;
 use std::str::FromStr;
-use derive_more::FromStrError;
-use itertools::fold;
-use crate::models::sequences::{AsSeq, SequenceLike, SequenceKind, ToSequence};
-use crate::{Control, Escape, Intermediates, Parameters, Params};
-use crate::Char;
-use crate::parser::{Action, InlineParser, State};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ControlSequence {
@@ -53,19 +52,21 @@ impl FromStr for ControlSequence {
         let mut parser = InlineParser::new(bytes);
 
         match parser.try_fold(ControlSequence::empty(), |mut csi, ctx| {
-            dbg!(& ctx);
+            dbg!(&ctx);
             match ctx.action {
                 Action::Param => {
                     match ctx.byte {
                         b'0'..=b'9' => {
-                            let digit = (ctx.byte - b'0') as u16;
+                            let digit = u16::from(ctx.byte - b'0');
                             match current
                                 .unwrap_or(0)
                                 .checked_mul(10)
                                 .and_then(|x| x.checked_add(digit))
                             {
                                 Some(next) => current = Some(next),
-                                None => return ControlFlow::Break(Err(FromStrError::new("overflow"))),
+                                None => {
+                                    return ControlFlow::Break(Err(FromStrError::new("overflow")));
+                                }
                             }
                         }
                         // Private markers + prefixes
@@ -76,10 +77,10 @@ impl FromStr for ControlSequence {
                         b':' => {
                             let value = current.take().unwrap_or(0);
 
-                            if (in_group) {
-                                csi.params.extend_one((value));
+                            if in_group  {
+                                csi.params.extend_one(value );
                             } else {
-                                csi.params.push_one((value));
+                                csi.params.push_one(value );
                             }
 
                             in_group = true;
@@ -87,10 +88,10 @@ impl FromStr for ControlSequence {
                         b';' => {
                             match current.take() {
                                 Some(value) => {
-                                    if (in_group) {
-                                        csi.params.extend_one((value));
+                                    if in_group  {
+                                        csi.params.extend_one(value );
                                     } else {
-                                        csi.params.push_one((value));
+                                        csi.params.push_one(value );
                                     }
                                 }
                                 // Trailing empty sub (`1:;`) defaults to 0 within the group.
@@ -105,23 +106,28 @@ impl FromStr for ControlSequence {
                     }
                 }
                 Action::Collect => {
-                    if let Some(_) = csi.intermediates.try_push(unsafe { Char::from_u8_unchecked(ctx.byte) }) {
-                        return ControlFlow::Break(Err(FromStrError::new("intermediates overflow")));
+                    if csi
+                        .intermediates
+                        .try_push(unsafe { Char::from_u8_unchecked(ctx.byte) }).is_some()
+                    {
+                        return ControlFlow::Break(Err(FromStrError::new(
+                            "intermediates overflow",
+                        )));
                     }
                 }
                 Action::CsiDispatch => {
                     let param = current.take().unwrap_or(0);
 
-                    if (in_group) {
-                        csi.params.extend_one((param));
+                    if in_group  {
+                        csi.params.extend_one(param );
                     } else {
-                        csi.params.push_one((param));
+                        csi.params.push_one(param );
                     }
 
-                    csi.final_char = (unsafe { Char::from_u8_unchecked(ctx.byte) });
+                    csi.final_char = unsafe { Char::from_u8_unchecked(ctx.byte) } ;
                     return ControlFlow::Break(Ok(csi));
                 }
-                Action::None => {},
+                Action::None => {}
                 _ => {
                     return ControlFlow::Break(Err(FromStrError::new("invalid CSI")));
                 }
@@ -135,7 +141,6 @@ impl FromStr for ControlSequence {
     }
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Csi<'a> {
     pub prefix: &'a Char,
@@ -144,8 +149,7 @@ pub struct Csi<'a> {
     pub final_char: &'a Char,
 }
 
-
-impl<'a> SequenceLike for Csi<'a> {
+impl SequenceLike for Csi<'_> {
     fn empty() -> Self {
         Self {
             prefix: &Char::Null,
@@ -168,15 +172,15 @@ impl<'a> SequenceLike for Csi<'a> {
     }
 }
 
-impl Escape for Csi<'_>  {
+impl Escape for Csi<'_> {
     fn escape(&self, mut w: &mut dyn std::io::Write) -> std::io::Result<()> {
         use crate::Write;
 
-        w.write(&[Control::ESC, Control::CSI])?;
-        w.write(self.prefix.as_str().as_bytes())?;
+        w.write_all(&[Control::ESC, Control::CSI])?;
+        w.write_all(self.prefix.as_str().as_bytes())?;
         w.write_escape(self.params)?;
-        w.write(self.intermediates.as_bytes())?;
-        w.write(self.final_char.as_str().as_bytes())?;
+        w.write_all(self.intermediates.as_bytes())?;
+        w.write_all(self.final_char.as_str().as_bytes())?;
 
         Ok(())
     }
@@ -188,7 +192,7 @@ impl<'a> AsSeq<'a, Csi<'a>> for ControlSequence {
             prefix: &self.prefix,
             final_char: &self.final_char,
             intermediates: &self.intermediates,
-            params: self.params.as_ref()
+            params: self.params.as_ref(),
         }
     }
 }

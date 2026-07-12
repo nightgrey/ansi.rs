@@ -44,7 +44,7 @@
 //! We detect capabilities using:
 //! - `COLORTERM`: truecolor/24bit support
 //! - `TERM`: terminal type (kitty, xterm-256color, etc.)
-//! - `TERM_PROGRAM`: specific terminal (iTerm.app, WezTerm, Alacritty, Ghostty)
+//! - `TERM_PROGRAM`: specific terminal (iTerm.app, `WezTerm`, Alacritty, Ghostty)
 //! - `NO_COLOR`: de-facto standard for disabling color
 //! - `TMUX`, `STY`, `ZELLIJ`, `WEZTERM_UNIX_SOCKET`, `WEZTERM_PANE`: multiplexer detection
 //! - `KITTY_WINDOW_ID`: Kitty terminal detection
@@ -54,7 +54,7 @@
 //! 1. **Sync-output safety**: `use_sync_output()` returns `false` for any
 //!    multiplexer environment (tmux, screen, zellij, wezterm mux) because CSI ?2026 h/l
 //!    sequences are unreliable through passthrough. Detection also hard-disables
-//!    synchronized output in WezTerm sessions as a safety fallback.
+//!    synchronized output in `WezTerm` sessions as a safety fallback.
 //!
 //! 2. **Scroll region safety**: `use_scroll_region()` returns `false` in
 //!    multiplexers because DECSTBM behavior varies across versions.
@@ -132,7 +132,7 @@ const KITTY_KEYBOARD_TERMINALS: &[&str] = &[
 
 /// Terminal programs that support synchronized output (DEC 2026).
 ///
-/// NOTE: WezTerm is intentionally excluded as a safety fallback due to observed
+/// NOTE: `WezTerm` is intentionally excluded as a safety fallback due to observed
 /// mux/terminal instability around DEC ?2026 h/l in real-world setups.
 const SYNC_OUTPUT_TERMINALS: &[&str] = &["Alacritty", "Ghostty", "kitty", "Contour"];
 
@@ -198,9 +198,9 @@ pub struct Capabilities {
     /// Running inside Zellij.
     #[builder(default)]
     pub in_zellij: bool,
-    /// Running inside a WezTerm mux-served session.
+    /// Running inside a `WezTerm` mux-served session.
     ///
-    /// Detected via `WEZTERM_UNIX_SOCKET` and `WEZTERM_PANE`, which WezTerm
+    /// Detected via `WEZTERM_UNIX_SOCKET` and `WEZTERM_PANE`, which `WezTerm`
     /// exports for pane processes and mux-attached clients.
     #[builder(default)]
     pub in_wezterm_mux: bool,
@@ -274,7 +274,7 @@ impl Capabilities {
 
     /// Modern terminal with all features enabled.
     ///
-    /// Represents terminals like WezTerm, Alacritty, Ghostty, Kitty, iTerm2.
+    /// Represents terminals like `WezTerm`, Alacritty, Ghostty, Kitty, iTerm2.
     /// All advanced features are enabled.
     #[must_use]
     pub const fn modern() -> Self {
@@ -733,7 +733,7 @@ impl Capabilities {
 
     /// Check if running inside any terminal multiplexer.
     ///
-    /// This includes tmux, GNU screen, Zellij, and WezTerm mux.
+    /// This includes tmux, GNU screen, Zellij, and `WezTerm` mux.
     #[must_use]
     #[inline]
     pub const fn in_any_mux(&self) -> bool {
@@ -767,7 +767,7 @@ impl Capabilities {
     /// Whether synchronized output (DEC 2026) should be used.
     ///
     /// Disabled in multiplexers because passthrough is unreliable
-    /// for mode-setting sequences. Also disabled for all WezTerm sessions as
+    /// for mode-setting sequences. Also disabled for all `WezTerm` sessions as
     /// a safety fallback due observed DEC 2026 instability in mux workflows.
     #[must_use]
     #[inline]
@@ -781,7 +781,7 @@ impl Capabilities {
     /// Whether scroll-region optimization (DECSTBM) is safe to use.
     ///
     /// Disabled in multiplexers due to inconsistent scroll margin
-    /// handling across tmux/screen/zellij and WezTerm mux sessions.
+    /// handling across tmux/screen/zellij and `WezTerm` mux sessions.
     #[must_use]
     #[inline]
     pub const fn use_scroll_region(&self) -> bool {
@@ -875,7 +875,7 @@ impl Inputs {
 /// These names correspond to predefined capability configurations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Profile {
-    /// Modern terminal with all features (WezTerm, Alacritty, Ghostty, etc.)
+    /// Modern terminal with all features (`WezTerm`, Alacritty, Ghostty, etc.)
     Modern,
     /// xterm with 256-color support
     Xterm256Color,

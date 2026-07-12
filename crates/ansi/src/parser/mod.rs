@@ -1,5 +1,4 @@
 mod parser;
-pub use parser::*;
 
 // mod parser_input;
 // mod parser_utf8;
@@ -10,7 +9,7 @@ pub use handler::*;
 pub mod state;
 pub use state::*;
 
-mod internals;
 mod inline_parser;
+mod internals;
 pub use inline_parser::*;
-use internals::*;
+use internals::{ParametersAccumulator, IntermediatesAccumulator, Separator};

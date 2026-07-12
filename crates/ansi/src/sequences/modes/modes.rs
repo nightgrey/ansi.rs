@@ -12,11 +12,13 @@ pub struct Modes(HashMap<Mode, ModeSetting>);
 
 impl Modes {
     #[inline]
+    #[must_use]
     pub fn new() -> Self {
         Self(HashMap::new())
     }
 
     #[inline]
+    #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
         Self(HashMap::with_capacity(capacity))
     }
@@ -83,6 +85,7 @@ impl Modes {
     }
 
     #[inline]
+    #[must_use]
     pub fn len(&self) -> usize {
         self.0.len()
     }
@@ -99,7 +102,7 @@ impl Modes {
 
     #[inline]
     pub fn clear(&mut self) {
-        self.0.clear()
+        self.0.clear();
     }
 }
 
@@ -117,7 +120,7 @@ impl FromIterator<(Mode, ModeSetting)> for Modes {
 impl Extend<(Mode, ModeSetting)> for Modes {
     #[inline]
     fn extend<T: IntoIterator<Item = (Mode, ModeSetting)>>(&mut self, iter: T) {
-        self.0.extend(iter)
+        self.0.extend(iter);
     }
 
     #[inline]

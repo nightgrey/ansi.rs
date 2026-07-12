@@ -1,11 +1,11 @@
-use std::ascii::Char;
-use derive_more::{From};
-use super::{AsSeq, SequenceLike, SequenceKind, ToSequence};
+use super::{AsSeq, SequenceKind, SequenceLike, ToSequence};
 use super::{ControlSequence, Csi};
 use super::{Dcs, DeviceControlString};
 use super::{Esc, EscapeSequence};
 use super::{OperatingSystemCommand, Osc};
 use crate::{Escape, Params};
+use derive_more::From;
+use std::ascii::Char;
 
 #[derive(Debug, Clone, PartialEq, Eq, From)]
 pub enum Sequence {
@@ -34,7 +34,6 @@ impl SequenceLike for Sequence {
             Self::Osc(seq) => seq.intermediates(),
         }
     }
-
 
     fn final_char(&self) -> Option<&Char> {
         match self {
@@ -66,17 +65,17 @@ impl SequenceLike for Sequence {
 
 impl<'a> AsSeq<'a, Seq<'a>> for Sequence {
     fn as_seq(&'a self) -> Seq<'a> {
-        match self{
+        match self {
             Self::Esc(esc) => Seq::Esc(esc.as_seq()),
             Self::Csi(csi) => Seq::Csi(csi.as_seq()),
             Self::Dcs(dcs) => Seq::Dcs(dcs.as_seq()),
-            Self::Osc(osc) => Seq::Osc(osc.as_seq())
+            Self::Osc(osc) => Seq::Osc(osc.as_seq()),
         }
     }
 }
 
-impl Escape for Sequence  {
-    fn escape(&self, mut w: &mut dyn std::io::Write) -> std::io::Result<()> {
+impl Escape for Sequence {
+    fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
         Escape::escape(&self.as_seq(), w)
     }
 }
@@ -109,7 +108,6 @@ impl SequenceLike for Seq<'_> {
             Self::Osc(seq) => seq.intermediates(),
         }
     }
-
 
     fn final_char(&self) -> Option<&Char> {
         match self {
@@ -146,12 +144,12 @@ impl<'a> ToSequence<'a> for Seq<'a> {
             Self::Esc(esc) => Sequence::Esc(esc.to_sequence()),
             Self::Csi(csi) => Sequence::Csi(csi.to_sequence()),
             Self::Dcs(dcs) => Sequence::Dcs(dcs.to_sequence()),
-            Self::Osc(osc) => Sequence::Osc(osc.to_sequence())
+            Self::Osc(osc) => Sequence::Osc(osc.to_sequence()),
         }
     }
 }
 
-impl Escape for Seq<'_>  {
+impl Escape for Seq<'_> {
     fn escape(&self, mut w: &mut dyn std::io::Write) -> std::io::Result<()> {
         use crate::Write;
 
@@ -161,14 +159,14 @@ impl Escape for Seq<'_>  {
             }
             Seq::Csi(seq) => {
                 w.write_escape(seq)?;
-            },
+            }
             Seq::Dcs(seq) => {
                 w.write_escape(seq)?;
-            },
+            }
             Seq::Osc(seq) => {
                 w.write_escape(seq)?;
             }
-        };
+        }
 
         Ok(())
     }

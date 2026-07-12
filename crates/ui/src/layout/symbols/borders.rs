@@ -18,6 +18,7 @@ pub struct BorderSymbols {
 }
 
 impl BorderSymbols {
+    #[must_use]
     pub fn new(
         top_left: char,
         top: char,
@@ -40,6 +41,7 @@ impl BorderSymbols {
         }
     }
 
+    #[must_use]
     pub fn top_width(&self) -> usize {
         let top_left = self.top_left.width().unwrap_or(0);
         let top = self.top.width().unwrap_or(0);
@@ -48,6 +50,7 @@ impl BorderSymbols {
         top_left.max(top).max(top_right)
     }
 
+    #[must_use]
     pub fn right_width(&self) -> usize {
         let top_right = self.top_right.width().unwrap_or(0);
         let top = self.top.width().unwrap_or(0);
@@ -56,6 +59,7 @@ impl BorderSymbols {
         top_right.max(top).max(bottom_right)
     }
 
+    #[must_use]
     pub fn left_width(&self) -> usize {
         let top_left = self.top_left.width().unwrap_or(0);
         let left = self.left.width().unwrap_or(0);
@@ -64,6 +68,7 @@ impl BorderSymbols {
         top_left.max(left).max(bottom_left)
     }
 
+    #[must_use]
     pub fn bottom_width(&self) -> usize {
         let bottom_left = self.bottom_left.width().unwrap_or(0);
         let bottom = self.bottom.width().unwrap_or(0);
@@ -72,6 +77,7 @@ impl BorderSymbols {
         bottom_left.max(bottom).max(bottom_right)
     }
 
+    #[must_use]
     pub fn horizontal_width(&self) -> usize {
         let left = self.left.width().unwrap_or(0);
         let right = self.right.width().unwrap_or(0);
@@ -79,6 +85,7 @@ impl BorderSymbols {
         left.max(right)
     }
 
+    #[must_use]
     pub fn vertical_width(&self) -> usize {
         let top = self.top.width().unwrap_or(0);
         let bottom = self.bottom.width().unwrap_or(0);
@@ -86,6 +93,7 @@ impl BorderSymbols {
         top.max(bottom)
     }
 
+    #[must_use]
     pub fn to_edges(self) -> Edges<usize> {
         Edges::new(
             self.top_width(),
@@ -95,6 +103,7 @@ impl BorderSymbols {
         )
     }
 
+    #[must_use]
     pub const fn from_line(line: LineSymbols) -> Self {
         Self {
             top_left: line.top_left,
@@ -332,7 +341,7 @@ impl BorderSymbols {
         top: Block::TOP.one_eighth,
         bottom: Block::BOTTOM.one_eighth,
     };
-    /// A tall thin border using the McGugan rendering technique
+    /// A tall thin border using the `McGugan` rendering technique
     ///
     /// Optimizes vertical alignment for better proportions in terminal display.
     ///

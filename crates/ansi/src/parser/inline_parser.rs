@@ -1,6 +1,6 @@
+use crate::parser::{Action, State};
 use std::marker::Destruct;
 use std::num::NonZero;
-use crate::parser::{Action, State};
 
 pub struct InlineParser<'a> {
     pub state: State,
@@ -85,8 +85,5 @@ impl<'a> Iterator for InlineParser<'a> {
 #[test]
 fn qwe() {
     let iter = InlineParser::new(b"abc");
-        for context in iter {
-
-    }
-
+    for context in iter {}
 }

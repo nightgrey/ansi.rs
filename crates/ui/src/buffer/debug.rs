@@ -45,6 +45,7 @@ const SEPARATOR: char = '│';
 impl Buffer {
     /// A compact, human-oriented view of the buffer — see the
     /// [module docs](self) for the format.
+    #[must_use]
     pub fn debug(&self) -> BufferDebug<'_> {
         BufferDebug {
             buffer: self,
@@ -63,6 +64,7 @@ pub struct BufferDebug<'a> {
 impl<'a> BufferDebug<'a> {
     /// Resolve extended graphemes through `arena`. Without one they render
     /// as `�`; inline graphemes (≤4 bytes) never need it.
+    #[must_use]
     pub fn with_arena(mut self, arena: &'a Graphemes) -> Self {
         self.arena = Some(arena);
         self
@@ -70,6 +72,7 @@ impl<'a> BufferDebug<'a> {
 
     /// Suppress SGR styling — for asserting on the text in tests or for
     /// sinks that don't render escapes.
+    #[must_use]
     pub fn plain(mut self) -> Self {
         self.color = false;
         self
@@ -256,12 +259,9 @@ struct Directory {
 
 impl Directory {
     fn record(&mut self, style: Style, y: u16, x: Range<u16>) {
-        let ranges = match self.entries.iter_mut().find(|(s, _)| *s == style) {
-            Some((_, ranges)) => ranges,
-            None => {
-                self.entries.push((style, Vec::new()));
-                &mut self.entries.last_mut().unwrap().1
-            }
+        let ranges = if let Some((_, ranges)) = self.entries.iter_mut().find(|(s, _)| *s == style) { ranges } else {
+            self.entries.push((style, Vec::new()));
+            &mut self.entries.last_mut().unwrap().1
         };
         match ranges.last_mut() {
             Some((py, px)) if *py == y && px.end == x.start => px.end = x.end,
@@ -299,6 +299,7 @@ fn format_region((y0, y1, x): &(u16, u16, Range<u16>), width: u16) -> String {
 
 /// One-line human summary of a [`Style`]: `Bold | Italic, Red on Rgb(255,
 /// 255, 255)` — attributes first, then `fg on bg` with absent parts omitted.
+#[must_use]
 pub fn style_summary(style: &Style) -> String {
     if style.is_none() {
         return "default".into();

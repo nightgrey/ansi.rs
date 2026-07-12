@@ -39,6 +39,7 @@ impl Cells {
     /// Each item is `(column, cell)` where `column` is the cell's starting column
     /// relative to the start of the slice.
     #[inline]
+    #[must_use]
     pub fn run(cells: &[Cell]) -> CellsIter<'_> {
         CellsIter {
             cells,
@@ -146,6 +147,7 @@ impl<'a> CellsIter<'a> {
     /// Starts at column 0 (relative to the slice), skipping continuation
     /// cells and advancing by each cell's display width.
     #[inline]
+    #[must_use]
     pub fn new(cells: &'a [Cell]) -> Self {
         Self {
             cells,

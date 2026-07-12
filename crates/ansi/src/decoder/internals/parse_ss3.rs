@@ -1,6 +1,6 @@
-use crate::Control::*;
-use crate::decoder::*;
-use crate::events::*;
+use crate::Control::{SS3, ESC};
+use crate::decoder::{DecoderFlags, parse_maybe_alt, unknown, arrow, unknown_ss3};
+use crate::events::{Event, MetaEvent, KeyEvent, Key, Meta, KeypadKey};
 
 /// Parses an SS3 sequence.
 ///
@@ -31,7 +31,7 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
     // Scan numbers from 0-9.
     let mut m = 0;
     while i < b.len() && b[i].is_ascii_digit() {
-        m = m * 10 + (b[i] - b'0') as u16;
+        m = m * 10 + u16::from(b[i] - b'0');
         i += 1;
     }
 

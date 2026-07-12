@@ -1,13 +1,11 @@
 use super::Params;
-use crate::parser::{State, InlineParser, Next};
-use crate::{Char, ParseIntermediatesError};
+use crate::parser::{InlineParser, Next, State};
 use derive_more::{AsMut, AsRef, From, Into, IntoIterator};
 use std::fmt;
 use std::ops::{Index, IndexMut};
 use std::slice::SliceIndex;
 use std::str::FromStr;
 use thiserror::Error;
-use geometry::p;
 use utils::{
     Nested, NestedConstructor, NestedIndex, NestedIndexMut, NestedMut, NestedPush, NestedVec,
 };
@@ -19,6 +17,7 @@ pub struct Parameters<const N: usize = 2>(pub(crate) NestedVec<u16, N, N>);
 
 impl<const N: usize> Parameters<N> {
     #[inline]
+    #[must_use]
     pub fn empty() -> Self {
         Self(NestedVec::new())
     }
@@ -41,11 +40,13 @@ impl<const N: usize> Parameters<N> {
     #[inline]
     /// Creates a `NestedVec` with the specified capacity for total elements.
     /// The `starts` array will have `capacity + 1` entries (one more than elements).
+    #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
         Self(NestedVec::with_capacity(capacity))
     }
 
     #[inline]
+    #[must_use]
     pub fn from_params(params: Params<'_>) -> Self {
         Self(NestedVec::from_raw_parts(
             params.as_inner(),
@@ -109,6 +110,7 @@ impl<const N: usize> Parameters<N> {
     }
 
     #[inline]
+    #[must_use]
     pub fn as_slice(&self) -> &[u16] {
         self.0.as_inner()
     }
@@ -119,25 +121,30 @@ impl<const N: usize> Parameters<N> {
     }
 
     #[inline]
+    #[must_use]
     pub fn as_ref(&self) -> Params<'_> {
         Params::from_parameters(self)
     }
 
     #[inline]
+    #[must_use]
     pub fn as_params(&self) -> Params<'_> {
         self.as_ref()
     }
     #[inline]
+    #[must_use]
     pub fn to_vec(self) -> Vec<u16> {
         self.0.as_inner().to_vec()
     }
 
     #[inline]
+    #[must_use]
     pub fn len(&self) -> usize {
         self.0.len()
     }
 
     #[inline]
+    #[must_use]
     pub fn capacity(&self) -> usize {
         self.0.capacity()
     }
@@ -213,64 +220,64 @@ impl<const N: usize> FromStr for Parameters<N> {
         let mut current: Option<u16> = None;
         let mut in_group = false;
 
-
-        InlineParser::new(bytes).with(State::CsiParam).try_for_each(|ctx| {
-            let Next { state, byte, i, .. } = ctx;
-            if state != State::CsiParam {
-                return Err(ParseParamsError::InvalidByte(i));
-            }
-
-            match byte {
-                b'0'..=b'9' => {
-                    let digit = (byte - b'0') as u16;
-                    match current
-                        .unwrap_or(0)
-                        .checked_mul(10)
-                        .and_then(|x| x.checked_add(digit))
-                    {
-                        Some(next) => current = Some(next),
-                        None => return Err(ParseParamsError::Overflow(i)),
-                    }
+        InlineParser::new(bytes)
+            .with(State::CsiParam)
+            .try_for_each(|ctx| {
+                let Next { state, byte, i, .. } = ctx;
+                if state != State::CsiParam {
+                    return Err(ParseParamsError::InvalidByte(i));
                 }
-                b':' => {
-                    let value = current.take().unwrap_or(0);
 
-                    if (in_group) {
-                        params.extend_one((value));
-                    } else {
-                        params.push_one((value));
-                    }
-
-                    in_group = true;
-                }
-                b';' => {
-                    match current.take() {
-                        Some(value) => {
-                            if (in_group) {
-                                params.extend_one((value));
-                            } else {
-                                params.push_one((value));
-                            }
+                match byte {
+                    b'0'..=b'9' => {
+                        let digit = u16::from(byte - b'0');
+                        match current
+                            .unwrap_or(0)
+                            .checked_mul(10)
+                            .and_then(|x| x.checked_add(digit))
+                        {
+                            Some(next) => current = Some(next),
+                            None => return Err(ParseParamsError::Overflow(i)),
                         }
-                        // Trailing empty sub (`1:;`) defaults to 0 within the group.
-                        None if in_group => params.extend_one(0),
-                        // Empty main (`;`, `1;;`) opens a fresh `[0]` group, so it
-                        // is a *Main*, not a Sub.
-                        None => params.push_one(0u16),
                     }
-                    in_group = false;
-                }
-                _ => {}
-            }
-            Ok(())
-        })?;
+                    b':' => {
+                        let value = current.take().unwrap_or(0);
 
+                        if in_group  {
+                            params.extend_one(value );
+                        } else {
+                            params.push_one(value );
+                        }
+
+                        in_group = true;
+                    }
+                    b';' => {
+                        match current.take() {
+                            Some(value) => {
+                                if in_group  {
+                                    params.extend_one(value );
+                                } else {
+                                    params.push_one(value );
+                                }
+                            }
+                            // Trailing empty sub (`1:;`) defaults to 0 within the group.
+                            None if in_group => params.extend_one(0),
+                            // Empty main (`;`, `1;;`) opens a fresh `[0]` group, so it
+                            // is a *Main*, not a Sub.
+                            None => params.push_one(0u16),
+                        }
+                        in_group = false;
+                    }
+                    _ => {}
+                }
+                Ok(())
+            })?;
 
         if let Some(value) = current {
-            if (in_group) {
-                params.extend_one((value));
+            if in_group  {
+                params.extend_one(value );
             } else {
-                params.push_one((value));
+                params.push_one(value );
             }
         }
 
@@ -323,6 +330,5 @@ mod tests {
     #[test]
     fn qwe() {
         dbg!(Parameters::<32>::from_str("1;2:3"));
-
     }
 }

@@ -164,11 +164,11 @@ impl<'a, K: 'a + Id, V: 'a> DoubleEndedIterator for Children<'a, K, V> {
                 self.0.tail = K::null();
                 Some(result)
             }
-            (None, Some(tail)) | (Some(_), Some(tail)) => {
+            (None | Some(_), Some(tail)) => {
                 self.0.tail = self.0.tree[tail].prev_sibling();
                 Some(tail)
             }
-            (Some(_), None) | (None, None) => None,
+            (Some(_) | None, None) => None,
         }
     }
 }

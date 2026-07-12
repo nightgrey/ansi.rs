@@ -81,10 +81,12 @@ const impl Style {
         ..Self::None
     };
 
+    #[must_use]
     pub fn new() -> Self {
         Self::None
     }
 
+    #[must_use]
     pub fn from_attribute(attribute: Attribute) -> Self {
         Self {
             attributes: attribute,
@@ -102,6 +104,7 @@ const impl Style {
     /// assert!(s.contains(Attribute::Bold));
     /// ```
     #[inline]
+    #[must_use]
     pub fn contains(&self, attribute: Attribute) -> bool {
         self.attributes.contains(attribute)
     }
@@ -118,6 +121,7 @@ const impl Style {
     }
 
     /// Set additional attribute flags.
+    #[must_use]
     pub fn with(mut self, attributes: Attribute) -> Self {
         self.attributes.insert(attributes);
         self
@@ -125,11 +129,13 @@ const impl Style {
 
     /// Set the background color.
     #[inline]
+    #[must_use]
     pub fn background(mut self, color: Color) -> Self {
         self.background = color;
         self
     }
 
+    #[must_use]
     pub fn foreground(mut self, color: Color) -> Self {
         self.foreground = color;
         self
@@ -137,6 +143,7 @@ const impl Style {
 
     /// Sets [`Attribute::Bold`].
     #[inline]
+    #[must_use]
     pub fn bold(mut self) -> Self {
         self.insert(Attribute::Bold);
         self
@@ -144,6 +151,7 @@ const impl Style {
 
     /// Sets [`Attribute::Faint`].
     #[inline]
+    #[must_use]
     pub fn faint(mut self) -> Self {
         self.insert(Attribute::Faint);
         self
@@ -151,6 +159,7 @@ const impl Style {
 
     /// Sets [`Attribute::Italic`].
     #[inline]
+    #[must_use]
     pub fn italic(mut self) -> Self {
         self.insert(Attribute::Italic);
         self
@@ -158,6 +167,7 @@ const impl Style {
 
     /// Sets [`Attribute::Underline`].
     #[inline]
+    #[must_use]
     pub fn underline(mut self) -> Self {
         self.insert(Attribute::Underline);
         self
@@ -165,6 +175,7 @@ const impl Style {
 
     /// Sets [`Attribute::Blink`].
     #[inline]
+    #[must_use]
     pub fn blink(mut self) -> Self {
         self.insert(Attribute::Blink);
         self
@@ -172,6 +183,7 @@ const impl Style {
 
     /// Sets [`Attribute::RapidBlink`].
     #[inline]
+    #[must_use]
     pub fn rapid_blink(mut self) -> Self {
         self.insert(Attribute::RapidBlink);
         self
@@ -179,6 +191,7 @@ const impl Style {
 
     /// Sets [`Attribute::Inverse`].
     #[inline]
+    #[must_use]
     pub fn reverse(mut self) -> Self {
         self.insert(Attribute::Inverse);
         self
@@ -186,6 +199,7 @@ const impl Style {
 
     /// Sets [`Attribute::Invisible`].
     #[inline]
+    #[must_use]
     pub fn conceal(mut self) -> Self {
         self.insert(Attribute::Invisible);
         self
@@ -193,6 +207,7 @@ const impl Style {
 
     /// Sets [`Attribute::Strikethrough`].
     #[inline]
+    #[must_use]
     pub fn strikethrough(mut self) -> Self {
         self.insert(Attribute::Strikethrough);
         self
@@ -200,6 +215,7 @@ const impl Style {
 
     /// Sets [`Attribute::Frame`].
     #[inline]
+    #[must_use]
     pub fn frame(mut self) -> Self {
         self.insert(Attribute::Frame);
         self
@@ -207,6 +223,7 @@ const impl Style {
 
     /// Sets [`Attribute::Encircle`].
     #[inline]
+    #[must_use]
     pub fn encircle(mut self) -> Self {
         self.insert(Attribute::Encircle);
         self
@@ -214,6 +231,7 @@ const impl Style {
 
     /// Sets [`Attribute::Overline`].
     #[inline]
+    #[must_use]
     pub fn overline(mut self) -> Self {
         self.insert(Attribute::Overline);
         self
@@ -221,6 +239,7 @@ const impl Style {
 
     /// Unsets: [`Attribute::Bold`]
     #[inline]
+    #[must_use]
     pub fn no_bold(mut self) -> Self {
         self.remove(Attribute::Bold);
         self
@@ -228,6 +247,7 @@ const impl Style {
 
     /// Unsets: [`Attribute::Bold`]
     #[inline]
+    #[must_use]
     pub fn normal(mut self) -> Self {
         self.remove(Attribute::Bold | Attribute::Italic);
         self
@@ -237,6 +257,7 @@ const impl Style {
     ///
     /// Unsets: [`Attribute::Italic`]
     #[inline]
+    #[must_use]
     pub fn no_italic(mut self) -> Self {
         self.remove(Attribute::Italic);
         self
@@ -244,6 +265,7 @@ const impl Style {
 
     /// Unsets: [`Attribute::Underline`]
     #[inline]
+    #[must_use]
     pub fn no_underline(mut self) -> Self {
         self.remove(Attribute::Underline);
         self
@@ -251,6 +273,7 @@ const impl Style {
 
     /// Unsets: [`Attribute::Blink`]
     #[inline]
+    #[must_use]
     pub fn no_blink(mut self) -> Self {
         self.remove(Attribute::Blink);
         self
@@ -258,6 +281,7 @@ const impl Style {
 
     /// Unsets: [`Attribute::Inverse`]
     #[inline]
+    #[must_use]
     pub fn no_reverse(mut self) -> Self {
         self.remove(Attribute::Inverse);
         self
@@ -265,6 +289,7 @@ const impl Style {
 
     /// Unsets: [`Attribute::Invisible`]
     #[inline]
+    #[must_use]
     pub fn no_conceal(mut self) -> Self {
         self.remove(Attribute::Invisible);
         self
@@ -272,6 +297,7 @@ const impl Style {
 
     /// Unsets: [`Attribute::Strikethrough`]
     #[inline]
+    #[must_use]
     pub fn no_strikethrough(mut self) -> Self {
         self.remove(Attribute::Strikethrough);
         self
@@ -279,6 +305,7 @@ const impl Style {
 
     /// Unsets: [`Attribute::Frame`] [`Attribute::Encircle`]
     #[inline]
+    #[must_use]
     pub fn no_frame(mut self) -> Self {
         self.remove(Attribute::Frame);
         self
@@ -286,6 +313,7 @@ const impl Style {
 
     /// Unsets: [`Attribute::Encircle`]
     #[inline]
+    #[must_use]
     pub fn no_encircle(mut self) -> Self {
         self.remove(Attribute::Encircle);
         self
@@ -293,6 +321,7 @@ const impl Style {
 
     /// Unsets: [`Attribute::Overline`]
     #[inline]
+    #[must_use]
     pub fn no_overline(mut self) -> Self {
         self.remove(Attribute::Overline);
         self
@@ -328,21 +357,25 @@ const impl Style {
         }
     }
 
+    #[must_use]
     pub fn is_colored(&self) -> bool {
         self.foreground.is_some() || self.background.is_some()
     }
 
     /// Returns `true` if the style is none.
+    #[must_use]
     pub fn is_none(&self) -> bool {
         self == &Self::None
     }
 
     /// Returns `true` if no attributes or colors are set.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.is_none()
     }
 
     /// Returns `true` if all attributes and some colors are set.
+    #[must_use]
     pub fn is_all(&self) -> bool {
         self.attributes.is_all() && self.foreground.is_some() && self.background.is_some()
     }

@@ -1,8 +1,8 @@
-use super::ops::*;
+use super::ops::{BitOps, ConditionalOps, WrappingOps};
 use crate::number::Number;
 use std::num::ParseIntError;
 use std::ops::Not;
-use std::ops::*;
+use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, Shl, Shr};
 
 pub const trait Integer:
     [const] Number
@@ -146,6 +146,8 @@ pub const trait Integer:
     ///
     /// assert_eq!(n.rotate_left(12), m);
     /// ```
+
+    #[must_use]
     fn rotate_left(self, n: u32) -> Self;
 
     /// Shifts the bits to the right by a specified amount, `n`, wrapping
@@ -161,6 +163,7 @@ pub const trait Integer:
     ///
     /// assert_eq!(n.rotate_right(12), m);
     /// ```
+    #[must_use]
     fn rotate_right(self, n: u32) -> Self;
 
     /// Shifts the bits to the left by a specified amount, `n`, filling
@@ -178,6 +181,7 @@ pub const trait Integer:
     ///
     /// assert_eq!(n.signed_shl(12), m);
     /// ```
+    #[must_use]
     fn signed_shl(self, n: u32) -> Self;
 
     /// Shifts the bits to the right by a specified amount, `n`, copying
@@ -195,6 +199,7 @@ pub const trait Integer:
     ///
     /// assert_eq!(n.signed_shr(12), m);
     /// ```
+    #[must_use]
     fn signed_shr(self, n: u32) -> Self;
 
     /// Shifts the bits to the left by a specified amount, `n`, filling
@@ -212,6 +217,7 @@ pub const trait Integer:
     ///
     /// assert_eq!(n.unsigned_shl(12), m);
     /// ```
+    #[must_use]
     fn unsigned_shl(self, n: u32) -> Self;
 
     /// Shifts the bits to the right by a specified amount, `n`, filling
@@ -229,6 +235,7 @@ pub const trait Integer:
     ///
     /// assert_eq!(n.unsigned_shr(2), m);
     /// ```
+    #[must_use]
     fn unsigned_shr(self, n: u32) -> Self;
 
     /// Reverses the byte order of the integer.
@@ -243,6 +250,7 @@ pub const trait Integer:
     ///
     /// assert_eq!(n.swap_bytes(), m);
     /// ```
+    #[must_use]
     fn swap_bytes(self) -> Self;
 
     /// Reverses the order of bits in the integer.
@@ -261,6 +269,7 @@ pub const trait Integer:
     /// assert_eq!(n.reverse_bits(), m);
     /// assert_eq!(0u32.reverse_bits(), 0);
     /// ```
+    #[must_use]
     fn reverse_bits(self) -> Self;
 
     /// Convert an integer from big endian to the target's endianness.
@@ -280,6 +289,7 @@ pub const trait Integer:
     ///     assert_eq!(u64::from_be(n), n.swap_bytes())
     /// }
     /// ```
+    #[must_use]
     fn from_be(x: Self) -> Self;
 
     /// Convert an integer from little endian to the target's endianness.
@@ -299,6 +309,7 @@ pub const trait Integer:
     ///     assert_eq!(u64::from_le(n), n.swap_bytes())
     /// }
     /// ```
+    #[must_use]
     fn from_le(x: Self) -> Self;
 
     /// Convert `self` to big endian from the target's endianness.
@@ -318,6 +329,7 @@ pub const trait Integer:
     ///     assert_eq!(n.to_be(), n.swap_bytes())
     /// }
     /// ```
+    #[must_use]
     fn to_be(self) -> Self;
 
     /// Convert `self` to little endian from the target's endianness.
@@ -337,6 +349,7 @@ pub const trait Integer:
     ///     assert_eq!(n.to_le(), n.swap_bytes())
     /// }
     /// ```
+    #[must_use]
     fn to_le(self) -> Self;
 
     /// Raises self to the power of `exp`, using exponentiation by squaring.
@@ -348,6 +361,7 @@ pub const trait Integer:
     ///
     /// assert_eq!(2i32.pow(4), 16);
     /// ```
+    #[must_use]
     fn pow(self, exp: u32) -> Self;
 }
 

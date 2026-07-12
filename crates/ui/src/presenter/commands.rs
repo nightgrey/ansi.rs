@@ -160,9 +160,7 @@ impl<'a, I: Iterator<Item = Span>> Commands<'a, I> {
 /// blanks) and no foreground (invisible, but the screen model compares
 /// cells exactly). The background is free: EL fills with the pen's.
 fn erase_blank(cell: &Cell) -> bool {
-    cell.is_blank()
-        && cell.style().attributes.is_none()
-        && cell.style().foreground.is_none()
+    cell.is_blank() && cell.style().attributes.is_none() && cell.style().foreground.is_none()
 }
 
 /// The column where `span`'s erasable suffix starts, if EL could realize
@@ -183,10 +181,12 @@ fn erase_from(row: &[Cell], span: &Span) -> Option<u16> {
 }
 
 impl<'a> Commands<'a, Coalesce<DirtySpans<'a>>> {
+    #[must_use]
     pub fn from_coalesced_spans(prev: &'a Buffer, next: &'a Buffer) -> Self {
         Self::new(next, Coalesce::new(DirtySpans::new(prev, next)))
     }
 
+    #[must_use]
     pub fn with_max_gap(mut self, max_gap: u16) -> Self {
         self.spans = self.spans.with_max_gap(max_gap);
         self

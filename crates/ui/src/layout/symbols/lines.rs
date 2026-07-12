@@ -375,18 +375,22 @@ impl LineSymbols {
 }
 
 impl LineSymbols {
+    #[must_use]
     pub const fn top(&self) -> char {
         self.horizontal
     }
 
+    #[must_use]
     pub const fn right(&self) -> char {
         self.vertical
     }
 
+    #[must_use]
     pub const fn bottom(&self) -> char {
         self.horizontal
     }
 
+    #[must_use]
     pub const fn left(&self) -> char {
         self.vertical
     }
@@ -572,6 +576,7 @@ pub enum LineStyle {
 
 impl LineStyle {
     /// Convert line style into a [`LineSymbols`].
+    #[must_use]
     pub fn into_symbols(self) -> LineSymbols {
         match self {
             LineStyle::Light => LineSymbols::LIGHT,

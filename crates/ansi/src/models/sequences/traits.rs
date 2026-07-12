@@ -1,6 +1,5 @@
-use std::str::FromStr;
-use crate::{Char, Control, Escape};
 use crate::Params;
+use crate::{Char, Control, Escape};
 
 pub enum SequenceKind {
     Esc,
@@ -12,12 +11,12 @@ pub enum SequenceKind {
 pub const trait SequenceLike: Escape {
     fn empty() -> Self;
     fn kind(&self) -> SequenceKind;
-    
+
     fn intermediates(&self) -> &[Char];
     fn final_char(&self) -> Option<&Char> {
         None
     }
-    fn params(&self) -> Option<Params<'_>>  {
+    fn params(&self) -> Option<Params<'_>> {
         None
     }
     fn data(&self) -> Option<&[u8]> {

@@ -94,6 +94,7 @@ impl EventListener {
     }
 
     /// A handle that wakes [`poll`](Self::poll) from another thread.
+    #[must_use]
     pub fn waker(&self) -> Waker {
         Waker(self.poller.clone())
     }
@@ -186,7 +187,7 @@ impl EventListener {
                 Ok(n) => self.decoder.feed(&buf[..n]),
                 Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => break,
                 Err(e) => return Err(e),
-            };
+            }
         }
 
         while let Some(event) = self.decoder.decode(true) {

@@ -30,6 +30,7 @@ pub struct SmallByteString(pub CompactBytes);
 impl SmallByteString {
     pub const EMPTY: Self = Self(CompactBytes::empty());
 
+    #[must_use]
     pub const fn empty() -> Self {
         Self::EMPTY
     }
@@ -55,6 +56,7 @@ impl SmallByteString {
     }
 
     #[inline]
+    #[must_use]
     pub fn as_str(&self) -> &str {
         unsafe { str::from_utf8_unchecked(&self.0) }
     }
@@ -206,7 +208,7 @@ impl<'a> From<&'a SmallByteStr> for SmallByteString {
     }
 }
 
-impl<'a> From<SmallByteString> for Cow<'a, SmallByteStr> {
+impl From<SmallByteString> for Cow<'_, SmallByteStr> {
     #[inline]
     fn from(s: SmallByteString) -> Self {
         Cow::Owned(s)
@@ -722,6 +724,7 @@ impl SmallByteStr {
     /// it helps dereferencing other "container" types,
     /// for example `Box<ByteStr>` or `Arc<ByteStr>`.
     #[inline]
+    #[must_use]
     pub const fn as_byte_str(&self) -> &Self {
         self
     }
@@ -737,20 +740,22 @@ impl SmallByteStr {
     }
 
     #[inline]
+    #[must_use]
     pub const fn from_bytes(slice: &[u8]) -> &Self {
         // SAFETY: `Self` is a transparent wrapper around `[u8]`, so we can turn a reference to
         // the wrapped type into a reference to the wrapper type.
-        unsafe { &*(slice as *const [u8] as *const Self) }
+        unsafe { &*(std::ptr::from_ref::<[u8]>(slice) as *const Self) }
     }
 
     #[inline]
     pub const fn from_bytes_mut(slice: &mut [u8]) -> &mut Self {
         // SAFETY: `ByteStr` is a transparent wrapper around `[u8]`, so we can turn a reference to
         // the wrapped type into a reference to the wrapper type.
-        unsafe { &mut *(slice as *mut [u8] as *mut Self) }
+        unsafe { &mut *(std::ptr::from_mut::<[u8]>(slice) as *mut Self) }
     }
 
     #[inline]
+    #[must_use]
     pub const fn as_bytes(&self) -> &[u8] {
         &self.0
     }
@@ -761,6 +766,7 @@ impl SmallByteStr {
     }
 
     #[inline]
+    #[must_use]
     pub const fn as_str(&self) -> &str {
         unsafe { str::from_utf8_unchecked(&self.0) }
     }

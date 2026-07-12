@@ -1,4 +1,4 @@
-use super::*;
+use super::{Mode, ModeKind, ModeSetting};
 use crate::Escape;
 use derive_more::Deref;
 use std::io;
@@ -15,7 +15,7 @@ use std::io;
 ///
 /// ## Parameters
 /// - `Pd` are mode values from [`Mode`]
-/// [`RM`]: https://vt100.net/docs/vt510-rm/SM.html
+/// [`RM`]: <https://vt100.net/docs/vt510-rm/SM.html>
 #[derive(Copy, Debug, Deref)]
 #[derive_const(Clone, Eq, PartialEq)]
 #[repr(transparent)]
@@ -23,6 +23,7 @@ pub struct Set(pub Mode);
 
 const impl Set {
     #[inline]
+    #[must_use]
     pub fn value(&self) -> &Mode {
         &self.0
     }
@@ -118,11 +119,13 @@ pub struct Report(#[deref] pub Mode, pub ModeSetting);
 
 impl Report {
     #[inline]
+    #[must_use]
     pub fn mode(&self) -> &Mode {
         &self.0
     }
 
     #[inline]
+    #[must_use]
     pub fn setting(&self) -> &ModeSetting {
         &self.1
     }

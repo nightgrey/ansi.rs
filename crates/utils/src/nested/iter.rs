@@ -18,6 +18,7 @@ impl<'a, T> NestedIter<'a, T> {
             len: end,
         }
     }
+    #[must_use]
     pub const fn new(nested: NestedSlice<'a, T>) -> Self {
         Self::from_parts(
             nested.starts,
@@ -50,9 +51,9 @@ impl<'a, T> Iterator for NestedIter<'a, T> {
     }
 }
 
-impl<'a, T> ExactSizeIterator for NestedIter<'a, T> {}
+impl<T> ExactSizeIterator for NestedIter<'_, T> {}
 
-impl<'a, T> core::iter::FusedIterator for NestedIter<'a, T> {}
+impl<T> core::iter::FusedIterator for NestedIter<'_, T> {}
 
 /// Iterator over the groups of a nested collection, yielding mutable slices.
 #[derive(Debug)]
@@ -107,6 +108,6 @@ impl<'a, T> Iterator for NestedIterMut<'a, T> {
     }
 }
 
-impl<'a, T> ExactSizeIterator for NestedIterMut<'a, T> {}
+impl<T> ExactSizeIterator for NestedIterMut<'_, T> {}
 
-impl<'a, T> core::iter::FusedIterator for NestedIterMut<'a, T> {}
+impl<T> core::iter::FusedIterator for NestedIterMut<'_, T> {}

@@ -270,6 +270,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     /// assert_eq!(f.floor(), 3.0);
     /// assert_eq!(g.floor(), 3.0);
     /// ```
+    #[must_use]
     fn floor(self) -> Self;
 
     /// Returns the smallest integer greater than or equal to a number.
@@ -283,6 +284,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     /// assert_eq!(f.ceil(), 4.0);
     /// assert_eq!(g.ceil(), 4.0);
     /// ```
+    #[must_use]
     fn ceil(self) -> Self;
 
     /// Returns the nearest integer to a number. Round half-way cases away from
@@ -297,6 +299,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     /// assert_eq!(f.round(), 3.0);
     /// assert_eq!(g.round(), -3.0);
     /// ```
+    #[must_use]
     fn round(self) -> Self;
 
     /// Return the integer part of a number.
@@ -310,6 +313,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     /// assert_eq!(f.trunc(), 3.0);
     /// assert_eq!(g.trunc(), -3.0);
     /// ```
+    #[must_use]
     fn trunc(self) -> Self;
 
     /// Returns the fractional part of a number.
@@ -325,6 +329,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     /// assert!(abs_difference_x < 1e-10);
     /// assert!(abs_difference_y < 1e-10);
     /// ```
+    #[must_use]
     fn fract(self) -> Self;
 
     /// Computes the absolute value of `self`. Returns `Float::nan()` if the
@@ -345,6 +350,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(f64::NAN.abs().is_nan());
     /// ```
+    #[must_use]
     fn abs(self) -> Self;
 
     /// Returns a number that represents the sign of `self`.
@@ -364,6 +370,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(f64::NAN.signum().is_nan());
     /// ```
+    #[must_use]
     fn signum(self) -> Self;
 
     /// Returns `true` if `self` is positive, including `+0.0`,
@@ -424,6 +431,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn mul_add(self, a: Self, b: Self) -> Self;
     /// Take the reciprocal (inverse) of a number, `1/x`.
     ///
@@ -435,6 +443,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn recip(self) -> Self;
 
     /// Raise a number to an integer power.
@@ -449,6 +458,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn powi(self, n: i32) -> Self;
 
     /// Raise a number to a floating point power.
@@ -461,6 +471,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn powf(self, n: Self) -> Self;
 
     /// Take the square root of a number.
@@ -478,6 +489,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     /// assert!(abs_difference < 1e-10);
     /// assert!(negative.sqrt().is_nan());
     /// ```
+    #[must_use]
     fn sqrt(self) -> Self;
 
     /// Returns `e^(self)`, (the exponential function).
@@ -494,6 +506,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn exp(self) -> Self;
 
     /// Returns `2^(self)`.
@@ -508,6 +521,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn exp2(self) -> Self;
 
     /// Returns the natural logarithm of the number.
@@ -524,6 +538,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn ln(self) -> Self;
 
     /// Returns the logarithm of the number with respect to an arbitrary base.
@@ -543,6 +558,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     /// assert!(abs_difference_10 < 1e-10);
     /// assert!(abs_difference_2 < 1e-10);
     /// ```
+    #[must_use]
     fn log(self, base: Self) -> Self;
 
     /// Returns the base 2 logarithm of the number.
@@ -557,6 +573,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn log2(self) -> Self;
 
     /// Returns the base 10 logarithm of the number.
@@ -571,6 +588,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn log10(self) -> Self;
 
     /// Converts radians to degrees.
@@ -584,6 +602,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn to_degrees(self) -> Self;
 
     /// Converts degrees to radians.
@@ -597,6 +616,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn to_radians(self) -> Self;
 
     /// The positive difference of two numbers.
@@ -616,6 +636,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     /// assert!(abs_difference_x < 1e-10);
     /// assert!(abs_difference_y < 1e-10);
     /// ```
+    #[must_use]
     fn abs_sub(self, other: Self) -> Self;
 
     /// Take the cubic root of a number.
@@ -630,6 +651,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn cbrt(self) -> Self;
 
     /// Calculate the length of the hypotenuse of a right-angle triangle given
@@ -646,6 +668,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn hypot(self, other: Self) -> Self;
 
     /// Computes the sine of a number (in radians).
@@ -660,6 +683,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn sin(self) -> Self;
 
     /// Computes the cosine of a number (in radians).
@@ -674,6 +698,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn cos(self) -> Self;
 
     /// Computes the tangent of a number (in radians).
@@ -687,6 +712,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-14);
     /// ```
+    #[must_use]
     fn tan(self) -> Self;
 
     /// Computes the arcsine of a number. Return value is in radians in
@@ -704,6 +730,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn asin(self) -> Self;
 
     /// Computes the arccosine of a number. Return value is in radians in
@@ -721,6 +748,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn acos(self) -> Self;
 
     /// Computes the arctangent of a number. Return value is in radians in the
@@ -736,6 +764,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn atan(self) -> Self;
 
     /// Computes the four quadrant arctangent of `self` (`y`) and `other` (`x`).
@@ -765,6 +794,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     /// assert!(abs_difference_1 < 1e-10);
     /// assert!(abs_difference_2 < 1e-10);
     /// ```
+    #[must_use]
     fn atan2(self, other: Self) -> Self;
 
     /// Simultaneously computes the sine and cosine of the number, `x`. Returns
@@ -798,6 +828,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn exp_m1(self) -> Self;
 
     /// Returns `ln(1+n)` (natural logarithm) more accurately than if
@@ -814,6 +845,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn ln_1p(self) -> Self;
 
     /// Hyperbolic sine function.
@@ -832,6 +864,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1e-10);
     /// ```
+    #[must_use]
     fn sinh(self) -> Self;
 
     /// Hyperbolic cosine function.
@@ -850,6 +883,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     /// // Same result
     /// assert!(abs_difference < 1.0e-10);
     /// ```
+    #[must_use]
     fn cosh(self) -> Self;
 
     /// Hyperbolic tangent function.
@@ -868,6 +902,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1.0e-10);
     /// ```
+    #[must_use]
     fn tanh(self) -> Self;
 
     /// Inverse hyperbolic sine function.
@@ -882,6 +917,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1.0e-10);
     /// ```
+    #[must_use]
     fn asinh(self) -> Self;
 
     /// Inverse hyperbolic cosine function.
@@ -896,6 +932,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1.0e-10);
     /// ```
+    #[must_use]
     fn acosh(self) -> Self;
 
     /// Inverse hyperbolic tangent function.
@@ -911,6 +948,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(abs_difference < 1.0e-10);
     /// ```
+    #[must_use]
     fn atanh(self) -> Self;
 
     /// Returns a number composed of the magnitude of `self` and the sign of
@@ -934,6 +972,7 @@ pub const trait Float: Number + Neg<Output = Self> {
     ///
     /// assert!(f32::NAN.copysign(1.0).is_nan());
     /// ```
+    #[must_use]
     fn copysign(self, sign: Self) -> Self;
 }
 macro_rules! impl_float {

@@ -14,7 +14,7 @@ pub struct NestedSlice<'a, T> {
     pub(super) starts: &'a [usize],
 }
 
-impl<'a, T> Nested<T> for NestedSlice<'a, T> {
+impl<T> Nested<T> for NestedSlice<'_, T> {
     fn as_inner(&self) -> &[T] {
         self.values
     }
@@ -36,7 +36,7 @@ impl<'a, T> NestedConstructor<'a, T> for NestedSlice<'a, T> {
     fn from_raw_parts(values: &'a [T], starts: &'a [usize]) -> Self {
         Self { values, starts }
     }
-    
+
     #[inline]
     fn from_nested(nested: &'a impl Nested<T>) -> Self {
         Self {
@@ -45,7 +45,7 @@ impl<'a, T> NestedConstructor<'a, T> for NestedSlice<'a, T> {
         }
     }
 }
-impl<'a, T> Default for NestedSlice<'a, T> {
+impl<T> Default for NestedSlice<'_, T> {
     #[inline]
     fn default() -> Self {
         Self {
@@ -55,7 +55,7 @@ impl<'a, T> Default for NestedSlice<'a, T> {
     }
 }
 
-impl<'a, T: Debug> Debug for NestedSlice<'a, T> {
+impl<T: Debug> Debug for NestedSlice<'_, T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut debug = f.debug_list();
         for group in self.iter() {
@@ -67,7 +67,7 @@ impl<'a, T: Debug> Debug for NestedSlice<'a, T> {
     }
 }
 
-impl<'a, T: Debug> Display for NestedSlice<'a, T> {
+impl<T: Debug> Display for NestedSlice<'_, T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         Debug::fmt(self, f)
     }
@@ -82,7 +82,7 @@ impl<'a, T> IntoIterator for NestedSlice<'a, T> {
     }
 }
 
-impl<'a, 'b, T> IntoIterator for &'b NestedSlice<'a, T> {
+impl<'b, T> IntoIterator for &'b NestedSlice<'_, T> {
     type Item = &'b [T];
     type IntoIter = NestedIter<'b, T>;
     #[inline]
@@ -91,7 +91,7 @@ impl<'a, 'b, T> IntoIterator for &'b NestedSlice<'a, T> {
     }
 }
 
-impl<'a, T> Index<usize> for NestedSlice<'a, T> {
+impl<T> Index<usize> for NestedSlice<'_, T> {
     type Output = [T];
     #[inline]
     fn index(&self, index: usize) -> &Self::Output {
@@ -99,7 +99,7 @@ impl<'a, T> Index<usize> for NestedSlice<'a, T> {
     }
 }
 
-impl<'a, T> AsRef<[T]> for NestedSlice<'a, T> {
+impl<T> AsRef<[T]> for NestedSlice<'_, T> {
     fn as_ref(&self) -> &[T] {
         self.values
     }
@@ -115,10 +115,10 @@ impl<'a, T, N: Nested<T>> From<&'a N> for NestedSlice<'a, T> {
 /// Compares group-wise, so views with different start offsets (e.g. a
 /// mid-collection subview from range indexing) still compare equal when
 /// their groups are equal.
-impl<'a, 'b, T: PartialEq> PartialEq<NestedSlice<'b, T>> for NestedSlice<'a, T> {
+impl<'b, T: PartialEq> PartialEq<NestedSlice<'b, T>> for NestedSlice<'_, T> {
     fn eq(&self, other: &NestedSlice<'b, T>) -> bool {
         self.iter().eq(other.iter())
     }
 }
 
-impl<'a, T: Eq> Eq for NestedSlice<'a, T> {}
+impl<T: Eq> Eq for NestedSlice<'_, T> {}

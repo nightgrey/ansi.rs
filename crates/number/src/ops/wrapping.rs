@@ -11,22 +11,27 @@ pub const trait WrappingOps<Rhs = Self>:
 }
 
 pub const trait WrappingAdd<Rhs = Self>: Sized + Add<Rhs, Output = Self> {
+    #[must_use]
     fn wrapping_add(self, other: Rhs) -> Self;
 }
 
 pub const trait WrappingSub<Rhs = Self>: Sized + Sub<Self, Output = Self> {
+    #[must_use]
     fn wrapping_sub(self, other: Rhs) -> Self;
 }
 
 pub const trait WrappingMul<Rhs = Self>: Sized + Mul<Self, Output = Self> {
+    #[must_use]
     fn wrapping_mul(self, other: Rhs) -> Self;
 }
 
 pub const trait WrappingDiv<Rhs = Self>: Sized + Div<Self, Output = Self> {
+    #[must_use]
     fn wrapping_div(self, other: Rhs) -> Self;
 }
 
 pub const trait WrappingRem<Rhs = Self>: Sized + Rem<Self, Output = Self> {
+    #[must_use]
     fn wrapping_rem(self, other: Rhs) -> Self;
 }
 

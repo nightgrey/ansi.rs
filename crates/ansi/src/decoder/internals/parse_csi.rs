@@ -1,6 +1,6 @@
-use crate::Control::*;
-use crate::decoder::*;
-use crate::events::*;
+use crate::Control::{ESC, CSI};
+use crate::decoder::{DecoderFlags, Parameters, unknown, Params, parse_sgr_mouse, parse_legacy_key, unknown_csi, parse_x10_mouse, parse_kitty_key, parse_xterm_modify_other_keys, parse_kitty_key_ext};
+use crate::events::{Event, MetaEvent, KeyEvent, Key, Meta, ColorScheme};
 use geometry::Size;
 use smallvec::SmallVec;
 pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {

@@ -251,16 +251,13 @@ impl<B: Bounded> DoubleEndedIterator for Steps<B> {
         if self.front >= self.back {
             return None;
         }
-        match self.context.backward_checked(self.back, 1) {
-            Some(prev) => {
-                self.back = prev;
-                Some(prev)
-            }
-            None => {
-                let last = self.front;
-                self.front = self.back;
-                Some(last)
-            }
+        if let Some(prev) = self.context.backward_checked(self.back, 1) {
+            self.back = prev;
+            Some(prev)
+        } else {
+            let last = self.front;
+            self.front = self.back;
+            Some(last)
         }
     }
 

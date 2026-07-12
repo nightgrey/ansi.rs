@@ -8,6 +8,7 @@ use synonym::Synonym;
 pub struct Column(pub u16);
 
 const impl Column {
+    #[must_use]
     pub fn into_inner(self) -> u16 {
         self.0
     }

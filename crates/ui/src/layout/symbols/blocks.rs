@@ -71,50 +71,61 @@ impl Block {
         right: '▞',
     };
 
+    #[must_use]
     pub const fn top(&self) -> Self {
         Self::TOP
     }
 
+    #[must_use]
     pub const fn right(&self) -> Self {
         Self::RIGHT
     }
 
+    #[must_use]
     pub const fn bottom(&self) -> Self {
         Self::BOTTOM
     }
 
+    #[must_use]
     pub const fn left(&self) -> Self {
         Self::LEFT
     }
 
+    #[must_use]
     pub const fn corners(&self) -> Corner {
         Self::CORNER
     }
 
+    #[must_use]
     pub const fn bold_corners(&self) -> Corner {
         Self::BOLD_CORNER
     }
 
+    #[must_use]
     pub const fn diagonal(&self) -> Diagonal {
         Self::DIAGONAL
     }
 
     #[inline]
+    #[must_use]
     pub const fn quarter(&self) -> char {
         self.four_eighth
     }
 
     #[inline]
+    #[must_use]
     pub const fn half(&self) -> char {
         self.eight_eighth
     }
 
     #[inline]
+    #[must_use]
     pub const fn three_quarter(&self) -> char {
         self.three_eighth
     }
 
     #[inline]
+    #[must_use]
     pub const fn full(&self) -> char {
         self.eight_eighth
     }

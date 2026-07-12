@@ -55,6 +55,7 @@ impl Buffer {
     /// ```ignore
     /// let buf = Buffer::from_procedural(Routine::Solid(Color::Blue), 10, 5);
     /// ```
+    #[must_use]
     pub fn from_procedural(routine: Routine, width: u16, height: u16) -> Self {
         match routine {
             Routine::Solid(color) => {
@@ -170,7 +171,7 @@ impl Buffer {
                 /// Weighted index pick – no external `rand` dependency.
                 #[inline]
                 fn weighted_pick(state: &mut u64, weights: &[u32], total: u32) -> usize {
-                    let mut roll = (xorshift_next(state) % total as u64) as u32;
+                    let mut roll = (xorshift_next(state) % u64::from(total)) as u32;
                     for (i, &w) in weights.iter().enumerate() {
                         if roll < w {
                             return i;
@@ -301,8 +302,8 @@ impl Buffer {
                     let mut state = seed
                         .wrapping_mul(0x9E3779B97F4A7C15)
                         .wrapping_add(1)
-                        .wrapping_mul(row as u64 + 1)
-                        .wrapping_add(col as u64);
+                        .wrapping_mul(u64::from(row) + 1)
+                        .wrapping_add(u64::from(col));
 
                     match weighted_pick(&mut state, OUTCOME_WEIGHTS, outcome_total) {
                         0 => {

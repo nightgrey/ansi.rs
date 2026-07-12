@@ -5,11 +5,11 @@ use std::fmt::Display;
 ///
 /// Indicates the mode for [`SetMode`], [`ResetMode`], [`RequestMode`] and [`ReportMode`].
 ///
-/// See https://vt100.net/docs/vt510-rm/DECRQM.html#T5-8
-/// [DECRQM]: https://vt100.net/docs/vt510-rm/DECRQM.html
-/// [DECRPM]: https://vt100.net/docs/vt510-rm/DECRPM.html
-/// [SM]: https://vt100.net/docs/vt510-rm/SM.html
-/// [RM]: https://vt100.net/docs/vt510-rm/RM.html
+/// See <https://vt100.net/docs/vt510-rm/DECRQM.html#T5-8>
+/// [DECRQM]: <https://vt100.net/docs/vt510-rm/DECRQM.html>
+/// [DECRPM]: <https://vt100.net/docs/vt510-rm/DECRPM.html>
+/// [SM]: <https://vt100.net/docs/vt510-rm/SM.html>
+/// [RM]: <https://vt100.net/docs/vt510-rm/RM.html>
 #[derive(Copy, Debug, Hash)]
 #[derive_const(Clone, Eq, PartialEq)]
 #[repr(u8)]
@@ -19,7 +19,7 @@ pub enum Mode {
     /// \[ANSI\] \[2\] Keyboard Action Mode (KAM) is a mode that controls locking of the keyboard.
     /// When the keyboard is locked, it cannot send data to the terminal.
     ///
-    /// See https://vt100.net/docs/vt510-rm/KAM.html
+    /// See <https://vt100.net/docs/vt510-rm/KAM.html>
     KeyboardAction,
     /// \[ANSI\] \[3\] Control Representation Mode (CRM)
     ControlRepresentation,
@@ -30,7 +30,7 @@ pub enum Mode {
     /// characters to the right. When disabled, characters replace the character at
     /// the cursor position.
     ///
-    /// See https://vt100.net/docs/vt510-rm/IRM.html
+    /// See <https://vt100.net/docs/vt510-rm/IRM.html>
     InsertReplace,
     /// \[ANSI\] \[5\] Status Report Transfer Mode (SRTM)
     StatusReportTransfer,
@@ -44,7 +44,7 @@ pub enum Mode {
     /// the terminal echoes characters back to the host. When enabled, the terminal
     /// sends characters to the host as they are typed.
     ///
-    /// See https://vt100.net/docs/vt510-rm/SRM.html
+    /// See <https://vt100.net/docs/vt510-rm/SRM.html>
     SendReceive,
     /// \[ANSI\] \[13\] Format Effector Action Mode (FEAM)
     FormatEffectorAction,
@@ -70,7 +70,7 @@ pub enum Mode {
     /// A line feed moves the cursor down one line without changing the column
     /// scrolling the screen if necessary.
     ///
-    /// See https://vt100.net/docs/vt510-rm/LNM.html
+    /// See <https://vt100.net/docs/vt510-rm/LNM.html>
     AutomaticNewline,
 
     /// -------------
@@ -80,7 +80,7 @@ pub enum Mode {
     /// \[DEC\] \[1\] Cursor Keys Mode (DECCKM) is a mode that determines whether the cursor keys
     /// send ANSI cursor sequences or application sequences.
     ///
-    /// See https://vt100.net/docs/vt510-rm/DECCKM.html
+    /// See <https://vt100.net/docs/vt510-rm/DECCKM.html>
     ApplicationCursorKeys,
     /// \[DEC\] \[2\] ANSI Mode (DECANM)
     Ansi,
@@ -93,12 +93,12 @@ pub enum Mode {
     /// \[DEC\] \[6\] Origin Mode (DECOM) is a mode that determines whether the cursor moves to the
     /// home position or the margin position.
     ///
-    /// See https://vt100.net/docs/vt510-rm/DECOM.html
+    /// See <https://vt100.net/docs/vt510-rm/DECOM.html>
     Origin,
     /// \[DEC\] \[7\] Auto Wrap Mode (DECAWM) is a mode that determines whether the cursor wraps
     /// to the next line when it reaches the right margin.
     ///
-    /// See https://vt100.net/docs/vt510-rm/DECAWM.html
+    /// See <https://vt100.net/docs/vt510-rm/DECAWM.html>
     AutoWrap,
     /// \[DEC\] \[8\] Auto Repeat Keys Mode (DECARM)
     AutoRepeatKeys,
@@ -114,7 +114,7 @@ pub enum Mode {
     /// Where Cb is the button-1, where it can be 1, 2, or 3.
     /// Cx and Cy are the x and y coordinates of the mouse event.
     ///
-    /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking
+    /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking>
     MouseX10,
     /// \[DEC\] \[10\] Show Toolbar Mode
     ShowToolbar,
@@ -128,7 +128,7 @@ pub enum Mode {
     PrintExtentFull,
     /// \[DEC\] \[25\] Text Cursor Enable Mode (DECTCEM) is a mode that shows/hides the cursor.
     ///
-    /// See https://vt100.net/docs/vt510-rm/DECTCEM.html
+    /// See <https://vt100.net/docs/vt510-rm/DECTCEM.html>
     TextCursor,
     /// \[DEC\] \[30\] Show Scrollbar Mode
     ShowScrollbar,
@@ -153,19 +153,19 @@ pub enum Mode {
     ///
     /// This works like DECKPAM and DECKPNM, but uses different sequences.
     ///
-    /// See https://vt100.net/docs/vt510-rm/DECNKM.html
+    /// See <https://vt100.net/docs/vt510-rm/DECNKM.html>
     ApplicationKeypad,
     /// \[DEC\] \[67\] Backarrow Key Mode (DECBKM) is a mode that determines whether the backspace
     /// key sends a backspace or delete character. Disabled by default.
     ///
-    /// See https://vt100.net/docs/vt510-rm/DECBKM.html
+    /// See <https://vt100.net/docs/vt510-rm/DECBKM.html>
     BackarrowSendsBackspace,
     /// \[DEC\] \[68\] Keyboard Usage Mode (DECKBUM)
     KeyboardUsage,
     /// \[DEC\] \[69\] Left Right Margin Mode (DECLRMM) is a mode that determines whether the left
     /// and right margins can be set with DECSLRM.
     ///
-    /// See https://vt100.net/docs/vt510-rm/DECLRMM.html
+    /// See <https://vt100.net/docs/vt510-rm/DECLRMM.html>
     LeftRightMargin,
     /// \[DEC\] \[73\] Transmit Rate Limiting Mode (DECXRLM)
     TransmitRateLimiting,
@@ -201,22 +201,22 @@ pub enum Mode {
     /// button presses and releases. It will also report modifier keys, wheel
     /// events, and extra buttons.
     ///
-    /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking
+    /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking>
     MouseTracking,
     /// \[DEC\] \[1001\] Highlight Mouse Tracking is a mode that determines whether the mouse reports
     /// on button presses, releases, and highlighted cells.
     ///
-    /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking
+    /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking>
     HighlightMouseTracking,
-    /// \[DEC\] \[1002\] Button Event Mouse Tracking is essentially the same as NormalMouse,
+    /// \[DEC\] \[1002\] Button Event Mouse Tracking is essentially the same as `NormalMouse`,
     /// but it also reports button-motion events when a button is pressed.
     ///
-    /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking
+    /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking>
     ButtonEventMouseTracking,
-    /// \[DEC\] \[1003\] Any Event Mouse Tracking is the same as ButtonEventMouseMode, except that
+    /// \[DEC\] \[1003\] Any Event Mouse Tracking is the same as `ButtonEventMouseMode`, except that
     /// all motion events are reported even if no mouse buttons are pressed.
     ///
-    /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking
+    /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking>
     AnyEventMouseTracking,
     /// \[DEC\] \[1004\] Focus Event Mode is a mode that determines whether the terminal reports focus
     /// and blur events.
@@ -228,12 +228,12 @@ pub enum Mode {
     /// CSI O // Focus Out
     /// ```
     ///
-    /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Focus-Tracking
+    /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Focus-Tracking>
     FocusTracking,
     /// \[DEC\] \[1005\] UTF-8 Extended Mouse Mode is a mode that changes the mouse tracking encoding
     /// to use UTF-8 parameters.
     ///
-    /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking
+    /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking>
     UTF8ExtendedMouse,
     /// \[DEC\] \[1006\] SGR Extended Mouse Mode is a mode that changes the mouse tracking encoding
     /// to use SGR parameters.
@@ -244,9 +244,9 @@ pub enum Mode {
     /// CSI < Cb ; Cx ; Cy M
     /// ```
     ///
-    /// Where Cb is the same as NormalMouseMode, and Cx and Cy are the x and y.
+    /// Where Cb is the same as `NormalMouseMode`, and Cx and Cy are the x and y.
     ///
-    /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking
+    /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking>
     SGRMouse,
     /// \[DEC\] \[1007\] Alternate Scroll Mode
     AlternateScroll,
@@ -259,14 +259,14 @@ pub enum Mode {
     /// \[DEC\] \[1015\] URXVT Extended Mouse Mode is a mode that changes the mouse tracking encoding
     /// to use an alternate encoding.
     ///
-    /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking
+    /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking>
     URXVTMouse,
     /// \[DEC\] \[1016\] SGR Pixel Extended Mouse Mode is a mode that changes the mouse tracking
     /// encoding to use SGR parameters with pixel coordinates.
     ///
-    /// This is similar to SgrExtMouseMode, but also reports pixel coordinates.
+    /// This is similar to `SgrExtMouseMode`, but also reports pixel coordinates.
     ///
-    /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking
+    /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking>
     SGRPixelMouse,
     /// \[DEC\] \[1034\] Meta Key Mode
     MetaKey,
@@ -296,18 +296,18 @@ pub enum Mode {
     /// buffer is active. When this mode is enabled, the alternate screen buffer is
     /// cleared.
     ///
-    /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-The-Alternate-Screen-Buffer
+    /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-The-Alternate-Screen-Buffer>
     AlternateScreen,
     /// \[DEC\] \[1048\] Save Cursor Mode is a mode that saves the cursor position.
-    /// This is equivalent to SaveCursor and RestoreCursor.
+    /// This is equivalent to `SaveCursor` and `RestoreCursor`.
     ///
-    /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-The-Alternate-Screen-Buffer
+    /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-The-Alternate-Screen-Buffer>
     SaveCursor,
     /// \[DEC\] \[1049\] Alternate Screen Save Cursor Mode is a mode that saves the cursor position as in
-    /// SaveCursorMode, switches to the alternate screen buffer as in AltScreen,
+    /// `SaveCursorMode`, switches to the alternate screen buffer as in `AltScreen`,
     /// and clears the screen on switch.
     ///
-    /// See https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-The-Alternate-Screen-Buffer
+    /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-The-Alternate-Screen-Buffer>
     AlternateScreenSaveCursor,
     /// \[DEC\] \[1050\] Terminfo Function Keys Mode
     TerminfoFunctionKeys,
@@ -331,8 +331,8 @@ pub enum Mode {
     /// bracketed with escape sequences.
     ///
     /// See:
-    /// - https://cirw.in/blog/bracketed-paste
-    /// - https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Bracketed-Paste-Mode
+    /// - <https://cirw.in/blog/bracketed-paste>
+    /// - <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Bracketed-Paste-Mode>
     BracketedPaste,
     /// \[DEC\] \[2005\] Readline Char Quoting Mode
     ReadlineCharQuoting,
@@ -341,8 +341,8 @@ pub enum Mode {
     /// \[DEC\] \[2026\] Synchronized Output Mode
     ///
     /// See:
-    /// - https://contour-terminal.org/vt-extensions/synchronized-output/
-    /// - https://github.com/contour-terminal/vt-extensions/blob/master/synchronized-output.md
+    /// - <https://contour-terminal.org/vt-extensions/synchronized-output>/
+    /// - <https://github.com/contour-terminal/vt-extensions/blob/master/synchronized-output.md>
     SynchronizedOutput,
 }
 
@@ -355,6 +355,7 @@ pub enum ModeKind {
 }
 
 impl Mode {
+    #[must_use]
     pub fn kind(&self) -> ModeKind {
         match *self as u8 {
             ..=17 => ModeKind::Ansi,
@@ -362,10 +363,12 @@ impl Mode {
         }
     }
 
+    #[must_use]
     pub fn is_ansi(&self) -> bool {
         matches!(self.kind(), ModeKind::Ansi)
     }
 
+    #[must_use]
     pub fn is_dec(&self) -> bool {
         matches!(self.kind(), ModeKind::Dec)
     }
@@ -503,22 +506,27 @@ pub enum ModeSetting {
 }
 
 const impl ModeSetting {
+    #[must_use]
     pub fn is_not_recognized(&self) -> bool {
         matches!(self, Self::NotRecognized)
     }
 
+    #[must_use]
     pub fn is_set(&self) -> bool {
         matches!(self, Self::Set | Self::PermanentlySet)
     }
 
+    #[must_use]
     pub fn is_permanently_set(&self) -> bool {
         matches!(self, Self::PermanentlySet)
     }
 
+    #[must_use]
     pub fn is_reset(&self) -> bool {
         matches!(self, Self::Reset | Self::PermanentlyReset)
     }
 
+    #[must_use]
     pub fn is_permanently_reset(&self) -> bool {
         matches!(self, Self::PermanentlyReset)
     }

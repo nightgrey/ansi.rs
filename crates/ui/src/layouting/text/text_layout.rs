@@ -99,7 +99,7 @@ impl TextLayout {
             match opportunity {
                 BreakOpportunity::Mandatory => line_builder.break_line(true),
                 BreakOpportunity::Allowed if wrap == TextWrap::MinContent => {
-                    line_builder.break_line(false)
+                    line_builder.break_line(false);
                 }
                 BreakOpportunity::Allowed => {}
             }
@@ -169,6 +169,7 @@ impl TextAlign {
     /// Offset of a line's left edge within its content box:
     /// `(content_width - line_width)` scaled by the alignment, saturating at
     /// zero when the line overflows.
+    #[must_use]
     pub fn offset(self, content_width: u16, line_width: u16) -> u16 {
         let slack = content_width.saturating_sub(line_width);
 

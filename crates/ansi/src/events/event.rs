@@ -33,42 +33,52 @@ pub enum Event {
 }
 
 impl Event {
+    #[must_use]
     pub fn Keydown(code: Key) -> Self {
         Event::Key(KeyEvent::Down(code))
     }
 
+    #[must_use]
     pub fn Keyup(code: Key) -> Self {
         Event::Key(KeyEvent::Up(code))
     }
 
+    #[must_use]
     pub fn Pointerdown(button: PointerButton) -> Self {
         Event::Pointer(PointerEvent::Down(button))
     }
 
+    #[must_use]
     pub fn Pointermove(position: Point) -> Self {
         Event::Pointer(PointerEvent::Move(position))
     }
 
+    #[must_use]
     pub fn Pointerup(button: PointerButton) -> Self {
         Event::Pointer(PointerEvent::Up(button))
     }
 
+    #[must_use]
     pub fn Pointercancel(position: Point) -> Self {
         Event::Pointer(PointerEvent::Cancel(position))
     }
 
+    #[must_use]
     pub fn Pointerenter(position: Point) -> Self {
         Event::Pointer(PointerEvent::Enter(position))
     }
 
+    #[must_use]
     pub fn Pointerleave(position: Point) -> Self {
         Event::Pointer(PointerEvent::Leave(position))
     }
 
+    #[must_use]
     pub fn Pointerover(position: Point) -> Self {
         Event::Pointer(PointerEvent::Over(position))
     }
 
+    #[must_use]
     pub fn Pointerout(position: Point) -> Self {
         Event::Pointer(PointerEvent::Out(position))
     }

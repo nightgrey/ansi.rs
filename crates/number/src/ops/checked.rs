@@ -1,4 +1,4 @@
-use std::ops::*;
+use std::ops::{Add, Div, Mul, Rem, Shl, Shr, Sub};
 
 pub const trait CheckedOps<Rhs = Self>:
     CheckedAdd<Rhs> + CheckedSub<Rhs> + CheckedMul<Rhs> + CheckedDiv<Rhs> + CheckedNeg<Rhs>

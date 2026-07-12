@@ -69,8 +69,7 @@ fn has_maybe_default(attrs: &[syn::Attribute]) -> bool {
         match a.meta {
             Meta::List(ref list) => list
                 .parse_args::<syn::Ident>()
-                .map(|id| id == "default")
-                .unwrap_or(false),
+                .is_ok_and(|id| id == "default"),
             _ => false,
         }
     })
@@ -172,7 +171,7 @@ fn derive_maybe_inner(input: &DeriveInput, is_const: bool) -> TokenStream2 {
     // Generate code based on const or non-const
     generate_impls(
         name,
-        impl_generic,
+        &impl_generic,
         generic,
         where_clause,
         none_ident,
@@ -183,8 +182,8 @@ fn derive_maybe_inner(input: &DeriveInput, is_const: bool) -> TokenStream2 {
 
 fn generate_impls(
     name: &syn::Ident,
-    impl_generic: syn::ImplGenerics,
-    generic: syn::TypeGenerics,
+    impl_generic: &syn::ImplGenerics,
+    generic: &syn::TypeGenerics,
     where_clause: Option<&syn::WhereClause>,
     none_ident: &syn::Ident,
     _default_ident: &syn::Ident,

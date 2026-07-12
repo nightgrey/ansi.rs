@@ -56,7 +56,7 @@ const impl Source for &str {
     }
 }
 
-impl<'a> Source for Extended<'a, &str> {
+impl Source for Extended<'_, &str> {
     fn try_into(self) -> Result<Grapheme, GraphemesError> {
         let (str, arena) = self;
         match str.len() {

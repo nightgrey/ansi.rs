@@ -28,6 +28,7 @@ impl Entry {
     /// This is `slot.as_usize()` — a convenience for indexing into the
     /// arena's backing `Vec<u8>`.
     #[inline]
+    #[must_use]
     pub fn index(&self) -> usize {
         self.slot.as_usize()
     }
@@ -66,6 +67,7 @@ const impl Slot {
     ///
     /// Panics if the value is too large.
     #[inline]
+    #[must_use]
     pub fn new(value: u32) -> Self {
         assert!(value <= Self::MAX);
 
@@ -85,18 +87,21 @@ const impl Slot {
 
     /// The raw `u32` value of this slot.
     #[inline]
+    #[must_use]
     pub fn value(self) -> u32 {
         self.0
     }
 
     /// The low byte of this slot, as a `u8`.
     #[inline]
+    #[must_use]
     pub fn as_u8(self) -> u8 {
         self.value() as _
     }
 
     /// The slot value widened to `u32`.
     #[inline]
+    #[must_use]
     pub fn as_u32(self) -> u32 {
         self.value() as _
     }
@@ -106,6 +111,7 @@ const impl Slot {
     /// This is the canonical form for indexing into the arena's backing
     /// `Vec<u8>`.
     #[inline]
+    #[must_use]
     pub fn as_usize(self) -> usize {
         self.value() as _
     }

@@ -232,7 +232,7 @@ impl CostModel for SelectGraphicRendition {
                         cost += ColorAttribute::Foreground(to.foreground).cost();
                     } else {
                         cost += ColorAttribute::Foreground(Color::None).cost();
-                    };
+                    }
                 }
 
                 if from.background != to.background {
@@ -397,11 +397,11 @@ impl<const N: usize> Buffer<N> {
 
     #[inline]
     fn separate(&mut self) {
-        if !self.fresh {
-            self.push(b';');
-        } else {
+        if self.fresh {
             self.fresh = false;
-        };
+        } else {
+            self.push(b';');
+        }
     }
 
     #[inline]
@@ -540,7 +540,7 @@ impl<const N: usize> Buffer<N> {
     fn push_underline(&mut self, color: Color) {
         match color {
             Color::None | Color::Index(_) | Color::Rgb(_, _, _) => {
-                self.push_color_inner(color, *b"58", *b"59", 0, 0)
+                self.push_color_inner(color, *b"58", *b"59", 0, 0);
             }
             _ => self.push_color_inner(Color::Index(color.index().unwrap()), *b"58", *b"59", 0, 0),
         }

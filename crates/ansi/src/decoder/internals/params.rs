@@ -87,7 +87,7 @@ impl Parameters {
                     param.value = param
                         .value
                         .saturating_mul(10)
-                        .saturating_add((bytes[i] - b'0') as u16);
+                        .saturating_add(u16::from(bytes[i] - b'0'));
                 }
                 b':' | b';' => {
                     param.subs = bytes[i] == b':';

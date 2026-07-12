@@ -11,6 +11,7 @@ pub struct DoubleBuffer {
 }
 
 impl DoubleBuffer {
+    #[must_use]
     pub fn new(width: u16, height: u16) -> Self {
         Self {
             front: Buffer::new(width, height),

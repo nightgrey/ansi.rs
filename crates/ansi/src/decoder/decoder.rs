@@ -24,8 +24,7 @@
 //! synthesis — [`KeyEvent`] carries no text.
 
 use crate::events::Event;
-use crate::events::*;
-use crate::events::{KeyEvent, KeyKind};
+use crate::events::{GeneralEvent, MetaEvent};
 use std::iter::FusedIterator;
 use utils::bitflags;
 
@@ -37,6 +36,7 @@ use utils::bitflags;
 /// rather than a guess; with `more = false` the tail is decoded eagerly
 /// (a lone ESC is the Escape key, `ESC [` is alt+[), matching
 /// [`events_with`].
+#[must_use]
 pub fn decode(buf: &[u8], flags: DecoderFlags, more: bool) -> Decoded {
     match super::internals::decode(buf, flags, more) {
         (0, None) => Decoded::Incomplete,
@@ -73,11 +73,13 @@ pub struct Decoder {
 }
 
 impl Decoder {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// A decoder using the given legacy key-encoding flags.
+    #[must_use]
     pub fn with_flags(mut self, flags: DecoderFlags) -> Self {
         self.flags = flags;
         self
@@ -89,6 +91,7 @@ impl Decoder {
     }
 
     /// Whether bytes are held back awaiting more input.
+    #[must_use]
     pub fn has_pending(&self) -> bool {
         !self.buf.is_empty()
     }

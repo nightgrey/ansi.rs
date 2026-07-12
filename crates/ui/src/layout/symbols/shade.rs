@@ -12,6 +12,7 @@ pub enum Shade {
 }
 
 impl Shade {
+    #[must_use]
     pub const fn new(value: f32) -> Self {
         match value.clamp(0.0, 1.0) {
             ..=0.0 => Self::None,
@@ -21,6 +22,7 @@ impl Shade {
             _ => Self::Full,
         }
     }
+    #[must_use]
     pub const fn lighten(self) -> Self {
         match self {
             Self::None => Self::None,
@@ -31,6 +33,7 @@ impl Shade {
         }
     }
 
+    #[must_use]
     pub const fn darken(self) -> Self {
         match self {
             Self::None => Self::Light,
@@ -41,6 +44,7 @@ impl Shade {
         }
     }
 
+    #[must_use]
     pub const fn invert(self) -> Self {
         match self {
             Self::None => Self::Full,
@@ -51,6 +55,7 @@ impl Shade {
         }
     }
 
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         static SHADES: [&str; 5] = [" ", "░", "▒", "▓", "█"];
 

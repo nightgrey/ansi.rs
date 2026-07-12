@@ -283,22 +283,27 @@ pub struct SessionOptions {
 }
 
 impl SessionOptions {
+    #[must_use]
     pub fn alternate_screen(mut self, value: bool) -> Self {
         self.alternate_screen = value;
         self
     }
+    #[must_use]
     pub fn text_cursor(mut self, value: bool) -> Self {
         self.text_cursor = value;
         self
     }
+    #[must_use]
     pub fn mouse_tracking(mut self, value: bool) -> Self {
         self.mouse_tracking = value;
         self
     }
+    #[must_use]
     pub fn focus_tracking(mut self, value: bool) -> Self {
         self.focus_tracking = value;
         self
     }
+    #[must_use]
     pub fn bracketed_paste(mut self, value: bool) -> Self {
         self.bracketed_paste = value;
         self

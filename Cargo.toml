@@ -57,3 +57,7 @@ bitcraft = "1.0.0"
 
 [workspace.lints.rust]
 unsafe-op-in-unsafe-fn = "allow"
+
+[workspace.lints.clippy]
+# strict
+pedantic = "deny"

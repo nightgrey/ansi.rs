@@ -1,6 +1,8 @@
-use crate::{Char, Control, DataString, Escape, Write};
 use crate::Intermediates;
-use crate::models::sequences::{AsSeq, SequenceLike, SequenceKind, ToSequence, DeviceControlString};
+use crate::models::sequences::{
+    AsSeq, SequenceKind, SequenceLike, ToSequence,
+};
+use crate::{Char, Control, Escape};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EscapeSequence {
@@ -21,7 +23,7 @@ impl SequenceLike for EscapeSequence {
         Self {
             intermediates: Intermediates::empty(),
             final_byte: Char::Null,
-        } 
+        }
     }
     fn kind(&self) -> SequenceKind {
         SequenceKind::Esc
@@ -33,7 +35,6 @@ impl SequenceLike for EscapeSequence {
         Some(&self.final_byte)
     }
 }
-
 
 impl Escape for EscapeSequence {
     fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {

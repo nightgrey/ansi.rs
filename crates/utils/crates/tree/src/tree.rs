@@ -1,4 +1,4 @@
-use crate::{At, Error, Id, Node, iter::*};
+use crate::{At, Error, Id, Node, iter::{Descendants, Iter, IterMut, Keys, Nodes, NodesMut, Children, Ancestors, Predecessors, FollowingSiblings, PrecedingSiblings, Traverse, ReverseTraverse, Drain}};
 use derive_more::{Index, IndexMut, IntoIterator};
 use smallvec::SmallVec;
 use std::fmt::Debug;
@@ -35,11 +35,13 @@ pub struct Tree<K: Id, V> {
 
 impl<K: Id, V> Tree<K, V> {
     /// Creates a new tree with a default capacity of 16 nodes.
+    #[must_use]
     pub fn new() -> Self {
         Self::with_capacity(16)
     }
 
     /// Creates a new tree pre-allocated for `capacity` nodes.
+    #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             inner: slotmap::SlotMap::with_capacity_and_key(capacity),
@@ -189,7 +191,7 @@ impl<K: Id, V> Tree<K, V> {
     /// The node is first detached from its current parent (if any), then
     /// re-linked at `to`. Panics on error — see [`try_move_to`](Self::try_move_to).
     pub fn move_to(&mut self, id: K, to: At<K>) {
-        self.try_move_to(id, to).unwrap()
+        self.try_move_to(id, to).unwrap();
     }
 
     /// Fallible version of [`move_to`](Self::move_to).
@@ -288,7 +290,7 @@ impl<K: Id, V> Tree<K, V> {
     /// from the former parent's child list. Panics if the node is missing —
     /// see [`try_detach`](Self::try_detach).
     pub fn detach(&mut self, id: K) {
-        self.try_detach(id).unwrap()
+        self.try_detach(id).unwrap();
     }
 
     pub fn try_replace_children(&mut self, id: K, children: &[K]) -> Result<(), Error<K>> {
@@ -306,7 +308,7 @@ impl<K: Id, V> Tree<K, V> {
     }
 
     pub fn replace_children(&mut self, id: K, children: &[K]) {
-        self.try_replace_children(id, children).unwrap()
+        self.try_replace_children(id, children).unwrap();
     }
 
     /// Removes a node **and all of its descendants** from the tree.
@@ -373,11 +375,13 @@ impl<K: Id, V> Tree<K, V> {
     // --- Capacity & bulk operations ----------------------------------------
 
     /// Returns the number of nodes in the tree.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.inner.len()
     }
 
     /// Returns `true` if the tree contains no nodes.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.inner.is_empty()
     }
@@ -385,6 +389,7 @@ impl<K: Id, V> Tree<K, V> {
     // --- Iteration ---------------------------------------------------------
 
     /// Iterates over all `(key, node)` pairs in insertion order.
+    #[must_use]
     pub fn iter(&self) -> Iter<'_, K, Node<K, V>> {
         self.inner.iter()
     }
@@ -395,11 +400,13 @@ impl<K: Id, V> Tree<K, V> {
     }
 
     /// Iterates over all keys in insertion order.
+    #[must_use]
     pub fn keys(&self) -> Keys<'_, K, Node<K, V>> {
         self.inner.keys()
     }
 
     /// Iterates over all node values in insertion order.
+    #[must_use]
     pub fn values(&self) -> Nodes<'_, K, Node<K, V>> {
         self.inner.values()
     }
@@ -626,13 +633,13 @@ impl<'a, K: Id, V> Insertion<'a, K, V> {
         self
     }
 }
-impl<'a, K: Id, V> AsRef<Node<K, V>> for Insertion<'a, K, V> {
+impl<K: Id, V> AsRef<Node<K, V>> for Insertion<'_, K, V> {
     fn as_ref(&self) -> &Node<K, V> {
         &self.tree[self.id]
     }
 }
 
-impl<'a, K: Id, V> AsMut<Node<K, V>> for Insertion<'a, K, V> {
+impl<K: Id, V> AsMut<Node<K, V>> for Insertion<'_, K, V> {
     fn as_mut(&mut self) -> &mut Node<K, V> {
         &mut self.tree[self.id]
     }

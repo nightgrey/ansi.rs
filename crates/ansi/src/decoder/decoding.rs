@@ -23,6 +23,7 @@ pub struct Decoding<'a> {
 
 impl<'a> Decoding<'a> {
     /// Iterates the events decoded from `buf`, using default [`DecoderFlags`].
+    #[must_use]
     pub fn new(slice: &'a [u8]) -> Self {
         Self {
             flags: DecoderFlags::default(),
@@ -31,13 +32,14 @@ impl<'a> Decoding<'a> {
     }
 
     /// Iterates with the given legacy key-encoding flags.
+    #[must_use]
     pub fn with_flags(mut self, flags: DecoderFlags) -> Self {
         self.flags = flags;
         self
     }
 }
 
-impl<'a> Iterator for Decoding<'a> {
+impl Iterator for Decoding<'_> {
     type Item = Event;
 
     fn next(&mut self) -> Option<Event> {
@@ -58,4 +60,4 @@ impl<'a> Iterator for Decoding<'a> {
     }
 }
 
-impl<'a> FusedIterator for Decoding<'a> {}
+impl FusedIterator for Decoding<'_> {}

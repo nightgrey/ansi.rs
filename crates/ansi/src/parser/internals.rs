@@ -1,12 +1,11 @@
+use crate::Params;
 use crate::parser::{Action, State};
-use arrayvec::ArrayVec;
 use derive_more::{Deref, DerefMut};
 use maybe::Maybe;
 use std::borrow::Borrow;
 use std::fmt::from_fn;
 use std::ops::{Deref, DerefMut};
-use utils::{Nested, NestedArray, NestedMut, NestedPush, NestedSlice, TryNestedMut};
-use crate::Params;
+use utils::{Nested, NestedArray, NestedMut, NestedPush, TryNestedMut};
 
 /// Which separator was encountered in the parameter string.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -83,7 +82,7 @@ impl ParametersAccumulator {
             self.current
                 .unwrap_or(0)
                 .saturating_mul(10)
-                .saturating_add((digit - b'0') as u16),
+                .saturating_add(u16::from(digit - b'0')),
         );
     }
 
@@ -97,14 +96,14 @@ impl ParametersAccumulator {
         match separator {
             // Handle a `;` separator — finishes the current value (if any) and
             // opens a fresh main-parameter slot.
-            Separator::Main =>  {
+            Separator::Main => {
                 self.flush();
                 self.in_group = false;
                 self.is_pending = true;
             }
             // Handle a `:` separator — finishes the current value (if any) as a
             // sub-parameter within the current main parameter.
-            Separator::Sub =>  {
+            Separator::Sub => {
                 let value = self.current.take().unwrap_or(0);
                 if self.in_group {
                     let _ = self.params.try_extend_one(value);
@@ -124,7 +123,7 @@ impl ParametersAccumulator {
     #[inline]
     pub fn flush(&mut self) {
         let value = self.current.take().unwrap_or(0);
-        let result = if self.in_group {
+        let _result = if self.in_group {
             self.params.try_extend_one(value)
         } else {
             self.params.try_push_one(value)
@@ -159,7 +158,6 @@ impl ParametersAccumulator {
     pub fn as_params(&self) -> Params<'_> {
         Params::from_raw_parts(self.params.as_inner(), self.params.as_indexes())
     }
-
 }
 
 pub type IntermediatesAccumulator = tinyvec::ArrayVec<[u8; 2]>;
@@ -305,7 +303,13 @@ pub fn debug_transition(
             // Byte
             write!(f, "{}", fmt_byte(byte))?;
 
-            if from != to {
+            if from == to {
+                write!(f, " {BOLD}{BLUE}..{RESET}")?;
+
+                if action.is_some() {
+                    write!(f, " {MAGENTA}@ {action}{RESET}")?;
+                }
+            } else {
                 // State
                 write!(f, " {BOLD}{BLUE} {to}{RESET}")?;
 
@@ -328,12 +332,6 @@ pub fn debug_transition(
 
                     write!(f, "{RESET}")?;
                 }
-            } else {
-                write!(f, " {BOLD}{BLUE}..{RESET}")?;
-
-                if action.is_some() {
-                    write!(f, " {MAGENTA}@ {action}{RESET}")?;
-                }
             }
             Ok(())
         })
@@ -354,7 +352,7 @@ pub fn debug_print(bytes: &[u8], len: usize) {
                 String::from_utf8_lossy(&bytes[..len]),
             )?;
 
-            write!(f, "{MAGENTA}@ [..{}]{RESET}", len)
+            write!(f, "{MAGENTA}@ [..{len}]{RESET}")
         })
     );
 }

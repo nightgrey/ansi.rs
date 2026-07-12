@@ -4,7 +4,7 @@
 /// created with this macro.
 ///
 /// # Credits
-///  https://github.com/qwandor/anes-rs/blob/main/anes/src/macros.rs
+///  <https://github.com/qwandor/anes-rs/blob/main/anes/src/macros.rs>
 #[macro_export]
 
 macro_rules! sequence {

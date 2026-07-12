@@ -9,6 +9,7 @@ pub struct DirtySpans<'a> {
 }
 
 impl<'a> DirtySpans<'a> {
+    #[must_use]
     pub fn new(prev: &'a Buffer, next: &'a Buffer) -> Self {
         debug_assert_eq!((prev.width, prev.height), (next.width, next.height));
         Self {
@@ -42,7 +43,7 @@ impl<'a> DirtySpans<'a> {
     }
 }
 
-impl<'a> Iterator for DirtySpans<'a> {
+impl Iterator for DirtySpans<'_> {
     type Item = Span;
 
     fn next(&mut self) -> Option<Span> {
@@ -83,7 +84,7 @@ const DEFAULT_MAX_GAP: u16 = 4;
 /// below ~4 cells, overprinting beats a cursor-motion escape.
 ///
 /// Relies on the input being sorted by (row, col) and non-overlapping,
-/// which DirtySpans guarantees by construction.
+/// which `DirtySpans` guarantees by construction.
 pub struct Coalesce<I: Iterator<Item = Span>> {
     inner: I,
     max_gap: u16,

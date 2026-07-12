@@ -11,10 +11,12 @@ impl Edges {
     pub const AUTO: Self = Self::all(Length::Auto);
     pub const ZERO: Self = Self::all(Length::Value(0));
 
+    #[must_use]
     pub const fn auto() -> Self {
         Self::AUTO
     }
 
+    #[must_use]
     pub const fn length(value: u32) -> Self {
         Self::new(
             Length::Value(value),
@@ -24,6 +26,7 @@ impl Edges {
         )
     }
 
+    #[must_use]
     pub const fn percent(value: f32) -> Self {
         Self::new(
             Length::Percent(value),
@@ -119,10 +122,12 @@ impl Space {
         Self::new(value.into(), value.into())
     }
 
+    #[must_use]
     pub const fn min() -> Self {
         Self::new(Available::Min, Available::Min)
     }
 
+    #[must_use]
     pub const fn max() -> Self {
         Self::new(Available::Max, Available::Max)
     }
@@ -131,8 +136,8 @@ impl Space {
 impl From<geometry::Size> for Space {
     fn from(value: geometry::Size) -> Self {
         Self::new(
-            Available::Pixel(value.width as u32),
-            Available::Pixel(value.height as u32),
+            Available::Pixel(u32::from(value.width)),
+            Available::Pixel(u32::from(value.height)),
         )
     }
 }
@@ -154,14 +159,17 @@ impl Gap {
     pub const ZERO: Self = Self(geometry::Sides::new(Length::Value(0), Length::Value(0)));
     pub const AUTO: Self = Self(geometry::Sides::new(Length::Auto, Length::Auto));
 
+    #[must_use]
     pub const fn auto() -> Self {
         Self::AUTO
     }
 
+    #[must_use]
     pub const fn length(value: u32) -> Self {
         Self::new(Length::Value(value), Length::Value(value))
     }
 
+    #[must_use]
     pub const fn percent(value: f32) -> Self {
         Self::new(Length::Percent(value), Length::Percent(value))
     }
@@ -204,14 +212,17 @@ impl Size {
     pub const ZERO: Self = Self(geometry::Size::new(Length::Value(0), Length::Value(0)));
     pub const AUTO: Self = Self(geometry::Size::new(Length::Auto, Length::Auto));
 
+    #[must_use]
     pub const fn auto() -> Self {
         Self::AUTO
     }
 
+    #[must_use]
     pub const fn length(value: u32) -> Self {
         Self::new(Length::Value(value), Length::Value(value))
     }
 
+    #[must_use]
     pub const fn percent(value: f32) -> Self {
         Self::new(Length::Percent(value), Length::Percent(value))
     }

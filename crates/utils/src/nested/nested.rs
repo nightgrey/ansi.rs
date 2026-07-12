@@ -109,7 +109,10 @@ pub trait Nested<T> {
     }
 
     /// Converts this nested structure into a borrowed [`NestedSlice`].
-    fn as_nested_slice(&self) -> NestedSlice<'_, T> where Self: Sized {
+    fn as_nested_slice(&self) -> NestedSlice<'_, T>
+    where
+        Self: Sized,
+    {
         NestedSlice::from_nested(self)
     }
 
@@ -196,7 +199,6 @@ pub trait NestedMut<T>: Nested<T> {
     fn as_mut_slice(&mut self) -> &mut [T] {
         self.as_inner_mut()
     }
-
 
     /// Creates an iterator over all groups, yielding mutable slices.
     fn iter_mut(&mut self) -> NestedIterMut<'_, T> {
@@ -337,7 +339,11 @@ pub trait NestedConstructor<'a, T> {
     /// Creates a `NestedVec` with the specified capacity for total elements.
     /// The `starts` array will have `capacity + 1` entries (one more than elements).
     fn from_raw_parts(values: &'a [T], starts: &'a [usize]) -> Self;
-    fn from_nested(nested: &'a impl Nested<T>) -> Self where Self: Sized, T: 'a {
+    fn from_nested(nested: &'a impl Nested<T>) -> Self
+    where
+        Self: Sized,
+        T: 'a,
+    {
         Self::from_raw_parts(nested.as_inner(), nested.as_indexes())
     }
 }

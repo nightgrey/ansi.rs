@@ -1,11 +1,11 @@
-use super::*;
+use super::{State, ParametersAccumulator, IntermediatesAccumulator, Handler, Action, Separator};
 
 #[derive(Debug, Default)]
 pub struct Parser {
     pub state: State,
     pub prefix: Option<u8>,
     pub params: ParametersAccumulator,
-    pub intermediates: IntermediatesAccumulator
+    pub intermediates: IntermediatesAccumulator,
 }
 
 impl Parser {
@@ -39,10 +39,10 @@ impl Parser {
                 State::Ground => batch_and_then!(skip_ascii_graphic_and_utf8, |start| handler
                     .print(&bytes[start..i])),
                 State::OscData => {
-                    batch_and_then!(skip_osc_data, |start| handler.osc_data(&bytes[start..i]))
+                    batch_and_then!(skip_osc_data, |start| handler.osc_data(&bytes[start..i]));
                 }
                 State::DcsData => {
-                    batch_and_then!(skip_dcs_data, |start| handler.dcs_data(&bytes[start..i]))
+                    batch_and_then!(skip_dcs_data, |start| handler.dcs_data(&bytes[start..i]));
                 }
                 _ => i += self.advance_byte(handler, bytes[i]),
             }
@@ -82,14 +82,14 @@ impl Parser {
         //     next_state.entry(),
         // );
 
-        if self.state != next_state {
+        if self.state == next_state {
+            self.action(handler, action, byte);
+        } else {
             self.action(handler, self.state.exit(), byte);
             self.action(handler, action, byte);
             self.action(handler, next_state.entry(), byte);
 
             self.state = next_state;
-        } else {
-            self.action(handler, action, byte);
         }
     }
 
@@ -116,8 +116,8 @@ impl Parser {
                 // Private markers + prefixes
                 b' '..=b'/' | b'<'..=b'?' => {
                     debug_assert!(self.prefix.is_none());
-                    self.prefix = Some(byte)
-                },
+                    self.prefix = Some(byte);
+                }
                 b'0'..=b'9' => self.params.digit(byte),
                 b':' => self.params.separate(Separator::Sub),
                 b';' => self.params.separate(Separator::Main),
@@ -263,16 +263,31 @@ mod tests {
         }
 
         fn esc(&mut self, intermediates: &[u8], final_byte: u8) {
-            self.push(Record::Esc(Intermediates::from_bytes(intermediates), final_byte));
+            self.push(Record::Esc(
+                Intermediates::from_bytes(intermediates),
+                final_byte,
+            ));
         }
-        fn csi(&mut self, _prefix: Option<char>, _params: Params, _intermediates: &[u8], _final_char: char) {
+        fn csi(
+            &mut self,
+            _prefix: Option<char>,
+            _params: Params,
+            _intermediates: &[u8],
+            _final_char: char,
+        ) {
             self.push(Record::Csi(
                 _params.to_parameters(),
                 Intermediates::from_iter(_intermediates),
                 _final_char,
             ));
         }
-        fn dcs(&mut self, _prefix: Option<char>, _params: Params, _intermediates: &[u8], _final_char: char) {
+        fn dcs(
+            &mut self,
+            _prefix: Option<char>,
+            _params: Params,
+            _intermediates: &[u8],
+            _final_char: char,
+        ) {
             self.push(Record::Dcs(
                 _params.to_parameters(),
                 Intermediates::new(_intermediates),
@@ -469,8 +484,8 @@ mod tests {
 
     // ---- CSI ------------------------------------------------------------
     mod csi {
-        use crate::params;
         use super::*;
+        use crate::params;
 
         /// vte: `parse_csi_params_trailing_semicolon`. A trailing `;` yields an
         /// implicit `0` param — matching vte exactly.
@@ -615,8 +630,8 @@ mod tests {
 
     // ---- ESC ------------------------------------------------------------
     mod esc {
-        use crate::params;
         use super::*;
+        use crate::params;
 
         /// vte: `esc_reset`. An in-flight CSI is abandoned by ESC, and the
         /// following ESC-with-intermediate dispatches cleanly.
@@ -644,8 +659,8 @@ mod tests {
 
     // ---- DCS ------------------------------------------------------------
     mod dcs {
-        use crate::params;
         use super::*;
+        use crate::params;
 
         /// vte: `parse_dcs`. `vte`'s per-byte `put` becomes a single batched
         /// `DcsData` run; ST is reported as `DcsEnd` + a following `Esc`.

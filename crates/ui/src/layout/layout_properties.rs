@@ -266,7 +266,7 @@ pub enum Border {
     /// ```
     BlockThin,
 
-    /// A tall thin border using the McGugan rendering technique
+    /// A tall thin border using the `McGugan` rendering technique
     ///
     /// Optimizes vertical alignment for better proportions in terminal display.
     ///
@@ -346,6 +346,7 @@ pub enum Border {
 }
 
 impl Border {
+    #[must_use]
     pub fn is_visible(&self) -> bool {
         match self {
             Border::None | Border::Invisible => false,
@@ -354,6 +355,7 @@ impl Border {
     }
 
     /// Returns the width of the borders as [`Edges`].
+    #[must_use]
     pub fn into_edges(self) -> Edges<usize> {
         if !self.is_some() {
             return Edges::ZERO;
@@ -363,6 +365,7 @@ impl Border {
     }
 
     /// Convert a border style into a [`BorderSymbols`].
+    #[must_use]
     pub fn into_symbols(self) -> BorderSymbols {
         match self {
             Border::Solid => BorderSymbols::SINGLE,

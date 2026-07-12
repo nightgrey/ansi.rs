@@ -55,6 +55,7 @@ impl Cell {
     };
 
     /// Alias for [`EMPTY`](Self::EMPTY).
+    #[must_use]
     pub const fn empty() -> Self {
         Self::EMPTY
     }
@@ -77,6 +78,7 @@ impl Cell {
         }
     }
 
+    #[must_use]
     pub const fn from_grapheme(grapheme: Grapheme, width: usize) -> Self {
         Self {
             grapheme,
@@ -90,6 +92,7 @@ impl Cell {
     /// See [`Grapheme`] for the inline/extended encoding details. Use
     /// [`as_str`](Self::as_str) to resolve to a `&str`.
     #[inline]
+    #[must_use]
     pub const fn grapheme(&self) -> Grapheme {
         self.grapheme
     }
@@ -98,6 +101,7 @@ impl Cell {
     ///
     /// Note: For continuation cells, this returns `0`.
     #[inline]
+    #[must_use]
     pub const fn display_width(&self) -> usize {
         self.width as usize
     }
@@ -106,6 +110,7 @@ impl Cell {
     ///
     /// Note: For continuation cells, this returns `1`.
     #[inline]
+    #[must_use]
     pub const fn column_width(&self) -> usize {
         self.width.max(1) as usize
     }
@@ -115,6 +120,7 @@ impl Cell {
     /// Continuation cells are the trailing positions of a wide character.
     /// They should be skipped by iterators and never independently styled.
     #[inline]
+    #[must_use]
     pub const fn is_continuation(&self) -> bool {
         self.grapheme == Self::CONTINUATION.grapheme && self.width == Self::CONTINUATION.width
     }
@@ -123,6 +129,7 @@ impl Cell {
     ///
     /// It may still carry a style (e.g. a background) that must be painted.
     #[inline]
+    #[must_use]
     pub const fn is_blank(&self) -> bool {
         self.grapheme == Self::EMPTY.grapheme && self.width == Self::EMPTY.width
     }
@@ -133,6 +140,7 @@ impl Cell {
     /// An empty cell that carries a style (e.g., a background) must still be
     /// painted, so it is **not** empty by this definition.
     #[inline]
+    #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.is_blank() && self.style.is_empty()
     }
@@ -154,6 +162,7 @@ impl Cell {
     ///
     /// Empty cells yield `" "` (a single space). Inline graphemes read
     /// zero-copy from the cell; extended graphemes borrow from `arena`.
+    #[must_use]
     pub fn as_str<'a>(&'a self, graphemes: &'a Graphemes) -> &'a str {
         self.grapheme.as_str_or(graphemes, " ")
     }
@@ -266,7 +275,7 @@ impl GraphemeSource for &str {
     }
 }
 
-impl<'a> GraphemeSource for Extended<'a, &str> {
+impl GraphemeSource for Extended<'_, &str> {
     fn width(&self) -> u8 {
         let (str, _) = self;
         UnicodeWidthStr::width(*str) as u8

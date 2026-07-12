@@ -19,11 +19,13 @@ pub struct Secondary<K: Id, V> {
 
 impl<K: Id, V> Secondary<K, V> {
     /// Creates a new secondary map with a default capacity of 16.
+    #[must_use]
     pub fn new() -> Self {
         Self::with_capacity(16)
     }
 
     /// Creates a new secondary map pre-allocated for `capacity` entries.
+    #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             inner: slotmap::SecondaryMap::with_capacity(capacity),
@@ -56,11 +58,13 @@ impl<K: Id, V> Secondary<K, V> {
     }
 
     /// Returns the number of entries in the map.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.inner.len()
     }
 
     /// Returns `true` if the map contains no entries.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.inner.is_empty()
     }
@@ -71,6 +75,7 @@ impl<K: Id, V> Secondary<K, V> {
     }
 
     /// Iterates over all `(key, &value)` pairs.
+    #[must_use]
     pub fn iter(&self) -> Iter<'_, K, V> {
         self.inner.iter()
     }
@@ -81,11 +86,13 @@ impl<K: Id, V> Secondary<K, V> {
     }
 
     /// Iterates over all keys.
+    #[must_use]
     pub fn keys(&self) -> Keys<'_, K, V> {
         self.inner.keys()
     }
 
     /// Iterates over all values.
+    #[must_use]
     pub fn values(&self) -> Values<'_, K, V> {
         self.inner.values()
     }

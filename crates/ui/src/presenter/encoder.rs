@@ -3,7 +3,7 @@ use crate::presenter::pen::Pen;
 use crate::presenter::{Command, ScrollCommand};
 use ansi::{
     Capabilities, Color, Control, CostModel, CursorBackward, CursorDown, CursorForward,
-    CursorPosition, CursorUp, DECSTBM, Escape, EraseCharacter, EraseDisplayToEnd, EraseLineToEnd,
+    CursorPosition, CursorUp, DECSTBM, EraseCharacter, EraseDisplayToEnd, EraseLineToEnd, Escape,
     Home, HorizontalPositionAbsolute, Repeat, ReverseIndex, ScrollDown, ScrollUp,
     SelectGraphicRendition, Style, VerticalPositionAbsolute,
 };
@@ -48,7 +48,7 @@ impl Default for EncoderOptions {
 /// `height` decides when `\r\n` would scroll, `width` when printing reaches
 /// the delayed-wrap column.
 pub struct Encoder {
-    /// `None` = unknown (startup, resize, post-scroll, post-wrap) → next MoveTo is a
+    /// `None` = unknown (startup, resize, post-scroll, post-wrap) → next `MoveTo` is a
     /// full CUP. Four bytes buys us out of a compatibility swamp.
     pen: Pen,
     height: u16,
@@ -61,6 +61,7 @@ pub struct Encoder {
 }
 
 impl Encoder {
+    #[must_use]
     pub fn new(width: u16, height: u16) -> Self {
         Self {
             pen: Pen::default(),
@@ -71,6 +72,7 @@ impl Encoder {
         }
     }
 
+    #[must_use]
     pub fn with_options(mut self, options: EncoderOptions) -> Self {
         self.options = options;
         self
@@ -127,7 +129,7 @@ impl Encoder {
                     // Delayed-wrap semantics differ across terminals once
                     // we've printed the last column — cheap insurance:
                     // forget the cursor, eat one CUP per full-width row.
-                    if c.x >= u16::MAX || c.x >= self.width {
+                    if c.x == u16::MAX || c.x >= self.width {
                         self.pen.home();
                     }
                 }
@@ -172,10 +174,9 @@ impl Encoder {
                 let s = grapheme.as_str(arena);
                 let total = width * n;
                 let rep = Repeat(usize::from(n) - 1);
-                let fits = self
-                    .pen
-                    .point()
-                    .is_some_and(|c| usize::from(c.x) + usize::from(total) < usize::from(self.width));
+                let fits = self.pen.point().is_some_and(|c| {
+                    usize::from(c.x) + usize::from(total) < usize::from(self.width)
+                });
                 if self.options.caps.contains(Capabilities::REP)
                     && s.len() == 1
                     && !s.as_bytes()[0].is_ascii_control()
@@ -217,23 +218,23 @@ impl Encoder {
 
                 w.write_escape(DECSTBM::Some(top, bot))?;
                 if by > 0 {
-                    w.write_escape(ScrollUp(by as usize))?
+                    w.write_escape(ScrollUp(by as usize))?;
                 } else {
-                    w.write_escape(ScrollDown((-by) as usize))?
-                };
+                    w.write_escape(ScrollDown((-by) as usize))?;
+                }
                 w.write_escape(DECSTBM::None)?;
                 // DECSTBM homes the cursor in some terminals; origin-mode
                 // semantics vary. Don't model the zoo:
                 self.pen.home();
             }
-        };
+        }
 
         Ok(())
     }
 
     /// Cheapest *true* sequence that moves the cursor from a known position.
     /// Deliberately no print-through here — that decision was already made
-    /// upstream by Coalesce's max_gap; two cost models would fight. (The
+    /// upstream by Coalesce's `max_gap`; two cost models would fight. (The
     /// reference's `overwrite` mode lives at that layer for us.)
     ///
     /// Translated from cellbuf's `moveCursor` (screen.go): CUP is the

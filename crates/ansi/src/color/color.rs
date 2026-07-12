@@ -528,6 +528,7 @@ pub enum Color {
 }
 const impl Color {
     #[inline]
+    #[must_use]
     pub fn index(&self) -> Option<u8> {
         match self {
             Color::None => None,
@@ -607,6 +608,7 @@ const impl Color {
     //     self
     // }
 
+    #[must_use]
     pub fn color_space(&self) -> ColorSpace {
         match self {
             Color::None => ColorSpace::None,
@@ -658,7 +660,7 @@ const impl From<u8> for Color {
 
 impl Debug for Color {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Color::{}", self)
+        write!(f, "Color::{self}")
     }
 }
 

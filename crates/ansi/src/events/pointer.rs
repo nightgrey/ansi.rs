@@ -11,6 +11,7 @@ pub struct PointerEvent {
 }
 
 const impl PointerEvent {
+    #[must_use]
     pub fn Up(button: PointerButton) -> Self {
         Self {
             button,
@@ -18,6 +19,7 @@ const impl PointerEvent {
             ..Default::default()
         }
     }
+    #[must_use]
     pub fn Down(button: PointerButton) -> Self {
         Self {
             button,
@@ -26,6 +28,7 @@ const impl PointerEvent {
         }
     }
 
+    #[must_use]
     pub fn Move(position: Point) -> Self {
         Self {
             kind: PointerKind::Move,
@@ -34,6 +37,7 @@ const impl PointerEvent {
         }
     }
 
+    #[must_use]
     pub fn Cancel(position: Point) -> Self {
         Self {
             kind: PointerKind::Cancel,
@@ -42,6 +46,7 @@ const impl PointerEvent {
         }
     }
 
+    #[must_use]
     pub fn Enter(position: Point) -> Self {
         Self {
             kind: PointerKind::Enter,
@@ -50,6 +55,7 @@ const impl PointerEvent {
         }
     }
 
+    #[must_use]
     pub fn Leave(position: Point) -> Self {
         Self {
             kind: PointerKind::Leave,
@@ -58,6 +64,7 @@ const impl PointerEvent {
         }
     }
 
+    #[must_use]
     pub fn Over(position: Point) -> Self {
         Self {
             kind: PointerKind::Over,
@@ -66,6 +73,7 @@ const impl PointerEvent {
         }
     }
 
+    #[must_use]
     pub fn Out(position: Point) -> Self {
         Self {
             kind: PointerKind::Out,
@@ -74,6 +82,7 @@ const impl PointerEvent {
         }
     }
 
+    #[must_use]
     pub fn at(mut self, position: Point) -> Self {
         self.position = position;
         self

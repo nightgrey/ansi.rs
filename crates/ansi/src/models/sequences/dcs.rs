@@ -1,12 +1,10 @@
-use std::io::Write;
-use std::ops::ControlFlow;
-use std::str::FromStr;
-use derive_more::FromStrError;
-use crate::{Char, Control, Escape};
-use crate::models::sequences::{SequenceLike, Csi, SequenceKind, AsSeq, ControlSequence, ToSequence};
-use crate::{Intermediates, Parameters, Params};
 use crate::DataString;
-use crate::parser::{Action, InlineParser};
+use crate::models::sequences::{
+    AsSeq, SequenceKind, SequenceLike, ToSequence,
+};
+use crate::{Char, Control, Escape};
+use crate::{Intermediates, Parameters, Params};
+use std::io::Write;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceControlString {
@@ -81,15 +79,15 @@ impl SequenceLike for Dcs<'_> {
         Some(self.data)
     }
 }
-impl Escape for Dcs<'_>  {
+impl Escape for Dcs<'_> {
     fn escape(&self, mut w: &mut dyn std::io::Write) -> std::io::Result<()> {
         use crate::Write;
 
-        w.write(&[Control::ESC, Control::OSC])?;
-        w.write(self.intermediates.as_bytes())?;
+        w.write_all(&[Control::ESC, Control::OSC])?;
+        w.write_all(self.intermediates.as_bytes())?;
         w.write_escape(self.params)?;
-        w.write(self.data)?;
-        w.write(self.final_char.as_str().as_bytes())?;
+        w.write_all(self.data)?;
+        w.write_all(self.final_char.as_str().as_bytes())?;
 
         Ok(())
     }
@@ -113,7 +111,7 @@ impl<'a> ToSequence<'a> for Dcs<'a> {
             final_char: *self.final_char,
             intermediates: Intermediates::from_iter(self.intermediates),
             params: self.params.to_owned(),
-            data: DataString::new(self.data)
+            data: DataString::new(self.data),
         }
     }
 }

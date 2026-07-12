@@ -52,5 +52,5 @@ pub fn enable_raw(fd: impl AsFd) -> io::Result<Termios> {
 }
 
 pub fn disable_raw(fd: impl AsFd, termios: &Termios) -> io::Result<()> {
-    tcsetattr(&fd, OptionalActions::Now, termios).map_err(|e| e.into())
+    tcsetattr(&fd, OptionalActions::Now, termios).map_err(std::convert::Into::into)
 }

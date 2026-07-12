@@ -1,7 +1,6 @@
-use crate::Control::*;
-use crate::decoder::*;
-use crate::events::*;
-use crate::events::*;
+use crate::Control::{OSC, ESC, BEL, ST, CAN, SUB};
+use crate::decoder::{DecoderFlags, parse_maybe_alt, unknown, ignored, unknown_osc};
+use crate::events::{Event, MetaEvent, KeyEvent, Key, Meta};
 
 pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     let default_key = |b: &[u8]| Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt));

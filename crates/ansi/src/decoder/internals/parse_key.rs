@@ -1,6 +1,6 @@
-use crate::Control::*;
-use crate::decoder::*;
-use crate::events::*;
+use crate::Control::ESC;
+use crate::decoder::Params;
+use crate::events::{Event, MetaEvent, KeyEvent, Key, Meta, KeypadKey, MediaKey, ModifierKey, KeyKind};
 
 pub fn parse_maybe_alt(b: &[u8], more: bool) -> Option<bool> {
     if b.len() == 2 && b[0] == ESC {
@@ -160,7 +160,7 @@ pub fn parse_kitty_key(pa: Params) -> Event {
         match component {
             0 => {
                 // CSI u has a default value of 1.
-                let code = group.get_or(0, 1) as u32;
+                let code = u32::from(group.get_or(0, 1));
                 match map_kitty_key(code) {
                     Some((key, meta)) => {
                         event.code = key;
@@ -227,13 +227,13 @@ pub fn parse_kitty_key_ext(pa: Params, mut k: KeyEvent) -> Event {
     Event::Key(k)
 }
 
-/// XTerm modifyOtherKeys: `CSI 27 ; <modifier> ; <code> ~`
+/// `XTerm` modifyOtherKeys: `CSI 27 ; <modifier> ; <code> ~`
 pub fn parse_xterm_modify_other_keys(pa: Params) -> Event {
     let xmod = pa.get_or(1, 1);
     let xcode = pa.get_or(2, 1);
     let meta = Meta::from_xterm(xmod - 1);
 
-    let key = match xcode as u32 {
+    let key = match u32::from(xcode) {
         0x08 => Key::Backspace,
         0x09 => Key::Tab,
         0x0D => Key::Enter,
@@ -256,6 +256,7 @@ pub fn arrow(n: u8) -> Key {
 
 impl Meta {
     // Kitty keyboard protocol modifier bits.
+    #[must_use]
     pub fn from_kitty(bits: u16) -> Self {
         const KITTY_SHIFT: u16 = 1 << 0;
         const KITTY_ALT: u16 = 1 << 1;
@@ -296,6 +297,7 @@ impl Meta {
     }
     /// Converts an xterm `1 + bitfield` modifier parameter (already decremented
     /// by one) into [`Meta`]. Bits: 1 shift, 2 alt, 4 ctrl, 8 meta.
+    #[must_use]
     pub fn from_xterm(bits: u16) -> Meta {
         let mut meta = Meta::empty();
         if bits & 1 != 0 {

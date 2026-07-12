@@ -10,16 +10,19 @@ pub struct Pen {
 
 impl Pen {
     #[inline]
+    #[must_use]
     pub fn is_known(&self) -> bool {
         self.point.is_some()
     }
 
     #[inline]
+    #[must_use]
     pub fn is_unknown(&self) -> bool {
         self.point.is_none()
     }
 
     #[inline]
+    #[must_use]
     pub fn point(&self) -> Option<Point> {
         self.point
     }
@@ -63,6 +66,7 @@ pub struct Span {
 }
 
 impl Span {
+    #[must_use]
     pub fn new(x: ops::Range<u16>, y: u16) -> Self {
         Self {
             y,
@@ -87,11 +91,13 @@ pub struct RangedCursor {
 
 impl RangedCursor {
     #[inline]
+    #[must_use]
     pub fn is_known(&self) -> bool {
         self.span.is_some()
     }
 
     #[inline]
+    #[must_use]
     pub fn is_unknown(&self) -> bool {
         self.span.is_none()
     }

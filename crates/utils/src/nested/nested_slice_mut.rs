@@ -18,13 +18,13 @@ pub struct NestedSliceMut<'a, T> {
 }
 
 /// Compares group-wise, like [`NestedSlice`](crate::NestedSlice).
-impl<'a, 'b, T: PartialEq> PartialEq<NestedSliceMut<'b, T>> for NestedSliceMut<'a, T> {
+impl<'b, T: PartialEq> PartialEq<NestedSliceMut<'b, T>> for NestedSliceMut<'_, T> {
     fn eq(&self, other: &NestedSliceMut<'b, T>) -> bool {
         self.as_nested_slice() == other.as_nested_slice()
     }
 }
 
-impl<'a, T: Eq> Eq for NestedSliceMut<'a, T> {}
+impl<T: Eq> Eq for NestedSliceMut<'_, T> {}
 
 impl<'a, T> NestedSliceMut<'a, T> {
     #[inline]
@@ -39,7 +39,7 @@ impl<'a, T> NestedSliceMut<'a, T> {
             starts,
             values.len()
         );
-        Self { starts, values }
+        Self { values, starts }
     }
 
     /// Reborrows the view, yielding a new [`NestedSliceMut`] with a shorter lifetime.
@@ -52,7 +52,7 @@ impl<'a, T> NestedSliceMut<'a, T> {
     }
 }
 
-impl<'a, T> Nested<T> for NestedSliceMut<'a, T> {
+impl<T> Nested<T> for NestedSliceMut<'_, T> {
     fn as_inner(&self) -> &[T] {
         self.values
     }
@@ -62,7 +62,7 @@ impl<'a, T> Nested<T> for NestedSliceMut<'a, T> {
     }
 }
 
-impl<'a, T> NestedMut<T> for NestedSliceMut<'a, T> {
+impl<T> NestedMut<T> for NestedSliceMut<'_, T> {
     fn as_inner_mut(&mut self) -> &mut [T] {
         &mut *self.values
     }
@@ -76,7 +76,7 @@ impl<'a, T> NestedMut<T> for NestedSliceMut<'a, T> {
     }
 }
 
-impl<'a, T> Default for NestedSliceMut<'a, T> {
+impl<T> Default for NestedSliceMut<'_, T> {
     #[inline]
     fn default() -> Self {
         Self {
@@ -86,13 +86,13 @@ impl<'a, T> Default for NestedSliceMut<'a, T> {
     }
 }
 
-impl<'a, T: Debug> Debug for NestedSliceMut<'a, T> {
+impl<T: Debug> Debug for NestedSliceMut<'_, T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         Debug::fmt(&self.as_nested_slice(), f)
     }
 }
 
-impl<'a, T: Debug> Display for NestedSliceMut<'a, T> {
+impl<T: Debug> Display for NestedSliceMut<'_, T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         Debug::fmt(self, f)
     }
@@ -109,7 +109,7 @@ impl<'a, T> IntoIterator for NestedSliceMut<'a, T> {
     }
 }
 
-impl<'a, 'b, T> IntoIterator for &'b NestedSliceMut<'a, T> {
+impl<'b, T> IntoIterator for &'b NestedSliceMut<'_, T> {
     type Item = &'b [T];
     type IntoIter = NestedIter<'b, T>;
     #[inline]
@@ -118,7 +118,7 @@ impl<'a, 'b, T> IntoIterator for &'b NestedSliceMut<'a, T> {
     }
 }
 
-impl<'a, 'b, T> IntoIterator for &'b mut NestedSliceMut<'a, T> {
+impl<'b, T> IntoIterator for &'b mut NestedSliceMut<'_, T> {
     type Item = &'b mut [T];
     type IntoIter = NestedIterMut<'b, T>;
     #[inline]
@@ -127,7 +127,7 @@ impl<'a, 'b, T> IntoIterator for &'b mut NestedSliceMut<'a, T> {
     }
 }
 
-impl<'a, T> Index<usize> for NestedSliceMut<'a, T> {
+impl<T> Index<usize> for NestedSliceMut<'_, T> {
     type Output = [T];
     #[inline]
     fn index(&self, index: usize) -> &Self::Output {
@@ -135,20 +135,20 @@ impl<'a, T> Index<usize> for NestedSliceMut<'a, T> {
     }
 }
 
-impl<'a, T> IndexMut<usize> for NestedSliceMut<'a, T> {
+impl<T> IndexMut<usize> for NestedSliceMut<'_, T> {
     #[inline]
     fn index_mut(&mut self, index: usize) -> &mut Self::Output {
         self.get_mut(index).expect("index out of bounds")
     }
 }
 
-impl<'a, T> AsRef<[T]> for NestedSliceMut<'a, T> {
+impl<T> AsRef<[T]> for NestedSliceMut<'_, T> {
     fn as_ref(&self) -> &[T] {
         self.values
     }
 }
 
-impl<'a, T> AsMut<[T]> for NestedSliceMut<'a, T> {
+impl<T> AsMut<[T]> for NestedSliceMut<'_, T> {
     fn as_mut(&mut self) -> &mut [T] {
         &mut *self.values
     }

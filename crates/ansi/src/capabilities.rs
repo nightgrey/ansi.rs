@@ -34,6 +34,7 @@ impl Capabilities {
     /// negotiation (DA1 & friends) exists. Matches on the first
     /// `-`-separated segment; unknown terminals get *no* optional
     /// capabilities.
+    #[must_use]
     pub fn from_term(term: &str) -> Self {
         match term.split('-').next().unwrap_or_default() {
             "contour" | "foot" | "ghostty" | "kitty" | "rio" | "st" | "tmux" | "wezterm"

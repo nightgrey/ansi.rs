@@ -41,6 +41,7 @@ impl<'a> Element<'a> {
     /// This is the only element that establishes an inline formatting
     /// context — spans elsewhere are independent boxes, and non-span
     /// children of a paragraph are skipped.
+    #[must_use]
     pub fn Paragraph() -> Self {
         Self {
             kind: ElementKind::Paragraph,
@@ -51,6 +52,7 @@ impl<'a> Element<'a> {
         }
     }
 
+    #[must_use]
     pub fn Div() -> Self {
         Self {
             kind: ElementKind::Div,

@@ -227,12 +227,12 @@ impl OrderedNames {
 pub fn state_machine_fn(input: TokenStream) -> TokenStream {
     let machine = parse_macro_input!(input as Machine);
 
-    match expand(machine) {
+    match expand(&machine) {
         Ok(tokens) => tokens.into(),
         Err(err) => err.to_compile_error().into(),
     }
 }
-pub fn expand(machine: Machine) -> syn::Result<TokenStream2> {
+pub fn expand(machine: &Machine) -> syn::Result<TokenStream2> {
     let mut anywhere = Vec::<(&BytePattern, &Effect)>::new();
     let mut state_blocks = Vec::<&StateBlock>::new();
 
@@ -347,7 +347,6 @@ fn state_lifecycle_arms(
 
         for entry in &block.entries {
             let candidate = match (kind, entry) {
-                (LifecycleKind::Entry, Entry::OnEntry(action)) => Some(action),
                 (LifecycleKind::Exit, Entry::OnExit(action)) => Some(action),
                 _ => None,
             };
@@ -525,10 +524,7 @@ fn generate_action_enum(machine: &Machine) -> syn::Result<TokenStream2> {
 fn collect_state_from_effect(effect: &Effect, states: &mut OrderedNames) -> syn::Result<()> {
     match effect {
         Effect::ActionOnly(_) => {}
-        Effect::StateOnly(state) => {
-            states.insert(state_ident(state)?);
-        }
-        Effect::ActionAndState { state, .. } => {
+        Effect::ActionAndState { state, .. } | Effect::StateOnly(state) => {
             states.insert(state_ident(state)?);
         }
     }
@@ -538,13 +534,10 @@ fn collect_state_from_effect(effect: &Effect, states: &mut OrderedNames) -> syn:
 
 fn collect_action_from_effect(effect: &Effect, actions: &mut OrderedNames) -> syn::Result<()> {
     match effect {
-        Effect::ActionOnly(action) => {
+        Effect::ActionOnly(action) | Effect::ActionAndState { action, .. } => {
             actions.insert(action_ident(action)?);
         }
         Effect::StateOnly(_) => {}
-        Effect::ActionAndState { action, .. } => {
-            actions.insert(action_ident(action)?);
-        }
     }
 
     Ok(())
@@ -667,7 +660,7 @@ mod tests {
         })
         .unwrap();
 
-        let expanded = expand(machine).unwrap().to_string();
+        let expanded = expand(&machine).unwrap().to_string();
 
         assert_eq!(
             expanded.matches("derive (Copy , Debug , Default)").count(),
@@ -687,7 +680,7 @@ mod tests {
         })
         .unwrap();
 
-        let expanded = expand(machine).unwrap().to_string();
+        let expanded = expand(&machine).unwrap().to_string();
 
         assert_eq!(
             expanded.matches("derive (Copy , Debug , Default)").count(),
@@ -701,10 +694,7 @@ mod tests {
             enum Action;
             enum Action;
         });
-        let error = match result {
-            Ok(_) => panic!("duplicate declaration should fail"),
-            Err(error) => error,
-        };
+        let Err(error) = result else { panic!("duplicate declaration should fail") };
 
         assert!(error.to_string().contains("duplicate enum declaration"));
     }

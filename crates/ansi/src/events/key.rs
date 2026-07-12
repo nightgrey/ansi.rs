@@ -11,6 +11,7 @@ pub struct KeyEvent {
 
 impl KeyEvent {
     #[allow(non_snake_case)]
+    #[must_use]
     pub fn Up(code: Key) -> Self {
         Self {
             code,
@@ -20,6 +21,7 @@ impl KeyEvent {
     }
 
     #[allow(non_snake_case)]
+    #[must_use]
     pub fn Down(code: Key) -> Self {
         Self {
             code,
@@ -33,6 +35,7 @@ impl KeyEvent {
         self
     }
 
+    #[must_use]
     pub fn with(mut self, c: char) -> Self {
         self.code = Key::Char(c);
         self

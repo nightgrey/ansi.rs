@@ -10,6 +10,7 @@ pub struct Computed {
 }
 
 impl Computed {
+    #[must_use]
     pub fn border(&self) -> Edges {
         Edges::new(
             self.finalized.border.left.max(0.0) as u16,
@@ -19,6 +20,7 @@ impl Computed {
         )
     }
 
+    #[must_use]
     pub fn padding(&self) -> Edges {
         Edges::new(
             self.finalized.padding.left.max(0.0) as u16,
@@ -28,6 +30,7 @@ impl Computed {
         )
     }
 
+    #[must_use]
     pub fn margin(&self) -> Edges {
         Edges::new(
             self.finalized.margin.left.max(0.0) as u16,
@@ -38,11 +41,13 @@ impl Computed {
     }
 
     /// Returns the outer bounds of the node, the "border box".
+    #[must_use]
     pub fn border_bounds(&self) -> Rect {
         self.bounds()
     }
 
     /// Returns the inner bounds of the node, the "content box".
+    #[must_use]
     pub fn content_bounds(&self) -> Rect {
         let layout = &self.finalized;
 

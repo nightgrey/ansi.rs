@@ -17,6 +17,7 @@ pub struct Document<'a> {
 }
 
 impl<'a> Document<'a> {
+    #[must_use]
     pub fn new() -> Self {
         let mut elements = Tree::default();
         let mut layouts = Secondary::default();
@@ -31,6 +32,7 @@ impl<'a> Document<'a> {
         }
     }
 
+    #[must_use]
     pub fn root(&self) -> &Element<'a> {
         &self.elements[self.root_id]
     }
@@ -52,10 +54,12 @@ impl<'a> Document<'a> {
         self.root_mut()
     }
 
+    #[must_use]
     pub fn root_id(&self) -> ElementId {
         self.root_id
     }
 
+    #[must_use]
     pub fn element(&self, id: ElementId) -> Option<&Element<'a>> {
         self.elements.get(id)
     }
@@ -64,6 +68,7 @@ impl<'a> Document<'a> {
         self.elements.get_mut(id)
     }
 
+    #[must_use]
     pub fn computed(&self, id: ElementId) -> Option<&Computed> {
         self.layouts.get(id)
     }
@@ -133,13 +138,13 @@ impl<'a> Document<'a> {
 
     pub fn mark_computed(&mut self, id: ElementId, flags: Dirty) {
         if let Some(c) = self.computed_mut(id) {
-            c.mark(flags)
+            c.mark(flags);
         }
     }
 
     pub fn unmark_computed(&mut self, id: ElementId, flags: Dirty) {
         if let Some(c) = self.computed_mut(id) {
-            c.unmark(flags)
+            c.unmark(flags);
         }
     }
 
@@ -311,7 +316,7 @@ impl<'a> Document<'a> {
     }
 }
 
-impl<'a> Default for Document<'a> {
+impl Default for Document<'_> {
     fn default() -> Self {
         Self::new()
     }
@@ -325,7 +330,7 @@ impl<'a> Index<ElementId> for Document<'a> {
     }
 }
 
-impl<'a> IndexMut<ElementId> for Document<'a> {
+impl IndexMut<ElementId> for Document<'_> {
     fn index_mut(&mut self, index: ElementId) -> &mut Self::Output {
         &mut self.elements[index]
     }

@@ -1,9 +1,8 @@
-use std::ascii::Char;
-use crate::{Control, Intermediates, Parameters, Params, Escape};
 use crate::DataString;
 use crate::models::sequences::traits::SequenceLike;
-use crate::models::sequences::{AsSeq, EscapeSequence, Seq, SequenceKind, ToSequence};
-
+use crate::models::sequences::{AsSeq, SequenceKind, ToSequence};
+use crate::{Control, Escape, Intermediates, Parameters, Params};
+use std::ascii::Char;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OperatingSystemCommand {
@@ -12,7 +11,6 @@ pub struct OperatingSystemCommand {
     pub data: DataString,
     pub final_char: Char,
 }
-
 
 impl SequenceLike for OperatingSystemCommand {
     fn empty() -> Self {
@@ -39,7 +37,6 @@ impl SequenceLike for OperatingSystemCommand {
         Some(&self.data)
     }
 }
-
 
 impl Escape for OperatingSystemCommand {
     fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
@@ -80,21 +77,19 @@ impl SequenceLike for Osc<'_> {
     }
 }
 
-
-impl Escape for Osc<'_>  {
+impl Escape for Osc<'_> {
     fn escape(&self, mut w: &mut dyn std::io::Write) -> std::io::Result<()> {
         use crate::Write;
 
-                w.write(&[Control::ESC, Control::OSC])?;
-                w.write(self.intermediates.as_bytes())?;
-                w.write_escape(self.params)?;
-                w.write(self.data)?;
-                w.write(self.final_char.as_str().as_bytes())?;
+        w.write_all(&[Control::ESC, Control::OSC])?;
+        w.write_all(self.intermediates.as_bytes())?;
+        w.write_escape(self.params)?;
+        w.write_all(self.data)?;
+        w.write_all(self.final_char.as_str().as_bytes())?;
 
         Ok(())
     }
 }
-
 
 impl<'a> AsSeq<'a, Osc<'a>> for OperatingSystemCommand {
     fn as_seq(&'a self) -> Osc<'a> {
@@ -114,7 +109,7 @@ impl<'a> ToSequence<'a> for Osc<'a> {
             final_char: *self.final_char,
             intermediates: Intermediates::from_iter(self.intermediates),
             data: DataString::new(self.data),
-            params: self.params.to_owned()
+            params: self.params.to_owned(),
         }
     }
 }

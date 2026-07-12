@@ -1,6 +1,6 @@
-use crate::Control::*;
-use crate::decoder::*;
-use crate::events::*;
+use crate::Control::APC;
+use crate::decoder::{DecoderFlags, parse_maybe_alt, parse_st_terminated};
+use crate::events::{Event, MetaEvent, KeyEvent, Key};
 pub fn parse_apc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if let Some(is_alt) = parse_maybe_alt(b, more) {
         return if is_alt {

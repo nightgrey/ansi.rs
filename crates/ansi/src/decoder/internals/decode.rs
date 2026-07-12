@@ -1,6 +1,6 @@
-use crate::Control::*;
-use crate::decoder::*;
-use crate::events::*;
+use crate::Control::{ESC, PM, SOS, SS3, DCS, CSI, OSC, APC, US, DEL};
+use crate::decoder::{DecoderFlags, parse_ss3, parse_dcs, parse_csi, parse_osc, parse_apc, parse_st_terminated, parse_control, parse_utf8};
+use crate::events::{Event, KeyEvent, Key, KeyKind, MetaEvent, Meta};
 
 /// Contract: on non-empty input, `(0, None)` means the buffer ends
 /// mid-sequence and is only ever returned when `more` is true; every

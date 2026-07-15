@@ -36,5 +36,17 @@ memspan = "0.1.0"
 name = "sgr"
 harness = false
 
+[[bench]]
+name = "decode"
+harness = false
+
+[[bench]]
+name = "parameters"
+harness = false
+
+[[bench]]
+name = "parser"
+harness = false
+
 [lints]
 workspace = true

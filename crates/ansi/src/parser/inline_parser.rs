@@ -2,6 +2,7 @@ use crate::parser::{Action, State};
 use std::marker::Destruct;
 use std::num::NonZero;
 use maybe::Maybe;
+use crate::parser::internals::{skip_dcs_data, skip_ground, skip_osc_data};
 
 pub struct InlineParser<'a> {
     pub state: State,
@@ -22,6 +23,42 @@ impl<'a> InlineParser<'a> {
     pub fn with(mut self, state: State) -> Self {
         self.state = state;
         self
+    }
+
+    /// Skips ground data and returns the number of bytes advanced.
+    /// 
+    /// Sets the current position to the end of the skipped data.
+    pub fn skip_ground(&mut self) -> usize {
+        let len = skip_ground(&self.bytes[self.len..]);
+
+        if len > 0 {
+            self.len = (self.len + len).min(self.bytes.len());
+        }
+
+        len
+    }
+
+
+    /// Skips DCS data and returns the number of bytes advanced.
+    pub fn skip_dcs_data(&mut self) -> usize {
+        let len = skip_dcs_data(&self.bytes[self.len..]);
+
+        if len > 0 {
+            self.len = (self.len + len).min(self.bytes.len());
+        }
+
+        len
+    }
+    
+    /// Skips OSC data and returns the number of bytes advanced.
+    pub fn skip_osc_data(&mut self) -> usize {
+        let len = skip_osc_data(&self.bytes[self.len..]);
+
+        if len > 0 {
+            self.len = (self.len + len).min(self.bytes.len());
+        }
+
+        len
     }
 
     pub fn remaining(&self) -> &[u8] {

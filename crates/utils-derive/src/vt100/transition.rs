@@ -240,7 +240,7 @@ pub fn expand(machine: Machine) -> syn::Result<TokenStream2> {
         #generated_action_enum
         impl State {
             #[inline]
-            pub  fn transition(self, byte: u8) -> (State, Action) {
+            pub fn transition(self, byte: u8) -> (State, Action) {
                 match self {
                     #(#state_arms)*
                     _ => panic!("Undefined transition {self:?} + 0x{byte:2x}"),

@@ -1,6 +1,6 @@
 use crate::traits::{Parameterized, ParameterizedMut};
 use crate::{ParametersAccumulator, Separator};
-use super::{State, AccumulatingIntermediates, Handler, Action};
+use super::{State, AccumulatingIntermediates, Handler, internals::*, Action};
 
 #[derive(Debug, Default)]
 pub struct Parser {
@@ -38,7 +38,7 @@ impl Parser {
 
         while i < bytes.len() {
             match self.state {
-                State::Ground => batch_and_then!(skip_ascii_graphic_and_utf8, |start| handler
+                State::Ground => batch_and_then!(skip_ground, |start| handler
                     .print(&bytes[start..i])),
                 State::OscData => {
                     batch_and_then!(skip_osc_data, |start| handler.osc_data(&bytes[start..i]));
@@ -170,24 +170,6 @@ impl Parser {
             _ => {}
         }
     }
-}
-
-memspan::skip_class! {
-    pub fn skip_ascii_graphic_and_utf8(
-        ranges = [0x21..=0xFF],
-    );
-}
-
-memspan::skip_class! {
-    pub fn skip_osc_data(
-        ranges = [0x20..=0xFF],
-    );
-}
-
-memspan::skip_class! {
-    pub fn skip_dcs_data(
-        ranges = [0x20..=0x7E, 0x80u8..=0xFFu8],
-    );
 }
 
 #[cfg(test)]

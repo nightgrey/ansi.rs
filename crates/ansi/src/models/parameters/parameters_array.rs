@@ -45,7 +45,7 @@ impl<const N: usize> ParametersArray<N> {
 }
 
 impl<const N: usize> Parameterized for ParametersArray<N> {
-    type Inner = NestedArray<Param, N, N, u16>;
+    type Inner = NestedArray<Param, N, N, u8>;
 
     #[inline]
     fn inner(&self) -> &Self::Inner {

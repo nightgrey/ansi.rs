@@ -190,7 +190,7 @@ pub trait Parameterized {
 
     /// Iterates over the main parameters as raw slices.
     #[inline]
-    fn param_groups(&self) -> NestedIter<'_, Param, u16> {
+    fn param_groups(&self) -> NestedIter<'_, Param, u8> {
         self.inner().groups()
     }
 }
@@ -209,7 +209,7 @@ where
     fn try_push<U: Into<Param>>(
         &mut self,
         val: U,
-    ) -> Result<(), <Self::Inner as NestedGrow<Param, u16>>::Error> {
+    ) -> Result<(), <Self::Inner as NestedGrow<Param, u8>>::Error> {
         self.inner_mut().try_push(val)
     }
 
@@ -218,7 +218,7 @@ where
     fn try_push_group<U: Into<Param>>(
         &mut self,
         items: impl IntoIterator<Item = U>,
-    ) -> Result<(), <Self::Inner as NestedGrow<Param, u16>>::Error> {
+    ) -> Result<(), <Self::Inner as NestedGrow<Param, u8>>::Error> {
         self.inner_mut().try_push_group(items)
     }
 
@@ -228,7 +228,7 @@ where
     fn try_extend<U: Into<Param>>(
         &mut self,
         val: U,
-    ) -> Result<(), <Self::Inner as NestedGrow<Param, u16>>::Error> {
+    ) -> Result<(), <Self::Inner as NestedGrow<Param, u8>>::Error> {
         self.inner_mut().try_extend(val)
     }
 
@@ -238,7 +238,7 @@ where
     fn try_extend_group<U: Into<Param>>(
         &mut self,
         items: impl IntoIterator<Item = U>,
-    ) -> Result<(), <Self::Inner as NestedGrow<Param, u16>>::Error> {
+    ) -> Result<(), <Self::Inner as NestedGrow<Param, u8>>::Error> {
         self.inner_mut().try_extend_group(items)
     }
 
@@ -269,7 +269,7 @@ where
     /// Builds parameter storage from an iterator of main-parameter groups.
     fn try_from_groups<U, G, I>(
         iter: I,
-    ) -> Result<Self, <Self::Inner as NestedGrow<Param, u16>>::Error>
+    ) -> Result<Self, <Self::Inner as NestedGrow<Param, u8>>::Error>
     where
         Self: Sized + Default,
         U: Into<Param>,
@@ -299,7 +299,7 @@ where
 
     /// Iterates over the main parameters as mutable raw slices.
     #[inline]
-    fn param_groups_mut(&mut self) -> NestedIterMut<'_, Param, u16> {
+    fn param_groups_mut(&mut self) -> NestedIterMut<'_, Param, u8> {
         self.inner_mut().groups_mut()
     }
 }

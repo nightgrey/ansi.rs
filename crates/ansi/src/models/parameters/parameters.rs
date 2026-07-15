@@ -68,13 +68,13 @@ impl<const N: usize> Parameters<N> {
         Self(NestedVec::from_nested(params.inner()))
     }
 
-    pub fn from_raw_parts(values: &[Param], starts: &[u16]) -> Self {
+    pub fn from_raw_parts(values: &[Param], starts: &[u8]) -> Self {
         Self(NestedVec::from_raw_parts(values, starts))
     }
 }
 
 impl<const N: usize> Parameterized for Parameters<N> {
-    type Inner = NestedVec<Param, N, N, u16>;
+    type Inner = NestedVec<Param, N, N, u8>;
     #[inline]
     fn inner(&self) -> &Self::Inner {
         &self.0
@@ -124,7 +124,7 @@ impl<const N: usize> Escape for Parameters<N> {
 }
 impl<'a, const N: usize> IntoIterator for &'a Parameters<N> {
     type Item = &'a [Param];
-    type IntoIter = NestedIter<'a, Param, u16>;
+    type IntoIter = NestedIter<'a, Param, u8>;
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
         self.0.into_iter()

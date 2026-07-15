@@ -61,14 +61,14 @@ impl<'a> Params<'a> {
     /// invariant the parts must uphold).
     #[inline]
     #[must_use]
-    pub fn from_raw_parts(values: &'a [Param], starts: &'a [u16]) -> Self {
+    pub fn from_raw_parts(values: &'a [Param], starts: &'a [u8]) -> Self {
         Self(NestedSlice::from_raw_parts(values, starts))
     }
 }
 
 
 impl<'a> Parameterized for Params<'a> {
-    type Inner = NestedSlice<'a, Param, u16>;
+    type Inner = NestedSlice<'a, Param, u8>;
     #[inline]
     fn inner(&self) -> &Self::Inner {
         &self.0
@@ -140,7 +140,7 @@ impl Escape for Params<'_> {
 
 impl<'a> IntoIterator for Params<'a> {
     type Item = &'a [Param];
-    type IntoIter = NestedIter<'a, Param, u16>;
+    type IntoIter = NestedIter<'a, Param, u8>;
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
        self.0.into_iter()
@@ -149,7 +149,7 @@ impl<'a> IntoIterator for Params<'a> {
 
 impl<'b> IntoIterator for &'b Params<'_> {
     type Item = &'b [Param];
-    type IntoIter = NestedIter<'b, Param, u16>;
+    type IntoIter = NestedIter<'b, Param, u8>;
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
         self.0.into_iter()

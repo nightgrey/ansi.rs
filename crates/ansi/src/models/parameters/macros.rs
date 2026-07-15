@@ -3,7 +3,7 @@ macro_rules! params {
     // Emptyto_owned
     () => {
         {
-            $crate::Parameters::empty()
+            $crate::Parameters::new()
         }
     };
     // [_]
@@ -15,9 +15,9 @@ macro_rules! params {
     // [[_]]
     ($([$($elem:literal),* $(,)?]),+ $(,)?) => (
         {
-            let mut params = $crate::Parameters::empty();
+            let mut params = $crate::Parameters::new();
             $(
-                params.push([$($elem),*]);
+                params.push_group([$($elem),*]);
             )+
             params
         }

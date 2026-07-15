@@ -8,7 +8,8 @@ mod unknown_unused;
 pub use unknown_unused::*;
 mod parse_utf8;
 pub use parse_utf8::*;
-mod params;
+mod scan_csi;
+pub use scan_csi::*;
 mod parse_csi;
 pub use parse_csi::*;
 mod parse_ss3;
@@ -27,4 +28,3 @@ pub use decode::*;
 
 pub use parse_st::*;
 
-pub use params::*;

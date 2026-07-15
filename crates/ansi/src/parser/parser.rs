@@ -1,10 +1,12 @@
-use super::{State, AccumulatingParameters, AccumulatingIntermediates, Handler, Action, Separator};
+use crate::traits::{Parameterized, ParameterizedMut};
+use crate::{ParametersAccumulator, Separator};
+use super::{State, AccumulatingIntermediates, Handler, Action};
 
 #[derive(Debug, Default)]
 pub struct Parser {
     pub state: State,
     pub prefix: Option<u8>,
-    pub params: AccumulatingParameters,
+    pub params: ParametersAccumulator,
     pub intermediates: AccumulatingIntermediates,
 }
 
@@ -128,7 +130,7 @@ impl Parser {
                 handler.esc(self.intermediates.as_ref(), byte);
             }
             Action::CsiDispatch => {
-                self.params.flush();
+                self.params.finish();
                 handler.csi(
                     self.prefix.map(|b| b as char),
                     self.params.as_params(),
@@ -138,7 +140,7 @@ impl Parser {
             }
 
             Action::Dcs => {
-                self.params.flush();
+                self.params.finish();
                 handler.dcs(
                     self.prefix.map(|b| b as char),
                     self.params.as_params(),
@@ -193,7 +195,7 @@ mod tests {
     use std::ascii;
     use super::*;
 
-    use crate::{Inter, Fmt, Intermediates, Parameters, Params, Final, Prefix, St};
+    use crate::{Inter, Fmt, Intermediates, Param, Parameters, Params, Final, Prefix, St};
     use derive_more::{Deref, DerefMut};
     use maybe::Maybe;
     use std::fmt::{Debug, Display};
@@ -270,7 +272,7 @@ mod tests {
 
         fn esc(&mut self, intermediates: &[u8], final_byte: u8) {
             self.push(Record::Esc(EscSequence {
-                intermediates: Intermediates::from_bytes(intermediates),
+                intermediates: Intermediates::new(intermediates),
                 final_char: Final::new(final_byte)
             }));
         }
@@ -527,22 +529,32 @@ mod tests {
         use super::*;
         use crate::params;
 
-        /// vte: `parse_csi_params_trailing_semicolon`. A trailing `;` yields an
-        /// implicit `0` param — matching vte exactly.
+        /// vte: `parse_csi_params_trailing_semicolon` — but unlike vte, a
+        /// trailing `;` yields an *omitted* param, not an implicit `0`
+        /// (`CSI 4 ; m` round-trips byte-for-byte).
         #[test]
         fn trailing_semicolon() {
             assert_eq!(
                 Recorder::record(b"\x1b[4;m"),
-                [Record::Csi(CsiSequence::new().with_params([[4], [0]]).with_final_char('m'))],
+                [Record::Csi(
+                    CsiSequence::new()
+                        .with_params([[Param::Some(4)], [Param::None]])
+                        .with_final_char('m')
+                )],
             );
         }
 
-        /// vte: `parse_csi_params_leading_semicolon`.
+        /// vte: `parse_csi_params_leading_semicolon` — the leading `;` is an
+        /// *omitted* param (see `trailing_semicolon`).
         #[test]
         fn leading_semicolon() {
             assert_eq!(
                 Recorder::record(b"\x1b[;4m"),
-                [Record::Csi(CsiSequence::new().with_params([[0], [4]]).with_final_char('m'))],
+                [Record::Csi(
+                    CsiSequence::new()
+                        .with_params([[Param::None], [Param::Some(4)]])
+                        .with_final_char('m')
+                )],
             );
         }
 
@@ -551,7 +563,7 @@ mod tests {
         fn long_param_saturates() {
             assert_eq!(
                 Recorder::record(b"\x1b[9223372036854775808m"),
-                [Record::Csi(CsiSequence::new().with_params([[65535]]).with_final_char('m'))],
+                [Record::Csi(CsiSequence::new().with_param([65535]).with_final_char('m'))],
             );
         }
 
@@ -561,7 +573,7 @@ mod tests {
         fn reset_on_embedded_esc() {
             assert_eq!(
                 Recorder::record(b"\x1b[3;1\x1b[?1049h"),
-                [Record::Csi(CsiSequence::new().with_params([[1049]]).with_prefix('?').with_final_char('h'))],
+                [Record::Csi(CsiSequence::new().with_param([1049]).with_prefix('?').with_final_char('h'))],
             );
         }
 
@@ -688,7 +700,7 @@ mod tests {
                 Recorder::record(b"\x1bP0;1|17/ab\x1b\\"),
                 vec![
                     Record::Dcs(DcsSequence::new().with_params([[0], [1]]).with_intermediates([('|')]).with_final_char(0x1b).with_data(b"17/ab")),
-                    Record::Esc(EscSequence::new().with_intermediates([('\\')]).with_final_char('\\')),
+                    Record::Esc(EscSequence::new().with_intermediates(['\\']).with_final_char('\\')),
                 ],
             );
         }

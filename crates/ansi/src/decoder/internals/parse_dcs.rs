@@ -1,6 +1,7 @@
 use crate::Control::{ESC, DCS, ST};
-use crate::decoder::{DecoderFlags, parse_maybe_alt, Parameters, unknown, unknown_dcs};
+use crate::decoder::{DecoderFlags, parse_maybe_alt, Prologue, scan_prologue, unknown, unknown_dcs};
 use crate::events::{Event, MetaEvent, KeyEvent, Key, Meta};
+use crate::parser::State;
 
 pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if b.len() == 2 && b[0] == ESC {
@@ -31,43 +32,14 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
             (0, None)
         };
     }
-    // DCS sequences are introduced by DCS (0x90) or ESC P.
-    let mut i = 0;
-    if b[i] == DCS || b[i] == ESC {
-        i += 1;
-    }
-    if i < b.len() && b[i - 1] == ESC && b[i] == b'P' {
-        i += 1;
-    }
 
-    // Initial (private marker) byte in the range 0x3C..=0x3F.
-    let mut prefix = 0u8;
-    if i < b.len() && (b'<'..=b'?').contains(&b[i]) {
-        prefix = b[i];
-    }
-
-    // Scan parameter bytes in the range 0x30..=0x3F.
-    let (n, params) = Parameters::from_scan(&b[i..]);
-    i += n;
-
-    // Scan intermediate bytes in the range 0x20..=0x2F.
-    let mut intermed = 0u8;
-    while i < b.len() && (0x20..=0x2F).contains(&b[i]) {
-        intermed = b[i];
-        i += 1;
-    }
-
-    // Scan the final byte in the range 0x40..=0x7E.
-    if i >= b.len() || !(0x40..=0x7E).contains(&b[i]) {
-        if more && i >= b.len() {
-            // Truncated: the final byte may still arrive.
-            return (0, None);
+    let (mut i, prefix, params, intermed, final_byte) = match scan_prologue(b, DCS, b'P', State::DcsEntry, more) {
+        Prologue::Incomplete => return (0, None),
+        Prologue::NoFinal { len, .. } => return (len, unknown(&b[..len])),
+        Prologue::Done { len, prefix, params, intermediate, final_byte } => {
+            (len, prefix, params, intermediate, final_byte)
         }
-        return (i, unknown(&b[..i]));
-    }
-
-    let final_byte = b[i];
-    i += 1;
+    };
 
     let start = i; // start of the sequence data
     while i < b.len() && b[i] != ST && b[i] != ESC {
@@ -100,7 +72,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
     // @RESTORE(Event::{Capability,TerminalVersion,TertiaryDeviceAttributes}):
     #[cfg(any())]
     {
-        let pa = Params::new(&params);
+        let pa = params.as_params();
         let data = &b[start..end];
         match (prefix, intermed, final_byte) {
             (0, b'+', b'r') => {
@@ -112,7 +84,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
                 // invalid responses and only report valid ones.
                 //
                 // See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands>
-                if pa.get_or(0, 0) == 1 {
+                if pa.main_or(0, 0) == 1 {
                     return (i, Some(parse_termcap(data)));
                 }
             }

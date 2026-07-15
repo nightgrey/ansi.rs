@@ -1,7 +1,7 @@
 use std::io;
 use thiserror::Error;
 use crate::Color;
-use crate::parser::{AccumulatingParameters, Action, InlineParser, State};
+use crate::parser::{Action, InlineParser, State};
 
 /// Parse error with byte offset information.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

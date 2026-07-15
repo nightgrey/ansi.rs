@@ -1,6 +1,7 @@
-use crate::{Nested, NestedConstructor, NestedIter};
+use crate::{Nested, NestedFrom, NestedIter, Offset};
 use core::ops::Index;
 use std::fmt::{Debug, Display};
+use std::slice::SliceIndex;
 
 /// A borrowed view into a nested collection.
 ///
@@ -9,43 +10,58 @@ use std::fmt::{Debug, Display};
 /// where each group begins and ends. This avoids per-group allocations while
 /// still providing slice-based access to individual groups.
 #[derive(Clone, Copy)]
-pub struct NestedSlice<'a, T> {
+pub struct NestedSlice<'a, T, O: Offset = usize> {
     pub(super) values: &'a [T],
-    pub(super) starts: &'a [usize],
+    pub(super) starts: &'a [O],
 }
 
-impl<T> Nested<T> for NestedSlice<'_, T> {
-    fn as_inner(&self) -> &[T] {
+impl<'a, T, O: Offset> NestedSlice<'a, T, O> {
+    /// The flat values buffer, with the view's full lifetime (the trait's
+    /// [`values`](Nested::values) reborrows from `&self` instead).
+    #[inline]
+    #[must_use]
+    pub fn into_values(self) -> &'a [T] {
         self.values
     }
 
-    fn as_indexes(&self) -> &[usize] {
+    /// The starts array, with the view's full lifetime.
+    #[inline]
+    #[must_use]
+    pub fn into_starts(self) -> &'a [O] {
         self.starts
     }
 }
 
-impl<'a, T> NestedConstructor<'a, T> for NestedSlice<'a, T> {
+impl<T, O: Offset> Nested<T, O> for NestedSlice<'_, T, O> {
     #[inline]
-    fn new() -> Self {
-        Self {
-            values: &[],
-            starts: &[],
-        }
-    }
-    #[inline]
-    fn from_raw_parts(values: &'a [T], starts: &'a [usize]) -> Self {
-        Self { values, starts }
+    fn values(&self) -> &[T] {
+        self.values
     }
 
     #[inline]
-    fn from_nested(nested: &'a impl Nested<T>) -> Self {
-        Self {
-            values: nested.as_inner(),
-            starts: nested.as_indexes(),
-        }
+    fn starts(&self) -> &[O] {
+        self.starts
     }
 }
-impl<T> Default for NestedSlice<'_, T> {
+
+impl<'a, T, O: Offset> NestedFrom<'a, T, O> for NestedSlice<'a, T, O> {
+    #[inline]
+    fn from_raw_parts(values: &'a [T], starts: &'a [O]) -> Self {
+        debug_assert!(
+            if starts.is_empty() {
+                values.is_empty()
+            } else {
+                starts.last().map(|s| s.to_usize()) == Some(values.len())
+            },
+            "Invalid parts for nested slice. Starts: {:?}, Values: {:?}",
+            starts,
+            values.len()
+        );
+        Self { values, starts }
+    }
+}
+
+impl<T, O: Offset> Default for NestedSlice<'_, T, O> {
     #[inline]
     fn default() -> Self {
         Self {
@@ -55,10 +71,10 @@ impl<T> Default for NestedSlice<'_, T> {
     }
 }
 
-impl<T: Debug> Debug for NestedSlice<'_, T> {
+impl<T: Debug, O: Offset> Debug for NestedSlice<'_, T, O> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut debug = f.debug_list();
-        for group in self.iter() {
+        for group in self.groups() {
             debug.entry(&std::fmt::from_fn(|f| {
                 f.debug_list().entries(group).finish()
             }));
@@ -67,45 +83,45 @@ impl<T: Debug> Debug for NestedSlice<'_, T> {
     }
 }
 
-impl<T: Debug> Display for NestedSlice<'_, T> {
+impl<T: Debug, O: Offset> Display for NestedSlice<'_, T, O> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         Debug::fmt(self, f)
     }
 }
 
-impl<'a, T> IntoIterator for NestedSlice<'a, T> {
+impl<'a, T, O: Offset> IntoIterator for NestedSlice<'a, T, O> {
     type Item = &'a [T];
-    type IntoIter = NestedIter<'a, T>;
+    type IntoIter = NestedIter<'a, T, O>;
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
         NestedIter::new(self)
     }
 }
 
-impl<'b, T> IntoIterator for &'b NestedSlice<'_, T> {
+impl<'b, T, O: Offset> IntoIterator for &'b NestedSlice<'_, T, O> {
     type Item = &'b [T];
-    type IntoIter = NestedIter<'b, T>;
+    type IntoIter = NestedIter<'b, T, O>;
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
-        self.iter()
+        self.groups()
     }
 }
 
-impl<T> Index<usize> for NestedSlice<'_, T> {
-    type Output = [T];
+impl<T, I: SliceIndex<[T]>, O: Offset> Index<I> for NestedSlice<'_, T, O> {
+    type Output = I::Output;
     #[inline]
-    fn index(&self, index: usize) -> &Self::Output {
-        self.get(index).expect("index out of bounds")
+    fn index(&self, index: I) -> &Self::Output {
+        &self.values[index]
     }
 }
 
-impl<T> AsRef<[T]> for NestedSlice<'_, T> {
+impl<T, O: Offset> AsRef<[T]> for NestedSlice<'_, T, O> {
     fn as_ref(&self) -> &[T] {
         self.values
     }
 }
 
-impl<'a, T, N: Nested<T>> From<&'a N> for NestedSlice<'a, T> {
+impl<'a, T, O: Offset, N: Nested<T, O>> From<&'a N> for NestedSlice<'a, T, O> {
     #[inline]
     fn from(nested: &'a N) -> Self {
         Self::from_nested(nested)
@@ -115,10 +131,10 @@ impl<'a, T, N: Nested<T>> From<&'a N> for NestedSlice<'a, T> {
 /// Compares group-wise, so views with different start offsets (e.g. a
 /// mid-collection subview from range indexing) still compare equal when
 /// their groups are equal.
-impl<'b, T: PartialEq> PartialEq<NestedSlice<'b, T>> for NestedSlice<'_, T> {
-    fn eq(&self, other: &NestedSlice<'b, T>) -> bool {
-        self.iter().eq(other.iter())
+impl<'b, T: PartialEq, O: Offset> PartialEq<NestedSlice<'b, T, O>> for NestedSlice<'_, T, O> {
+    fn eq(&self, other: &NestedSlice<'b, T, O>) -> bool {
+        self.groups().eq(other.groups())
     }
 }
 
-impl<T: Eq> Eq for NestedSlice<'_, T> {}
+impl<T: Eq, O: Offset> Eq for NestedSlice<'_, T, O> {}

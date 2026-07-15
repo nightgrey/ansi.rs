@@ -3,8 +3,18 @@ mod params;
 
 #[macro_use]
 mod macros;
-pub mod parameters_array;
+mod parameters_array;
+pub use parameters_array::*;
 
 pub use parameters::*;
 pub use params::*;
 
+mod param;
+pub use param::*;
+
+mod parameters_accumulator;
+pub mod traits;
+ mod from_str;
+pub use from_str::*;
+
+pub use parameters_accumulator::*;

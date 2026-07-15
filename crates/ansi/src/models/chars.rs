@@ -2,6 +2,8 @@ use maybe::Maybe;
 use std::ascii;
 use std::intrinsics::transmute;
 use std::marker::Destruct;
+use std::ops::{Range, RangeInclusive};
+use derive_more::FromStrError;
 use thiserror::Error;
 use maybe::MaybeConst;
 
@@ -20,6 +22,10 @@ macro_rules! impl_char {
         }
 
         impl $name {
+            pub const fn matches(value: u8) -> bool {
+                matches!(value, $range)
+            }
+
             #[inline]
             pub fn new(value: impl TryInto<Self> + Destruct) -> Self {
                 Self::new_or(value, Self::None)
@@ -30,25 +36,24 @@ macro_rules! impl_char {
                 value.try_into().unwrap_or(default)
             }
 
-            /// Creates a character from the byte `b`, or returns `None` if it's too large.
             #[inline]
-            pub const fn from_char(b: char) -> Option<Self> {
-                Self::from_u8(b as u8)
-            }
-
-            #[inline]
-            pub const unsafe fn from_char_unchecked(b: char) -> Self {
-                Self::from_u8_unchecked(b as u8)
-            }
-
-            /// Creates a character from the byte `b`, or returns `None` if it's too large.
-            #[inline]
-            pub const fn from_u8(b: u8) -> Option<Self> {
+            pub const fn try_from_u8(b: u8) -> Option<Self> {
                 if matches!(b, $range) {
                     // SAFETY: Just checked that `b` is in-range
                     Some(unsafe { Self::from_u8_unchecked(b) })
                 } else {
                     None
+                }
+            }
+
+            /// Creates a character from the byte `b`, or returns `Self::None`.
+            #[inline]
+            pub const fn from_u8(b: u8) -> Self {
+                if matches!(b, $range) {
+                    // SAFETY: Just checked that `b` is in-range
+                    (unsafe { Self::from_u8_unchecked(b) })
+                } else {
+                    Self::None
                 }
             }
 
@@ -63,16 +68,32 @@ macro_rules! impl_char {
                 unsafe { transmute(b) }
             }
 
-            /// Gets this character as a byte.
             #[inline]
-            pub const fn to_u8(self) -> u8 {
-                self as u8
+            pub const fn try_from_char(b: char) -> Option<Self> {
+                Self::try_from_u8(b as u8)
+            }
+
+            /// Creates a character from the byte `b` or returns `Self::None`.
+            #[inline]
+            pub const fn from_char(b: char) -> Self {
+                Self::from_u8(b as u8)
+            }
+
+            #[inline]
+            pub const unsafe fn from_char_unchecked(b: char) -> Self {
+                Self::from_u8_unchecked(b as u8)
             }
 
             /// Gets this character as a `char` Unicode Scalar Value.
             #[inline]
             pub const fn to_char(self) -> char {
                 self as u8 as char
+            }
+
+            /// Gets this character as a byte.
+            #[inline]
+            pub const fn to_u8(self) -> u8 {
+                self as u8
             }
 
             /// Views this character as a one-code-unit UTF-8 `str`.
@@ -239,7 +260,7 @@ macro_rules! impl_char {
                 Self::None
             }
         }
-
+        
         const impl Into<Option<char>> for $name {
             fn into(self) -> Option<char> {
                 match self {
@@ -248,11 +269,10 @@ macro_rules! impl_char {
                 }
             }
         }
-
         const impl From<Option<char>> for $name {
             fn from(value: Option<char>) -> Self {
                 match value {
-                    Some(c) => Self::try_from(c).unwrap_or(Self::None),
+                    Some(c) => Self::try_from_char(c).unwrap_or(Self::None),
                     None => Self::None,
                 }
             }
@@ -260,9 +280,15 @@ macro_rules! impl_char {
         const impl From<Option<u8>> for $name {
             fn from(value: Option<u8>) -> Self {
                 match value {
-                    Some(b) => Self::try_from(b).unwrap_or(Self::None),
+                    Some(b) => Self::try_from_u8(b).unwrap_or(Self::None),
                     None => Self::None,
                 }
+            }
+        }
+
+        const impl From<&$name> for $name {
+            fn from(value: &$name) -> Self {
+                *value
             }
         }
 
@@ -270,7 +296,15 @@ macro_rules! impl_char {
             type Error = ParseCharError;
 
             fn try_from(value: char) -> Result<Self, Self::Error> {
-                Self::from_char(value).ok_or(ParseCharError::Invalid)
+                Self::try_from_char(value).ok_or(ParseCharError::Invalid)
+            }
+        }
+
+        const impl TryFrom<&char> for $name {
+            type Error = ParseCharError;
+
+            fn try_from(value: &char) -> Result<Self, Self::Error> {
+                TryFrom::try_from(*value)
             }
         }
 
@@ -278,7 +312,15 @@ macro_rules! impl_char {
             type Error = ParseCharError;
 
             fn try_from(value: u8) -> Result<Self, Self::Error> {
-                Self::from_u8(value).ok_or(ParseCharError::Invalid)
+                Self::try_from_u8(value).ok_or(ParseCharError::Invalid)
+            }
+        }
+
+        const impl TryFrom<&u8> for $name {
+            type Error = ParseCharError;
+
+            fn try_from(value: &u8) -> Result<Self, Self::Error> {
+                Self::try_from_u8(*value).ok_or(ParseCharError::Invalid)
             }
         }
 
@@ -299,7 +341,7 @@ macro_rules! impl_char {
         const impl PartialEq<char> for $name {
             #[inline]
             fn eq(&self, other: &char) -> bool {
-                match $name::from_char(*other) {
+                match $name::try_from_char(*other) {
                     Some(c) => *self == c,
                     None => false,
                 }
@@ -309,7 +351,7 @@ macro_rules! impl_char {
         const impl PartialEq<$name> for char {
             #[inline]
             fn eq(&self, other: &$name) -> bool {
-                match $name::from_char(*self) {
+                match $name::try_from_char(*self) {
                     Some(c) => c == *other,
                     None => false,
                 }
@@ -321,31 +363,13 @@ macro_rules! impl_char {
             fn as_bytes(&self) -> &[u8] {
                 unsafe { transmute(*self) }
             }
+
             #[inline]
             fn as_str(&self) -> &str {
                 unsafe { transmute(*self) }
             }
         }
     };
-    (
-        ($($ty:ty)*) => {
-        $(
-            const impl From<Inter> for $for_ty:ty  {
-                #[inline]
-                fn from(chr: Inter) -> $return_ty:ty {
-                    chr as u8
-                }
-            }
-        )*
-        }
-    ) => {
-        const impl From<Inter> for $for_ty {
-                #[inline]
-                fn from(chr: Inter) -> $return_ty {
-                    chr as u8
-                }
-            }
-    }
 }
 
 impl_char!(pub enum Prefix {
@@ -581,8 +605,16 @@ pub const trait CharsExt {
 }
 #[derive(Debug, Error)]
 pub enum ParseCharError {
-    #[error("Too many characters")]
-    TooMany,
+    #[error("Adding this character would overflow")]
+    Overflow,
     #[error("Invalid character")]
     Invalid,
+}
+impl Into<FromStrError> for ParseCharError {
+    fn into(self) -> FromStrError {
+       match self {
+           ParseCharError::Overflow => FromStrError::new("Adding this character would overflow"),
+           ParseCharError::Invalid => FromStrError::new("Invalid character"),
+       }
+    }
 }

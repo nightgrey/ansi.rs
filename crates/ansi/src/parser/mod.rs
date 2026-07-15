@@ -15,6 +15,4 @@ pub use inline_parser::*;
 mod internals;
 use internals::*;
 
-pub mod accumulating_parameters;
-pub use accumulating_parameters::*;
 

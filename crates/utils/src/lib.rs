@@ -25,6 +25,7 @@
 #![feature(const_option_ops)]
 #![feature(macro_metavar_expr)]
 #![feature(macro_metavar_expr_concat)]
+#![feature(slice_index_methods)]
 extern crate core;
 
 #[macro_use]

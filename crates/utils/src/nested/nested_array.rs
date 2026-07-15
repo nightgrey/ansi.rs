@@ -1,456 +1,385 @@
 use crate::nested::error::NestedError;
-use crate::{Nested, NestedConstructor, NestedIter, NestedIterMut, NestedMut, NestedPush, NestedSliceMut, NestedVec, TryNestedMut};
-use core::ops::Index;
+use crate::{Nested, NestedGrow, NestedIter, NestedIterMut, NestedMut, NestedSliceMut, Offset};
+use core::ops::{Index, IndexMut};
 use std::fmt::{Debug, Display};
-use std::ops::IndexMut;
+use std::slice::SliceIndex;
 use tinyvec::ArrayVec;
 
-/// Stack-allocated nested parameter buffer optimized for ANSI escape sequences.
-/// `N` = max total values across all groups
-/// `M` = max number of groups
-#[derive(Clone, Copy)]
-pub struct NestedArray<T: Default, const N: usize, const M: usize = N> {
-    inner: ArrayVec<[T; N]>,
-    starts: ArrayVec<[usize; M]>,
+/// Stack-allocated nested buffer optimized for ANSI escape sequences.
+///
+/// `N` = max total values across all groups.
+/// `M` = max entries of the `starts` array (one more than the group count).
+///
+/// Growth is fallible only ([`NestedGrow`] with `Error =`[`NestedError`]):
+/// overflow surfaces at the call site instead of panicking. On error, a
+/// partially-written group may remain (the multi-item `try_push_group` /
+/// `try_extend_group` write as they iterate).
+pub struct NestedArray<T, const N: usize, const M: usize = N, O: Offset = usize> {
+    values: ArrayVec<[T; N]>,
+    starts: ArrayVec<[O; M]>,
 }
-impl<T: Default + Copy, const N: usize, const M: usize> NestedArray<T, N, M>
-{
+
+impl<T: Default, const N: usize, const M: usize, O: Offset> NestedArray<T, N, M, O> {
+    /// Creates a new, empty nested array.
     #[inline]
-    pub fn capacity(&self) -> usize {
-        N
-    }
-
-    pub fn from_groups<Group: IntoIterator<Item = T>, I: IntoIterator<Item = Group>>(
-        iter: I,
-    ) -> Self where T: Default + Copy {
-        let iter = iter.into_iter();
-        let mut nested = Self::new();
-
-        for group in iter {
-            nested.push(group);
-        }
-
-        nested
-    }
-
-}
-impl<T: Default + Copy, const N: usize, const M: usize> NestedConstructor<'_, T>
-    for NestedArray<T, N, M>
-{
-    #[inline]
-    fn new() -> Self {
+    #[must_use]
+    pub fn new() -> Self {
         Self {
-            inner: ArrayVec::new(),
+            values: ArrayVec::new(),
             starts: ArrayVec::new(),
         }
     }
 
+    pub fn from_groups<U: Into<T>, Group: IntoIterator<Item = U>, I: IntoIterator<Item = Group>>(
+        iter: I,
+    ) -> Self {
+        let iter = iter.into_iter();
+        let mut nested = Self::new();
+
+        for group in iter {
+            nested.try_push_group(group).expect("overflow");
+        }
+
+        nested
+    }
+}
+
+impl<T, const N: usize, const M: usize, O: Offset> NestedArray<T, N, M, O> {
+    /// How many additional `starts` entries the next growth needs:
+    /// the implicit leading 0 plus (for a new group) its end index.
     #[inline]
-    fn from_raw_parts(values: &[T], starts: &[usize]) -> Self {
-        debug_assert!(
-            if starts.is_empty() {
-                values.is_empty()
-            } else {
-                starts.last().copied() == Some(values.len())
-            },
-            "Invalid parts for nested array. Starts: {:?}, Values: {:?}",
-            starts,
-            values.len()
-        );
-
-        let mut inner_array = ArrayVec::new();
-        inner_array.copy_from_slice(values);
-
-        let mut starts_array = ArrayVec::new();
-        starts_array.copy_from_slice(starts);
-
-        Self {
-            inner: ArrayVec::from(inner_array),
-            starts: ArrayVec::from(starts_array),
+    fn starts_needed(&self, new_group: bool) -> usize {
+        match (self.starts.len(), new_group) {
+            (0, _) => 2,
+            (_, true) | (1, _) => 1,
+            _ => 0,
         }
     }
 }
 
-impl<T: Default, const N: usize, const M: usize> Nested<T> for NestedArray<T, N, M> {
-    fn as_inner(&self) -> &[T] {
-        &self.inner[..self.inner.len()]
+impl<T: Default, const N: usize, const M: usize, O: Offset> Nested<T, O> for NestedArray<T, N, M, O> {
+    #[inline]
+    fn values(&self) -> &[T] {
+        &self.values
     }
 
-    fn as_indexes(&self) -> &[usize] {
-        self.starts.as_ref()
-    }
-}
-
-impl<T: Default, const N: usize, const M: usize> NestedMut<T> for NestedArray<T, N, M> {
-    fn as_inner_mut(&mut self) -> &mut [T] {
-        &mut self.inner
-    }
-
-    fn as_indexes_mut(&mut self) -> &mut [usize] {
-        &mut self.starts
-    }
-
-    fn as_nested_slice_mut(&mut self) -> NestedSliceMut<'_, T> {
-        NestedSliceMut::from_raw(
-            &mut self.inner,
-            &mut self.starts,
-        )
+    #[inline]
+    fn starts(&self) -> &[O] {
+        &self.starts
     }
 }
 
-impl<T: Default, const N: usize, const M: usize> NestedPush<T> for NestedArray<T, N, M> {
-    fn push(&mut self, items: impl IntoIterator<Item = T>) {
-        self.try_push(items).expect("could not push items");
+impl<T: Default, const N: usize, const M: usize, O: Offset> NestedMut<T, O> for NestedArray<T, N, M, O> {
+    #[inline]
+    fn values_mut(&mut self) -> &mut [T] {
+        &mut self.values
     }
 
-    fn push_one(&mut self, val: T) {
-        self.try_push_one(val).expect("could not push value");
+    #[inline]
+    fn borrow_mut(&mut self) -> NestedSliceMut<'_, T, O> {
+        NestedSliceMut::from_raw(&mut self.values, &mut self.starts)
+    }
+}
+
+impl<T: Default, const N: usize, const M: usize, O: Offset> NestedGrow<T, O> for NestedArray<T, N, M, O> {
+    type Error = NestedError;
+
+    #[inline]
+    fn try_push<U: Into<T>>(&mut self, val: U) -> Result<(), NestedError> {
+        if self.values.len() >= N || self.starts.len() + self.starts_needed(true) > M {
+            return Err(NestedError::Overflow);
+        }
+        if self.starts.is_empty() {
+            self.starts.push(O::from_usize(0));
+        }
+        self.values.push(val.into());
+        self.starts.push(O::from_usize(self.values.len()));
+        Ok(())
     }
 
-    fn extend(&mut self, items: impl IntoIterator<Item = T>) {
-        self.try_extend(items).expect("could not extend values");
+    #[inline]
+    fn try_push_group<U: Into<T>>(
+        &mut self,
+        items: impl IntoIterator<Item = U>,
+    ) -> Result<(), NestedError> {
+        if self.starts.len() + self.starts_needed(true) > M {
+            return Err(NestedError::Overflow);
+        }
+        if self.starts.is_empty() {
+            self.starts.push(O::from_usize(0));
+        }
+        self.starts.push(O::from_usize(self.values.len()));
+        for item in items {
+            if self.values.len() >= N {
+                return Err(NestedError::Overflow);
+            }
+            self.values.push(item.into());
+            *self.starts.last_mut().unwrap() = O::from_usize(self.values.len());
+        }
+        Ok(())
     }
 
-    fn extend_one(&mut self, value: T) {
-        self.try_extend_one(value).expect("could not extend value");
+    #[inline]
+    fn try_extend<U: Into<T>>(&mut self, val: U) -> Result<(), NestedError> {
+        if self.values.len() >= N || self.starts.len() + self.starts_needed(false) > M {
+            return Err(NestedError::Overflow);
+        }
+        if self.starts.is_empty() {
+            self.starts.push(O::from_usize(0));
+        }
+        self.values.push(val.into());
+        if self.starts.len() == 1 {
+            self.starts.push(O::from_usize(self.values.len()));
+        } else {
+            *self.starts.last_mut().unwrap() = O::from_usize(self.values.len());
+        }
+        Ok(())
+    }
+
+    #[inline]
+    fn try_extend_group<U: Into<T>>(
+        &mut self,
+        items: impl IntoIterator<Item = U>,
+    ) -> Result<(), NestedError> {
+        if self.starts.len() + self.starts_needed(false) > M {
+            return Err(NestedError::Overflow);
+        }
+        if self.starts.is_empty() {
+            self.starts.push(O::from_usize(0));
+        }
+        if self.starts.len() == 1 {
+            self.starts.push(O::from_usize(self.values.len()));
+        }
+        for item in items {
+            if self.values.len() >= N {
+                return Err(NestedError::Overflow);
+            }
+            self.values.push(item.into());
+            *self.starts.last_mut().unwrap() = O::from_usize(self.values.len());
+        }
+        Ok(())
     }
 
     fn truncate(&mut self, len: usize) {
-        if len >= self.len() {
+        if len >= self.values.len() {
             return;
         }
         if len == 0 {
             return self.clear();
         }
-        self.inner.truncate(self.starts[len]);
-        self.starts.truncate(len + 1);
+        self.values.truncate(len);
+        while self.starts.last().is_some_and(|&start| start.to_usize() > len) {
+            self.starts.pop();
+        }
+        if self.starts.last().map(|s| s.to_usize()) != Some(len) {
+            self.starts.push(O::from_usize(len));
+        }
     }
 
     #[inline]
     fn clear(&mut self) {
-        self.inner.clear();
+        self.values.clear();
         self.starts.clear();
     }
-}
 
-impl<'a, T: Default, const N: usize, const M: usize> IntoIterator for &'a NestedArray<T, N, M> {
-    type Item = &'a [T];
-    type IntoIter = NestedIter<'a, T>;
     #[inline]
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter()
+    fn capacity(&self) -> usize {
+        N
     }
 }
 
-impl<'a, T: Default, const N: usize, const M: usize> IntoIterator for &'a mut NestedArray<T, N, M> {
-    type Item = &'a mut [T];
-    type IntoIter = NestedIterMut<'a, T>;
+impl<T: Default + Clone, const N: usize, const M: usize, O: Offset> Clone for NestedArray<T, N, M, O> {
     #[inline]
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter_mut()
-    }
-}
-
-impl<T: Default, const N: usize, const M: usize> TryNestedMut<T> for NestedArray<T, N, M> {
-    #[inline]
-    fn try_push(&mut self, items: impl IntoIterator<Item = T>) -> Result<(), NestedError> {
-        if self.inner.len() >= N || self.starts.len() >= M {
-            return Err(NestedError::Overflow);
-        }
-
-        if self.starts.is_empty() {
-            self.starts.push(0);
-        }
-        self.inner.extend(items);
-        self.starts.push(self.inner.len());
-
-        Ok(())
-    }
-
-    #[inline]
-    fn try_push_one(&mut self, val: T) -> Result<(), NestedError> {
-        if self.starts.len() + 1 >= M || self.inner.len() + 1 >= N {
-            return Err(NestedError::Overflow);
-        }
-
-        if self.starts.is_empty() {
-            self.starts.push(0);
-        }
-
-        self.inner.push(val);
-        self.starts.push(self.inner.len());
-
-        Ok(())
-    }
-
-    #[inline]
-    fn try_extend<I: IntoIterator<Item = T>>(&mut self, items: I) -> Result<(), NestedError> {
-        if self.starts.len() >= M || self.inner.len() >= N {
-            return Err(NestedError::Overflow);
-        }
-        if self.starts.is_empty() {
-            self.starts.push(0);
-        }
-
-        self.inner.extend(items);
-
-        if self.starts.len() == 1 {
-            self.starts.push(self.inner.len());
-        } else {
-            *self.starts.last_mut().unwrap() = self.inner.len();
-        }
-        Ok(())
-    }
-
-    #[inline]
-    fn try_extend_one(&mut self, item: T) -> Result<(), NestedError> {
-        if self.starts.len() + 1 >= M || self.inner.len() + 1 >= N {
-            return Err(NestedError::Overflow);
-        }
-        if self.starts.is_empty() {
-            self.starts.push(0);
-        }
-
-        self.inner.push(item);
-
-        if self.starts.len() == 1 {
-            self.starts.push(self.inner.len());
-        } else {
-            *self.starts.last_mut().unwrap() = self.inner.len();
-        }
-
-        Ok(())
-    }
-}
-
-impl<T: Default, const N: usize, const M: usize> Default for NestedArray<T, N, M>
-where
-    T: Default + Copy,
-{
-    #[inline]
-    fn default() -> Self {
+    fn clone(&self) -> Self {
         Self {
-            inner: ArrayVec::default(),
-            starts: ArrayVec::default(),
+            values: self.values.clone(),
+            starts: self.starts.clone(),
         }
     }
 }
 
-impl<T: Default, const N: usize, const M: usize> Index<usize> for NestedArray<T, N, M> {
-    type Output = [T];
+impl<T: Default + Copy, const N: usize, const M: usize, O: Offset> Copy for NestedArray<T, N, M, O> {
+}
+
+impl<T: Default, I: SliceIndex<[T]>, const N: usize, const M: usize> Index<I> for NestedArray<T, N, M> {
+    type Output = I::Output;
+
     #[inline]
-    fn index(&self, index: usize) -> &Self::Output {
-        self.get(index).expect("index out of bounds")
+    fn index(&self, index: I) -> &Self::Output {
+        self.values().index(index)
     }
 }
 
-impl<T: Default, const N: usize, const M: usize> IndexMut<usize> for NestedArray<T, N, M> {
+impl<T: Default, I: SliceIndex<[T]>, const N: usize, const M: usize> IndexMut<I> for NestedArray<T, N, M> {
     #[inline]
-    fn index_mut(&mut self, index: usize) -> &mut Self::Output {
-        self.get_mut(index).expect("index out of bounds")
+    fn index_mut(&mut self, index: I) -> &mut Self::Output {
+        self.values_mut().index_mut(index)
     }
 }
 
-impl<T: Default, const N: usize, const M: usize> AsRef<[T]> for NestedArray<T, N, M> {
+impl<T: Default, const N: usize, const M: usize, O: Offset> AsRef<[T]> for NestedArray<T, N, M, O> {
     fn as_ref(&self) -> &[T] {
-        &self.inner
+        self.values()
     }
 }
 
-impl<T: Default, const N: usize, const M: usize> AsMut<[T]> for NestedArray<T, N, M> {
-    fn as_mut(&mut self) -> &mut [T] {
-        &mut self.inner
+impl<'a, T: Default, const N: usize, const M: usize, O: Offset> IntoIterator for &'a NestedArray<T, N, M, O> {
+    type Item = &'a [T];
+    type IntoIter = NestedIter<'a, T, O>;
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.groups()
     }
 }
 
-impl<T: Default + Debug, const N: usize, const M: usize> Debug for NestedArray<T, N, M> {
+impl<'a, T: Default, const N: usize, const M: usize, O: Offset> IntoIterator for &'a mut NestedArray<T, N, M, O> {
+    type Item = &'a mut [T];
+    type IntoIter = NestedIterMut<'a, T, O>;
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.groups_mut()
+    }
+}
+
+impl<T: Default + Debug, const N: usize, const M: usize, O: Offset> Debug for NestedArray<T, N, M, O> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        Debug::fmt(&self.as_nested_slice(), f)
+        Debug::fmt(&self.borrow(), f)
     }
 }
 
-impl<T: Default +Debug, const N: usize, const M: usize> Display for NestedArray<T, N, M> {
+impl<T: Default + Debug, const N: usize, const M: usize, O: Offset> Display for NestedArray<T, N, M, O> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         Debug::fmt(self, f)
     }
 }
 
+impl<T: Default, const N: usize, const M: usize, O: Offset> Default for NestedArray<T, N, M, O> {
+    #[inline]
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
-impl<T: Default + Copy, const N: usize, const M: usize> FromIterator<T> for NestedArray<T, N, M> {
+
+/// Each value becomes its own single-element group.
+impl<T: Default, const N: usize, const M: usize> FromIterator<T> for NestedArray<T, N, M> {
     #[inline]
     fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
-        let iter = iter.into_iter();
-        
         let mut nested = Self::new();
 
-        for item in iter {
-            nested.push_one(item);
+        for value in iter {
+           nested.try_push(value).expect("overflow");
         }
 
         nested
     }
 }
+
+impl<T: Default + Clone, const N: usize, const M: usize> From<&[T]> for NestedArray<T, N, M> {
+    #[inline]
+    fn from(value: &[T]) -> Self {
+        Self::from_iter(value.iter().cloned())
+    }
+}
 #[cfg(test)]
 mod tests {
-    use super::super::{NestedIter, NestedSlice};
+    use super::super::NestedSlice;
     use super::*;
+    use crate::NestedFrom;
 
     const N: usize = 8;
     const M: usize = 8;
 
     #[test]
-    fn test_push_one_creates_single_value_group() {
+    fn test_try_push_creates_single_value_group() {
         let mut p: NestedArray<u8, N, M> = NestedArray::new();
-        p.push_one(42);
-        assert_eq!(p.starts.len().saturating_sub(1), 1);
-        dbg!(&p.get(0));
-        assert_eq!(&p[0], &[42]);
-        assert_eq!(p.as_inner(), &[42]);
+        p.try_push(42u8).unwrap();
+        assert_eq!(p.count(), 1);
+        assert_eq!(p.group(0), Some(&[42u8] as &[u8]));
+        assert_eq!(p.values(), &[42]);
     }
 
     #[test]
-    fn test_extend_one_appends_to_last_group() {
+    fn test_try_extend_appends_to_last_group() {
         let mut p: NestedArray<u8, N, M> = NestedArray::new();
-        p.push_one(1);
-        p.extend_one(2);
-        assert_eq!(p.starts.len().saturating_sub(1), 1);
-        assert_eq!(&p[0], &[1, 2]);
-        assert_eq!(p.as_inner(), &[1, 2]);
-        assert_eq!(
-            NestedIter::from_parts(
-                &p.starts,
-                &p.inner,
-                0,
-                p.starts.len().saturating_sub(1)
-            )
-            .collect::<Vec<_>>(),
-            vec![&[1u8, 2] as &[u8]]
-        );
+        p.try_push(1u8).unwrap();
+        p.try_extend(2u8).unwrap();
+        assert_eq!(p.count(), 1);
+        assert_eq!(p.group(0), Some(&[1u8, 2] as &[u8]));
+        assert_eq!(p.values(), &[1, 2]);
     }
 
     #[test]
-    fn test_extend_one_on_empty_starts_new_group() {
+    fn test_try_extend_on_empty_starts_new_group() {
         let mut p: NestedArray<u8, N, M> = NestedArray::new();
-        p.extend_one(99);
-        assert_eq!(p.starts.len().saturating_sub(1), 1);
-        assert_eq!(&p[0], &[99]);
-        assert_eq!(p.as_inner(), &[99]);
+        p.try_extend(99u8).unwrap();
+        assert_eq!(p.count(), 1);
+        assert_eq!(p.group(0), Some(&[99u8] as &[u8]));
     }
 
     #[test]
-    fn test_push_adds_new_group() {
+    fn test_try_push_group_adds_new_group() {
         let mut p: NestedArray<u8, N, M> = NestedArray::new();
-        let items = [1, 2];
-        p.push(items);
-        let items = [3, 4, 5];
-        p.push(items);
-        assert_eq!(p.starts.len().saturating_sub(1), 2);
-        assert_eq!(&p[0], &[1, 2]);
-        assert_eq!(&p[1], &[3, 4, 5]);
-        assert_eq!(p.as_inner(), &[1, 2, 3, 4, 5]);
+        p.try_push_group([1u8, 2]).unwrap();
+        p.try_push_group([3u8, 4, 5]).unwrap();
+        assert_eq!(p.count(), 2);
+        assert_eq!(p.group(0), Some(&[1u8, 2] as &[u8]));
+        assert_eq!(p.group(1), Some(&[3u8, 4, 5] as &[u8]));
+        assert_eq!(p.values(), &[1, 2, 3, 4, 5]);
     }
 
     #[test]
-    fn test_extend_appends_to_last_group() {
+    fn test_try_extend_group_appends_to_last_group() {
         let mut p: NestedArray<u8, N, M> = NestedArray::new();
-        let items = [1, 2];
-        p.push(items);
-        let items = [3, 4];
-        p.try_extend(items).expect("could not extend values");
-        assert_eq!(p.starts.len().saturating_sub(1), 1);
-        assert_eq!(&p[0], &[1, 2, 3, 4]);
-        assert_eq!(p.as_inner(), &[1, 2, 3, 4]);
+        p.try_push_group([1u8, 2]).unwrap();
+        p.try_extend_group([3u8, 4]).unwrap();
+        assert_eq!(p.count(), 1);
+        assert_eq!(p.group(0), Some(&[1u8, 2, 3, 4] as &[u8]));
     }
 
     #[test]
-    fn test_extend_on_empty_starts_new_group() {
-        let mut p: NestedArray<u8, N, M> = NestedArray::new();
-        let items = [5, 6];
-        p.try_extend(items).expect("could not extend values");
-        assert_eq!(p.starts.len().saturating_sub(1), 1);
-        assert_eq!(&p[0], &[5, 6]);
-        assert_eq!(p.as_inner(), &[5, 6]);
-    }
-
-    #[test]
-    fn test_multiple_groups_iter() {
-        let mut p: NestedArray<u8, N, M> = NestedArray::new();
-        let items = [1];
-        p.push(items);
-        let items = [2, 3];
-        p.push(items);
-        let items = [4];
-        p.push(items);
-        assert_eq!(p.starts.len().saturating_sub(1), 3);
-        assert_eq!(
-            NestedIter::from_parts(
-                &p.starts[..p.starts.len()],
-                &p.inner,
-                0,
-                p.starts.len().saturating_sub(1)
-            )
-            .collect::<Vec<_>>(),
-            vec![&[1u8] as &[u8], &[2u8, 3], &[4u8]]
-        );
+    fn test_overflow_is_an_error() {
+        let mut p: NestedArray<u8, 2, M> = NestedArray::new();
+        p.try_push(1u8).unwrap();
+        p.try_push(2u8).unwrap();
+        assert!(p.try_push(3u8).is_err());
+        assert!(p.try_extend(3u8).is_err());
+        assert_eq!(p.values(), &[1, 2]);
     }
 
     #[test]
     fn test_get_out_of_bounds() {
         let mut p: NestedArray<u8, N, M> = NestedArray::new();
-        p.push_one(1);
-        assert!(p.get(0).is_some());
-        assert!(p.get(1).is_none());
+        p.try_push(1u8).unwrap();
+        assert!(p.group(0).is_some());
+        assert!(p.group(1).is_none());
     }
 
     #[test]
     fn test_clear() {
         let mut p: NestedArray<u8, N, M> = NestedArray::new();
-        let items = [1, 2, 3];
-        p.push(items);
-        p.inner.set_len(0);
-        p.starts.set_len(0);
-        assert_eq!(p.starts.len(), 0);
-        assert_eq!(p.starts.len().saturating_sub(1), 0);
-        assert_eq!(p.as_inner(), &[]);
+        p.try_push_group([1u8, 2, 3]).unwrap();
+        p.clear();
+        assert_eq!(p.count(), 0);
+        assert_eq!(p.values(), &[]);
     }
 
     #[test]
-    fn test_first_last() {
+    fn test_roundtrip_through_slice() {
         let mut p: NestedArray<u8, N, M> = NestedArray::new();
-        assert!(p.get(0).is_none());
-        assert!(
-            p.get(p.starts.len().saturating_sub(1).saturating_sub(1))
-                .is_none()
-        );
-        let items = [1];
-        p.push(items);
-        let items = [2];
-        p.push(items);
-        assert_eq!(p.get(0), Some(&[1u8] as &[u8]));
-        assert_eq!(
-            p.get(p.starts.len().saturating_sub(1).saturating_sub(1)),
-            Some(&[2u8] as &[u8])
-        );
+        p.try_push_group([10u8, 20]).unwrap();
+        p.try_push_group([30u8]).unwrap();
+        let ps = NestedSlice::from_nested(&p);
+        assert_eq!(ps.count(), 2);
+        assert_eq!(ps.group(0), Some(&[10u8, 20] as &[u8]));
+        assert_eq!(ps.group(1), Some(&[30u8] as &[u8]));
     }
 
     #[test]
-    fn test_as_params_roundtrip() {
+    fn test_element_index_mut() {
         let mut p: NestedArray<u8, N, M> = NestedArray::new();
-        p.push([10, 20]);
-        p.push([30]);
-        let ps = NestedSlice::from(&p);
-        dbg!(&ps);
-        assert_eq!(ps.len(), 2);
-        assert_eq!(&ps[0], &[10, 20]);
-        assert_eq!(&ps[1], &[30]);
-    }
-
-    #[test]
-    fn test_index_mut() {
-        let mut p: NestedArray<u8, N, M> = NestedArray::new();
-        let items = [1, 2, 3];
-        p.push(items);
-        p[0][1] = 99;
-        assert_eq!(&p[0], &[1, 99, 3]);
+        p.try_push_group([1u8, 2, 3]).unwrap();
+        p[1] = 99;
+        assert_eq!(p.group(0), Some(&[1u8, 99, 3] as &[u8]));
     }
 }

@@ -1,7 +1,8 @@
 // ---- Mouse -----------------------------------------------------------------
 
-use crate::decoder::Params;
 use crate::events::{Event, Meta, PointerButton, ScrollEvent, ScrollButton, ScrollKind, PointerEvent, PointerKind};
+use crate::traits::Parameterized;
+use crate::Params;
 use geometry::Point;
 
 /// Decodes the button bitfield shared by the X10 and SGR encodings.
@@ -99,11 +100,11 @@ pub fn parse_x10_sgr_mouse_event(param: u16, x: u16, y: u16, sgr_release: bool) 
 ///
 /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Extended-coordinates>
 pub fn parse_sgr_mouse(final_byte: u8, pa: Params) -> Event {
-    let x = pa.get_or(1, 1);
-    let y = pa.get_or(2, 1);
+    let x = pa.main_or(1, 1);
+    let y = pa.main_or(2, 1);
     let release = final_byte == b'm';
     // (1,1) is the upper left; normalize to (0,0).
-    parse_x10_sgr_mouse_event(pa.get_or(0, 0), x - 1, y - 1, release)
+    parse_x10_sgr_mouse_event(pa.main_or(0, 0), x - 1, y - 1, release)
 }
 
 /// Parses X10-encoded mouse events, the simplest kind. (The last release of

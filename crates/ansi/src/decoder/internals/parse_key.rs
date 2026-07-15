@@ -1,6 +1,7 @@
 use crate::Control::ESC;
-use crate::decoder::Params;
 use crate::events::{Event, MetaEvent, KeyEvent, Key, Meta, KeypadKey, MediaKey, ModifierKey, KeyKind};
+use crate::traits::Parameterized;
+use crate::Params;
 
 pub fn parse_maybe_alt(b: &[u8], more: bool) -> Option<bool> {
     if b.len() == 2 && b[0] == ESC {
@@ -30,13 +31,16 @@ pub fn parse_legacy_key(cmd: u8, pa: Params) -> Option<Event> {
         _ => return None,
     };
 
-    let id = pa.get_or(0, 1);
-    if (pa.len() > 2 && !pa[1].subs) || id != 1 {
+    let id = pa.main_or(0, 1);
+    // More than two `;`-separated main parameters is malformed (the Kitty
+    // keyboard extension's event type rides as a `:`-subparameter of the
+    // second, so it never grows the group count).
+    if pa.count() > 2 || id != 1 {
         return None;
     }
-    if pa.len() > 1 {
+    if pa.count() > 1 {
         // CSI 1 ; <modifiers> <cmd>
-        k.meta |= Meta::from_xterm(pa.get_or(1, 1) - 1);
+        k.meta |= Meta::from_xterm(pa.main_or(1, 1) - 1);
     }
 
     // Don't forget to handle Kitty keyboard protocol.
@@ -156,11 +160,11 @@ pub fn parse_kitty_key(pa: Params) -> Event {
 
     // The protocol has 3 optional components ("groups"), each with
     // `:`-separated subparameters.
-    for (component, group) in pa.groups().enumerate() {
+    for (component, group) in pa.param_groups().enumerate() {
         match component {
             0 => {
                 // CSI u has a default value of 1.
-                let code = u32::from(group.get_or(0, 1));
+                let code = u32::from(group.first().map_or(1, |p| p.get_or(1)));
                 match map_kitty_key(code) {
                     Some((key, meta)) => {
                         event.code = key;
@@ -190,7 +194,7 @@ pub fn parse_kitty_key(pa: Params) -> Event {
                 }
             }
             1 => {
-                let m = group.get_or(0, 1);
+                let m = group.first().map_or(1, |p| p.get_or(1));
                 if m > 1 {
                     event.meta = Meta::from_kitty(m - 1);
                 }
@@ -213,12 +217,11 @@ pub fn parse_kitty_key(pa: Params) -> Event {
 /// Parses the Kitty keyboard protocol extensions for non-`CSI u` sequences
 /// (`CSI A`, `SS3 A`, `CSI ~`, ...).
 pub fn parse_kitty_key_ext(pa: Params, mut k: KeyEvent) -> Event {
-    if pa.len() > 2 // at least 3 parameters
-        && pa[1].subs
-    // the second parameter has a ':' subparameter
-    {
-        // The third parameter is the event type (defaults to 1).
-        match pa[2].get_or(1) {
+    // The second main parameter carries `:`-subparameters when the Kitty
+    // keyboard extensions are active; its second value is the event type
+    // (defaults to 1).
+    if pa.has_subs(1) {
+        match pa.sub_or(1, 1, 1) {
             2 => k.repeat = true,
             3 => k.kind = KeyKind::Up,
             _ => {}
@@ -229,8 +232,8 @@ pub fn parse_kitty_key_ext(pa: Params, mut k: KeyEvent) -> Event {
 
 /// `XTerm` modifyOtherKeys: `CSI 27 ; <modifier> ; <code> ~`
 pub fn parse_xterm_modify_other_keys(pa: Params) -> Event {
-    let xmod = pa.get_or(1, 1);
-    let xcode = pa.get_or(2, 1);
+    let xmod = pa.main_or(1, 1);
+    let xcode = pa.main_or(2, 1);
     let meta = Meta::from_xterm(xmod - 1);
 
     let key = match u32::from(xcode) {

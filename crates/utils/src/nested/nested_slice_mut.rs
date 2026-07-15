@@ -1,6 +1,7 @@
-use crate::{Nested, NestedIter, NestedIterMut, NestedMut};
+use crate::{Nested, NestedIter, NestedIterMut, NestedMut, Offset};
 use core::ops::{Index, IndexMut};
 use std::fmt::{Debug, Display};
+use std::slice::SliceIndex;
 
 /// A mutable borrowed view into a nested collection.
 ///
@@ -11,29 +12,33 @@ use std::fmt::{Debug, Display};
 ///
 /// Elements can be mutated in place, but the view borrows fixed-length slices,
 /// so groups can neither be added nor removed: it implements [`NestedMut`] but
-/// not [`NestedGrow`](crate::NestedPush).
-pub struct NestedSliceMut<'a, T> {
+/// not [`NestedGrow`](crate::NestedMut).
+///
+/// It also cannot implement [`NestedView`](crate::NestedFrom) — a mutable view
+/// cannot be built from the shared references that trait takes — so it keeps
+/// the inherent [`from_raw`](Self::from_raw) constructor.
+pub struct NestedSliceMut<'a, T, O: Offset = usize> {
     pub(super) values: &'a mut [T],
-    pub(super) starts: &'a mut [usize],
+    pub(super) starts: &'a mut [O],
 }
 
 /// Compares group-wise, like [`NestedSlice`](crate::NestedSlice).
-impl<'b, T: PartialEq> PartialEq<NestedSliceMut<'b, T>> for NestedSliceMut<'_, T> {
-    fn eq(&self, other: &NestedSliceMut<'b, T>) -> bool {
-        self.as_nested_slice() == other.as_nested_slice()
+impl<'b, T: PartialEq, O: Offset> PartialEq<NestedSliceMut<'b, T, O>> for NestedSliceMut<'_, T, O> {
+    fn eq(&self, other: &NestedSliceMut<'b, T, O>) -> bool {
+        self.borrow() == other.borrow()
     }
 }
 
-impl<T: Eq> Eq for NestedSliceMut<'_, T> {}
+impl<T: Eq, O: Offset> Eq for NestedSliceMut<'_, T, O> {}
 
-impl<'a, T> NestedSliceMut<'a, T> {
+impl<'a, T, O: Offset> NestedSliceMut<'a, T, O> {
     #[inline]
-    pub fn from_raw(values: &'a mut [T], starts: &'a mut [usize]) -> Self {
+    pub fn from_raw(values: &'a mut [T], starts: &'a mut [O]) -> Self {
         debug_assert!(
             if starts.is_empty() {
                 values.is_empty()
             } else {
-                starts.last().copied() == Some(values.len())
+                starts.last().map(|s| s.to_usize()) == Some(values.len())
             },
             "Invalid parts for nested slice. Starts: {:?}, Values: {:?}",
             starts,
@@ -44,7 +49,7 @@ impl<'a, T> NestedSliceMut<'a, T> {
 
     /// Reborrows the view, yielding a new [`NestedSliceMut`] with a shorter lifetime.
     #[inline]
-    pub fn reborrow(&mut self) -> NestedSliceMut<'_, T> {
+    pub fn reborrow(&mut self) -> NestedSliceMut<'_, T, O> {
         NestedSliceMut {
             values: &mut *self.values,
             starts: &mut *self.starts,
@@ -52,31 +57,31 @@ impl<'a, T> NestedSliceMut<'a, T> {
     }
 }
 
-impl<T> Nested<T> for NestedSliceMut<'_, T> {
-    fn as_inner(&self) -> &[T] {
+impl<T, O: Offset> Nested<T, O> for NestedSliceMut<'_, T, O> {
+    #[inline]
+    fn values(&self) -> &[T] {
         self.values
     }
 
-    fn as_indexes(&self) -> &[usize] {
+    #[inline]
+    fn starts(&self) -> &[O] {
         self.starts
     }
 }
 
-impl<T> NestedMut<T> for NestedSliceMut<'_, T> {
-    fn as_inner_mut(&mut self) -> &mut [T] {
+impl<T, O: Offset> NestedMut<T, O> for NestedSliceMut<'_, T, O> {
+    #[inline]
+    fn values_mut(&mut self) -> &mut [T] {
         &mut *self.values
     }
 
-    fn as_indexes_mut(&mut self) -> &mut [usize] {
-        &mut *self.starts
-    }
-
-    fn as_nested_slice_mut(&mut self) -> NestedSliceMut<'_, T> {
+    #[inline]
+    fn borrow_mut(&mut self) -> NestedSliceMut<'_, T, O> {
         self.reborrow()
     }
 }
 
-impl<T> Default for NestedSliceMut<'_, T> {
+impl<T, O: Offset> Default for NestedSliceMut<'_, T, O> {
     #[inline]
     fn default() -> Self {
         Self {
@@ -86,13 +91,13 @@ impl<T> Default for NestedSliceMut<'_, T> {
     }
 }
 
-impl<T: Debug> Debug for NestedSliceMut<'_, T> {
+impl<T: Debug, O: Offset> Debug for NestedSliceMut<'_, T, O> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        Debug::fmt(&self.as_nested_slice(), f)
+        Debug::fmt(&self.borrow(), f)
     }
 }
 
-impl<T: Debug> Display for NestedSliceMut<'_, T> {
+impl<T: Debug, O: Offset> Display for NestedSliceMut<'_, T, O> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         Debug::fmt(self, f)
     }
@@ -100,63 +105,63 @@ impl<T: Debug> Display for NestedSliceMut<'_, T> {
 
 /// Consumes the view, yielding mutable group slices that live for the view's
 /// full lifetime `'a`.
-impl<'a, T> IntoIterator for NestedSliceMut<'a, T> {
+impl<'a, T, O: Offset> IntoIterator for NestedSliceMut<'a, T, O> {
     type Item = &'a mut [T];
-    type IntoIter = NestedIterMut<'a, T>;
+    type IntoIter = NestedIterMut<'a, T, O>;
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
         NestedIterMut::from_parts(self.starts, self.values)
     }
 }
 
-impl<'b, T> IntoIterator for &'b NestedSliceMut<'_, T> {
+impl<'b, T, O: Offset> IntoIterator for &'b NestedSliceMut<'_, T, O> {
     type Item = &'b [T];
-    type IntoIter = NestedIter<'b, T>;
+    type IntoIter = NestedIter<'b, T, O>;
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
-        self.iter()
+        self.groups()
     }
 }
 
-impl<'b, T> IntoIterator for &'b mut NestedSliceMut<'_, T> {
+impl<'b, T, O: Offset> IntoIterator for &'b mut NestedSliceMut<'_, T, O> {
     type Item = &'b mut [T];
-    type IntoIter = NestedIterMut<'b, T>;
+    type IntoIter = NestedIterMut<'b, T, O>;
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
-        self.iter_mut()
+        self.groups_mut()
     }
 }
 
-impl<T> Index<usize> for NestedSliceMut<'_, T> {
-    type Output = [T];
+impl<T, I: SliceIndex<[T]>, O: Offset> Index<I> for NestedSliceMut<'_, T, O> {
+    type Output = I::Output;
     #[inline]
-    fn index(&self, index: usize) -> &Self::Output {
-        self.get(index).expect("index out of bounds")
+    fn index(&self, index: I) -> &Self::Output {
+        &self.values[index]
     }
 }
 
-impl<T> IndexMut<usize> for NestedSliceMut<'_, T> {
+impl<T, I: SliceIndex<[T]>, O: Offset> IndexMut<I> for NestedSliceMut<'_, T, O> {
     #[inline]
-    fn index_mut(&mut self, index: usize) -> &mut Self::Output {
-        self.get_mut(index).expect("index out of bounds")
+    fn index_mut(&mut self, index: I) -> &mut Self::Output {
+        &mut self.values[index]
     }
 }
 
-impl<T> AsRef<[T]> for NestedSliceMut<'_, T> {
+impl<T, O: Offset> AsRef<[T]> for NestedSliceMut<'_, T, O> {
     fn as_ref(&self) -> &[T] {
         self.values
     }
 }
 
-impl<T> AsMut<[T]> for NestedSliceMut<'_, T> {
+impl<T, O: Offset> AsMut<[T]> for NestedSliceMut<'_, T, O> {
     fn as_mut(&mut self) -> &mut [T] {
         &mut *self.values
     }
 }
 
-impl<'a, T> From<&'a mut NestedSliceMut<'_, T>> for NestedSliceMut<'a, T> {
+impl<'a, T, O: Offset> From<&'a mut NestedSliceMut<'_, T, O>> for NestedSliceMut<'a, T, O> {
     #[inline]
-    fn from(nested: &'a mut NestedSliceMut<'_, T>) -> Self {
+    fn from(nested: &'a mut NestedSliceMut<'_, T, O>) -> Self {
         nested.reborrow()
     }
 }

@@ -1,11 +1,12 @@
 use crate::parser::{Action, State};
 use std::marker::Destruct;
 use std::num::NonZero;
+use maybe::Maybe;
 
 pub struct InlineParser<'a> {
     pub state: State,
     pub bytes: &'a [u8],
-    pub pos: usize,
+    pub len: usize,
 }
 
 impl<'a> InlineParser<'a> {
@@ -14,7 +15,7 @@ impl<'a> InlineParser<'a> {
         Self {
             state: State::Ground,
             bytes: input,
-            pos: 0,
+            len: 0,
         }
     }
 
@@ -24,47 +25,85 @@ impl<'a> InlineParser<'a> {
     }
 
     pub fn remaining(&self) -> &[u8] {
-        &self.bytes[self.pos..]
+        &self.bytes[self.len..]
+    }
+    
+    pub fn is_done(&self) -> bool {
+        self.len >= self.bytes.len()
     }
 
     pub fn clear(&mut self) {
-        self.pos = 0;
+        self.len = 0;
         self.state = State::Ground;
     }
 }
 
-#[derive(Debug)]
+/// One state-machine transition produced by [`InlineParser`].
+///
+/// Carries the previous and next state (for detecting entry/exit), the
+/// byte-level action, and the entry/exit lifecycle actions — so consumers
+/// that drive the state machine directly (without the [`Handler`](crate::parser::Handler)
+/// trait) can fire `on_entry`/`on_exit` actions like `Clear`.
+#[derive(Debug, PartialEq)]
 pub struct Transition<'a> {
+    /// State *before* this byte was consumed.
+    pub prev: State,
+    /// State *after* this byte was consumed.
     pub state: State,
+    /// Byte-level action (the transition's effect).
     pub action: Action,
     pub bytes: &'a [u8],
-    pub pos: usize,
+    pub len: usize,
 }
+
 impl<'a> Transition<'a> {
+    /// The byte that caused this transition.
     pub fn byte(&self) -> u8 {
-        self.bytes[self.pos]
+        self.bytes[self.len]
+    }
+
+    pub fn exit(&self) -> Action {
+        self.prev.exit()
+    }
+
+    pub fn entry(&self) -> Action {
+        self.state.entry()
+    }
+}
+
+impl Maybe for Transition<'_> {
+    #[allow(non_upper_case_globals)]
+    const None: Self = Transition {
+        prev: State::Ground,
+        state: State::Ground,
+        action: Action::None,
+        bytes: &[],
+        len: 0,
+    };
+
+    fn is_none(&self) -> bool {
+        self.prev == self.state
     }
 }
 impl<'a> Iterator for InlineParser<'a> {
     type Item = Transition<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.pos >= self.bytes.len() {
+        if self.len >= self.bytes.len() {
             return None;
         }
 
-        let byte = self.bytes[self.pos];
-        let (next_state, next_action) = self.state.transition(byte);
-        let context = Transition {
+        let (next_state, action) = self.state.transition(self.bytes[self.len]);
+        let transition = Transition {
+            prev: self.state,
             state: next_state,
-            action: next_action,
-
+            action,
             bytes: self.bytes,
-            pos: self.pos,
+            len: self.len,
         };
-        self.pos += 1;
+        self.len += 1;
         self.state = next_state;
-        Some(context)
+        Some(transition)
     }
 
 
@@ -73,23 +112,17 @@ impl<'a> Iterator for InlineParser<'a> {
         Self: Sized + Destruct,
         Self::Item: Destruct,
     {
-        self.bytes.len() - self.pos
+        self.bytes.len() - self.len
     }
 
     fn advance_by(&mut self, n: usize) -> Result<(), NonZero<usize>> {
-        let next_pos = self.pos + n;
+        let next_pos = self.len + n;
         let len = self.bytes.len();
         if next_pos <= len {
-            self.pos = next_pos;
+            self.len = next_pos;
             Ok(())
         } else {
-            Err(unsafe { NonZero::new_unchecked(len - self.pos) })
+            Err(unsafe { NonZero::new_unchecked(len - self.len) })
         }
     }
-}
-
-#[test]
-fn qwe() {
-    let iter = InlineParser::new(b"abc");
-    for context in iter {}
 }

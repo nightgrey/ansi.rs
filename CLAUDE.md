@@ -11,7 +11,7 @@ Terminal *input*: bytes → `Event` decoding plus the TTY/signal listener.
 - `core/` — the `Event` model: `Key(KeyEvent)` (`Code` + `KeyKind::{Up,Down}` + `Meta` bitflags + `repeat`), `Pointer`, `Scroll`, `Resize`, `Focus`/`Blur`, `ColorScheme`, and a not-yet-finalized `Sequence` variant. Key codes use nested enums for groups: `Code::Media(MediaCode)`, `Code::Keypad(KeypadCode)`, `Code::Modifier(ModifierCode)`. `KeyEvent` deliberately has no `text` field.
 - `decoder.rs` + `decode/` — translated from charm's `ultraviolet` Go decoder (the `.go` reference file is no longer in-tree). Presses are `KeyKind::Down`; kitty "release"/"repeat" map to `KeyKind::Up` / `repeat: true`. Sequences we recognize but have no `Event` variant for (cursor-position reports, device attributes, mode reports, paste markers, OSC color/clipboard replies, DCS capability/version replies, kitty graphics, window ops) are consumed but yield no event; their translated decode logic is preserved under `#[cfg(any())]` blocks tagged `@RESTORE(...)` so restoring a variant is a matter of deleting the attribute.
 
-  CSI/DCS parameters live in `decode/utils/params_next.rs`: the decoder's own `Param {value, none, subs}` — deliberately **not** the crate-level `models/params.rs` `Param` (`Main`/`Sub`), because input decoding must distinguish an omitted parameter from an explicit 0 (the reference decoder defaults omitted params per position: an omitted kitty modifier means 1, an omitted mode-report value -1). `scan_params` accumulates them into the tinyvec-backed `ParamsNext`; readers use the `Params` view: `get_or(i, default)` (out-of-range or omitted → default, the former `param(i, d).unwrap_or(d)` idiom), `value(i)` (`Some` only when explicitly given — the former `!= -1` sentinel checks), `groups()` (`;`-separated groups with their `:` subparams, used by the kitty parser), and `Deref` to `[Param]` for `len`/indexing/`subs` checks. Name-collision gotcha: inside decode, `crate::Param`/`crate::Params` resolve to the *canonical* models types; the decode ones arrive via `use crate::events::*` (through events' private `use decode::*` glob, visible to descendants only).
+  CSI/DCS parameters are the crate-canonical `models/parameters` types (see that section) — the decoder no longer carries its own params implementation. `scan_prologue` (`internals/scan_csi.rs`, shared by CSI and DCS via an `entry_state` argument) drives the crate's VT state machine and feeds a `ParametersAccumulator`; `Prologue::Done` hands back a stack-allocated `ParametersArray` preserving omitted params as `Param::None` (the reference decoder defaults omitted params per position: an omitted kitty modifier means 1, an omitted mode-report value -1). Parse fns read via the `Parameterized` trait: `main_or(i, d)` / `main(i)` for main parameters (the former `get_or`/`explicit`), `count()` for the main-parameter count, `sub_or(i, j, d)` / `has_subs(i)` for the kitty event-type subparams, `param_groups()` for the kitty component walk.
 
   Three API tiers: `decode(buf, flags, more) -> Decoded` (`Event {len, event}` / `Consumed {len}` / `Incomplete`) is the primitive; `events`/`events_with`/`Events<'a>` are the batch tier (`more = false`, never `Incomplete` — a lone ESC is the Escape key, `ESC [` is alt+[); `Decoder` is the streaming tier (feed/`decode(more)`, carry buffer holds a mid-sequence tail until more input or an eager `decode(false)` flush). Internally the parsers keep the reference's `(usize, Option<Event>)` tuple shape and thread `more: bool`; on non-empty input `(0, None)` is the incomplete signal, only ever returned when `more` is true (documented on `decode_inner`). Known accepted trade-off: a *multi-codepoint* grapheme (ZWJ/flag) split across feeds decodes in pieces; codepoint splits heal (see `streaming_splits_clusters_at_codepoints`).
 - `listener.rs` — poll-based TTY + SIGWINCH listener driving a streaming `Decoder`. Two gotchas learned the hard way: the `polling` crate is **one-shot** (re-arm each fd with `poller.modify` after delivery or the next wait blocks forever), and a held-back tail is flushed as final input after `ESCAPE_GRACE` (50ms) — that's how a lone ESC becomes the Escape key without misreading split sequences arriving over slow transports. `Waker` (from `listener.waker()`) wakes a blocked `poll` from another thread; `poll` returning `Ok(false)` means timeout-or-waker (spurious-wake semantics, callers re-check their own state). Verified end-to-end under a Python PTY harness (split CSI, split UTF-8, lone ESC, quit).
@@ -515,49 +515,110 @@ array. Invariant everywhere: non-empty ⇔ `starts` has *groups + 1* entries
 and `starts.last() == values.len()` (`from_raw` debug-asserts it); group
 `i` is `values[starts[i]..starts[i+1]]`.
 
-Four trait tiers, split by what the storage can actually do:
+Trait tiers, split by what the storage can actually do:
 
 - `Nested` (read) — implementors provide only `values()` + `starts()`;
-  `len`/`is_empty`/`first`/`last`/`get`/`iter`/`as_nested_slice` are all
-  defaults derived from those two.
-- `NestedMut` (in-place mutation) — `values_mut`/`starts_mut`/
-  `as_nested_slice_mut` + mutable indexing. **No growth here**: this is the
-  tier `NestedSliceMut` (a `&mut` borrowed view over fixed-length slices)
-  can honestly implement.
-- `NestedGrow: NestedMut` — `push`/`push_one` (new group), `extend`/
-  `extend_one` (last group, creating one if empty), `clear`. Owned types
-  only (`NestedVec`, `NestedArray`, both via `as_nested_slice_mut` hand out
-  views).
-- `TryNestedMut` — fallible growth for fixed-capacity `NestedArray`.
+  everything else is a default. **Two indexing levels, named apart**:
+  standard slice names are element-level over the flat buffer
+  (`get`/`get_or`/`iter`/`len`/`is_empty`/`first`/`last`, and
+  `Index<SliceIndex>` on the concrete types); group access is spelled out
+  (`group(i)`/`group_or`/`groups()`/`count()`). `borrow()` hands out a
+  `NestedSlice`.
+- `NestedMut: Nested` (in-place mutation) — `values_mut`/`borrow_mut` +
+  `get_mut`/`iter_mut` (flat) and `group_mut`/`groups_mut`. **No growth
+  here**: this is the tier `NestedSliceMut` (a `&mut` borrowed view over
+  fixed-length slices) can honestly implement — an earlier revision merged
+  growth in, which forced the view to answer `try_push` with a fake
+  `Overflow`, panic in `truncate`, and "clear" by detaching its borrow.
+- `NestedGrow: NestedMut` — one growth trait with `type Error`
+  (`Infallible` for `NestedVec`, `NestedError` for the fixed-capacity
+  `NestedArray`, so array overflow is a visible `Err`, not a panic):
+  `try_push` (new single-element group), `try_push_group`, `try_extend`
+  (append one value to the last group), `try_extend_group`, plus
+  `truncate`/`pop` (element-level), `clear`, `capacity`, `try_from_groups`.
+- `NestedInfallibleMut: NestedGrow<Error = Infallible>` — blanket impl
+  giving `push`/`push_group`/`extend`/`extend_group`/`from_groups` that
+  unwrap by matching the uninhabited error (zero cost); this is how
+  `NestedVec` keeps a plain `push`.
+- `NestedFrom<'a, T>: Nested` — `from_raw_parts(&'a [T], &'a [usize])` +
+  `from_nested`; implemented by `NestedSlice` (borrowing) *and* `NestedVec`
+  (copying). `NestedSliceMut` can't implement it (shared refs can't make a
+  mut view) and keeps its inherent `from_raw`.
 
 Gotchas / decisions:
 
-- Range indexing (`get(1..3)`, `1..=2`) returns a `NestedSlice` that keeps
-  the *absolute* start indices and truncates `values` to the end of the
-  last group — so a mid-collection subview's `values()`/`as_slice()` can
-  include elements *before* its first group; per-group access is exact.
-  (The earlier version sliced `values` from the first start, which made
-  every group accessor read shifted data; `RangeInclusive` was also
-  off-by-one — `0..=0` produced zero groups.)
 - `NestedVec<T, N, M>`: `N` = inline capacity of `values`, `M` = inline
   capacity of `starts` (`starts` accidentally used `N` before).
-- Because subviews carry offset starts, `PartialEq` on
+- Subviews can carry offset starts, so `PartialEq` on
   `NestedSlice`/`NestedSliceMut` compares *group-wise* (not raw
-  representation), and `to_nested_vec()` normalizes (rebases starts to 0,
-  drops the buffer prefix).
-- `(group, element)` implements `NestedIndex`/`NestedIndexMut`:
-  `nv.get((1, 0))` → `Option<&T>`, `nv.get_mut((1, 0))` → `Option<&mut T>`
-  (panicking form: `nv[1][0]`, which also works for writes).
-- `NestedMut::iter_mut()` yields `&mut [T]` groups (`NestedIterMut`, a
-  `split_at_mut` walk; consuming a `NestedSliceMut` via `IntoIterator`
-  yields groups for the view's full `'a`). `&`/`&mut` `IntoIterator` on all
-  types, so `for g in &nv` / `for g in &mut nv` work.
-- `NestedGrow` also shrinks: `truncate(len)` / `pop()` (default impl on
-  `truncate`); `truncate(0)` restores the canonical empty state (`starts`
-  empty, not `[0]`).
-- No `Nested::to_string` (it shadowed `Display::to_string`); all four types
-  impl `Display` (requires `T: Debug`), printing the same `[[1, 2], [3]]`
-  shape as `Debug`.
+  representation), and `NestedVec::from_nested` normalizes (rebases starts
+  to 0, drops the buffer prefix).
+- `NestedIndex` is one trait with `get` + `get_mut` (the old
+  unchecked/raw-pointer/`index` methods are gone). `usize` → `&[T]` group;
+  `(group, element)` → `&T`: `nv.group((1, 0))` / `nv.group_mut((1, 0))`.
+- `truncate(len)`/`pop()` are element-level: boundaries past the cut drop,
+  the group containing the cut shortens; `truncate(0)` restores the
+  canonical empty state (`starts` empty, not `[0]`).
+- `NestedSlice::into_values()`/`into_starts()` return the parts with the
+  view's full `'a` (the trait accessors reborrow from `&self`) — what
+  `Params::group` needs to hand out `'a`-lived slices.
+- Everything is parameterized over the offset type: `Nested<T, O: Offset =
+  usize>`, `NestedVec<T, N, M, O>`, etc. `Offset` (u8/u16/u32/usize) is
+  `from_usize`/`to_usize`; `from_usize` debug-asserts on overflow (growing
+  past the offset domain is a capacity-bounds bug, not a runtime
+  condition). The default keeps every existing call site source-identical;
+  narrow `O` where the value count is statically bounded.
+- All four types impl `Display` (requires `T: Debug`), printing the same
+  `[[1, 2], [3]]` shape as `Debug`.
 - `nested![1, 2, 3]` = three single-element groups (`from_values`);
   `nested![[1, 2], [3]]` = two groups. The macro is `$crate::`-hygienic.
 - `soa_nested_vec.rs` (a lengths-not-starts experiment) was dropped.
+
+## `ansi::models::parameters`
+
+One `Param`-based implementation for the whole crate (the lossy `u16` twin
+and the decoder-local third copy are gone). `Param(Option<NonZeroU16>)` is
+offset-encoded (`n + 1`), so "present but omitted" (`CSI ;5m`), explicit
+`0`, and out-of-range stay distinguishable — ANSI defaults are
+per-sequence (0 for ED, 1 for CUU, -1 for mode reports). Domain is
+`0..=Param::MAX` (= `u16::MAX - 1`); `Param::Some` clamps. `Display` of an
+omitted param is *empty* (it's the wire format — escape output
+round-trips); `Debug` prints `Param::None`.
+
+The API is written once, in `traits.rs`, and implementors only supply
+`inner()`/`inner_mut()` (so the three storages can't drift):
+
+- `Parameterized` (read; `type Inner: Nested<Param>`): **standard tier**
+  deals in values — flat `get`/`get_or(→u16)`/`iter`/`iter_or(default)`
+  (the explicit-copy path; there is deliberately no zero-cost `&[u16]`
+  view, the offset encoding forbids reinterpretation), `len`; group-level
+  `main(i)`/`main_or` (main parameter i's value — what nearly every
+  decoder site wants), `sub(i, j)`/`sub_or` (`j` indexes the whole group:
+  `sub(i, 0) == main(i)`), `has_subs`, `group`/`groups`/`groups_or`
+  (value iterators), `count`. **Param tier** deals in storage refs:
+  `param(i)` (flat `&Param`), `param_group(i)` (`&[Param]`),
+  `param_groups()`. Plus `as_params()`/`to_parameters()` — deliberately
+  *not* named `borrow`/`to_owned`, which collide with the blanket
+  `std::borrow::Borrow`/prelude `ToOwned`.
+- `ParameterizedMut: Parameterized where Inner: NestedGrow<Param>` —
+  `try_push` (new main param), `try_extend` (subparam onto the last),
+  `_group` variants, `truncate`/`pop`/`clear`/`capacity`,
+  `param_mut`/`param_group_mut`/`param_groups_mut`.
+
+Storage types: `Params<'a>(NestedSlice)` the borrowed view (`Copy`),
+`Parameters<N = 2>(NestedVec)` owned/growable with infallible inherent
+`push`/`push_group`/`extend` sugar (used by `CsiSequence`/`DcsSequence`
+builders and the `params!` macro), `ParametersArray<N = MAX_PARAMETERS>`
+(= 32, ECMA-48's cap) stack-allocated for the decoder's hot path. All
+three run on **u16 offsets** (values cap at 65535, so u16 suffices
+exactly); it must be *one* offset type across the trio because `Params` is
+a single view type over both storages. This shrank `ParametersArray` from
+336 to 132 bytes (pinned by `tests/param_sizes.rs`).
+`ParametersAccumulator` wraps `ParametersArray` and now preserves omission
+(`flush` pushes `Param::from(value.take())`, not `unwrap_or(0)`); its
+`has_any()` distinguishes `CSI m` from `CSI 0 m`. `from_str.rs` holds the
+one `FromStr` parser behind both owned types (generic over
+`NestedGrow<Param>`), parsing empty fields as omitted — `"1;;2"` →
+`Some(1), None, Some(2)` — so parse ∘ display is the identity.
+`CsiSequence::from_str`/the vte-compat parser tests now expect omission
+(`CSI ;4m` is `[None, Some(4)]`, **not** `[0, 4]`).

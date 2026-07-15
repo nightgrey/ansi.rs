@@ -7,7 +7,7 @@
 macro_rules! nested {
     // Empty
     () => {
-        $crate::NestedConstructor::new()
+        $crate::NestedVec::new()
     };
     // [_]
     ($($elem:literal),+ $(,)?) => (
@@ -16,9 +16,9 @@ macro_rules! nested {
     // [[_]]
     ($([$($elem:literal),* $(,)?]),+ $(,)?) => (
         {
-            let mut nested = $crate::NestedConstructor::new();
+            let mut nested = $crate::NestedVec::new();
             $(
-            $crate::NestedPush::push(&mut nested, [$($elem),*]);
+            $crate::NestedInfallibleMut::push_group(&mut nested, [$($elem),*]);
             )+
             nested
         }

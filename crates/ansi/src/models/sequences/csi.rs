@@ -1,11 +1,13 @@
 use crate::models::sequences::{AsSeq, SequenceLike, ToSequence, SequenceKind};
 use crate::parser::{Action, InlineParser};
-use crate::{Control, Escape, Inter, CharsExt, Intermediates, Parameters, Params, Prefix, Final};
+use crate::{Control, Escape, Inter, CharsExt, Intermediates, Param, Parameters, Params, Prefix, Final, ParseCharError};
 use derive_more::FromStrError;
 use std::io::Write;
 use std::ops::ControlFlow;
 use std::str::FromStr;
 use maybe::Maybe;
+use utils::NestedInfallibleMut;
+use crate::traits::Parameterized;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CsiSequence {
@@ -16,30 +18,30 @@ pub struct CsiSequence {
 }
 
 impl CsiSequence {
-    pub fn with_prefix<I: TryInto<Prefix>>(mut self, prefix: I) -> Self {
+    pub fn with_prefix<T>(mut self, prefix: T) -> Self where Prefix: TryFrom<T> {
         self.prefix = prefix.try_into().unwrap_or_default();
         self
     }
 
-    pub fn with_intermediates<I: TryInto<Inter>>(mut self, intermediates: impl IntoIterator<Item = I>) -> Self {
-        self.intermediates.extend(intermediates.into_iter().filter_map(|i| i.try_into().ok()));
+    pub fn with_intermediates<T>(mut self, intermediates: impl IntoIterator<Item = T>) -> Self where Intermediates: Extend<T> {
+        self.intermediates.extend(intermediates);
         self
     }
-
-    pub fn with_param<Group: IntoIterator<Item = u16>>(mut self, param: Group) -> Self {
-        self.params.push(param);
+    pub fn with_param<T: Into<Param>>(mut self, params: impl IntoIterator<Item = T>) -> Self {
+        self.params.push_group(params);
         self
     }
-
-    pub fn with_params<Group: IntoIterator<Item = u16>, I: IntoIterator<Item = Group>>(mut self, params: I) -> Self {
+    pub fn with_params<T: Into<Param>, Group: IntoIterator<Item =T>>(mut self, params: impl IntoIterator<Item = Group>) -> Self {
         for group in params {
-            self.params.push(group);
+            self.params.push_group(group);
         }
         self
     }
 
-    pub fn with_final_char<I: TryInto<Final>>(mut self, final_char: I) -> Self {
-        self.final_char = final_char.try_into().unwrap_or_default();
+    pub fn with_final_char<T>(mut self, final_char: T) -> Self where Final: TryFrom<T> {
+        if let Ok(final_char) = Final::try_from(final_char) {
+            self.final_char = final_char;
+        }
         self
     }
 }
@@ -48,7 +50,7 @@ impl SequenceLike for CsiSequence {
         Self {
             prefix: Prefix::None,
             intermediates: Intermediates::empty(),
-            params: Parameters::empty(),
+            params: Parameters::new(),
             final_char: Final::None,
         }
     }
@@ -62,7 +64,7 @@ impl SequenceLike for CsiSequence {
         self.final_char
     }
     fn params(&self) -> Option<Params<'_>> {
-        Some(self.params.as_ref())
+        Some(Params::from(&self.params))
     }
 }
 impl Escape for CsiSequence {
@@ -77,10 +79,12 @@ impl FromStr for CsiSequence {
 
         let mut current: Option<u16> = None;
         let mut in_group = false;
+        // Whether any parameter byte was seen — a bare `CSI m` has *no*
+        // parameters, as opposed to `CSI ; m` (two omitted ones).
+        let mut has_any = false;
         let mut parser = InlineParser::new(bytes);
 
         match parser.try_fold(CsiSequence::new(), |mut csi, transition| {
-            dbg!(&transition);
             match transition.action {
                 Action::Param => {
                     match transition.byte() {
@@ -91,7 +95,10 @@ impl FromStr for CsiSequence {
                                 .checked_mul(10)
                                 .and_then(|x| x.checked_add(digit))
                             {
-                                Some(next) => current = Some(next),
+                                Some(next) => {
+                                    current = Some(next);
+                                    has_any = true;
+                                }
                                 None => {
                                     return ControlFlow::Break(Err(FromStrError::new("overflow")));
                                 }
@@ -103,53 +110,43 @@ impl FromStr for CsiSequence {
                         }
 
                         b':' => {
-                            let value = current.take().unwrap_or(0);
-
-                            if in_group  {
-                                csi.params.extend_one(value );
+                            let value = Param::from(current.take());
+                            if in_group {
+                                csi.params.extend(value);
                             } else {
-                                csi.params.push_one(value );
+                                csi.params.push(value);
                             }
-
                             in_group = true;
+                            has_any = true;
                         }
                         b';' => {
-                            match current.take() {
-                                Some(value) => {
-                                    if in_group  {
-                                        csi.params.extend_one(value );
-                                    } else {
-                                        csi.params.push_one(value );
-                                    }
-                                }
-                                // Trailing empty sub (`1:;`) defaults to 0 within the group.
-                                None if in_group => csi.params.extend_one(0),
-                                // Empty main (`;`, `1;;`) opens a fresh `[0]` group, so it
-                                // is a *Main*, not a Sub.
-                                None => csi.params.push_one(0u16),
+                            let value = Param::from(current.take());
+                            if in_group {
+                                csi.params.extend(value);
+                            } else {
+                                csi.params.push(value);
                             }
                             in_group = false;
+                            has_any = true;
                         }
                         _ => {}
                     }
                 }
                 Action::Collect => {
-                    if csi
-                        .intermediates
-                        .try_push(unsafe { Inter::from_u8_unchecked(transition.byte()) }).is_some()
-                    {
-                        return ControlFlow::Break(Err(FromStrError::new(
-                            "intermediates overflow",
-                        )));
+                    if let Err(e) = csi.intermediates.try_push(transition.byte()) {
+                        return ControlFlow::Break(Err(e.into()));
                     }
                 }
                 Action::CsiDispatch => {
-                    let param = current.take().unwrap_or(0);
-
-                    if in_group  {
-                        csi.params.extend_one(param );
-                    } else {
-                        csi.params.push_one(param );
+                    // Close the trailing (possibly omitted) value, but only
+                    // if a parameter string appeared at all.
+                    if current.is_some() || has_any {
+                        let value = Param::from(current.take());
+                        if in_group {
+                            csi.params.extend(value);
+                        } else {
+                            csi.params.push(value);
+                        }
                     }
 
                     csi.final_char = Final::new(transition.byte());
@@ -182,7 +179,7 @@ impl SequenceLike for Csi<'_> {
         Self {
             prefix: &Prefix::None,
             intermediates: &[],
-            params: Params::empty(),
+            params: Params::new(),
             final_char: &Final::None,
         }
     }
@@ -227,7 +224,7 @@ impl<'a> AsSeq<'a, Csi<'a>> for CsiSequence {
             prefix: &self.prefix,
             final_char: &self.final_char,
             intermediates: &self.intermediates,
-            params: self.params.as_ref(),
+            params: self.params.as_params(),
         }
     }
 }
@@ -239,7 +236,7 @@ impl<'a> ToSequence<'a> for Csi<'a> {
             prefix: *self.prefix,
             final_char: *self.final_char,
             intermediates: Intermediates::from_iter(self.intermediates),
-            params: self.params.to_owned(),
+            params: self.params.to_parameters(),
         }
     }
 }

@@ -1,5 +1,5 @@
 use maybe::Maybe;
-use crate::{Inter, CharsExt, Intermediates, Parameters, Final};
+use crate::{Inter, CharsExt, Intermediates, Parameters, Final, Prefix, Param, St};
 use crate::models::sequences::{AsSeq, OscSequence, SequenceKind, SequenceLike, ToSequence};
 use crate::{Control, Escape};
 
@@ -10,13 +10,15 @@ pub struct EscSequence {
 }
 
 impl EscSequence {
-    pub fn with_intermediates<I: TryInto<Inter>>(mut self, intermediates: impl IntoIterator<Item = I>) -> Self {
-        self.intermediates.extend(intermediates.into_iter().filter_map(|i| i.try_into().ok()));
+    pub fn with_intermediates<T>(mut self, intermediates: impl IntoIterator<Item = T>) -> Self where Intermediates: Extend<T> {
+        self.intermediates.extend(intermediates);
         self
     }
 
-    pub fn with_final_char<I: TryInto<Final>>(mut self, final_char: I) -> Self {
-        self.final_char = final_char.try_into().unwrap_or_default();
+    pub fn with_final_char<T>(mut self, final_char: T) -> Self where Final: TryFrom<T> {
+        if let Ok(final_char) = Final::try_from(final_char) {
+            self.final_char = final_char;
+        }
         self
     }
 }

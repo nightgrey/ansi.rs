@@ -1,10 +1,9 @@
-use crate::{
-    Nested, NestedConstructor, NestedIter, NestedIterMut, NestedMut, NestedPush, NestedSliceMut,
-};
-use core::ops::Index;
+use crate::{Nested, NestedFrom, NestedGrow, NestedInfallibleMut, NestedIter, NestedIterMut, NestedMut, NestedSliceMut, Offset};
+use core::convert::Infallible;
+use core::ops::{Index, IndexMut};
 use smallvec::SmallVec;
 use std::fmt::{Debug, Display};
-use std::ops::IndexMut;
+use std::slice::SliceIndex;
 
 /// An owned, growable container for groups of elements.
 ///
@@ -12,22 +11,40 @@ use std::ops::IndexMut;
 /// elements in a single contiguous buffer, with a separate index array tracking
 /// where each group begins and ends. This avoids per-group allocations while
 /// still providing slice-based access to individual groups.
+///
+/// `N` is the inline capacity for values, `M` the inline capacity for start
+/// indices, `O` the offset type the starts are stored as (default `usize`;
+/// see [`Offset`] for when to narrow it).
 #[derive(Clone, PartialEq, Eq)]
-pub struct NestedVec<T, const N: usize, const M: usize = N> {
-    pub(crate) starts: SmallVec<usize, M>,
-    pub(crate) inner: SmallVec<T, N>,
+pub struct NestedVec<T, const N: usize, const M: usize = N, O: Offset = usize> {
+    pub(crate) starts: SmallVec<O, M>,
+    pub(crate) values: SmallVec<T, N>,
 }
 
-impl<T, const N: usize, const M: usize> NestedVec<T, N, M> {
+impl<T, const N: usize, const M: usize, O: Offset> NestedVec<T, N, M, O> {
+    /// Creates a new, empty nested vector.
     #[inline]
-    fn new() -> Self {
+    #[must_use]
+    pub fn new() -> Self {
         Self {
-            inner: SmallVec::new(),
+            values: SmallVec::new(),
             starts: SmallVec::new(),
         }
     }
 
-    pub fn from_groups<Group: IntoIterator<Item = T>, I: IntoIterator<Item = Group>>(
+    /// Creates a `NestedVec` with the specified capacity for total elements.
+    /// The `starts` array will have `capacity + 1` entries (one more than elements).
+    #[inline]
+    #[must_use]
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self {
+            values: SmallVec::with_capacity(capacity),
+            starts: SmallVec::with_capacity(capacity + 1),
+        }
+    }
+
+    /// Creates a `NestedArray` from an iterator of groups.
+    pub fn from_groups<U: Into<T>, Group: IntoIterator<Item = U>, I: IntoIterator<Item = Group>>(
         iter: I,
     ) -> Self {
         let iter = iter.into_iter();
@@ -37,232 +54,225 @@ impl<T, const N: usize, const M: usize> NestedVec<T, N, M> {
         };
 
         for group in iter {
-            nested.push(group);
+            nested.push_group(group);
         }
 
         nested
     }
-
-    #[inline]
-    /// Creates a `NestedVec` with the specified capacity for total elements.
-    /// The `starts` array will have `capacity + 1` entries (one more than elements).
-    #[must_use]
-    pub fn with_capacity(capacity: usize) -> Self {
-        Self {
-            inner: SmallVec::with_capacity(capacity),
-            starts: SmallVec::with_capacity(capacity + 1),
-        }
-    }
-
-    #[inline]
-    pub fn capacity(&self) -> usize {
-        self.inner.capacity()
-    }
 }
 
-impl<'a, T: Clone, const N: usize, const M: usize> NestedConstructor<'a, T> for NestedVec<T, N, M> {
+impl<'a, T: Clone, const N: usize, const M: usize, O: Offset + 'a> NestedFrom<'a, T, O> for NestedVec<T, N, M, O> {
     #[inline]
-    fn new() -> Self {
-        Self {
-            inner: SmallVec::new(),
-            starts: SmallVec::new(),
-        }
-    }
-    #[inline]
-    fn from_raw_parts(values: &'a [T], starts: &'a [usize]) -> Self {
+    fn from_raw_parts(values: &[T], starts: &[O]) -> Self {
         debug_assert!(
             if starts.is_empty() {
                 values.is_empty()
             } else {
-                starts.last().copied() == Some(values.len())
+                starts.last().map(|s| s.to_usize()) == Some(values.len())
             },
             "Invalid parts for nested vec. Starts: {:?}, Values: {:?}",
             starts,
             values.len()
         );
-
         Self {
-            inner: SmallVec::from(values),
+            values: SmallVec::from(values),
             starts: SmallVec::from(starts),
         }
     }
 }
-impl<T, const N: usize, const M: usize> Index<usize> for NestedVec<T, N, M> {
-    type Output = [T];
 
-    fn index(&self, index: usize) -> &Self::Output {
-        self.get(index).expect("index out of bounds")
-    }
-}
-
-impl<T, const N: usize, const M: usize> IndexMut<usize> for NestedVec<T, N, M> {
-    fn index_mut(&mut self, index: usize) -> &mut Self::Output {
-        self.get_mut(index).expect("index out of bounds")
-    }
-}
-
-impl<T, const N: usize, const M: usize> AsRef<[T]> for NestedVec<T, N, M> {
-    fn as_ref(&self) -> &[T] {
-        &self.inner
-    }
-}
-
-impl<T, const N: usize, const M: usize> Nested<T> for NestedVec<T, N, M> {
-    fn as_inner(&self) -> &[T] {
-        &self.inner
+impl<T, const N: usize, const M: usize, O: Offset> Nested<T, O> for NestedVec<T, N, M, O> {
+    #[inline]
+    fn values(&self) -> &[T] {
+        &self.values
     }
 
-    fn as_indexes(&self) -> &[usize] {
+    #[inline]
+    fn starts(&self) -> &[O] {
         &self.starts
     }
 }
 
-impl<T, const N: usize, const M: usize> NestedMut<T> for NestedVec<T, N, M> {
-    fn as_inner_mut(&mut self) -> &mut [T] {
-        &mut self.inner
+impl<T, const N: usize, const M: usize, O: Offset> NestedMut<T, O> for NestedVec<T, N, M, O> {
+    #[inline]
+    fn values_mut(&mut self) -> &mut [T] {
+        &mut self.values
     }
 
-    fn as_indexes_mut(&mut self) -> &mut [usize] {
-        &mut self.starts
-    }
-
-    fn as_nested_slice_mut(&mut self) -> NestedSliceMut<'_, T> {
-        NestedSliceMut::from_raw(&mut self.inner, &mut self.starts)
+    #[inline]
+    fn borrow_mut(&mut self) -> NestedSliceMut<'_, T, O> {
+        NestedSliceMut::from_raw(&mut self.values, &mut self.starts)
     }
 }
 
-impl<T, const N: usize, const M: usize> NestedPush<T> for NestedVec<T, N, M> {
-    #[inline]
-    fn push(&mut self, items: impl IntoIterator<Item = T>) {
-        if self.starts.is_empty() {
-            self.starts.push(0);
-        }
-        self.inner.extend(items);
-        self.starts.push(self.inner.len());
-    }
+impl<T, const N: usize, const M: usize, O: Offset> NestedGrow<T, O> for NestedVec<T, N, M, O> {
+    type Error = Infallible;
 
     #[inline]
-    fn push_one(&mut self, val: T) {
+    fn try_push<U: Into<T>>(&mut self, val: U) -> Result<(), Infallible> {
         if self.starts.is_empty() {
-            self.starts.push(0);
+            self.starts.push(O::from_usize(0));
         }
-        self.inner.push(val);
-        self.starts.push(self.inner.len());
+        self.values.push(val.into());
+        self.starts.push(O::from_usize(self.values.len()));
+        Ok(())
     }
 
-    fn extend(&mut self, iter: impl IntoIterator<Item = T>) {
+    #[inline]
+    fn try_push_group<U: Into<T>>(
+        &mut self,
+        items: impl IntoIterator<Item = U>,
+    ) -> Result<(), Infallible> {
         if self.starts.is_empty() {
-            self.starts.push(0);
+            self.starts.push(O::from_usize(0));
         }
-
-        self.inner.extend(iter);
-
-        if self.starts.len() == 1 {
-            self.starts.push(self.inner.len());
-        } else {
-            *self.starts.last_mut().unwrap() = self.inner.len();
-        }
+        self.values.extend(items.into_iter().map(Into::into));
+        self.starts.push(O::from_usize(self.values.len()));
+        Ok(())
     }
-    fn extend_one(&mut self, item: T) {
-        if self.starts.is_empty() {
-            self.starts.push(0);
-        }
 
-        self.inner.push(item);
+    #[inline]
+    fn try_extend<U: Into<T>>(&mut self, val: U) -> Result<(), Infallible> {
+        if self.starts.is_empty() {
+            self.starts.push(O::from_usize(0));
+        }
+        self.values.push(val.into());
 
         if self.starts.len() == 1 {
-            self.starts.push(self.inner.len());
+            self.starts.push(O::from_usize(self.values.len()));
         } else {
-            *self.starts.last_mut().unwrap() = self.inner.len();
+            *self.starts.last_mut().unwrap() = O::from_usize(self.values.len());
         }
+        Ok(())
+    }
+
+    #[inline]
+    fn try_extend_group<U: Into<T>>(
+        &mut self,
+        items: impl IntoIterator<Item = U>,
+    ) -> Result<(), Infallible> {
+        if self.starts.is_empty() {
+            self.starts.push(O::from_usize(0));
+        }
+        self.values.extend(items.into_iter().map(Into::into));
+
+        if self.starts.len() == 1 {
+            self.starts.push(O::from_usize(self.values.len()));
+        } else {
+            *self.starts.last_mut().unwrap() = O::from_usize(self.values.len());
+        }
+        Ok(())
     }
 
     fn truncate(&mut self, len: usize) {
-        if len >= self.len() {
+        if len >= self.values.len() {
             return;
         }
         if len == 0 {
             return self.clear();
         }
-        self.inner.truncate(self.starts[len]);
-        self.starts.truncate(len + 1);
+        self.values.truncate(len);
+        while self.starts.last().is_some_and(|&start| start.to_usize() > len) {
+            self.starts.pop();
+        }
+        if self.starts.last().map(|s| s.to_usize()) != Some(len) {
+            self.starts.push(O::from_usize(len));
+        }
     }
 
     #[inline]
     fn clear(&mut self) {
-        self.inner.clear();
+        self.values.clear();
         self.starts.clear();
     }
+
+    #[inline]
+    fn capacity(&self) -> usize {
+        self.values.capacity()
+    }
 }
 
-impl<'a, T, const N: usize, const M: usize> IntoIterator for &'a NestedVec<T, N, M> {
+
+impl<T, I: SliceIndex<[T]>, const N: usize, const M: usize, O: Offset> Index<I> for NestedVec<T, N, M, O> {
+    type Output = I::Output;
+
+    #[inline]
+    fn index(&self, index: I) -> &Self::Output {
+        self.values().index(index)
+    }
+}
+
+impl<T, I: SliceIndex<[T]>, const N: usize, const M: usize, O: Offset> IndexMut<I> for NestedVec<T, N, M, O> {
+    #[inline]
+    fn index_mut(&mut self, index: I) -> &mut Self::Output {
+        self.values_mut().index_mut(index)
+    }
+}
+
+impl<T, const N: usize, const M: usize, O: Offset> AsRef<[T]> for NestedVec<T, N, M, O> {
+    fn as_ref(&self) -> &[T] {
+        self.values()
+    }
+}
+
+impl<'a, T, const N: usize, const M: usize, O: Offset> IntoIterator for &'a NestedVec<T, N, M, O> {
     type Item = &'a [T];
-    type IntoIter = NestedIter<'a, T>;
+    type IntoIter = NestedIter<'a, T, O>;
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
-        self.iter()
+        self.groups()
     }
 }
 
-impl<'a, T, const N: usize, const M: usize> IntoIterator for &'a mut NestedVec<T, N, M> {
+impl<'a, T, const N: usize, const M: usize, O: Offset> IntoIterator for &'a mut NestedVec<T, N, M, O> {
     type Item = &'a mut [T];
-    type IntoIter = NestedIterMut<'a, T>;
+    type IntoIter = NestedIterMut<'a, T, O>;
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
-        self.iter_mut()
+        self.groups_mut()
     }
 }
 
-// impl<T: Clone, Group: IntoIterator<Item = T>, const N: usize, const M: usize> FromIterator<Group>
-//     for NestedVec<T, N, M>
-// {
-//     #[inline]
-//     fn from_iter<I: IntoIterator<Item = Group>>(iter: I) -> Self {
-//         let iter = iter.into_iter();
-//         let mut nested = match iter.size_hint() {
-//             (0, None) => Self::new(),
-//             (_, Some(l)) | (l, None) => Self::with_capacity(l),
-//         };
-//
-//         for group in iter {
-//             nested.push(group);
-//         }
-//
-//         nested
-//     }
-// }
-
-impl<T, const N: usize, const M: usize> FromIterator<T> for NestedVec<T, N, M> {
-    #[inline]
-    fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
-        let iter = iter.into_iter();
-        let mut nested = match iter.size_hint() {
-            (0, None) => Self::new(),
-            (_, Some(l)) | (l, None) => Self::with_capacity(l),
-        };
-
-        for item in iter {
-            nested.push_one(item);
-        }
-
-        nested
+impl<T: Debug, const N: usize, const M: usize, O: Offset> Debug for NestedVec<T, N, M, O> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Debug::fmt(&self.borrow(), f)
     }
 }
-impl<T, const N: usize, const M: usize> Default for NestedVec<T, N, M> {
+
+impl<T: Debug, const N: usize, const M: usize, O: Offset> Display for NestedVec<T, N, M, O> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Debug::fmt(self, f)
+    }
+}
+
+impl<T, const N: usize, const M: usize, O: Offset> Default for NestedVec<T, N, M, O> {
     #[inline]
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<T: Debug, const N: usize, const M: usize> Debug for NestedVec<T, N, M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        Debug::fmt(&self.as_nested_slice(), f)
+/// Each value becomes its own single-element group.
+impl<T, U: Into<T>, const N: usize, const M: usize, O: Offset> FromIterator<U> for NestedVec<T, N, M, O> {
+    #[inline]
+    fn from_iter<I: IntoIterator<Item = U>>(iter: I) -> Self {
+        let iter = iter.into_iter();
+        let mut nested = match iter.size_hint() {
+            (0, None) => Self::new(),
+            (_, Some(l)) | (l, None) => Self::with_capacity(l),
+        };
+
+        for value in iter {
+            nested.push(value);
+        }
+
+        nested
     }
 }
 
-impl<T: Debug, const N: usize, const M: usize> Display for NestedVec<T, N, M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        Debug::fmt(self, f)
+impl<T: Clone, const N: usize, const M: usize> From<&[T]> for NestedVec<T, N, M> {
+    #[inline]
+    fn from(value: &[T]) -> Self {
+        Self::from_iter(value.iter().cloned())
     }
 }

@@ -73,7 +73,10 @@ fn bench_parser(c: &mut Criterion) {
             b.iter(|| {
                 let mut prints = 0usize;
                 let mut parser = InlineParser::new(buf);
-                for transition in &mut parser {
+                while let Some(transition) = parser.next() {
+                    if transition.state == State::Ground {
+                        parser.skip_ground();
+                    }
                     if transition.action == Action::Print {
                         prints += 1;
                     }

@@ -93,8 +93,6 @@ mod tests {
 
     #[test]
     fn consumed_without_event() {
-        dbg!(scan(b"\x1b[1;5C", CSI, b'[', false));
         let a = Parameters::<2>::from_iter([1, 5]);
-        dbg!(parse_legacy_key(b'C'.into(), a.as_params()));
     }
 }

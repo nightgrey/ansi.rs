@@ -210,14 +210,12 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event
                 k.meta |= Meta::from_xterm(m - 1);
             }
 
-    dbg!(final_byte as char);
             // Handle URxvt weird keys.
             match final_byte {
                 // Don't forget to handle Kitty keyboard protocol.
                 b'~' => break 'arm Some(parse_kitty_key_ext(parameters, k)),
                 b'$' => {
                     k.meta |= Meta::Shift;
-dbg!(&k);
                     break 'arm Some(parse_kitty_key_ext(parameters, k));
                 }
                 b'^' => k.meta |= Meta::Ctrl,

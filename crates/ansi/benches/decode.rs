@@ -111,10 +111,9 @@ fn bench_decode(c: &mut Criterion) {
 
         // The ergonomic batch tier: iterate every decoded event.
         group.bench_function(format!("iter/{name}"), |b| {
-            let mut decoder = Decoding::new(black_box(buf));
             b.iter(|| {
                 let mut n = 0usize;
-                for event in &mut decoder {
+                for event in &mut Decoding::new(black_box(buf)) {
                     black_box(&event);
                     n += 1;
                 }

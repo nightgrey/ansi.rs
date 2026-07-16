@@ -1,8 +1,7 @@
+use maybe::Maybe;
 use crate::Control::ESC;
 use crate::parser::skip::*;
-use crate::{
-    CsiSequence, Final, Inter, Intermediates, ParametersAccumulator, ParametersArray, Prefix,
-};
+use crate::{Action, CsiSequence, Final, Inter, Intermediates, ParametersAccumulator, ParametersArray, Prefix, State};
 use utils::Incremental;
 
 /// The small, cheap-to-return metadata of a scanned CSI/DCS prologue. The
@@ -20,76 +19,106 @@ pub struct DecodedSequence {
 /// Scans the `intro [private-marker] params intermediates final-byte`
 /// prologue shared by CSI and DCS sequences, accumulating parameters into
 /// `params` (which the caller reads back via [`ParametersAccumulator::as_params`]).
+#[inline]
 pub fn sequence(
     bytes: &[u8],
-    intro_8bit: u8,
-    intro_7bit: u8,
     more: bool,
     params: &mut ParametersAccumulator,
 ) -> Incremental<DecodedSequence> {
     let mut i = 0;
-    if bytes[i] == intro_8bit || bytes[i] == ESC {
-        i += 1;
-    }
-    if i < bytes.len() && bytes[i - 1] == ESC && bytes[i] == intro_7bit {
-        i += 1;
-    }
+    let mut state = State::Ground;
 
     let mut prefix = Prefix::None;
     let mut intermediate = Inter::None;
     let mut final_char = Final::None;
 
-    let params_end = i + skip_params(&bytes[i..]);
-
-    while params.len() < params.capacity() && i < params_end {
+    while i < bytes.len() {
         let byte = bytes[i];
-        match byte {
-            b'0'..=b'9' => params.digit(byte),
-            b':' => params.split_sub(),
-            b';' => params.split(),
-            // 0x3C..=0x3F: private-parameter markers `<`, `=`, `>`, `?`.
-            0x3C..=0x3F => prefix = unsafe { Prefix::from_u8_unchecked(byte) },
+        let (next, action) = state.transition(byte);
+
+        match action {
+            Action::CsiDispatch => {
+                final_char = Final::from_u8(byte);
+                i += 1;
+                break;
+            }
+            Action::Collect => match byte {
+                0x3C..=0x3F => prefix = unsafe { Prefix::from_u8_unchecked(byte) },
+                0x20..=0x2F => intermediate = unsafe { Inter::from_u8_unchecked(byte) },
+
+                _ => {}
+            }
+            Action::Param => match byte {
+                b'0'..=b'9' => params.digit(byte),
+                b':' => params.split_sub(),
+                b';' => params.split(),
+                // 0x3C..=0x3F: private-parameter markers `<`, `=`, `>`, `?`.
+                0x3C..=0x3F => prefix = unsafe { Prefix::from_u8_unchecked(byte) },
+                _ => {}
+            },
             _ => {}
         }
+
+        state = next;
         i += 1;
     }
-
     params.flush();
 
-    let intermediate_end = i + skip_intermediates(&bytes[i..]);
-
-    // Scan intermediate bytes in the range 0x20..=0x2F.
-    while i < intermediate_end {
-        debug_assert!(intermediate == Inter::None);
-        intermediate = unsafe { Inter::from_u8_unchecked(bytes[i]) };
-        i += 1;
-    }
-
-    if (i >= bytes.len()) || (!Final::matches(bytes[i])) {
-        if more {
-            return Incremental::Advance(i);
-        }
-
-        return Incremental::Ok(
+    if final_char.is_none() && more {
+        Incremental::Advance(i)
+    } else {
+        Incremental::Ok(
             DecodedSequence {
                 prefix,
                 intermediate,
                 final_char,
             },
             i,
-        );
+        )
     }
-
-    final_char = unsafe { Final::from_u8_unchecked(bytes[i]) };
-
-    i += 1;
-
-    Incremental::Ok(
-        DecodedSequence {
-            prefix,
-            intermediate,
-            final_char,
-        },
-        i,
-    )
 }
+
+/* let params_end = i + skip_params(&bytes[i..]);
+
+ while params.len() < params.capacity() && i < params_end {
+     let byte = bytes[i];
+     match byte {
+         b'0'..=b'9' => params.digit(byte),
+         b':' => params.split_sub(),
+         b';' => params.split(),
+         // 0x3C..=0x3F: private-parameter markers `<`, `=`, `>`, `?`.
+         0x3C..=0x3F => prefix = unsafe { Prefix::from_u8_unchecked(byte) },
+         _ => {}
+     }
+     i += 1;
+ }
+
+ params.flush();
+
+ let intermediate_end = i + skip_intermediates(&bytes[i..]);
+
+ // Scan intermediate bytes in the range 0x20..=0x2F.
+ while i < intermediate_end {
+     debug_assert!(intermediate == Inter::None);
+     intermediate = unsafe { Inter::from_u8_unchecked(bytes[i]) };
+     i += 1;
+ }
+
+ if (i >= bytes.len()) || (!Final::matches(bytes[i])) {
+     if more {
+         return Incremental::Advance(i);
+     }
+
+     return Incremental::Ok(
+         DecodedSequence {
+             prefix,
+             intermediate,
+             final_char,
+         },
+         i,
+     );
+ }
+
+ final_char = unsafe { Final::from_u8_unchecked(bytes[i]) };
+
+ i += 1;*/

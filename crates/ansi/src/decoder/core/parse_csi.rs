@@ -40,7 +40,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event
     }
 
     let mut params = ParametersAccumulator::default();
-    let (sequence, i) = match sequence(b, CSI, b'[', more, &mut params) {
+    let (sequence, i) = match sequence(b, more, &mut params) {
         Incremental::Advance(len) => return Incremental::Advance(len),
         Incremental::Ok(sequence, len) => (sequence, len),
     };

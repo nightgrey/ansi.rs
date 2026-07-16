@@ -16,7 +16,7 @@ use utils::Incremental;
 /// }
 /// # };
 /// ```
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Decoding<'a> {
     flags: DecoderFlags,
     buf: &'a [u8],

@@ -37,7 +37,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Even
     }
     let mut params = ParametersAccumulator::default();
 
-    let (sequence, mut i) = match sequence(b, DCS, b'P', more, &mut params) {
+    let (sequence, mut i) = match sequence(b, more, &mut params) {
         Incremental::Advance(len) => return Incremental::Advance(len),
         Incremental::Ok(sequence, len) => (sequence, len),
     };

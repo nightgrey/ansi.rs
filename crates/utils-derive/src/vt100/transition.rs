@@ -230,21 +230,27 @@ pub fn expand(machine: Machine) -> syn::Result<TokenStream2> {
             StateKey::State(_) => state_blocks.push(block),
         }
     }
-    let generated_state_enum = generate_state_enum(&machine)?;
+    let ordered_states = collect_ordered_states(&machine)?;
+    let generated_state_enum = generate_state_enum(&machine, &ordered_states)?;
     let generated_action_enum = generate_action_enum(&machine)?;
-    let state_arms = transition_state_arms(&state_blocks, &anywhere)?;
+    let table_rows = transition_table_rows(&ordered_states, &state_blocks, &anywhere)?;
+    let n_states = ordered_states.names.len();
     let entry_arms = state_lifecycle_arms(&state_blocks, LifecycleKind::Entry)?;
     let exit_arms = state_lifecycle_arms(&state_blocks, LifecycleKind::Exit)?;
     Ok(quote! {
         #generated_state_enum
         #generated_action_enum
         impl State {
+            /// Flat transition table: `TABLE[state as usize][byte as usize]`
+            /// yields the `(next_state, action)` pair directly, so a
+            /// transition is a single branchless load instead of a nested
+            /// `match`. Built in `State`-variant declaration order, so
+            /// `state as usize` is exactly its row index.
+            const TABLE: [[(State, Action); 256]; #n_states] = [ #(#table_rows),* ];
+
             #[inline]
             pub fn transition(self, byte: u8) -> (State, Action) {
-                match self {
-                    #(#state_arms)*
-                    _ => panic!("Undefined transition {self:?} + 0x{byte:2x}"),
-                }
+                Self::TABLE[self as usize][byte as usize]
             }
             /// Returns the entry action for the given state.
             #[inline]
@@ -254,6 +260,54 @@ pub fn expand(machine: Machine) -> syn::Result<TokenStream2> {
             pub const fn exit(self) -> Action { match self { #(#exit_arms,)* _ => Action::None, } }
         }
     })
+}
+
+/// Build one array-literal row (`[(State, Action); 256]`) per state, in
+/// `ordered_states` order — the same order the `State` enum variants are
+/// emitted in, so `state as usize` indexes its own row. Each byte resolves
+/// with the real `match` precedence (local arm wins over an anywhere arm,
+/// first source arm wins within a tier); a byte no arm covers stays put
+/// with `Action::None`, mirroring the old per-state `_ =>` fallthrough.
+/// States that have no block at all (declared only as a transition target)
+/// get a full row too, so their transition is defined rather than a panic.
+fn transition_table_rows(
+    ordered_states: &OrderedNames,
+    state_blocks: &[&StateBlock],
+    anywhere: &[(&BytePattern, &Effect)],
+) -> syn::Result<Vec<TokenStream2>> {
+    let mut anywhere_map: [Option<&Effect>; 256] = [None; 256];
+    fill_first_wins(&mut anywhere_map, anywhere)?;
+
+    let mut rows = Vec::with_capacity(ordered_states.names.len());
+    for ident in &ordered_states.names {
+        let block = state_blocks.iter().find(|b| match &b.key {
+            StateKey::State(path) => path
+                .segments
+                .last()
+                .is_some_and(|s| &s.ident == ident),
+            StateKey::Anywhere => false,
+        });
+
+        let mut local_map: [Option<&Effect>; 256] = [None; 256];
+        if let Some(block) = block {
+            let local: Vec<_> = block
+                .entries
+                .iter()
+                .filter_map(|e| match e {
+                    Entry::Transition { byte, effect } => Some((byte, effect)),
+                    _ => None,
+                })
+                .collect();
+            fill_first_wins(&mut local_map, &local)?;
+        }
+
+        let entries = (0..256usize).map(|b| match local_map[b].or(anywhere_map[b]) {
+            Some(effect) => transition_rhs(effect),
+            None => quote! { (State::#ident, Action::None) },
+        });
+        rows.push(quote! { [ #(#entries),* ] });
+    }
+    Ok(rows)
 }
 
 fn transition_rhs(effect: &Effect) -> TokenStream2 {
@@ -299,34 +353,6 @@ fn state_lifecycle_arms(
     Ok(arms)
 }
 
-fn transition_state_arms(
-    state_blocks: &[&StateBlock],
-    anywhere: &[(&BytePattern, &Effect)],
-) -> syn::Result<Vec<TokenStream2>> {
-    let mut arms = Vec::new();
-    for block in state_blocks {
-        let StateKey::State(state_path) = &block.key else {
-            unreachable!()
-        };
-        let local: Vec<_> = block
-            .entries
-            .iter()
-            .filter_map(|e| match e {
-                Entry::Transition { byte, effect } => Some((byte, effect)),
-                _ => None,
-            })
-            .collect();
-        let merged_arms = build_merged_byte_arms(anywhere, &local)?;
-        arms.push(quote! {
-            #state_path => match byte {
-                #(#merged_arms)*
-                _ => (#state_path, Action::None),
-            }
-        });
-    }
-    Ok(arms)
-}
-
 /// Fill `map` with first-match-wins semantics (mirrors a real `match`: the
 /// earliest arm in source order claims each byte and is never overwritten).
 fn fill_first_wins<'a>(
@@ -343,53 +369,6 @@ fn fill_first_wins<'a>(
         }
     }
     Ok(())
-}
-
-fn build_merged_byte_arms(
-    anywhere: &[(&BytePattern, &Effect)],
-    local: &[(&BytePattern, &Effect)],
-) -> syn::Result<Vec<TokenStream2>> {
-    // Local (state-specific) arms take precedence over anywhere arms; within each
-    // tier, the first arm in source order wins.
-    let mut local_map: [Option<&Effect>; 256] = [None; 256];
-    fill_first_wins(&mut local_map, local)?;
-    let mut anywhere_map: [Option<&Effect>; 256] = [None; 256];
-    fill_first_wins(&mut anywhere_map, anywhere)?;
-
-    let mut byte_map: [Option<&Effect>; 256] = [None; 256];
-    for b in 0..256usize {
-        byte_map[b] = local_map[b].or(anywhere_map[b]);
-    }
-
-    // Coalesce contiguous bytes that share an effect into a single range arm.
-    let mut merged: Vec<(u8, u8, &Effect)> = Vec::new();
-    let mut run: Option<(u8, &Effect)> = None;
-    for b in 0..=255u8 {
-        match (run, byte_map[b as usize]) {
-            (None, Some(eff)) => run = Some((b, eff)),
-            (Some((start, cur)), Some(eff)) if !effects_equal(cur, eff) => {
-                merged.push((start, b - 1, cur));
-                run = Some((b, eff));
-            }
-            (Some((start, cur)), None) => {
-                merged.push((start, b - 1, cur));
-                run = None;
-            }
-            _ => {}
-        }
-    }
-    if let Some((start, eff)) = run {
-        merged.push((start, 255, eff));
-    }
-
-    Ok(merged
-        .into_iter()
-        .map(|(start, end, effect)| {
-            let rhs = transition_rhs(effect);
-            let pat = byte_range_tokens(start, end);
-            quote! { #pat => #rhs, }
-        })
-        .collect())
 }
 
 /// Resolve a `BytePattern` to an inclusive `(lo, hi)` byte range, with spanned
@@ -439,24 +418,11 @@ fn byte_pattern_range(byte: &BytePattern) -> syn::Result<(u8, u8)> {
     }
 }
 
-fn effects_equal(a: &Effect, b: &Effect) -> bool {
-    effect_to_string(a) == effect_to_string(b)
-}
-fn effect_to_string(effect: &Effect) -> String {
-    let Effect { action, state } = effect;
-    quote!(#state, #action).to_string()
-}
-fn byte_range_tokens(start: u8, end: u8) -> TokenStream2 {
-    if start == end {
-        let lit = LitInt::new(&format!("0x{:02x}", start), proc_macro2::Span::call_site());
-        quote! { #lit }
-    } else {
-        let start_lit = LitInt::new(&format!("0x{:02x}", start), proc_macro2::Span::call_site());
-        let end_lit = LitInt::new(&format!("0x{:02x}", end), proc_macro2::Span::call_site());
-        quote! { #start_lit..=#end_lit }
-    }
-}
-fn generate_state_enum(machine: &Machine) -> syn::Result<TokenStream2> {
+/// Collect every `State` variant in declaration order: each block's own key
+/// first, then any target states its effects mention. This is the canonical
+/// order the enum variants *and* the transition-table rows are emitted in, so
+/// `state as usize` indexes its own row.
+fn collect_ordered_states(machine: &Machine) -> syn::Result<OrderedNames> {
     let mut states = OrderedNames::default();
     for block in &machine.blocks {
         if let StateKey::State(path) = &block.key {
@@ -468,8 +434,12 @@ fn generate_state_enum(machine: &Machine) -> syn::Result<TokenStream2> {
             }
         }
     }
+    Ok(states)
+}
+
+fn generate_state_enum(machine: &Machine, states: &OrderedNames) -> syn::Result<TokenStream2> {
     let default = default_state_ident(machine)?.unwrap_or_else(|| syn::parse_quote! { None });
-    let variants = states.names.into_iter().map(|name| {
+    let variants = states.names.iter().cloned().map(|name| {
         if name == default {
             quote! { #[default] #name, }
         } else {
@@ -599,6 +569,67 @@ mod tests {
         expand(m).unwrap().to_string()
     }
 
+    /// The `(state, action)` a machine resolves for one `(state, byte)`,
+    /// rendered as a string — mirrors what `TABLE[state][byte]` holds, so the
+    /// resolution-precedence tests can assert per-byte outcomes without the
+    /// old `byte => arm` syntax the table no longer emits.
+    fn resolve(m: &Machine, state: &str, byte: u8) -> String {
+        let ordered = collect_ordered_states(m).unwrap();
+        let mut anywhere: Vec<(&BytePattern, &Effect)> = Vec::new();
+        let mut state_blocks: Vec<&StateBlock> = Vec::new();
+        for block in &m.blocks {
+            match &block.key {
+                StateKey::Anywhere => {
+                    for e in &block.entries {
+                        if let Entry::Transition { byte, effect } = e {
+                            anywhere.push((byte, effect));
+                        }
+                    }
+                }
+                StateKey::State(_) => state_blocks.push(block),
+            }
+        }
+        let rows = transition_table_rows(&ordered, &state_blocks, &anywhere).unwrap();
+        let idx = ordered
+            .names
+            .iter()
+            .position(|n| n == state)
+            .expect("unknown state");
+        // Each row renders as `[e0 , e1 , ... , e255]`; split on top-level commas.
+        let row = rows[idx].to_string();
+        let inner = row.trim().trim_start_matches('[').trim_end_matches(']');
+        let entries = split_top_level(inner);
+        entries[byte as usize].trim().to_string()
+    }
+
+    /// Split a `(a , b) , (c , d) , ...` list on the commas *between* the
+    /// parenthesized entries (depth 0), ignoring the commas inside them.
+    fn split_top_level(s: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut depth = 0i32;
+        let mut cur = String::new();
+        for ch in s.chars() {
+            match ch {
+                '(' => {
+                    depth += 1;
+                    cur.push(ch);
+                }
+                ')' => {
+                    depth -= 1;
+                    cur.push(ch);
+                }
+                ',' if depth == 0 => {
+                    out.push(std::mem::take(&mut cur));
+                }
+                _ => cur.push(ch),
+            }
+        }
+        if !cur.trim().is_empty() {
+            out.push(cur);
+        }
+        out
+    }
+
     #[test]
     fn enum_declaration_attributes_are_applied() {
         let machine: Machine = syn::parse2(quote! {
@@ -697,13 +728,10 @@ mod tests {
             }
         })
         .unwrap();
-        let expanded = render(machine);
-        assert!(
-            expanded.contains("0x07 => (State :: Ground , Action :: Bel"),
-            "0x07 was clobbered:\n{expanded}"
-        );
-        assert!(expanded.contains("0x00 ..= 0x06 => (State :: Ground , Action :: Execute"));
-        assert!(expanded.contains("0x08 ..= 0x1f => (State :: Ground , Action :: Execute"));
+        // The specific 0x07 arm wins over the broad range that follows it.
+        assert_eq!(resolve(&machine, "Ground", 0x07), "(State :: Ground , Action :: Bel)");
+        assert_eq!(resolve(&machine, "Ground", 0x06), "(State :: Ground , Action :: Execute)");
+        assert_eq!(resolve(&machine, "Ground", 0x08), "(State :: Ground , Action :: Execute)");
     }
 
     #[test]
@@ -715,9 +743,10 @@ mod tests {
             }
         })
         .unwrap();
-        let expanded = render(machine);
-        assert!(expanded.contains("0x20 ..= 0x2f => (State :: None , Action :: A"));
-        assert!(expanded.contains("0x40 ..= 0x50 => (State :: None , Action :: B"));
+        // Exclusive `0x20..0x30` covers 0x20..=0x2f; inclusive `0x40..=0x50` covers its end.
+        assert_eq!(resolve(&machine, "Ground", 0x2f), "(State :: None , Action :: A)");
+        assert_eq!(resolve(&machine, "Ground", 0x30), "(State :: Ground , Action :: None)");
+        assert_eq!(resolve(&machine, "Ground", 0x50), "(State :: None , Action :: B)");
     }
 
     #[test]
@@ -727,9 +756,10 @@ mod tests {
             State::Ground => { 0x20..=0x7f => (State::Ground, Action::Print), }
         })
         .unwrap();
-        let expanded = render(machine);
-        assert!(expanded.contains("0x00 ..= 0x1f => (State :: Ground , Action :: Execute"));
-        assert!(expanded.contains("0x20 ..= 0x7f => (State :: Ground , Action :: Print"));
+        // Anywhere fills the low bytes; the local arm overrides the printable range.
+        assert_eq!(resolve(&machine, "Ground", 0x1f), "(State :: Ground , Action :: Execute)");
+        assert_eq!(resolve(&machine, "Ground", 0x20), "(State :: Ground , Action :: Print)");
+        assert_eq!(resolve(&machine, "Ground", 0x7f), "(State :: Ground , Action :: Print)");
     }
 
     #[test]
@@ -758,12 +788,12 @@ mod tests {
             }
         })
         .unwrap();
-        let expanded = render(machine);
-        // Specific pattern survives
-        assert!(expanded.contains("0x20 ..= 0x7e => (State :: Ground , Action :: Print)"));
-        // Catch-all fills the gaps
-        assert!(expanded.contains("0x00 ..= 0x1f => (State :: Ground , Action :: Execute)"));
-        assert!(expanded.contains("0x7f ..= 0xff => (State :: Ground , Action :: Execute)"));
+        // Specific pattern survives; the catch-all fills the gaps around it.
+        assert_eq!(resolve(&machine, "Ground", 0x20), "(State :: Ground , Action :: Print)");
+        assert_eq!(resolve(&machine, "Ground", 0x7e), "(State :: Ground , Action :: Print)");
+        assert_eq!(resolve(&machine, "Ground", 0x1f), "(State :: Ground , Action :: Execute)");
+        assert_eq!(resolve(&machine, "Ground", 0x7f), "(State :: Ground , Action :: Execute)");
+        assert_eq!(resolve(&machine, "Ground", 0xff), "(State :: Ground , Action :: Execute)");
     }
 
     #[test]

@@ -1,3 +1,4 @@
+use utils::Incremental;
 use crate::Control::{SS3, ESC};
 use crate::decoder::{DecoderFlags, parse_alt, unknown, arrow, unknown_ss3};
 use crate::events::{Event, HasMeta, KeyEvent, Key, Meta, KeypadKey};
@@ -5,18 +6,15 @@ use crate::events::{Event, HasMeta, KeyEvent, Key, Meta, KeypadKey};
 /// Parses an SS3 sequence.
 ///
 /// See <https://vt100.net/docs/vt220-rm/chapter4.html#S4.4.4.2>
-pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
+pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Event> {
     if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {
-            (
-                2,
-                Some(Event::Key(
-                    KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase()))
-                        .and(Meta::Shift | Meta::Alt),
-                )),
-            )
+            Incremental::Ok(Event::Key(
+                KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase()))
+                    .and(Meta::Shift | Meta::Alt),
+            ), 2)
         } else {
-            (0, None)
+           Incremental::Advance(0)
         };
     }
 
@@ -40,9 +38,9 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
     if i >= b.len() || !(0x21..=0x7E).contains(&b[i]) {
         if more && i >= b.len() {
             // Truncated: the GL byte may still arrive.
-            return (0, None);
+            return Incremental::Advance(0);
         }
-        return (i, unknown(&b[..i]));
+        return Incremental::Ok(unknown(&b[..i]), i);
     }
 
     let gl = b[i];
@@ -65,7 +63,7 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
         b'n' => KeyEvent::Down(Key::Keypad(KeypadKey::Decimal)),
         b'o' => KeyEvent::Down(Key::Keypad(KeypadKey::Divide)),
         b'p'..=b'y' => KeyEvent::Down(Key::Keypad(KeypadKey::Digit(gl - b'p'))),
-        _ => return (i, unknown_ss3(&b[..i])),
+        _ => return Incremental::Ok(unknown_ss3(&b[..i]), i),
     };
 
     // Handle weird SS3 <modifier> Func.
@@ -73,5 +71,5 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
         k.meta |= Meta::from_xterm(m - 1);
     }
 
-    (i, Some(Event::Key(k)))
+    Incremental::Ok(Event::Key(k), i)
 }

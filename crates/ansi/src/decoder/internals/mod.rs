@@ -22,9 +22,7 @@ mod parse_apc;
 pub use parse_apc::*;
 mod parse_control;
 pub use parse_control::*;
-mod decode;
 mod parse_st;
-pub use decode::*;
 
 pub use parse_st::*;
 

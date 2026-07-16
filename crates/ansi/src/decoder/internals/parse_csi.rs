@@ -7,25 +7,22 @@ use smallvec::SmallVec;
 use utils::Incremental;
 use crate::Inter;
 
-pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
+pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event> {
     if b.len() == 2 && b[0] == ESC {
         if more {
             // More input may turn this into a full CSI sequence.
-            return (0, None);
+            return Incremental::Advance(0);
         }
         // Shortcut if this is an alt+[ key.
-        return (
-            2,
-            Some(Event::Key(
-                KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt),
-            )),
-        );
+        return Incremental::Ok(Event::Key(
+            KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt),
+        ), 2);
     }
 
     let (i, prefix, params, intermediate, final_byte) =
         match scan(b, CSI, b'[', more)
     {
-        Incremental::Advance(len) => return (len, None),
+        Incremental::Advance(len) => return Incremental::Advance(len),
         Incremental::Ok(scan, len) => (len, scan.prefix, scan.params, scan.intermediate, scan.final_byte),
     };
     let parameters = params.as_params();
@@ -138,11 +135,11 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
             if i + 3 > b.len() {
                 if more {
                     // Truncated: the payload may still arrive.
-                    return (0, None);
+                    return Incremental::Advance(0);
                 }
-                return (i, unknown_csi(&b[..i]));
+                return Incremental::Ok(unknown_csi(&b[..i]), i);
             }
-            return (i + 3, Some(parse_x10_mouse(&b[i..i + 3])));
+            return Incremental::Ok(parse_x10_mouse(&b[i..i + 3]), i + 3);
         }
         // Report Mode (DECRPM) — ANSI mode.
         // @RESTORE(Event::ModeReport):
@@ -160,14 +157,14 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
         (0, 0, b'u') => {
             // Kitty keyboard protocol & CSI u (fixterms)
             if parameters.is_empty() {
-                return (i, unknown_csi(&b[..i]));
+                return Incremental::Ok(unknown_csi(&b[..i]), i);
             }
             Some(parse_kitty_key(parameters))
         }
         // NOTE: CSI _ (Win32 Input Mode) intentionally not supported.
         (0, final_byte @ b'$', 0) | (0, 0, final_byte @ (b'@' | b'^' | b'~')) => 'arm: {
             if parameters.is_empty() {
-                break 'arm unknown_csi(&b[..i]);
+                break 'arm Some(unknown_csi(&b[..i]));
             }
 
             let param = parameters.main_or(0, 0);
@@ -176,7 +173,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
                     27 => {
                         // XTerm modifyOtherKeys 2
                         if parameters.count() != 3 {
-                            break 'arm unknown_csi(&b[..i]);
+                            break 'arm Some(unknown_csi(&b[..i]));
                         }
                         break 'arm Some(parse_xterm_modify_other_keys(parameters));
                     }
@@ -280,7 +277,7 @@ dbg!(&k);
     };
 
     match event {
-        Some(event) => (i, Some(event)),
-        None => (i, unknown_csi(&b[..i])),
+        Some(event) => Incremental::Ok(event, i),
+        None => Incremental::Ok(unknown_csi(&b[..i]), i),
     }
 }

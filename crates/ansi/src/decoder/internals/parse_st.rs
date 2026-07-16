@@ -1,3 +1,4 @@
+use utils::Incremental;
 use crate::Control::{SOS, PM, APC, ESC, ST, CAN, SUB};
 use crate::decoder::{parse_alt, unknown, ignored};
 use crate::events::{Event, HasMeta, KeyEvent, Key, Meta};
@@ -10,36 +11,30 @@ pub fn parse_st_terminated(
     intro_7bit: u8,
     f: Option<&dyn Fn(&[u8]) -> Option<Event>>,
     more: bool,
-) -> (usize, Option<Event>) {
-    let default_key = || -> (usize, Option<Event>) {
+) -> Incremental<Event> {
+    let default_key = || -> Incremental<Event> {
         match intro_8bit {
             SOS => {
                 let c = (bytes[1] as char).to_ascii_lowercase();
-                (
-                    2,
-                    Some(Event::Key(
-                        KeyEvent::Down(Key::Char(c)).and(Meta::Shift | Meta::Alt),
-                    )),
-                )
+                Incremental::Ok(Event::Key(
+                    KeyEvent::Down(Key::Char(c)).and(Meta::Shift | Meta::Alt),
+                ), 2)
             }
-            PM | APC => (
-                2,
-                Some(Event::Key(
-                    KeyEvent::Down(Key::Char(bytes[1] as char)).and(Meta::Alt),
-                )),
-            ),
-            _ => (0, None),
+            PM | APC => Incremental::Ok(Event::Key(
+                KeyEvent::Down(Key::Char(bytes[1] as char)).and(Meta::Alt),
+            ), 2),
+            _ => Incremental::Advance(0),
         }
     };
 
     if let Some(is_alt) = parse_alt(bytes, more) {
-        return if is_alt { default_key() } else { (0, None) };
+        return if is_alt { default_key() } else { Incremental::Advance(0) };
     }
 
     if bytes.len() == 2 && bytes[0] == ESC {
         if more {
             // More input may turn this into a full sequence.
-            return (0, None);
+            return Incremental::Advance(0);
         }
         return default_key();
     }
@@ -61,9 +56,9 @@ pub fn parse_st_terminated(
     if i >= bytes.len() {
         if more {
             // Truncated: the terminator may still arrive.
-            return (0, None);
+            return Incremental::Advance(0);
         }
-        return (i, unknown(&bytes[..i]));
+        return Incremental::Ok(unknown(&bytes[..i]), i);
     }
 
     let end = i; // end of the sequence data
@@ -71,11 +66,11 @@ pub fn parse_st_terminated(
 
     // Check the 7-bit ST (string terminator) character.
     match bytes[i - 1] {
-        CAN | SUB => return (i, ignored(&bytes[..i])),
+        CAN | SUB => return Incremental::Ok(ignored(&bytes[..i]), i),
         ESC => {
             if more && i >= bytes.len() {
                 // Truncated: the `\` of a 7-bit ST may still arrive.
-                return (0, None);
+                return Incremental::Advance(0);
             }
             if i >= bytes.len() || bytes[i] != b'\\' {
                 if start == end {
@@ -84,7 +79,7 @@ pub fn parse_st_terminated(
 
                 // No valid ST terminator: this is a cancelled sequence
                 // and should be ignored.
-                return (i, ignored(&bytes[..i]));
+                return Incremental::Ok(ignored(&bytes[..i]), i);
             }
             i += 1;
         }
@@ -94,8 +89,8 @@ pub fn parse_st_terminated(
     if let Some(this_f) = f
         && let Some(event) = this_f(&bytes[start..end])
     {
-        return (i, Some(event));
+        return Incremental::Ok(event, i);
     }
 
-    (i, unknown(&bytes[..i]))
+    Incremental::Ok(unknown(&bytes[..i]), i )
 }

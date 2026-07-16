@@ -31,6 +31,7 @@ pub enum Event {
 
     /// An unknown sequence.
     Other(Sequence),
+    Unknown,
 }
 
 impl Event {

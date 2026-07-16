@@ -8,22 +8,21 @@ use crate::Event;
 // unrecognized sequences are consumed and dropped. The per-introducer helpers
 // are kept so the call sites stay diff-able against the reference.
 
-pub fn unknown(b: &[u8]) -> Option<Event> {
+pub fn unknown(b: &[u8]) -> Event {
     // @RESTORE(Event::Sequence?): report `b` instead of dropping it.
-    let _ = b;
-    None
+    Event::Unknown
 }
 
 pub use unknown as unknown_csi;
 pub use unknown as unknown_ss3;
 pub use unknown as unknown_osc;
 pub use unknown as unknown_dcs;
+use crate::models::sequences::{CsiSequence, Sequence, SequenceLike};
 
 /// A cancelled/aborted sequence (CAN/SUB, or a dangling ESC that isn't an
 /// ST): its bytes are consumed, but it produces nothing meaningful.
-pub fn ignored(b: &[u8]) -> Option<Event> {
-    let _ = b;
-    None
+pub fn ignored(b: &[u8]) -> Event {
+    Event::Unknown
 }
 
 /// The text a keypad key produces. Unused until [`KeyEvent`] carries text.

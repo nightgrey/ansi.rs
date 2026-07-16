@@ -1,15 +1,16 @@
+use utils::Incremental;
 use crate::Control::{OSC, ESC, BEL, ST, CAN, SUB};
 use crate::decoder::{DecoderFlags, parse_alt, unknown, ignored, unknown_osc};
 use crate::events::{Event, HasMeta, KeyEvent, Key, Meta};
 use crate::parser::skip::skip_osc_data;
 
-pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
+pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Event> {
     let default_key = |b: &[u8]| Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt));
     if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {
-            (2, Some(default_key(b)))
+            Incremental::Ok(default_key(b), 2)
         } else {
-            (0, None)
+            Incremental::Advance(0)
         };
     }
     let mut i = 0;
@@ -49,9 +50,9 @@ pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
     if i >= b.len() {
         if more {
             // Truncated: the terminator may still arrive.
-            return (0, None);
+            return Incremental::Advance(0);
         }
-        return (i, unknown(&b[..i]));
+       return Incremental::Ok(unknown(&b[..i]), i);
     }
 
     let end = i; // end of the sequence data
@@ -59,20 +60,20 @@ pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
 
     // Check the 7-bit ST (string terminator) character.
     match b[i - 1] {
-        CAN | SUB => return (i, ignored(&b[..i])),
+        CAN | SUB => return Incremental::Ok(ignored(&b[..i]), i),
         ESC => {
             if more && i >= b.len() {
                 // Truncated: the `\` of a 7-bit ST may still arrive.
-                return (0, None);
+                return Incremental::Advance(0);
             }
             if i >= b.len() || b[i] != b'\\' {
                 if cmd == -1 || (start == 0 && end == 2) {
-                    return (2, Some(default_key(b)));
+                    return Incremental::Ok(default_key(b), 2);
                 }
 
                 // No valid ST terminator: this is a cancelled sequence
                 // and should be ignored.
-                return (i, ignored(&b[..i]));
+                return Incremental::Ok(ignored(&b[..i]), i);
             }
             i += 1;
         }
@@ -80,7 +81,7 @@ pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
     }
 
     if end <= start {
-        return (i, unknown(&b[..i]));
+        return Incremental::Ok(unknown(&b[..i]), i);
     }
 
     // Terminal color reports (OSC 10/11/12) and the clipboard reply
@@ -123,5 +124,5 @@ pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
         }
     }
 
-    (i, unknown_osc(&b[..i]))
+    Incremental::Ok(unknown_osc(&b[..i]), i)
 }

@@ -78,9 +78,11 @@ impl Decoder {
                     out = Some(event);
                     break;
                 }
-                // The zero guard protects against a stalled contract
-                // violation, same as in `Events`.
-                Decoded::Advance(len) => if len > 0 { consumed += len } else { break },
+                Decoded::Advance(len) => match len {
+                    0 => break,
+                    len if len == self.buf.len() => break,
+                    len => consumed += len,
+                },
             }
         }
         self.buf.drain(..consumed);

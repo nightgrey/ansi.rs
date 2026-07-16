@@ -5,15 +5,17 @@ use crate::Control::{US, DEL};
 use crate::decoder::{DecoderFlags, parse_control, unknown};
 use crate::events::{Event, KeyEvent, Key, HasMeta, Meta};
 use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete, UnicodeSegmentation};
-pub fn parse_utf8(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
+use utils::Incremental;
+
+pub fn parse_utf8(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event> {
     if b.is_empty() {
-        return (0, None);
+        return Incremental::Advance(0);
     }
 
     let c = b[0];
     if c <= US || c == DEL {
         // Control codes get handled by parse_control.
-        return (1, Some(parse_control(c, flags)));
+        return Incremental::Ok(parse_control(c, flags), 1);
     } else if c < DEL {
         // ASCII printable characters
         let code = c as char;
@@ -23,7 +25,7 @@ pub fn parse_utf8(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<E
             k.code = Key::Char(code.to_ascii_lowercase());
             k.meta |= Meta::Shift;
         }
-        return (1, Some(Event::Key(k)));
+        return Incremental::Ok(Event::Key(k), 1);
     }
 
     // // Multi-byte UTF-8: report the first grapheme cluster. Only the
@@ -34,8 +36,8 @@ pub fn parse_utf8(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<E
     const MAX_CLUSTER: usize = 64;
     let str = match from_utf8(&b[..b.len().min(MAX_CLUSTER)]) {
         Ok(str) => str,
-        Err(e) if e.valid_up_to() == 0 && e.error_len().is_none() && more => return (0, None),
-        Err(e) if e.valid_up_to() == 0 => return (1, unknown(&b[..1])),
+        Err(e) if e.valid_up_to() == 0 && e.error_len().is_none() && more => return Incremental::Advance(0),
+        Err(e) if e.valid_up_to() == 0 => return Incremental::Ok(unknown(&b[..1]), 1),
         Err(e) => from_utf8(&b[..e.valid_up_to()]).unwrap(),
     };
     // let mut cursor = GraphemeCursor::new(0, str.len(), true);
@@ -67,5 +69,5 @@ pub fn parse_utf8(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<E
         Key::Extended(cluster.into())
     };
 
-    (cluster.len(), Some(Event::Key(KeyEvent::Down(code))))
+    Incremental::Ok(Event::Key(KeyEvent::Down(code)), cluster.len())
 }

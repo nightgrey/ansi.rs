@@ -5,38 +5,34 @@ use crate::decoder::{DecoderFlags, parse_alt, scan, unknown, unknown_dcs};
 use crate::events::{Event, HasMeta, KeyEvent, Key, Meta};
 use crate::parser::State;
 
-pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
+pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Event> {
     if b.len() == 2 && b[0] == ESC {
         if more {
             // More input may turn this into a full DCS sequence.
-            return (0, None);
+            return Incremental::Advance(0);
         }
         // Shortcut if this is an alt+P key.
         let c = (b[1] as char).to_ascii_lowercase();
-        return (
-            2,
-            Some(Event::Key(
+        return Incremental::Ok(Event::Key(
                 KeyEvent::Down(Key::Char(c)).and(Meta::Shift | Meta::Alt),
-            )),
-        );
+            ), 2);
     }
     if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {
-            (
-                2,
-                Some(
-                    KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase()))
-                        .and(Meta::Alt | Meta::Shift)
-                        .into(),
-                ),
-            )
+            Incremental::Ok(Event::Key(
+                KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase()))
+                    .and(Meta::Alt | Meta::Shift),
+            ), 2)
         } else {
-            (0, None)
+            Incremental::Advance(0)
         };
     }
-
+    let mut i = 0;
+    if b[i] == DCS || b[i] == ESC {
+        i += 1;
+    }   
     let (mut i, prefix, params, intermediates, final_byte) = match scan(b, DCS, b'P', more) {
-        Incremental::Advance(len) => return (len, None),
+        Incremental::Advance(len) => return Incremental::Advance(len),
         Incremental::Ok(scan, len) => {
             (len, scan.prefix, scan.params, scan.intermediate, scan.final_byte)
         }
@@ -50,9 +46,9 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
     if i >= b.len() {
         if more {
             // Truncated: the terminator may still arrive.
-            return (0, None);
+            return Incremental::Advance(0);
         }
-        return (i, unknown(&b[..i]));
+        return Incremental::Ok(unknown_dcs(&b[..i]), i);
     }
 
     let end = i; // end of the sequence data
@@ -61,7 +57,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
     // Check the 7-bit ST (string terminator) character.
     if more && i >= b.len() && b[i - 1] == ESC {
         // Truncated: the `\` of a 7-bit ST may still arrive.
-        return (0, None);
+        return Incremental::Advance(0);
     }
     if i < b.len() && b[i - 1] == ESC && b[i] == b'\\' {
         i += 1;
@@ -105,7 +101,6 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
             _ => {}
         }
     }
-    let _ = (prefix, intermediates, final_byte, params, start, end);
 
-    (i, unknown_dcs(&b[..i]))
+    Incremental::Ok(unknown_dcs(&b[..i]), i)
 }

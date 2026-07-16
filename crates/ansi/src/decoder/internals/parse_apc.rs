@@ -1,15 +1,13 @@
+use utils::Incremental;
 use crate::Control::APC;
 use crate::decoder::{DecoderFlags, parse_alt, parse_st_terminated};
 use crate::events::{Event, HasMeta, KeyEvent, Key};
-pub fn parse_apc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
+pub fn parse_apc(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Event> {
     if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {
-            (
-                2,
-                Some(KeyEvent::Down(Key::Char(b[1] as char)).and_alt().into()),
-            )
+            Incremental::Ok(KeyEvent::Down(Key::Char(b[1] as char)).and_alt().into(), 2)
         } else {
-            (0, None)
+            Incremental::Advance(0)
         };
     }
 

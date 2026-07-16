@@ -15,6 +15,7 @@ pub enum Sequence {
     Dcs(DcsSequence),
     Osc(OscSequence),
 }
+
 impl SequenceLike for Sequence {
     fn new() -> Self {
         Self::Esc(EscSequence::new())

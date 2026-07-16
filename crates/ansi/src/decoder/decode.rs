@@ -1,5 +1,7 @@
 use utils::{bitflags, Incremental};
-use crate::{Event};
+use crate::{Event, HasMeta, Key, KeyEvent, KeyEventKind, Meta};
+use crate::Control::{APC, CSI, DCS, DEL, ESC, OSC, PM, SOS, SS3, US};
+use crate::decoder::internals::{ parse_apc, parse_control, parse_csi, parse_dcs, parse_osc, parse_ss3, parse_st_terminated, parse_utf8};
 
 // The outcome of decoding one event from the front of a byte buffer.
 pub type Decoded = Incremental<Event>;
@@ -14,9 +16,72 @@ pub type Decoded = Incremental<Event>;
 /// [`events_with`].
 #[must_use]
 pub fn decode(buf: &[u8], flags: DecoderFlags, more: bool) -> Decoded {
-    match super::internals::decode_impl(buf, flags, more) {
-        (len, Some(event)) => Decoded::Ok(event, len),
-        (len, None) => Decoded::Advance(len),
+    if buf.is_empty() {
+        return Incremental::Advance(0);
+    }
+
+    match buf[0] {
+        ESC => {
+            if buf.len() == 1 {
+                if more {
+                    // More input may turn this into an escape sequence
+                    // or an alt-chord.
+                    return Incremental::Advance(0);
+                }
+                // Escape key
+                return Incremental::Ok(Event::Key(KeyEvent::Down(Key::Escape)), 1);
+            }
+
+            match buf[1] {
+                b'O' => parse_ss3(buf, flags, more), // Esc-prefixed SS3
+                b'P' => parse_dcs(buf, flags, more), // Esc-prefixed DCS
+                b'[' => parse_csi(buf, flags, more), // Esc-prefixed CSI
+                b']' => parse_osc(buf, flags, more), // Esc-prefixed OSC
+                b'_' => parse_apc(buf, flags, more), // Esc-prefixed APC
+                b'^' => parse_st_terminated(buf, PM, b'^', None, more),
+                b'X' => parse_st_terminated(buf, SOS, b'X', None, more),
+                _ => {
+                    let decoded = decode(&buf[1..], flags, more);
+
+                    let progress = decoded.progress();
+
+                    if let Some(Event::Key(mut key_event)) = decoded.ok()
+                        && key_event.kind == KeyEventKind::Down
+                    {
+                        key_event.meta |= Meta::Alt;
+                        return Incremental::Ok(Event::Key(key_event), progress + 1);
+                    }
+
+                    if progress == 0 {
+                        return Incremental::Advance(0);
+                    }
+
+                    // Not a key sequence, nor an alt modified key
+                    // sequence. In that case, just report a single escape
+                    // key.
+                    Incremental::Ok(Event::Key(KeyEvent::Down(Key::Escape)), 1)
+                }
+            }
+        }
+        SS3 => parse_ss3(buf, flags, more),
+        DCS => parse_dcs(buf, flags, more),
+        CSI => parse_csi(buf, flags, more),
+        OSC => parse_osc(buf, flags, more),
+        APC => parse_apc(buf, flags, more),
+        PM => parse_st_terminated(buf, crate::Control::PM, b'^', None, more),
+        SOS => parse_st_terminated(buf, crate::Control::SOS, b'X', None, more),
+        b => {
+            if b <= US || b == DEL || b == b' ' {
+                Incremental::Ok(parse_control(b, flags), 1)
+            } else if (0x80..=0x9F).contains(&b) {
+                // C1 control code. UTF-8 never starts with a C1 control
+                // code; encode these as Ctrl+Alt+<code - 0x40>.
+                let key = Key::Char((b - 0x40) as char);
+                Incremental::Ok(Event::Key(KeyEvent::Down(key).and(Meta::Ctrl | Meta::Alt)), 1)
+            } else {
+                parse_utf8(buf, flags, more)
+            }
+        }
     }
 }
 

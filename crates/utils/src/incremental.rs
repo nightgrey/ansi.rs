@@ -124,14 +124,14 @@ impl<T, U> Incremental<T, U> {
 
     /// Returns the progress.
     #[inline]
-    pub const fn progress(self) -> U
+    pub const fn progress(&self) -> U
     where
         T: [const] Destruct,
-        U: [const] Destruct,
+        U: [const] Destruct + Copy,
     {
         match self {
-            Advance(u) => u,
-            Ok(_, u) => u,
+            Advance(u) => *u,
+            Ok(_, u) => *   u,
         }
     }
 

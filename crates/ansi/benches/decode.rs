@@ -4,10 +4,11 @@
 //! iterator across representative input mixes: plain text, UTF-8, legacy
 //! CSI/SS3 keys, SGR mouse, and kitty keyboard sequences.
 
-use ansi::{Decoded, Decoding, DecoderFlags, decode};
+use ansi::{Decoding, DecoderFlags, decode};
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::time::Duration;
+use utils::Incremental;
 
 /// ASCII typing plus UTF-8 — the common case where most bytes are printable.
 fn text_input() -> Vec<u8> {
@@ -96,9 +97,11 @@ fn bench_decode(c: &mut Criterion) {
 
         // The ergonomic batch tier: iterate every decoded event.
         group.bench_function(format!("iter/{name}"), |b| {
+
+            let mut decoder = Decoding::new(black_box(buf));
             b.iter(|| {
                 let mut n = 0usize;
-                for event in Decoding::new(black_box(buf)) {
+                for event in &mut decoder {
                     black_box(&event);
                     n += 1;
                 }
@@ -114,12 +117,12 @@ fn bench_decode(c: &mut Criterion) {
                 let mut events = 0usize;
                 while !rest.is_empty() {
                     match decode(rest, DecoderFlags::None, false) {
-                        Decoded::Ok(event, len) => {
+                        Incremental::Ok(event, len) => {
                             black_box(&event);
                             events += 1;
                             rest = &rest[len..];
                         }
-                        Decoded::Advance(len) => if len > 0 { rest = &rest[len..] } else { break },
+                        Incremental::Advance(len) => if len > 0 { rest = &rest[len..] } else { break },
                     }
                 }
                 black_box(events)

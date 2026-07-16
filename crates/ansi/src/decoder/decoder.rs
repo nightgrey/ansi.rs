@@ -14,7 +14,7 @@
 //! is handled by [`decode`]'s `more` flag: while further input may still
 //! arrive, a buffer that ends mid-sequence — including a lone ESC or an
 //! `ESC <intro>` pair, which more input may reinterpret — yields
-//! [`Decoded::Incomplete`] instead of a guess. Decoding with `more = false`
+//! [`Incremental::Incomplete`] instead of a guess. Decoding with `more = false`
 //! (the buffer is final) restores the eager behavior everywhere, and is
 //! what [`events`]/[`events_with`]/[`Events`] do. [`Decoder`] wraps this
 //! into a streaming feed/drain interface with a carry buffer.
@@ -27,7 +27,7 @@ use smallvec::SmallVec;
 use utils::Incremental;
 use crate::decode;
 use crate::decoder::DecoderFlags;
-use crate::events::{Event, ModifierKey};
+use crate::events::{Event};
 
 /// A streaming bytes → [`Event`] decoder: [`feed`](Self::feed) it raw
 /// input chunks as they arrive, drain events with

@@ -2,6 +2,7 @@ use utils::Incremental;
 use crate::Control::{ESC, DCS};
 use crate::decoder::{DecoderFlags, parse_alt, sequence, unknown_dcs};
 use crate::events::{Event, HasMeta, KeyEvent, Key, Meta};
+use crate::{sequence, ParametersAccumulator};
 use crate::skip::skip_osc_data;
 
 pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Event> {
@@ -30,8 +31,9 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Even
     if b[i] == DCS || b[i] == ESC {
         i += 1;
     }
+    let mut params = ParametersAccumulator::default();
 
-    let (sequence, mut i) = match sequence(b, DCS, b'P', more)
+    let (sequence, mut i) = match sequence(b, DCS, b'P', more, &mut params)
     {
         Incremental::Advance(len) => return Incremental::Advance(len),
         Incremental::Ok(sequence, len) => (sequence, len)

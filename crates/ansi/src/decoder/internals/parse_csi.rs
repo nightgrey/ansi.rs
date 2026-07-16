@@ -1,5 +1,5 @@
 use crate::Control::{CSI, ESC};
-use crate::decoder::{DecoderFlags, scan, unknown, parse_sgr_mouse, parse_legacy_key, unknown_csi, parse_x10_mouse, parse_kitty_key, parse_xterm_modify_other_keys, parse_kitty_key_ext};
+use crate::decoder::{DecoderFlags, scan, unknown, parse_sgr_mouse, parse_legacy_key, unknown_csi, parse_x10_mouse, parse_kitty_key, parse_xterm_modify_other_keys, parse_kitty_key_ext, sgr_mouse_fast};
 use crate::events::{Event, HasMeta, KeyEvent, Key, Meta, ColorScheme};
 use crate::parameterized::NestedParameters;
 use geometry::Size;
@@ -19,11 +19,27 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event
         ), 2);
     }
 
-    let (i, prefix, params, intermediate, final_byte) =
-        match scan(b, CSI, b'[', more)
-    {
+    // Fast path for SGR mouse reports (`CSI < Cb ; Cx ; Cy M/m`) — the
+    // highest-frequency terminal input. Compute the intro length the same way
+    // `scan` does, and if a `<` private marker follows, try the direct
+    // integer parser; anything it declines falls through to the general path.
+    let mut intro = 0;
+    if b[0] == CSI || b[0] == ESC {
+        intro += 1;
+    }
+    if intro < b.len() && b[intro - 1] == ESC && b[intro] == b'[' {
+        intro += 1;
+    }
+    if b.get(intro) == Some(&b'<') {
+        if let Some(result) = sgr_mouse_fast(b, intro, more) {
+            return result;
+        }
+    }
+
+    let mut params = crate::ParametersAccumulator::default();
+    let (i, prefix, intermediate, final_byte) = match scan(b, CSI, b'[', more, &mut params) {
         Incremental::Advance(len) => return Incremental::Advance(len),
-        Incremental::Ok(scan, len) => (len, scan.prefix, scan.params, scan.intermediate, scan.final_byte),
+        Incremental::Ok(scan, len) => (len, scan.prefix, scan.intermediate, scan.final_byte),
     };
     let parameters = params.as_params();
     // (prefix, intermediate, final). Arms yield `None` to fall through to

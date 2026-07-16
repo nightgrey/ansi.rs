@@ -31,11 +31,10 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Even
     if b[i] == DCS || b[i] == ESC {
         i += 1;
     }   
-    let (mut i, prefix, params, intermediates, final_byte) = match scan(b, DCS, b'P', more) {
+    let mut params = crate::ParametersAccumulator::default();
+    let (mut i, prefix, intermediates, final_byte) = match scan(b, DCS, b'P', more, &mut params) {
         Incremental::Advance(len) => return Incremental::Advance(len),
-        Incremental::Ok(scan, len) => {
-            (len, scan.prefix, scan.params, scan.intermediate, scan.final_byte)
-        }
+        Incremental::Ok(scan, len) => (len, scan.prefix, scan.intermediate, scan.final_byte),
     };
 
     let start = i; // start of the sequence data

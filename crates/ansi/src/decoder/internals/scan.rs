@@ -1,23 +1,27 @@
-use tinyvec::ArrayVec;
 use utils::Incremental;
 use crate::Control::ESC;
-use crate::parser::{skip::*, Action, InlineParser, State};
-use crate::{Final, Inter, ParametersAccumulator, ParametersArray, Prefix, Separator};
+use crate::{Final, Inter, ParametersAccumulator, Prefix, Separator};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The small, cheap-to-return metadata of a scanned CSI/DCS prologue. The
+/// (large) parameters are written into a caller-owned accumulator instead of
+/// being returned by value — returning the full [`ParametersArray`] here
+/// forced two ~132-byte memcpies per sequence (the `into_inner` move plus the
+/// caller's destructure), which profiling showed dominated the CSI hot path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Scan {
     pub prefix: Prefix,
-    pub params: ParametersArray,
     pub intermediate: Inter,
     pub final_byte: Final,
 }
 /// Scans the `intro [private-marker] params intermediates final-byte`
-/// prologue shared by CSI and DCS sequences
+/// prologue shared by CSI and DCS sequences, accumulating parameters into
+/// `params` (which the caller reads back via [`ParametersAccumulator::as_params`]).
 pub fn scan(
     bytes: &[u8],
     intro_8bit: u8,
     intro_7bit: u8,
     more: bool,
+    params: &mut ParametersAccumulator,
 ) -> Incremental<Scan> {
     let mut i = 0;
     if bytes[i] == intro_8bit || bytes[i] == ESC {
@@ -27,33 +31,31 @@ pub fn scan(
         i += 1;
     }
 
-
-    let mut params = ParametersAccumulator::default();
     let mut prefix = Prefix::None;
     let mut intermediate = Inter::None;
     let mut final_byte = Final::None;
 
-    let params_end = i + skip_params(&bytes[i..]);
-
-    while params.len() < params.capacity() && i < params_end {
+    // Parameter bytes span 0x30..=0x3F (digits, `:`, `;`, and the private
+    // markers `<=>?`). Scan them directly, breaking on the first byte outside
+    // the range — for the short parameter strings the decoder sees this beats
+    // a separate SIMD skip pass plus a byte-by-byte re-scan.
+    while params.len() < params.capacity() && i < bytes.len() {
         let byte = bytes[i];
         match byte {
             b'0'..=b'9' => params.digit(byte),
             b':' => params.separate(Separator::Sub),
             b';' => params.separate(Separator::Main),
-            _ if Prefix::matches(byte) => prefix = unsafe { Prefix::from_u8_unchecked(byte) },
-            _ => {}
+            // 0x3C..=0x3F: private-parameter markers `<`, `=`, `>`, `?`.
+            0x3C..=0x3F => prefix = unsafe { Prefix::from_u8_unchecked(byte) },
+            _ => break,
         }
         i += 1;
     }
 
-  params.finish();
+    params.finish();
 
-    let intermediate_end = i + skip_intermediates(&bytes[i..]);
-
-    // Scan intermediate bytes in the range 0x20..=0x2F.
-    while i < intermediate_end {
-        debug_assert!(intermediate == Inter::None);
+    // Intermediate bytes span 0x20..=0x2F; the decoder only keeps the last.
+    while i < bytes.len() && (0x20..=0x2F).contains(&bytes[i]) {
         intermediate = unsafe { Inter::from_u8_unchecked(bytes[i]) };
         i += 1;
     }
@@ -63,24 +65,13 @@ pub fn scan(
             return Incremental::Advance(i);
         }
 
-        return Incremental::Ok(Scan {
-            prefix,
-            params: params.into_inner(),
-            intermediate,
-            final_byte,
-        }, i);
+        return Incremental::Ok(Scan { prefix, intermediate, final_byte }, i);
     }
 
-        final_byte = unsafe { Final::from_u8_unchecked(bytes[i]) };
+    final_byte = unsafe { Final::from_u8_unchecked(bytes[i]) };
+    i += 1;
 
-        i += 1;
-
-    Incremental::Ok(Scan {
-        prefix,
-        params: params.into_inner(),
-        intermediate,
-        final_byte,
-    } , i )
+    Incremental::Ok(Scan { prefix, intermediate, final_byte }, i)
 }
 #[cfg(test)]
 mod tests {

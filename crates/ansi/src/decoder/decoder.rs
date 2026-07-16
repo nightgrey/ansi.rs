@@ -14,7 +14,7 @@
 //! is handled by [`decode`]'s `more` flag: while further input may still
 //! arrive, a buffer that ends mid-sequence — including a lone ESC or an
 //! `ESC <intro>` pair, which more input may reinterpret — yields
-//! [`Decoded::Incomplete`] instead of a guess. Decoding with `more = false`
+//! [`Incremental::Incomplete`] instead of a guess. Decoding with `more = false`
 //! (the buffer is final) restores the eager behavior everywhere, and is
 //! what [`events`]/[`events_with`]/[`Events`] do. [`Decoder`] wraps this
 //! into a streaming feed/drain interface with a carry buffer.
@@ -23,8 +23,9 @@
 //! (`CSI _` input mode, control-key-state translation), and all `text`
 //! synthesis — [`KeyEvent`] carries no text.
 
-use crate::events::{ Event, ModifierKey};
-use super::{decode,DecoderFlags, Decoded};
+use utils::Incremental;
+use crate::events::{Event, ModifierKey};
+use super::{decode, DecoderFlags};
 
 /// A streaming bytes → [`Event`] decoder: [`feed`](Self::feed) it raw
 /// input chunks as they arrive, drain events with
@@ -73,12 +74,12 @@ impl Decoder {
         let mut out = None;
         loop {
             match decode(&self.buf[consumed..], self.flags, more) {
-                Decoded::Ok(event, len) => {
+                Incremental::Ok(event, len) => {
                     consumed += len;
                     out = Some(event);
                     break;
                 }
-                Decoded::Advance(len) => match len {
+                Incremental::Advance(len) => match len {
                     0 => break,
                     len if len == self.buf.len() => break,
                     len => consumed += len,

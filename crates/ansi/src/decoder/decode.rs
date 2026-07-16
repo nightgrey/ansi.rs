@@ -3,9 +3,6 @@ use crate::{Event, HasMeta, Key, KeyEvent, KeyEventKind, Meta};
 use crate::Control::{APC, CSI, DCS, DEL, ESC, OSC, PM, SOS, SS3, US};
 use crate::decoder::internals::{ parse_apc, parse_control, parse_csi, parse_dcs, parse_osc, parse_ss3, parse_st_terminated, parse_utf8};
 
-// The outcome of decoding one event from the front of a byte buffer.
-pub type Decoded = Incremental<Event>;
-
 /// Decodes one event from the front of `buf`.
 ///
 /// `more` says whether further input may still arrive — a streaming read
@@ -15,7 +12,7 @@ pub type Decoded = Incremental<Event>;
 /// (a lone ESC is the Escape key, `ESC [` is alt+[), matching
 /// [`events_with`].
 #[must_use]
-pub fn decode(buf: &[u8], flags: DecoderFlags, more: bool) -> Decoded {
+pub fn decode(buf: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event> {
     if buf.is_empty() {
         return Incremental::Advance(0);
     }
@@ -73,6 +70,17 @@ pub fn decode(buf: &[u8], flags: DecoderFlags, more: bool) -> Decoded {
         b => {
             if b <= US || b == DEL || b == b' ' {
                 Incremental::Ok(parse_control(b, flags), 1)
+            } else if b < DEL {
+                // Printable ASCII (0x21..=0x7E): the overwhelmingly common
+                // case. Build the key directly, skipping the UTF-8
+                // validation + grapheme machinery in `parse_utf8`.
+                let mut k = KeyEvent::Down(Key::Char(b as char));
+                if b.is_ascii_uppercase() {
+                    // Upper case letters decode as lower case + shift.
+                    k.code = Key::Char((b | 0x20) as char);
+                    k.meta |= Meta::Shift;
+                }
+                Incremental::Ok(Event::Key(k), 1)
             } else if (0x80..=0x9F).contains(&b) {
                 // C1 control code. UTF-8 never starts with a C1 control
                 // code; encode these as Ctrl+Alt+<code - 0x40>.
@@ -155,11 +163,11 @@ bitflags!(pub struct DecoderFlags(u8) {
 });
 
 pub trait DecodeExt {
-    fn decode(&self) -> Decoded;
+    fn decode(&self) -> Incremental<Event>;
 }
 
 impl<T: AsRef<[u8]>> DecodeExt for T {
-    fn decode(&self) -> Decoded {
+    fn decode(&self) -> Incremental<Event> {
         decode(self.as_ref(), DecoderFlags::None, false)
     }
 }
@@ -180,7 +188,7 @@ mod tests {
 
     fn decode_one(input: &[u8]) -> Event {
         match input.decode() {
-            Decoded::Ok(event, _) => event,
+            Incremental::Ok(event, _) => event,
             _ => panic!("no event"),
         }
     }

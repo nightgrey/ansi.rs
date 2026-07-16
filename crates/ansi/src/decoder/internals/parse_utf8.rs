@@ -28,6 +28,29 @@ pub fn parse_utf8(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Even
         return Incremental::Ok(Event::Key(k), 1);
     }
 
+    // Fast path for the common single-codepoint grapheme: decode just the
+    // first codepoint from its lead byte, and if the byte that follows is
+    // ASCII (`< 0x80`) there is guaranteed to be a grapheme boundary right
+    // after it (ASCII is never Extend/ZWJ/SpacingMark/regional-indicator).
+    // That lets us skip validating up to 64 bytes and running the grapheme
+    // segmenter for the overwhelmingly common accented-letter / lone-emoji
+    // case. Anything trickier (codepoint followed by a non-ASCII byte, or a
+    // codepoint at the very end of the buffer) falls through to the full
+    // grapheme path below.
+    let len = match c {
+        0xC0..=0xDF => 2,
+        0xE0..=0xEF => 3,
+        0xF0..=0xF7 => 4,
+        _ => 0, // stray continuation / invalid lead: use the slow path
+    };
+    if len != 0 && b.len() > len && b[len] < 0x80 {
+        if let Ok(str) = from_utf8(&b[..len]) {
+            // Valid single codepoint with an ASCII byte after it.
+            let ch = str.chars().next().unwrap_or(char::REPLACEMENT_CHARACTER);
+            return Incremental::Ok(Event::Key(KeyEvent::Down(Key::Char(ch))), len);
+        }
+    }
+
     // // Multi-byte UTF-8: report the first grapheme cluster. Only the
     // // longest valid UTF-8 prefix (capped, so a pathological cluster
     // // doesn't make us re-validate an entire paste buffer) participates

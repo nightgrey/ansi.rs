@@ -1,6 +1,7 @@
 use crate::{decode, Event};
-use crate::decoder::{Decoded, DecoderFlags};
+use crate::decoder::{DecoderFlags};
 use std::iter::FusedIterator;
+use utils::Incremental;
 
 /// A borrowing [`Iterator`] over the [`Event`]s decoded from a byte buffer.
 ///
@@ -43,21 +44,19 @@ impl Iterator for Decoding<'_> {
     type Item = Event;
 
     fn next(&mut self) -> Option<Event> {
-        while !self.buf.is_empty() {
-            let decoded = decode(self.buf, self.flags, false);
-
-            match decoded {
-                Decoded::Advance(len) => match len {
+        while self.buf.len() > 0 {
+            match decode(self.buf, self.flags, false) {
+                Incremental::Advance(i) => match i {
                     0 => break,
-                    len if len == self.buf.len() => {
+                    i if i == self.buf.len() => {
                         break;
-                    },
-                    len => {
-                        self.buf = &self.buf[len..];
+                    }
+                    i => {
+                        self.buf = &self.buf[i..];
                     }
                 }
-                Decoded::Ok(event, len) => {
-                    self.buf = &self.buf[len..];
+                Incremental::Ok(event, i) => {
+                    self.buf = &self.buf[i..];
                     return Some(event);
                 }
             }

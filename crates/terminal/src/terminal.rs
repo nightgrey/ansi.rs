@@ -22,7 +22,7 @@
 
 use crate::raw_mode::{disable_raw, enable_raw};
 use crate::tty::tty;
-use ansi::{Mode, Reset, Set, escape};
+use ansi::{Mode, ResetMode, SetMode, escape};
 use geometry::Size;
 use rustix::termios::{Termios, tcgetwinsize};
 use std::fs::File;
@@ -36,9 +36,9 @@ use utils::slot;
 /// [`RestoreStack::unwind`] (reverse, negated).
 fn write_mode(out: &mut File, mode: Mode, on: bool) -> io::Result<()> {
     if on {
-        escape!(out, Set(mode))
+        escape!(out, SetMode(mode))
     } else {
-        escape!(out, Reset(mode))
+        escape!(out, ResetMode(mode))
     }
 }
 

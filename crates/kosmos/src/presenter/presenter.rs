@@ -3,7 +3,7 @@ use crate::presenter::{Command, Commands};
 use crate::{Buffer, Cell, Graphemes, Scroll, ScrollDetection};
 use ansi::{
     Capabilities, CostModel, DeleteCharacter, EraseLineToEnd, EraseLineToStart, InsertCharacter,
-    Mode, Reset, Set, Write as _,
+    Mode, ResetMode, SetMode, Write as _,
 };
 use std::io;
 use std::io::{BufWriter, Write};
@@ -79,7 +79,7 @@ impl<W: Write> Presenter<W> {
         arena: &Graphemes,
     ) -> io::Result<()> {
         self.writer.reset();
-        self.writer.write_escape(Set(Mode::SynchronizedOutput))?;
+        self.writer.write_escape(SetMode(Mode::SynchronizedOutput))?;
 
         // Queued history rides in front of the frame; the dance leaves the
         // screen content where it was, so `prev` stays valid and the diff
@@ -194,7 +194,7 @@ impl<W: Write> Presenter<W> {
                 .encode(Command::Move { x: 0, y: 0 }, arena, &mut self.writer)?;
         }
 
-        self.writer.write_escape(Reset(Mode::SynchronizedOutput))?;
+        self.writer.write_escape(ResetMode(Mode::SynchronizedOutput))?;
         self.writer.flush()
     }
 

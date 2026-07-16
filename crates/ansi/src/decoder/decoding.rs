@@ -1,6 +1,6 @@
-use crate::{decode, Event};
-use crate::decoder::{Decoded, DecoderFlags};
+use crate::{Event};
 use std::iter::FusedIterator;
+use crate::decoder::decode::{decode, Decoded, DecoderFlags};
 
 /// A borrowing [`Iterator`] over the [`Event`]s decoded from a byte buffer.
 ///

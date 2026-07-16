@@ -23,8 +23,11 @@
 //! (`CSI _` input mode, control-key-state translation), and all `text`
 //! synthesis — [`KeyEvent`] carries no text.
 
-use crate::events::{ Event, ModifierKey};
-use super::{decode,DecoderFlags, Decoded};
+use smallvec::SmallVec;
+use utils::Incremental;
+use crate::decode;
+use crate::decoder::DecoderFlags;
+use crate::events::{Event, ModifierKey};
 
 /// A streaming bytes → [`Event`] decoder: [`feed`](Self::feed) it raw
 /// input chunks as they arrive, drain events with
@@ -33,17 +36,12 @@ use super::{decode,DecoderFlags, Decoded};
 /// `decode(false)` once the caller knows no continuation is coming (e.g.
 /// an escape-key timeout expired).
 #[derive(Debug, Default)]
-pub struct Decoder {
-    buf: Vec<u8>,
+pub struct Decoder<const N: usize = 128> {
+    buf: SmallVec<u8, N>,
     flags: DecoderFlags,
 }
 
-impl Decoder {
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
+impl<const N: usize> Decoder<N> {
     /// A decoder using the given legacy key-encoding flags.
     #[must_use]
     pub fn with_flags(mut self, flags: DecoderFlags) -> Self {
@@ -73,12 +71,12 @@ impl Decoder {
         let mut out = None;
         loop {
             match decode(&self.buf[consumed..], self.flags, more) {
-                Decoded::Ok(event, len) => {
+                Incremental::Ok(event, len) => {
                     consumed += len;
                     out = Some(event);
                     break;
                 }
-                Decoded::Advance(len) => match len {
+                Incremental::Advance(len) => match len {
                     0 => break,
                     len if len == self.buf.len() => break,
                     len => consumed += len,
@@ -87,5 +85,19 @@ impl Decoder {
         }
         self.buf.drain(..consumed);
         out
+    }
+}
+
+impl Decoder {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_capacity<const N: usize>(capacity: usize) -> Decoder<N> {
+        Decoder {
+            buf: SmallVec::with_capacity(capacity),
+            flags: DecoderFlags::default(),
+        }
     }
 }

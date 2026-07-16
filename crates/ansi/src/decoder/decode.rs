@@ -1,7 +1,7 @@
 use utils::{bitflags, Incremental};
 use crate::{Event, HasMeta, Key, KeyEvent, KeyEventKind, Meta};
 use crate::Control::{APC, CSI, DCS, DEL, ESC, OSC, PM, SOS, SS3, US};
-use crate::decoder::internals::{ parse_apc, parse_control, parse_csi, parse_dcs, parse_osc, parse_ss3, parse_st_terminated, parse_utf8};
+use crate::decoder::core::{parse_apc, parse_control, parse_csi, parse_dcs, parse_osc, parse_ss3, parse_st_terminated, parse_utf8};
 
 // The outcome of decoding one event from the front of a byte buffer.
 pub type Decoded = Incremental<Event>;

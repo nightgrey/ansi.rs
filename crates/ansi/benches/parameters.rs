@@ -5,8 +5,8 @@
 //! `ParametersAccumulator` (the decoder's hot path: ASCII digit/separator
 //! bytes → parameters). Also covers the `FromStr` wire parser.
 
-use ansi::parameterized::{NestedParameters, NestedParametersMut};
-use ansi::{Parameters, ParametersAccumulator, ParametersArray, Separator};
+use ansi::{Parameterized, ParameterizedMut};
+use ansi::{Parameters, ParametersAccumulator, ParametersArray};
 use criterion::{Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::str::FromStr;
@@ -33,12 +33,12 @@ fn accumulate(acc: &mut ParametersAccumulator, s: &str) {
     for &byte in s.as_bytes() {
         match byte {
             b'0'..=b'9' => acc.digit(byte),
-            b';' => acc.separate(Separator::Main),
-            b':' => acc.separate(Separator::Sub),
+            b';' => acc.split(),
+            b':' => acc.split_sub(),
             _ => {}
         }
     }
-    acc.finish();
+    acc.flush();
 }
 
 fn bench_accumulator(c: &mut Criterion) {

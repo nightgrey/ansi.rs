@@ -1,10 +1,10 @@
-use crate::events::key::KeyEvent;
-use crate::events::pointer::{PointerButton, PointerEvent};
-use crate::events::scroll::ScrollEvent;
-use crate::models::sequences::Sequence;
+use crate::KeyEvent;
+use crate::{PointerButton, PointerEvent};
+use crate::ScrollEvent;
 use crate::{ColorScheme, Key, Meta, ScrollButton, ScrollEventKind};
 use derive_more::From;
 use geometry::{Point, Size};
+use crate::Sequence;
 
 #[derive(Debug, From)]
 #[derive(Clone, PartialEq, Eq)]

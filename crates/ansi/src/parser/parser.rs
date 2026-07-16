@@ -1,13 +1,54 @@
-use crate::parameterized::{NestedParameters, NestedParametersMut};
-use crate::{ParametersAccumulator, Separator};
-use super::{State, AccumulatingIntermediates, Handler, skip::*, Action};
+use std::fmt::from_fn;
+use tinyvec::{Array, ArrayVec};
+use maybe::Maybe;
+use crate::{State, Param};
+use crate::core::{ParametersAccumulator, Params};
+use crate::parser::Action;
+use crate::parser::skip::{skip_dcs_data, skip_ground, skip_osc_data};
+
+pub trait Handler {
+    fn print(&mut self, _bytes: &[u8]) {}
+
+    fn control(&mut self, _byte: u8) {}
+
+    fn esc(&mut self, _intermediates: &[u8], _final_byte: u8) {}
+
+    fn csi(
+        &mut self,
+        _prefix: Option<char>,
+        _params: Params,
+        _intermediates: &[u8],
+        _final_char: char,
+    ) {
+    }
+
+    fn dcs(
+        &mut self,
+        _prefix: Option<char>,
+        _params: Params,
+        _intermediates: &[u8],
+        _final_char: char,
+    ) {
+    }
+
+    fn dcs_data(&mut self, _bytes: &[u8]) {}
+
+    fn dcs_end(&mut self, _byte: u8) {}
+
+    fn osc(&mut self) {}
+
+    fn osc_data(&mut self, _bytes: &[u8]) {}
+
+    fn osc_end(&mut self, _byte: u8) {}
+}
+
 
 #[derive(Debug, Default)]
 pub struct Parser {
     pub state: State,
     pub prefix: Option<u8>,
     pub params: ParametersAccumulator,
-    pub intermediates: AccumulatingIntermediates,
+    pub intermediates: ArrayVec<[u8; 2]>,
 }
 
 impl Parser {
@@ -121,8 +162,8 @@ impl Parser {
                     self.prefix = Some(byte);
                 }
                 b'0'..=b'9' => self.params.digit(byte),
-                b':' => self.params.separate(Separator::Sub),
-                b';' => self.params.separate(Separator::Main),
+                b':' => self.params.split_sub(),
+                b';' => self.params.split(),
                 _ => {}
             },
 
@@ -130,7 +171,7 @@ impl Parser {
                 handler.esc(self.intermediates.as_ref(), byte);
             }
             Action::CsiDispatch => {
-                self.params.finish();
+                self.params.flush();
                 handler.csi(
                     self.prefix.map(|b| b as char),
                     self.params.as_params(),
@@ -140,7 +181,7 @@ impl Parser {
             }
 
             Action::Dcs => {
-                self.params.finish();
+                self.params.flush();
                 handler.dcs(
                     self.prefix.map(|b| b as char),
                     self.params.as_params(),
@@ -172,6 +213,94 @@ impl Parser {
     }
 }
 
+pub mod debug {
+    use super::*;
+    // ANSI color codes
+    const BOLD: &str = "\x1b[1m";
+
+    const FG_GREY: &str = "\x1b[38;2;150;150;150m";
+    const BLUE: &str = "\x1b[34m";
+    const GREEN: &str = "\x1b[32m";
+    const YELLOW: &str = "\x1b[33m";
+    const MAGENTA: &str = "\x1b[35m";
+    const RESET: &str = "\x1b[0m";
+
+    pub fn fmt_byte(byte: u8) -> String {
+        format!("{YELLOW}[0x{byte:02X}]{RESET}")
+    }
+    pub fn debug_advance(bytes: &[u8]) {
+        eprintln!("\n{GREEN}{s:?}{RESET} ", s = String::from_utf8_lossy(bytes));
+    }
+
+    pub fn transition(
+        byte: u8,
+        from: State,
+        to: State,
+        action: Action,
+        exit: Action,
+        entry: Action,
+    ) {
+        eprintln!(
+            "{}",
+            from_fn(|f| {
+                // Byte
+                write!(f, "{}", fmt_byte(byte))?;
+
+                if from == to {
+                    write!(f, " {BOLD}{BLUE}..{RESET}")?;
+
+                    if action.is_some() {
+                        write!(f, " {MAGENTA}@ {action}{RESET}")?;
+                    }
+                } else {
+                    // State
+                    write!(f, " {BOLD}{BLUE} {to}{RESET}")?;
+
+                    if action.is_some() {
+                        write!(f, " {MAGENTA}@ {action}{RESET}")?;
+                    }
+
+                    if entry.is_some() || exit.is_some() {
+                        write!(f, " {FG_GREY}+ ")?;
+
+                        if entry.is_some() && exit.is_some() {
+                            write!(f, "{entry}..{exit}")?;
+                        } else if entry.is_some() {
+                            write!(f, "{entry}..")?;
+                        } else if exit.is_some() {
+                            write!(f, "..{exit}")?;
+                        } else {
+                            write!(f, "..")?;
+                        }
+
+                        write!(f, "{RESET}")?;
+                    }
+                }
+                Ok(())
+            })
+        );
+    }
+
+    pub fn debug_print(bytes: &[u8], len: usize) {
+        eprintln!(
+            "{}",
+            from_fn(|f| {
+                let byte = bytes[0];
+                write!(f, "{}", fmt_byte(byte))?;
+
+                // Byte
+                write!(
+                    f,
+                    " {BOLD}{BLUE}{RESET}{:?} ",
+                    String::from_utf8_lossy(&bytes[..len]),
+                )?;
+
+                write!(f, "{MAGENTA}@ [..{len}]{RESET}")
+            })
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::ascii;
@@ -183,7 +312,8 @@ mod tests {
     use std::fmt::{Debug, Display};
     use std::ops::Range;
     use utils::EscapeAnsi;
-    use crate::models::sequences::{DcsSequence, CsiSequence, EscSequence, OscSequence, SequenceLike};
+    use crate::core::{CsiSequence, DcsSequence, Parameterized};
+    use crate::{EscSequence, OscSequence, SequenceLike};
 
     #[derive(Clone, PartialEq, Eq)]
     pub enum Record {
@@ -508,6 +638,7 @@ mod tests {
 
     // ---- CSI ------------------------------------------------------------
     mod csi {
+        use crate::core::{ParameterizedMut, SequenceLike};
         use super::*;
         use crate::params;
 

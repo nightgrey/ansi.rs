@@ -48,6 +48,8 @@ pub mod counting_writer;
 pub mod itoa;
 pub mod escape_ansi;
 pub mod incremental;
+pub mod utf8_machine;
+
 pub use incremental::*;
 
 pub use escape_ansi::*;

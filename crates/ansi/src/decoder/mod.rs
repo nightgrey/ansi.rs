@@ -1,10 +1,9 @@
 mod decoder;
-pub use decoder::*;
-
 mod decoding;
-pub use decoding::*;
-
-mod internals;
+mod core;
 mod decode;
+
 pub use decode::*;
-use internals::*;
+pub use decoder::*;
+pub use decoding::*;
+use core::*;

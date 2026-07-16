@@ -5,14 +5,14 @@
 //! ```
 
 use ansi::Mode::TextCursor;
-use ansi::{Color, EraseDisplay, EraseDisplayToEnd, EraseLineToStart, Home, Mode, Reset, escape};
+use ansi::{Color, EraseDisplay, EraseDisplayToEnd, EraseLineToStart, Home, Mode, ResetMode, escape};
 use std::io::{self};
 use tree::At;
 use kosmos::*;
 
 fn main() -> io::Result<()> {
     let mut stdout = io::stdout();
-    escape!(&mut stdout, EraseDisplay, Reset(TextCursor))?;
+    escape!(&mut stdout, EraseDisplay, ResetMode(TextCursor))?;
 
     let mut engine = DocumentRuntime::new(44, 18, &mut stdout);
     let document = engine.document_mut();

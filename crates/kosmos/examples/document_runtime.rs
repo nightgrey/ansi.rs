@@ -1,10 +1,10 @@
-use ansi::{Color, Mode, Reset, escape};
+use ansi::{Color, Mode, ResetMode, escape};
 use std::io::{self};
 use kosmos::*;
 
 fn main() -> io::Result<()> {
     let mut stdout = io::stdout();
-    escape!(&mut stdout, Reset(Mode::TextCursor))?;
+    escape!(&mut stdout, ResetMode(Mode::TextCursor))?;
 
     let mut engine = DocumentRuntime::new(55, 20, &mut stdout);
     let document = engine.document_mut();

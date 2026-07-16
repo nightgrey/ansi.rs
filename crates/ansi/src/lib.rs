@@ -33,34 +33,24 @@
 #![feature(try_trait_v2)]
 #![feature(try_blocks)]
 #![feature(is_ascii_octdigit)]
-extern crate core;
 
-mod color;
-pub mod parser;
-mod style;
-
-#[macro_use]
-mod escape;
-mod control;
-pub use control::*;
+mod core;
+pub mod decoder;
 pub mod events;
-pub use events::*;
+pub mod parser;
+pub mod escape;
 
-mod capabilities;
-mod decoder;
-mod models;
-mod sequences;
-pub use capabilities::*;
+pub mod capabilities;
+
+pub use core::*;
 pub use decoder::*;
+pub use events::*;
+pub use parser::*;
 
-pub use color::*;
+pub use capabilities::*;
 pub use escape::*;
-pub use models::*;
-pub use sequences::*;
-pub use style::*;
 
-pub mod chars;
-pub use chars::*;
+
 
 #[cfg(test)]
 mod tests {

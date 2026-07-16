@@ -45,7 +45,6 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event
         Incremental::Ok(sequence, len) => (sequence, len),
     };
 
-    let params = sequence.params;
     // (prefix, intermediate, final). Arms yield `None` to fall through to
     // an unknown sequence (the reference decoder's `break`).
     let event: Option<Event> = match (

@@ -1,3 +1,4 @@
+use derive_more::Deref;
 use crate::core::{Parameterized, ParameterizedMut};
 use crate::{MAX_PARAMETERS, Param, ParametersArray, Params};
 
@@ -37,9 +38,10 @@ use crate::{MAX_PARAMETERS, Param, ParametersArray, Params};
 /// ```
 ///
 /// Reuse with [`clear`](Self::clear).
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, Deref)]
 pub struct ParametersAccumulator<const N: usize = MAX_PARAMETERS> {
     /// The accumulated parameters.
+    #[deref]
     inner: ParametersArray<N>,
     /// Decimal value being built from incoming ASCII digits; `None` while no
     /// digit has arrived for the current field — i.e. an omitted parameter.

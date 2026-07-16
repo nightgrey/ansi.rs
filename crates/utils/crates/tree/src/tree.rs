@@ -596,6 +596,7 @@ impl<K: Id, V: Debug> Debug for Tree<K, V> {
 
 #[cfg(test)]
 mod tests {
+    use derive_more::{Index, IndexMut};
     use super::*;
 
     // Setup

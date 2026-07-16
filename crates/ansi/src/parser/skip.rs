@@ -29,7 +29,13 @@ memspan::skip_class! {
 }
 
 memspan::skip_class! {
-    pub fn skip_final_byte(
+    pub fn skip_escape_final_byte(
+        ranges = [0x30..=0x7E],
+    );
+}
+
+memspan::skip_class! {
+    pub fn skip_csi_final_byte(
         ranges = [0x40..=0x7E],
     );
 }

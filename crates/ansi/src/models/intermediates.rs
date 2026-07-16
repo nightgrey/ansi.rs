@@ -195,8 +195,8 @@ impl Intermediates {
 
     #[inline]
     #[must_use]
-    pub fn as_slice(&self) -> &[Inter] {
-        self.0.as_slice()
+    pub const fn as_slice(&self) -> &[Inter] {
+        self.0.as_inner()
     }
 
     /// Returns `Intermediates` as a slice of characters.
@@ -204,8 +204,8 @@ impl Intermediates {
     /// Note: `Inter::None` will be represented as `char::MIN`.
     #[inline]
     #[must_use]
-    pub fn as_chars(&self) -> &[char] {
-        unsafe { &*(std::ptr::from_ref::<[Inter]>(self.0.as_slice()) as *const [char]) }
+    pub const fn as_chars(&self) -> &[char] {
+        unsafe { &*(std::ptr::from_ref::<[Inter]>(self.0.as_inner()) as *const [char]) }
     }
 
     /// Returns `Intermediates` as a slice of bytes.
@@ -213,8 +213,8 @@ impl Intermediates {
     /// Note: `Inter::None` will be represented as `0`.
     #[inline]
     #[must_use]
-    pub fn as_bytes(&self) -> &[u8] {
-        unsafe { &*(std::ptr::from_ref::<[Inter]>(self.0.as_slice()) as *const [u8]) }
+    pub const fn as_bytes(&self) -> &[u8] {
+        unsafe { &*(std::ptr::from_ref::<[Inter]>(self.0.as_inner()) as *const [u8]) }
     }
 
 
@@ -376,7 +376,7 @@ impl PartialEq<Intermediates> for Vec<u8> {
     }
 }
 
-impl PartialEq<Intermediates> for Intermediates {
+const impl PartialEq<Intermediates> for Intermediates {
     #[inline]
     fn eq(&self, other: &Intermediates) -> bool {
         self.as_bytes() == other.as_bytes()

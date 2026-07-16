@@ -1,9 +1,10 @@
 use maybe::Maybe;
-use crate::{Inter, CharsExt, Intermediates, Parameters, Final, Prefix, Param, St};
+use crate::{Inter, AnsiCharsExt, Intermediates, Parameters, Final, Prefix, Param, St};
 use crate::models::sequences::{AsSeq, OscSequence, SequenceKind, SequenceLike, ToSequence};
 use crate::{Control, Escape};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
+#[derive(Clone, PartialEq, Eq, Default)]
 pub struct EscSequence {
     pub intermediates: Intermediates,
     pub final_char: Final,

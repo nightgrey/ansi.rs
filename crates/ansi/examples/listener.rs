@@ -1,7 +1,7 @@
 //! Prints every decoded [`Event`] until `q` or Ctrl+C. Drive it from a
 //! terminal (arrow keys, resize the window) to watch the decoder work.
 
-use ansi::events::{Event, EventListener, KeyKind};
+use ansi::events::{Event, EventListener, KeyEventKind};
 use ansi::{Key, Meta};
 use std::io;
 
@@ -14,7 +14,7 @@ fn main() -> io::Result<()> {
         println!("{event:?}");
 
         if let Event::Key(k) = &event
-            && k.kind == KeyKind::Down
+            && k.kind == KeyEventKind::Down
             && matches!(
                 (&k.code, k.meta),
                 (Key::Char('q'), Meta::None) | (Key::Char('c'), Meta::Ctrl)

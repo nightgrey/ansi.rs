@@ -1,10 +1,11 @@
-use crate::{GeneralEvent, Meta, MetaEvent};
+use crate::{EventLike, Meta, HasMeta};
 use compact_str::CompactString;
 
-#[derive(Default, Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct KeyEvent {
     pub code: Key,
-    pub kind: KeyKind,
+    pub kind: KeyEventKind,
     pub meta: Meta,
     pub repeat: bool,
 }
@@ -15,8 +16,9 @@ impl KeyEvent {
     pub fn Up(code: Key) -> Self {
         Self {
             code,
-            kind: KeyKind::Up,
-            ..Default::default()
+            kind: KeyEventKind::Up,
+            repeat: false,
+            meta: Meta::empty(),
         }
     }
 
@@ -25,8 +27,9 @@ impl KeyEvent {
     pub fn Down(code: Key) -> Self {
         Self {
             code,
-            kind: KeyKind::Down,
-            ..Default::default()
+            kind: KeyEventKind::Down,
+            repeat: false,
+            meta: Meta::empty(),
         }
     }
 
@@ -36,15 +39,15 @@ impl KeyEvent {
     }
 
     #[must_use]
-    pub fn with(mut self, c: char) -> Self {
-        self.code = Key::Char(c);
+    pub fn with(mut self, key: impl Into<Key>) -> Self {
+        self.code = key.into();
         self
     }
 }
 
-impl GeneralEvent for KeyEvent {}
+impl EventLike for KeyEvent {}
 
-impl MetaEvent for KeyEvent {
+impl HasMeta for KeyEvent {
     fn meta(&self) -> Meta {
         self.meta
     }
@@ -53,15 +56,15 @@ impl MetaEvent for KeyEvent {
     }
 }
 
-#[derive(Default, Debug, Copy)]
+#[derive(Debug, Copy)]
 #[derive_const(Clone, PartialEq, Eq)]
-pub enum KeyKind {
+pub enum KeyEventKind {
     Up,
-    #[default]
     Down,
 }
 
-#[derive(Default, Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
+#[derive(Clone, PartialEq, Eq, Default)]
 pub enum Key {
     #[default]
     Null,
@@ -102,8 +105,8 @@ pub enum Key {
     ScrollLock,
 }
 
-#[derive(Default, Debug, Copy)]
-#[derive_const(Clone, PartialEq, Eq)]
+#[derive(Debug, Copy)]
+#[derive_const(Clone, PartialEq, Eq, Default)]
 pub enum MediaKey {
     #[default]
     None,
@@ -124,7 +127,7 @@ pub enum MediaKey {
 }
 
 #[derive(Debug, Copy)]
-#[derive_const(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 /// A key on the numeric keypad.
 pub enum KeypadKey {
     /// A keypad digit, `0`-`9`.

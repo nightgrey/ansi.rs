@@ -114,13 +114,12 @@ fn bench_decode(c: &mut Criterion) {
                 let mut events = 0usize;
                 while !rest.is_empty() {
                     match decode(rest, DecoderFlags::None, false) {
-                        Decoded::Event(len, event) => {
+                        Decoded::Ok(event, len) => {
                             black_box(&event);
                             events += 1;
                             rest = &rest[len..];
                         }
-                        Decoded::Consumed(len) if len > 0 => rest = &rest[len..],
-                        Decoded::Consumed(_) | Decoded::Incomplete => break,
+                        Decoded::Advance(len) => if len > 0 { rest = &rest[len..] } else { break },
                     }
                 }
                 black_box(events)

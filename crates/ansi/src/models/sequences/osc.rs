@@ -2,9 +2,10 @@ use maybe::Maybe;
 use crate::{DataString, Final, Intermediates, Param, Prefix, St};
 use crate::models::sequences::traits::SequenceLike;
 use crate::models::sequences::{AsSeq, DcsSequence, SequenceKind, ToSequence};
-use crate::{Control, Escape, CharsExt, Inter, Parameters, Params};
+use crate::{Control, Escape, AnsiCharsExt, Inter, Parameters, Params};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
+#[derive(Clone, PartialEq, Eq, Default)]
 pub struct OscSequence {
     pub intermediates: Intermediates,
     pub data: DataString,

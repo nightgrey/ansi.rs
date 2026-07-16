@@ -1,12 +1,12 @@
 use crate::Control::{SS3, ESC};
-use crate::decoder::{DecoderFlags, parse_maybe_alt, unknown, arrow, unknown_ss3};
-use crate::events::{Event, MetaEvent, KeyEvent, Key, Meta, KeypadKey};
+use crate::decoder::{DecoderFlags, parse_alt, unknown, arrow, unknown_ss3};
+use crate::events::{Event, HasMeta, KeyEvent, Key, Meta, KeypadKey};
 
 /// Parses an SS3 sequence.
 ///
 /// See <https://vt100.net/docs/vt220-rm/chapter4.html#S4.4.4.2>
 pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
-    if let Some(is_alt) = parse_maybe_alt(b, more) {
+    if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {
             (
                 2,

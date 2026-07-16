@@ -1,11 +1,11 @@
 use crate::Control::{OSC, ESC, BEL, ST, CAN, SUB};
-use crate::decoder::{DecoderFlags, parse_maybe_alt, unknown, ignored, unknown_osc};
-use crate::events::{Event, MetaEvent, KeyEvent, Key, Meta};
+use crate::decoder::{DecoderFlags, parse_alt, unknown, ignored, unknown_osc};
+use crate::events::{Event, HasMeta, KeyEvent, Key, Meta};
 use crate::parser::skip::skip_osc_data;
 
 pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     let default_key = |b: &[u8]| Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt));
-    if let Some(is_alt) = parse_maybe_alt(b, more) {
+    if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {
             (2, Some(default_key(b)))
         } else {

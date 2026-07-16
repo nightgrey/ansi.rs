@@ -1,15 +1,16 @@
 use crate::models::sequences::{AsSeq, SequenceLike, ToSequence, SequenceKind};
 use crate::parser::{Action, InlineParser};
-use crate::{Control, Escape, Inter, CharsExt, Intermediates, Param, Parameters, Params, Prefix, Final, ParseCharError};
+use crate::{Control, Escape, Inter, AnsiCharsExt, Intermediates, Param, Parameters, Params, Prefix, Final, ParseCharError};
 use derive_more::FromStrError;
 use std::io::Write;
 use std::ops::ControlFlow;
 use std::str::FromStr;
 use maybe::Maybe;
 use utils::NestedInfallibleMut;
-use crate::traits::Parameterized;
+use crate::parameterized::NestedParameters;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
+#[derive(Clone, PartialEq, Eq, Default)]
 pub struct CsiSequence {
     pub prefix: Prefix,
     pub params: Parameters,

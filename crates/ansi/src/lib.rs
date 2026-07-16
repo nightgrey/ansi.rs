@@ -59,6 +59,9 @@ pub use models::*;
 pub use sequences::*;
 pub use style::*;
 
+pub mod chars;
+pub use chars::*;
+
 #[cfg(test)]
 mod tests {
     use super::*;

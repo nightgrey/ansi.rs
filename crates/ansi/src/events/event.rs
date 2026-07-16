@@ -2,11 +2,12 @@ use crate::events::key::KeyEvent;
 use crate::events::pointer::{PointerButton, PointerEvent};
 use crate::events::scroll::ScrollEvent;
 use crate::models::sequences::Sequence;
-use crate::{ColorScheme, Key};
+use crate::{ColorScheme, Key, Meta, ScrollButton, ScrollEventKind};
 use derive_more::From;
 use geometry::{Point, Size};
 
-#[derive(Debug, Clone, PartialEq, Eq, From)]
+#[derive(Debug, From)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Event {
     /// A named key on the keyboard
     Key(KeyEvent),
@@ -28,8 +29,8 @@ pub enum Event {
     /// A color scheme change event.
     ColorScheme(ColorScheme),
 
-    // /// An unknown sequence.
-    Sequence(Sequence), // @TODO: Finalize.
+    /// An unknown sequence.
+    Other(Sequence),
 }
 
 impl Event {
@@ -82,6 +83,32 @@ impl Event {
     pub fn Pointerout(position: Point) -> Self {
         Event::Pointer(PointerEvent::Out(position))
     }
+
+
+    #[must_use]
+    pub fn Scrollmove(button: ScrollButton) -> Self {
+        Event::Scroll(ScrollEvent {
+            button,
+            kind: ScrollEventKind::Move,
+            meta: Meta::empty(),
+            position: Point::default(),
+        })
+    }
+
+    #[must_use]
+    pub fn Scroll(button: ScrollButton) -> Self {
+        Self::Scrollmove(button)
+    }
+
+    #[must_use]
+    pub fn Scrollend(button: ScrollButton) -> Self {
+        Event::Scroll(ScrollEvent {
+            button,
+            kind: ScrollEventKind::End,
+            meta: Meta::empty(),
+            position: Point::default(),
+        })
+    }
 }
 
 impl PartialEq<KeyEvent> for Event {
@@ -132,7 +159,7 @@ impl PartialEq<ColorScheme> for Event {
 impl PartialEq<Sequence> for Event {
     fn eq(&self, other: &Sequence) -> bool {
         match self {
-            Event::Sequence(s) => s == other,
+            Event::Other(s) => s == other,
             _ => false,
         }
     }
@@ -186,7 +213,7 @@ impl PartialEq<Event> for ColorScheme {
 impl PartialEq<Event> for Sequence {
     fn eq(&self, other: &Event) -> bool {
         match other {
-            Event::Sequence(s) => self == s,
+            Event::Other(s) => self == s,
             _ => false,
         }
     }

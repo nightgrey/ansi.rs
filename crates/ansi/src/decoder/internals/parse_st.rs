@@ -1,6 +1,6 @@
 use crate::Control::{SOS, PM, APC, ESC, ST, CAN, SUB};
-use crate::decoder::{parse_maybe_alt, unknown, ignored};
-use crate::events::{Event, MetaEvent, KeyEvent, Key, Meta};
+use crate::decoder::{parse_alt, unknown, ignored};
+use crate::events::{Event, HasMeta, KeyEvent, Key, Meta};
 
 /// Parses a control sequence terminated by an ST character. The 7-bit ST
 /// is spelled `ESC \`.
@@ -32,7 +32,7 @@ pub fn parse_st_terminated(
         }
     };
 
-    if let Some(is_alt) = parse_maybe_alt(bytes, more) {
+    if let Some(is_alt) = parse_alt(bytes, more) {
         return if is_alt { default_key() } else { (0, None) };
     }
 

@@ -5,7 +5,7 @@
 //! `ParametersAccumulator` (the decoder's hot path: ASCII digit/separator
 //! bytes → parameters). Also covers the `FromStr` wire parser.
 
-use ansi::traits::{Parameterized, ParameterizedMut};
+use ansi::parameterized::{NestedParameters, NestedParametersMut};
 use ansi::{Parameters, ParametersAccumulator, ParametersArray, Separator};
 use criterion::{Criterion, criterion_group, criterion_main};
 use std::hint::black_box;

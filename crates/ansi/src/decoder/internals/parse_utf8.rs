@@ -3,7 +3,7 @@ use std::str::Utf8Error;
 use simdutf8::compat::from_utf8;
 use crate::Control::{US, DEL};
 use crate::decoder::{DecoderFlags, parse_control, unknown};
-use crate::events::{Event, KeyEvent, Key, MetaEvent, Meta};
+use crate::events::{Event, KeyEvent, Key, HasMeta, Meta};
 use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete, UnicodeSegmentation};
 pub fn parse_utf8(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if b.is_empty() {

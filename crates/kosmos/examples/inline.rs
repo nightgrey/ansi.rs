@@ -6,7 +6,7 @@
 //! Type to grow the region (text wraps), Backspace to shrink it, Enter to
 //! submit the line into the history above, Escape/Ctrl+C to quit.
 
-use ansi::events::{Event, KeyKind};
+use ansi::events::{Event, KeyEventKind};
 use ansi::{escape, Color, Key, Meta};
 use crate::DocumentProgram;
 use std::io;
@@ -32,7 +32,7 @@ fn main() -> io::Result<()> {
         let Event::Key(k) = &event else {
             return Tick::Continue;
         };
-        if k.kind != KeyKind::Down {
+        if k.kind != KeyEventKind::Down {
             return Tick::Continue;
         }
         match &k.code {

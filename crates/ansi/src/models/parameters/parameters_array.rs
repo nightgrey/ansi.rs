@@ -3,7 +3,7 @@ use std::fmt;
 use std::str::FromStr;
 use utils::{Nested, NestedArray};
 use crate::parameters::from_str;
-use crate::traits::{Parameterized, ParameterizedMut};
+use crate::parameterized::{NestedParameters, NestedParametersMut};
 
 /// ECMA-48 caps a control sequence at 32 parameters; the decoder sizes its
 /// stack-allocated parameter storage to it.
@@ -14,7 +14,7 @@ pub const MAX_PARAMETERS: usize = 32;
 ///
 /// Growth is fallible: overflow surfaces as an error instead of a panic
 /// (excess parameters are the caller's call to drop). The read API lives on
-/// [`Parameterized`]; growth on [`ParameterizedMut`].
+/// [`NestedParameters`]; growth on [`NestedParametersMut`].
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct ParametersArray<const N: usize = MAX_PARAMETERS>(NestedArray<Param, N, N, u8>);
 
@@ -44,7 +44,7 @@ impl<const N: usize> ParametersArray<N> {
     }
 }
 
-impl<const N: usize> Parameterized for ParametersArray<N> {
+impl<const N: usize> NestedParameters for ParametersArray<N> {
     type Inner = NestedArray<Param, N, N, u8>;
 
     #[inline]
@@ -63,7 +63,7 @@ impl<const N: usize> Parameterized for ParametersArray<N> {
     }
 }
 
-impl<const N: usize> ParameterizedMut for ParametersArray<N> {
+impl<const N: usize> NestedParametersMut for ParametersArray<N> {
     #[inline]
     fn inner_mut(&mut self) -> &mut Self::Inner {
         &mut self.0

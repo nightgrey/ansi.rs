@@ -4,6 +4,8 @@ use derive_more::{From, Into};
 use maybe::Maybe;
 
 /// Param
+///
+/// A value in an ANSI control sequence.
 #[derive(Copy, Hash, Default, Into, From)]
 #[derive_const(Clone, PartialEq, Eq)]
 #[repr(transparent)]

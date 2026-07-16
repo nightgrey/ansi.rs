@@ -5,11 +5,11 @@ use std::slice::SliceIndex;
 use std::str::FromStr;
 use utils::{NestedFrom, NestedInfallibleMut, NestedIter, NestedVec};
 use crate::parameters::from_str;
-use crate::traits::{Parameterized, ParameterizedMut};
+use crate::parameterized::{NestedParameters, NestedParametersMut};
 
 /// Owned, growable parameters of a CSI/DCS control sequence.
 ///
-/// The read API lives on [`Parameterized`]; growth on [`ParameterizedMut`]
+/// The read API lives on [`NestedParameters`]; growth on [`NestedParametersMut`]
 /// plus infallible inherent `push`/`extend` sugar.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Parameters<const N: usize = 2>(pub(crate) NestedVec<Param, N, N, u8>);
@@ -73,7 +73,7 @@ impl<const N: usize> Parameters<N> {
     }
 }
 
-impl<const N: usize> Parameterized for Parameters<N> {
+impl<const N: usize> NestedParameters for Parameters<N> {
     type Inner = NestedVec<Param, N, N, u8>;
     #[inline]
     fn inner(&self) -> &Self::Inner {
@@ -91,7 +91,7 @@ impl<const N: usize> Parameterized for Parameters<N> {
     }
 }
 
-impl<const N: usize> ParameterizedMut for Parameters<N> {
+impl<const N: usize> NestedParametersMut for Parameters<N> {
     #[inline]
     fn inner_mut(&mut self) -> &mut Self::Inner {
         &mut self.0

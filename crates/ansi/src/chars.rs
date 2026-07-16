@@ -1,19 +1,26 @@
 use maybe::Maybe;
 use std::ascii;
-use std::intrinsics::transmute;
 use std::marker::Destruct;
-use std::ops::{Range, RangeInclusive};
 use derive_more::FromStrError;
 use thiserror::Error;
 use maybe::MaybeConst;
 
+pub const trait AnsiCharsExt {
+    fn as_bytes(&self) -> &[u8];
+    fn as_str(&self) -> &str;
+}
+
 macro_rules! impl_char {
     (
+        $(#[$meta:meta])*
         $vis:vis enum $name:ident {
             $($body:tt)*
         },
-        $range:pat
+        $range:expr,
+        $pat:pat
     ) => {
+        #[doc = concat!(stringify!($name), " character (", stringify!($pat), ")")]
+        $(#[$meta])*
         #[derive(Debug, Copy, Hash)]
         #[derive_const(Clone, Eq, PartialEq, Ord, PartialOrd, MaybeConst)]
         #[repr(u8)]
@@ -22,8 +29,11 @@ macro_rules! impl_char {
         }
 
         impl $name {
+            #[doc = concat!("Returns `true` if the value is in the ", stringify!($pat), " range.")]
+            #[inline]
             pub const fn matches(value: u8) -> bool {
-                matches!(value, $range)
+                // Call the closure
+                $range(value)
             }
 
             #[inline]
@@ -38,7 +48,7 @@ macro_rules! impl_char {
 
             #[inline]
             pub const fn try_from_u8(b: u8) -> Option<Self> {
-                if matches!(b, $range) {
+                if Self::matches(b) {
                     // SAFETY: Just checked that `b` is in-range
                     Some(unsafe { Self::from_u8_unchecked(b) })
                 } else {
@@ -49,7 +59,7 @@ macro_rules! impl_char {
             /// Creates a character from the byte `b`, or returns `Self::None`.
             #[inline]
             pub const fn from_u8(b: u8) -> Self {
-                if matches!(b, $range) {
+                if Self::matches(b) {
                     // SAFETY: Just checked that `b` is in-range
                     (unsafe { Self::from_u8_unchecked(b) })
                 } else {
@@ -65,7 +75,7 @@ macro_rules! impl_char {
             #[inline]
             pub const unsafe fn from_u8_unchecked(b: u8) -> Self {
                 // SAFETY: Our safety precondition is that `b` is in-range.
-                unsafe { transmute(b) }
+                unsafe { std::mem::transmute(b) }
             }
 
             #[inline]
@@ -99,7 +109,7 @@ macro_rules! impl_char {
             /// Views this character as a one-code-unit UTF-8 `str`.
             #[inline]
             pub const fn as_str(&self) -> &str {
-                unsafe { transmute::<&[Self], &str>(&[*self]) }
+                unsafe { std::mem::transmute::<&[Self], &str>(&[*self]) }
             }
 
             /// Makes a copy of the value in its upper case equivalent.
@@ -358,15 +368,15 @@ macro_rules! impl_char {
             }
         }
 
-        const impl CharsExt for &[$name] {
+        const impl AnsiCharsExt for &[$name] {
             #[inline]
             fn as_bytes(&self) -> &[u8] {
-                unsafe { transmute(*self) }
+                unsafe { std::mem::transmute(*self) }
             }
 
             #[inline]
             fn as_str(&self) -> &str {
-                unsafe { transmute(*self) }
+                unsafe { std::mem::transmute(*self) }
             }
         }
     };
@@ -382,12 +392,37 @@ impl_char!(pub enum Prefix {
     GreaterThanSign = 62,
     /// U+003F
     QuestionMark = 63,
-}, 0x3C..=0x3F);
+}, const |b| (0x3C..=0x7E).contains(&b), 0x3C..=0x3F);
 
-impl_char!(pub enum Final {
+impl_char!(
+    ///
+    /// > Note: The range of final characters differs between ESC (`0x30..=0x7E`) and
+    /// CSI (`0x40..=0x7E`) sequences. This type covers the full range, which includes both.
+    /// >
+    /// > Use [`Final::is_csi`] and [`Final::is_escape`] to validate the type,
+    /// or [`Final::matches_csi`] and [`Final::matches_escape`] to check if a byte is valid.
+    pub enum Final {
     None,
-    /// U+001B
-    Escape = 27,
+    /// U+0030
+    Zero = 48,
+    /// U+0031
+    One = 49,
+    /// U+0032
+    Two = 50,
+    /// U+0033
+    Three = 51,
+    /// U+0034
+    Four = 52,
+    /// U+0035
+    Five = 53,
+    /// U+0036
+    Six = 54,
+    /// U+0037
+    Seven = 55,
+    /// U+0038
+    Eight = 56,
+    /// U+0039
+    Nine = 57,
     /// U+0040
     CommercialAt = 64,
     /// U+0041
@@ -514,41 +549,28 @@ impl_char!(pub enum Final {
     RightCurlyBracket = 125,
     /// U+007E
     Tilde = 126,
-}, 0x40..=0x7E);
+}, const |b| (0x30..=0x7E).contains(&b), 0x30..=0x7E);
 
-impl From<Prefix> for Final {
-    fn from(value: Prefix) -> Self {
-        Final::new(value.to_u8())
+
+const impl Final {
+    #[inline]
+    pub fn matches_escape(b: u8) -> bool {
+        (0x30..=0x7E).contains(&b)
     }
-}
 
-impl From<&Prefix> for Final {
-    fn from(value: &Prefix) -> Self {
-        From::from(*value)
+    #[inline]
+    pub fn matches_csi(b: u8) -> bool {
+        (0x40..=0x7E).contains(&b)
     }
-}
 
-impl From<St> for Final {
-    fn from(value: St) -> Self {
-        Final::new(value.to_u8())
+    #[inline]
+    pub fn is_escape(self) -> bool {
+        (0x30..=0x7E).contains(&self.to_u8())
     }
-}
 
-impl From<&St> for Final {
-    fn from(value: &St) -> Self {
-        From::from(*value)
-    }
-}
-
-impl From<Inter> for Final {
-    fn from(value: Inter) -> Self {
-        Final::new(value.to_u8())
-    }
-}
-
-impl From<&Inter> for Final {
-    fn from(value: &Inter) -> Self {
-        From::from(*value)
+    #[inline]
+    pub fn is_csi(self) -> bool {
+        (0x40..=0x7E).contains(&self.to_u8())
     }
 }
 
@@ -586,8 +608,7 @@ impl_char!(pub enum Inter {
     FullStop = 46,
     /// U+002F
     Solidus = 47,
-}, 0x20..=0x2F);
-
+}, const |b| (0x20..=0x2F).contains(&b), 0x20..=0x2F);
 
 impl_char!(pub enum St {
     None,
@@ -595,14 +616,45 @@ impl_char!(pub enum St {
     Escape = 27,
     /// U+005C
     ReverseSolidus = 92
-}, 0x1B | 0x5C);
+}, const |b| b == 0x1B || b == 0x5C, 0x1B | 0x5C);
 
 
-
-pub const trait CharsExt {
-    fn as_bytes(&self) -> &[u8];
-    fn as_str(&self) -> &str;
+impl From<Prefix> for Final {
+    fn from(value: Prefix) -> Self {
+        Final::new(value.to_u8())
+    }
 }
+
+impl From<&Prefix> for Final {
+    fn from(value: &Prefix) -> Self {
+        From::from(*value)
+    }
+}
+
+impl From<St> for Final {
+    fn from(value: St) -> Self {
+        Final::new(value.to_u8())
+    }
+}
+
+impl From<&St> for Final {
+    fn from(value: &St) -> Self {
+        From::from(*value)
+    }
+}
+
+impl From<Inter> for Final {
+    fn from(value: Inter) -> Self {
+        Final::new(value.to_u8())
+    }
+}
+
+impl From<&Inter> for Final {
+    fn from(value: &Inter) -> Self {
+        From::from(*value)
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum ParseCharError {
     #[error("Adding this character would overflow")]

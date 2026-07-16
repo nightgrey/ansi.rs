@@ -26,8 +26,9 @@
 #![feature(macro_metavar_expr)]
 #![feature(macro_metavar_expr_concat)]
 #![feature(slice_index_methods)]
+#![feature(never_type)]
+#![feature(trusted_len)]
 extern crate core;
-
 #[macro_use]
 mod slot;
 
@@ -46,6 +47,9 @@ pub use byte_string::*;
 pub mod counting_writer;
 pub mod itoa;
 pub mod escape_ansi;
+pub mod incremental;
+pub use incremental::*;
+
 pub use escape_ansi::*;
 pub use itoa::*;
 

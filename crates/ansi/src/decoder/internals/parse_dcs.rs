@@ -1,6 +1,8 @@
+use maybe::Maybe;
+use utils::Incremental;
 use crate::Control::{ESC, DCS, ST};
-use crate::decoder::{DecoderFlags, parse_maybe_alt, Start, scan, unknown, unknown_dcs};
-use crate::events::{Event, MetaEvent, KeyEvent, Key, Meta};
+use crate::decoder::{DecoderFlags, parse_alt, scan, unknown, unknown_dcs};
+use crate::events::{Event, HasMeta, KeyEvent, Key, Meta};
 use crate::parser::State;
 
 pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
@@ -18,7 +20,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
             )),
         );
     }
-    if let Some(is_alt) = parse_maybe_alt(b, more) {
+    if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {
             (
                 2,
@@ -33,11 +35,10 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
         };
     }
 
-    let (mut i, prefix, params, intermed, final_byte) = match scan(b, DCS, b'P', State::DcsEntry, more) {
-        Start::Incomplete => return (0, None),
-        Start::NoFinal { len, .. } => return (len, unknown(&b[..len])),
-        Start::Done { len, prefix, params, intermediate, final_byte } => {
-            (len, prefix, params, intermediate, final_byte)
+    let (mut i, prefix, params, intermediates, final_byte) = match scan(b, DCS, b'P', more) {
+        Incremental::Advance(len) => return (len, None),
+        Incremental::Ok(scan, len) => {
+            (len, scan.prefix, scan.params, scan.intermediate, scan.final_byte)
         }
     };
 
@@ -74,7 +75,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
     {
         let pa = params.as_params();
         let data = &b[start..end];
-        match (prefix, intermed, final_byte) {
+        match (prefix, intermediates, final_byte) {
             (0, b'+', b'r') => {
                 // XTGETTCAP response. Param 1 means a valid response, 0 an
                 // invalid one. Some terminals (e.g. kitty) report invalid
@@ -104,7 +105,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
             _ => {}
         }
     }
-    let _ = (prefix, intermed, final_byte, params, start, end);
+    let _ = (prefix, intermediates, final_byte, params, start, end);
 
     (i, unknown_dcs(&b[..i]))
 }

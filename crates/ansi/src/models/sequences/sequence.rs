@@ -7,7 +7,8 @@ use crate::{Escape, Final, Params};
 use derive_more::From;
 use crate::Inter;
 
-#[derive(Debug, Clone, PartialEq, Eq, From)]
+#[derive(Debug, From)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Sequence {
     Esc(EscSequence),
     Csi(CsiSequence),

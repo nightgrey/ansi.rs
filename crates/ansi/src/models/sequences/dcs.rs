@@ -1,13 +1,14 @@
-use crate::{DataString, Inter, CharsExt, Intermediates, Prefix, St};
+use crate::{DataString, Inter, AnsiCharsExt, Intermediates, Prefix, St};
 use crate::models::sequences::{AsSeq, CsiSequence, EscSequence, OscSequence, SequenceKind, SequenceLike, ToSequence};
 use crate::{Control, Escape};
 use crate::{Param, Parameters, Params, Final};
 use std::io::Write;
 use maybe::Maybe;
 use utils::NestedInfallibleMut;
-use crate::traits::Parameterized;
+use crate::parameterized::NestedParameters;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
+#[derive(Clone, PartialEq, Eq, Default)]
 pub struct DcsSequence {
     pub prefix: Prefix,
     pub params: Parameters,

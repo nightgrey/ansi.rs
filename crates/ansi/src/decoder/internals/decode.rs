@@ -1,11 +1,11 @@
 use crate::Control::{ESC, PM, SOS, SS3, DCS, CSI, OSC, APC, US, DEL};
 use crate::decoder::{DecoderFlags, parse_ss3, parse_dcs, parse_csi, parse_osc, parse_apc, parse_st_terminated, parse_control, parse_utf8};
-use crate::events::{Event, KeyEvent, Key, KeyKind, MetaEvent, Meta};
+use crate::events::{Event, KeyEvent, Key, KeyEventKind, HasMeta, Meta};
 
 /// Contract: on non-empty input, `(0, None)` means the buffer ends
 /// mid-sequence and is only ever returned when `more` is true; every
 /// other return consumes at least one byte.
-pub fn decode(buf: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
+pub fn decode_impl(buf: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if buf.is_empty() {
         return (0, None);
     }
@@ -31,13 +31,13 @@ pub fn decode(buf: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Eve
                 b'^' => parse_st_terminated(buf, PM, b'^', None, more),
                 b'X' => parse_st_terminated(buf, SOS, b'X', None, more),
                 _ => {
-                    let (n, event) = decode(&buf[1..], flags, more);
+                    let (n, event) = decode_impl(&buf[1..], flags, more);
                     if n == 0 && event.is_none() {
                         // The alt-prefixed tail is itself incomplete.
                         return (0, None);
                     }
                     if let Some(Event::Key(mut key_event)) = event
-                        && key_event.kind == KeyKind::Down
+                        && key_event.kind == KeyEventKind::Down
                     {
                         key_event.meta |= Meta::Alt;
                         return (n + 1, Some(Event::Key(key_event)));

@@ -1,9 +1,9 @@
 use crate::Control::ESC;
-use crate::events::{Event, MetaEvent, KeyEvent, Key, Meta, KeypadKey, MediaKey, ModifierKey, KeyKind};
-use crate::traits::Parameterized;
+use crate::events::{Event, HasMeta, KeyEvent, Key, Meta, KeypadKey, MediaKey, ModifierKey, KeyEventKind};
+use crate::parameterized::NestedParameters;
 use crate::Params;
 
-pub fn parse_maybe_alt(b: &[u8], more: bool) -> Option<bool> {
+pub fn parse_alt(b: &[u8], more: bool) -> Option<bool> {
     if b.len() == 2 && b[0] == ESC {
         if more {
             // More input may turn this into a full CSI sequence.
@@ -19,32 +19,32 @@ pub fn parse_maybe_alt(b: &[u8], more: bool) -> Option<bool> {
 /// Legacy function-key final bytes shared by several CSI forms (arrows,
 /// Home/End, F1-F4, shift+Tab, ...), including the Kitty keyboard protocol
 /// extensions for them. `None` falls through to an unknown sequence.
-pub fn parse_legacy_key(cmd: u8, pa: Params) -> Option<Event> {
-    let mut k = match cmd {
-        b'a'..=b'd' => KeyEvent::Down(arrow(cmd - b'a')).and_shift(),
-        b'A'..=b'D' => KeyEvent::Down(arrow(cmd - b'A')),
+pub fn parse_legacy_key(final_byte: u8, params: Params) -> Option<Event> {
+    let mut k = match final_byte {
+        b'a'..=b'd' => KeyEvent::Down(arrow(final_byte - b'a')).and_shift(),
+        b'A'..=b'D' => KeyEvent::Down(arrow(final_byte - b'A')),
         b'E' => KeyEvent::Down(Key::Begin),
         b'F' => KeyEvent::Down(Key::End),
         b'H' => KeyEvent::Down(Key::Home),
-        b'P'..=b'S' => KeyEvent::Down(Key::F(1 + cmd - b'P')),
+        b'P'..=b'S' => KeyEvent::Down(Key::F(1 + final_byte - b'P')),
         b'Z' => KeyEvent::Down(Key::Tab).and_shift(),
         _ => return None,
     };
 
-    let id = pa.main_or(0, 1);
+    let id = params.main_or(0, 1);
     // More than two `;`-separated main parameters is malformed (the Kitty
     // keyboard extension's event type rides as a `:`-subparameter of the
     // second, so it never grows the group count).
-    if pa.count() > 2 || id != 1 {
+    if params.count() > 2 || id != 1 {
         return None;
     }
-    if pa.count() > 1 {
+    if params.count() > 1 {
         // CSI 1 ; <modifiers> <cmd>
-        k.meta |= Meta::from_xterm(pa.main_or(1, 1) - 1);
+        k.meta |= Meta::from_xterm(params.main_or(1, 1) - 1);
     }
 
     // Don't forget to handle Kitty keyboard protocol.
-    Some(parse_kitty_key_ext(pa, k))
+    Some(parse_kitty_key_ext(params, k))
 }
 
 // ---- Kitty keyboard protocol --------------------------------------------
@@ -201,7 +201,7 @@ pub fn parse_kitty_key(pa: Params) -> Event {
                 // The event type (defaults to a press).
                 match group.get(1).map(|p| p.get_or(1)) {
                     Some(2) => event.repeat = true,
-                    Some(3) => event.kind = KeyKind::Up,
+                    Some(3) => event.kind = KeyEventKind::Up,
                     _ => {}
                 }
             }
@@ -223,7 +223,7 @@ pub fn parse_kitty_key_ext(pa: Params, mut k: KeyEvent) -> Event {
     if pa.has_subs(1) {
         match pa.sub_or(1, 1, 1) {
             2 => k.repeat = true,
-            3 => k.kind = KeyKind::Up,
+            3 => k.kind = KeyEventKind::Up,
             _ => {}
         }
     }

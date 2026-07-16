@@ -1,10 +1,11 @@
 use crate::Control::{CSI, ESC};
-use crate::decoder::{DecoderFlags, Start, scan, unknown, parse_sgr_mouse, parse_legacy_key, unknown_csi, parse_x10_mouse, parse_kitty_key, parse_xterm_modify_other_keys, parse_kitty_key_ext};
-use crate::events::{Event, MetaEvent, KeyEvent, Key, Meta, ColorScheme};
-use crate::parser::State;
-use crate::traits::Parameterized;
+use crate::decoder::{DecoderFlags, scan, unknown, parse_sgr_mouse, parse_legacy_key, unknown_csi, parse_x10_mouse, parse_kitty_key, parse_xterm_modify_other_keys, parse_kitty_key_ext};
+use crate::events::{Event, HasMeta, KeyEvent, Key, Meta, ColorScheme};
+use crate::parameterized::NestedParameters;
 use geometry::Size;
 use smallvec::SmallVec;
+use utils::Incremental;
+use crate::Inter;
 
 pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if b.len() == 2 && b[0] == ESC {
@@ -22,34 +23,15 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
     }
 
     let (i, prefix, params, intermediate, final_byte) =
-        match scan(b, CSI, b'[', State::CsiEntry, more)
+        match scan(b, CSI, b'[', more)
     {
-        Start::Incomplete => return (0, None),
-        Start::NoFinal { len, intermediate } => {
-            // Special case for URxvt keys: CSI <number> $ is an invalid
-            // sequence, but URxvt uses it for shift modified keys.
-            if intermediate == b'$' && len > 0 && b[len - 1] == b'$' {
-                let mut buf: SmallVec<u8, 32> = SmallVec::from(&b[..len - 1]);
-                buf.push(b'~');
-                // The reconstructed buffer is complete by construction.
-                let (n, ev) = parse_csi(&buf, flags, false);
-                if let Some(Event::Key(mut k)) = ev {
-                    k.meta |= Meta::Shift;
-                    return (n, Some(Event::Key(k)));
-                }
-            }
-            return (len, unknown(&b[..len]));
-        }
-        Start::Done { len, prefix, params, intermediate, final_byte } => {
-            (len, prefix, params, intermediate, final_byte)
-        }
+        Incremental::Advance(len) => return (len, None),
+        Incremental::Ok(scan, len) => (len, scan.prefix, scan.params, scan.intermediate, scan.final_byte),
     };
-
     let parameters = params.as_params();
-
     // (prefix, intermediate, final). Arms yield `None` to fall through to
     // an unknown sequence (the reference decoder's `break`).
-    let event: Option<Event> = match ([prefix, intermediate], final_byte) {
+    let event: Option<Event> = match (prefix.to_u8(), intermediate.to_u8(), final_byte.to_u8()) {
         // Report Mode (DECRPM) — DEC mode.
         // @RESTORE(Event::ModeReport):
         #[cfg(any())]
@@ -89,10 +71,10 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
             };
             Some(Event::CursorPosition(Point::new(col - 1, row - 1)))
         }
-        ([b'<', 0], b'm' | b'M') => {
+        (b'<', 0, final_byte @ (b'm' | b'M')) => {
             // SGR mouse
             if parameters.count() == 3 {
-                Some(parse_sgr_mouse(final_byte, parameters))
+                Some(parse_sgr_mouse(final_byte , parameters))
             } else {
                 None
             }
@@ -109,7 +91,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
             };
             Some(Event::ModifyOtherKeys(val as u8))
         }
-        ([b'?', 0], b'n') => {
+        (b'?', 0, b'n') => 'arm: {
             // Light/dark color scheme report (CSI ? 997 ; 1/2 n)
             match (parameters.main(0), parameters.main(1)) {
                 (Some(997), Some(1)) => Some(Event::ColorScheme(ColorScheme::Dark)),
@@ -117,9 +99,9 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
                 _ => None,
             }
         }
-        ([0, 0], b'I') => Some(Event::Focus),
-        ([0, 0], b'O') => Some(Event::Blur),
-        ([0, 0], b'R') => 'arm: {
+        (0, 0, b'I') => Some(Event::Focus),
+        (0, 0, b'O') => Some(Event::Blur),
+        (0, 0, final_byte @ b'R') => 'arm: {
             // Cursor position report OR modified F3.
             if parameters.count() == 2 {
                 let row = parameters.main_or(0, 1);
@@ -147,10 +129,10 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
             // Unmodified F3 key (CSI R)
             parse_legacy_key(final_byte, parameters)
         }
-        ([0, 0], b'a'..=b'd' | b'A'..=b'F' | b'H' | b'P'..=b'S' | b'Z') => {
+        (0, 0, final_byte @ (b'a'..=b'd' | b'A'..=b'F' | b'H' | b'P'..=b'S' | b'Z')) => {
             parse_legacy_key(final_byte, parameters)
         }
-        ([0, 0], b'M') => {
+        (0, 0, b'M') => {
             // X10 mouse encoding: CSI M followed by three raw payload
             // bytes (Cb Cx Cy).
             if i + 3 > b.len() {
@@ -175,7 +157,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
                 value,
             })
         }
-        ([0, 0], b'u') => {
+        (0, 0, b'u') => {
             // Kitty keyboard protocol & CSI u (fixterms)
             if parameters.is_empty() {
                 return (i, unknown_csi(&b[..i]));
@@ -183,7 +165,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
             Some(parse_kitty_key(parameters))
         }
         // NOTE: CSI _ (Win32 Input Mode) intentionally not supported.
-        ([0, 0], b'@' | b'^' | b'~') => 'arm: {
+        (0, final_byte @ b'$', 0) | (0, 0, final_byte @ (b'@' | b'^' | b'~')) => 'arm: {
             if parameters.is_empty() {
                 break 'arm unknown_csi(&b[..i]);
             }
@@ -226,24 +208,29 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
                 _ => break 'arm None,
             };
             let mut k = KeyEvent::Down(key);
-
             // Modifiers
             if let Some(m) = parameters.main(1) {
                 k.meta |= Meta::from_xterm(m - 1);
             }
 
+    dbg!(final_byte as char);
             // Handle URxvt weird keys.
             match final_byte {
                 // Don't forget to handle Kitty keyboard protocol.
                 b'~' => break 'arm Some(parse_kitty_key_ext(parameters, k)),
+                b'$' => {
+                    k.meta |= Meta::Shift;
+dbg!(&k);
+                    break 'arm Some(parse_kitty_key_ext(parameters, k));
+                }
                 b'^' => k.meta |= Meta::Ctrl,
                 b'@' => k.meta |= Meta::Ctrl | Meta::Shift,
                 _ => {}
             }
-
             Some(Event::Key(k))
         }
-        ([0, 0], b't') => 'arm: {
+
+        (0, 0, b't') => 'arm: {
             if parameters.is_empty() {
                 break 'arm None;
             }

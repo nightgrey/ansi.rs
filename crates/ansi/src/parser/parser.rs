@@ -1,4 +1,4 @@
-use crate::traits::{Parameterized, ParameterizedMut};
+use crate::parameterized::{NestedParameters, NestedParametersMut};
 use crate::{ParametersAccumulator, Separator};
 use super::{State, AccumulatingIntermediates, Handler, skip::*, Action};
 

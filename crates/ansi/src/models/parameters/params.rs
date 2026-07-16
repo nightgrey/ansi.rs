@@ -5,7 +5,7 @@ use std::io::Write;
 use std::ops::Index;
 use std::slice::SliceIndex;
 use utils::{NestedFrom, NestedIter, NestedSlice};
-use crate::traits::Parameterized;
+use crate::parameterized::NestedParameters;
 
 /// A borrowed view over the parameters of a CSI/DCS control sequence.
 ///
@@ -67,7 +67,7 @@ impl<'a> Params<'a> {
 }
 
 
-impl<'a> Parameterized for Params<'a> {
+impl<'a> NestedParameters for Params<'a> {
     type Inner = NestedSlice<'a, Param, u8>;
     #[inline]
     fn inner(&self) -> &Self::Inner {

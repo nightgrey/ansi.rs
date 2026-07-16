@@ -3,7 +3,7 @@
 //! the listener, frames render only when something changed, and the
 //! session restores itself on exit (or panic).
 
-use ansi::events::{Event, KeyKind};
+use ansi::events::{Event, KeyEventKind};
 use ansi::{Color, Key, Meta};
 use crate::DocumentProgram;
 use std::io;
@@ -38,7 +38,7 @@ fn main() -> io::Result<()> {
 /// Exit on Escape, Ctrl+C, or Ctrl+D.
 fn is_exit(event: &Event) -> bool {
     match event {
-        Event::Key(k) if k.kind == KeyKind::Down => match &k.code {
+        Event::Key(k) if k.kind == KeyEventKind::Down => match &k.code {
             Key::Escape => true,
             Key::Char('c') if k.meta.contains(Meta::Ctrl) => true,
             Key::Char('d') if k.meta.contains(Meta::Ctrl) => true,

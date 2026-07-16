@@ -1,4 +1,4 @@
-use crate::traits::{Parameterized, ParameterizedMut};
+use crate::parameterized::{NestedParameters, NestedParametersMut};
 use crate::{Param, ParametersArray, Params, MAX_PARAMETERS};
 
 /// Which separator was encountered in the parameter string.

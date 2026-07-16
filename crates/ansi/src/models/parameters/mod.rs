@@ -13,7 +13,7 @@ mod param;
 pub use param::*;
 
 mod parameters_accumulator;
-pub mod traits;
+pub mod parameterized;
  mod from_str;
 pub use from_str::*;
 

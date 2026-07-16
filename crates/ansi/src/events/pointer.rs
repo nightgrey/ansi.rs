@@ -1,11 +1,11 @@
-use crate::{GeneralEvent, Meta, MetaEvent};
+use crate::{EventLike, Meta, HasMeta};
 use geometry::Point;
 
 #[derive(Debug, Copy)]
-#[derive_const(Clone, PartialEq, Eq, Default)]
+#[derive_const(Clone, PartialEq, Eq)]
 pub struct PointerEvent {
     pub button: PointerButton,
-    pub kind: PointerKind,
+    pub kind: PoinerEventKind,
     pub meta: Meta,
     pub position: Point,
 }
@@ -15,70 +15,78 @@ const impl PointerEvent {
     pub fn Up(button: PointerButton) -> Self {
         Self {
             button,
-            kind: PointerKind::Up,
-            ..Default::default()
+            kind: PoinerEventKind::Up,
+            meta: Meta::empty(),
+            position: Point::default(),
         }
     }
     #[must_use]
     pub fn Down(button: PointerButton) -> Self {
         Self {
             button,
-            kind: PointerKind::Down,
-            ..Default::default()
+            kind: PoinerEventKind::Down,
+            meta: Meta::empty(),
+            position: Point::default(),
         }
     }
 
     #[must_use]
     pub fn Move(position: Point) -> Self {
         Self {
-            kind: PointerKind::Move,
+            kind: PoinerEventKind::Move,
             position,
-            ..Default::default()
+            meta: Meta::empty(),
+            button: PointerButton::None,
         }
     }
 
     #[must_use]
     pub fn Cancel(position: Point) -> Self {
         Self {
-            kind: PointerKind::Cancel,
+            kind: PoinerEventKind::Cancel,
             position,
-            ..Default::default()
+            meta: Meta::empty(),
+            button: PointerButton::None,
         }
     }
 
     #[must_use]
     pub fn Enter(position: Point) -> Self {
         Self {
-            kind: PointerKind::Enter,
+            kind: PoinerEventKind::Enter,
             position,
-            ..Default::default()
+            meta: Meta::empty(),
+            button: PointerButton::None,
         }
     }
 
     #[must_use]
     pub fn Leave(position: Point) -> Self {
         Self {
-            kind: PointerKind::Leave,
+            kind: PoinerEventKind::Leave,
             position,
-            ..Default::default()
+            meta: Meta::empty(),
+            button: PointerButton::None,
         }
     }
 
     #[must_use]
     pub fn Over(position: Point) -> Self {
         Self {
-            kind: PointerKind::Over,
+            kind: PoinerEventKind::Over,
             position,
-            ..Default::default()
+            meta: Meta::empty(),
+            button: PointerButton::None,
         }
     }
 
     #[must_use]
     pub fn Out(position: Point) -> Self {
         Self {
-            kind: PointerKind::Out,
+            kind: PoinerEventKind::Out,
             position,
-            ..Default::default()
+            meta: Meta::empty(),
+            button: PointerButton::None,
         }
     }
 
@@ -89,9 +97,9 @@ const impl PointerEvent {
     }
 }
 
-impl GeneralEvent for PointerEvent {}
+impl EventLike for PointerEvent {}
 
-impl MetaEvent for PointerEvent {
+impl HasMeta for PointerEvent {
     fn meta(&self) -> Meta {
         self.meta
     }
@@ -119,10 +127,9 @@ pub enum PointerButton {
 }
 
 #[derive(Debug, Copy)]
-#[derive_const(Clone, PartialEq, Eq, Default)]
-pub enum PointerKind {
+#[derive_const(Clone, PartialEq, Eq)]
+pub enum PoinerEventKind {
     Up,
-    #[default]
     Down,
 
     Over,

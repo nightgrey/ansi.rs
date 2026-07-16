@@ -6,8 +6,8 @@ mod parser;
 pub mod handler;
 pub use handler::*;
 
-pub mod state;
-pub use state::*;
+pub mod transition;
+pub use transition::*;
 
 mod inline_parser;
 pub use inline_parser::*;

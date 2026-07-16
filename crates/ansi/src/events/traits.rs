@@ -1,8 +1,8 @@
 use crate::Meta;
 
-pub trait GeneralEvent {}
+pub trait EventLike {}
 
-pub trait MetaEvent: Sized {
+pub trait HasMeta: EventLike + Sized {
     fn meta(&self) -> Meta;
     fn meta_mut(&mut self) -> &mut Meta;
 

@@ -1,8 +1,8 @@
 //! The parameter API, written once.
 //!
-//! [`Parameterized`] provides the entire read surface over anything that
+//! [`NestedParameters`] provides the entire read surface over anything that
 //! stores [`Param`]s in a nested layout ([`Params`], [`Parameters`],
-//! [`ParametersArray`](crate::ParametersArray)); [`ParameterizedMut`] adds
+//! [`ParametersArray`](crate::ParametersArray)); [`NestedParametersMut`] adds
 //! mutation and growth for the owned types. Implementors only supply
 //! `inner()`/`inner_mut()`, so the API cannot drift between the storage
 //! variants.
@@ -15,13 +15,13 @@
 //!
 //! | level | standard (values) | param (storage) |
 //! |---|---|---|
-//! | flat | [`get`](Parameterized::get), [`get_or`](Parameterized::get_or), [`iter`](Parameterized::iter), [`iter_or`](Parameterized::iter_or), [`len`](Parameterized::len) | [`param`](Parameterized::param), [`param_or`](Parameterized::param_or), [`param_mut`](ParameterizedMut::param_mut) |
-//! | group | [`main`](Parameterized::main), [`main_or`](Parameterized::main_or), [`sub`](Parameterized::sub), [`sub_or`](Parameterized::sub_or), [`has_subs`](Parameterized::has_subs), [`group`](Parameterized::group), [`group_or`](Parameterized::group_or), [`groups`](Parameterized::groups), [`groups_or`](Parameterized::groups_or), [`count`](Parameterized::count) | [`param_group`](Parameterized::param_group), [`param_group_or`](Parameterized::param_group_or), [`param_groups`](Parameterized::param_groups), [`param_group_mut`](ParameterizedMut::param_group_mut), [`param_groups_mut`](ParameterizedMut::param_groups_mut) |
+//! | flat | [`get`](NestedParameters::get), [`get_or`](NestedParameters::get_or), [`iter`](NestedParameters::iter), [`iter_or`](NestedParameters::iter_or), [`len`](NestedParameters::len) | [`param`](NestedParameters::param), [`param_or`](NestedParameters::param_or), [`param_mut`](NestedParametersMut::param_mut) |
+//! | group | [`main`](NestedParameters::main), [`main_or`](NestedParameters::main_or), [`sub`](NestedParameters::sub), [`sub_or`](NestedParameters::sub_or), [`has_subs`](NestedParameters::has_subs), [`group`](NestedParameters::group), [`group_or`](NestedParameters::group_or), [`groups`](NestedParameters::groups), [`groups_or`](NestedParameters::groups_or), [`count`](NestedParameters::count) | [`param_group`](NestedParameters::param_group), [`param_group_or`](NestedParameters::param_group_or), [`param_groups`](NestedParameters::param_groups), [`param_group_mut`](NestedParametersMut::param_group_mut), [`param_groups_mut`](NestedParametersMut::param_groups_mut) |
 
 use crate::{Param, Parameters, Params};
 use utils::{Nested, NestedGrow, NestedIter, NestedIterMut, NestedMut};
 
-pub trait Parameterized {
+pub trait NestedParameters {
     type Inner: Nested<Param, u8>;
 
     /// The underlying nested storage.
@@ -195,7 +195,7 @@ pub trait Parameterized {
     }
 }
 
-pub trait ParameterizedMut: Parameterized
+pub trait NestedParametersMut: NestedParameters
 where
     Self::Inner: NestedGrow<Param, u8>,
 {

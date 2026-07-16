@@ -1,8 +1,8 @@
 // ---- Mouse -----------------------------------------------------------------
 
-use crate::events::{Event, Meta, PointerButton, ScrollEvent, ScrollButton, ScrollKind, PointerEvent, PointerKind};
-use crate::traits::Parameterized;
-use crate::Params;
+use crate::events::{Event, Meta, PointerButton, ScrollEvent, ScrollButton, ScrollEventKind, PointerEvent, PoinerEventKind};
+use crate::parameterized::NestedParameters;
+use crate::{Final, Params};
 use geometry::Point;
 
 /// Decodes the button bitfield shared by the X10 and SGR encodings.
@@ -53,7 +53,7 @@ pub fn parse_x10_sgr_mouse_event(param: u16, x: u16, y: u16, sgr_release: bool) 
                 2 => ScrollButton::Left,
                 _ => ScrollButton::Right,
             },
-            kind: ScrollKind::Move,
+            kind: ScrollEventKind::Move,
             meta,
             position,
         });
@@ -78,11 +78,11 @@ pub fn parse_x10_sgr_mouse_event(param: u16, x: u16, y: u16, sgr_release: bool) 
         // Motion can be reported as a release event in some terminals
         // (Windows Terminal), so motion takes precedence.
         kind: if is_motion {
-            PointerKind::Move
+            PoinerEventKind::Move
         } else if is_release {
-            PointerKind::Up
+            PoinerEventKind::Up
         } else {
-            PointerKind::Down
+            PoinerEventKind::Down
         },
         meta,
         position,

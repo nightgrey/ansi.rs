@@ -1,18 +1,46 @@
-use crate::{GeneralEvent, Meta, MetaEvent};
+use crate::{EventLike, Meta, HasMeta, KeyEvent, Key, KeyEventKind};
 use geometry::Point;
 
-#[derive(Default, Debug, Copy)]
+#[derive(Debug, Copy)]
 #[derive_const(Clone, PartialEq, Eq)]
 pub struct ScrollEvent {
     pub button: ScrollButton,
-    pub kind: ScrollKind,
+    pub kind: ScrollEventKind,
     pub meta: Meta,
     pub position: Point,
 }
+const impl ScrollEvent {
+    #[allow(non_snake_case)]
+    #[must_use]
+    pub fn Move(button: ScrollButton) -> Self {
+        Self {
+            button,
+            kind: ScrollEventKind::Move,
+            meta: Meta::empty(),
+            position: Point::default(),
+        }
+    }
 
-impl GeneralEvent for ScrollEvent {}
+    #[allow(non_snake_case)]
+    #[must_use]
+    pub fn End(button: ScrollButton) -> Self {
+        Self {
+            button,
+            kind: ScrollEventKind::End,
+            meta: Meta::empty(),
+            position: Point::default(),
+        }
+    }
 
-impl MetaEvent for ScrollEvent {
+    pub fn map(mut self, f: impl [const] FnOnce(ScrollButton) -> ScrollButton) -> Self {
+        self.button = f(self.button);
+        self
+    }
+}
+
+impl EventLike for ScrollEvent {}
+
+impl HasMeta for ScrollEvent {
     fn meta(&self) -> Meta {
         self.meta
     }
@@ -33,7 +61,7 @@ pub enum ScrollButton {
 
 #[derive(Default, Debug, Copy)]
 #[derive_const(Clone, PartialEq, Eq)]
-pub enum ScrollKind {
+pub enum ScrollEventKind {
     #[default]
     Move,
     End,

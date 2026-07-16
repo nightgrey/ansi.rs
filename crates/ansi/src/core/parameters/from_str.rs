@@ -1,9 +1,9 @@
+use crate::Param;
+use crate::core::parameters::parameterized::ParameterizedMut;
+use crate::parser::{InlineParser, State};
 use std::convert::Infallible;
 use thiserror::Error;
 use utils::{NestedError, NestedGrow};
-use crate::core::parameters::parameterized::ParameterizedMut;
-use crate::Param;
-use crate::parser::{InlineParser, State};
 
 /// Error returned when parsing a parameter string.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]

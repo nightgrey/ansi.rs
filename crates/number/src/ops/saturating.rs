@@ -1,5 +1,5 @@
 use std::num::Saturating;
-use std::ops::{Add, Sub, Mul, Div, Rem};
+use std::ops::{Add, Div, Mul, Rem, Sub};
 pub const trait SaturatingOps<Rhs = Self>:
     [const] SaturatingAdd<Rhs>
     + [const] SaturatingSub<Rhs>

@@ -1,9 +1,8 @@
-use std::str::FromStr;
-use crate::{EventLike, Meta, HasMeta};
+use crate::{EventLike, HasMeta, Meta};
 use compact_str::CompactString;
+use std::str::FromStr;
 
-#[derive(Debug)]
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyEvent {
     pub code: Key,
     pub kind: KeyEventKind,
@@ -67,8 +66,7 @@ pub enum KeyEventKind {
     Down,
 }
 
-#[derive(Debug)]
-#[derive(Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Key {
     #[default]
     Null,
@@ -165,8 +163,7 @@ pub enum MediaKey {
     TrackPrevious,
 }
 
-#[derive(Debug, Copy)]
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
 /// A key on the numeric keypad.
 pub enum KeypadKey {
     /// A keypad digit, `0`-`9`.

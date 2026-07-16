@@ -27,6 +27,7 @@
 //! [`Cell::EMPTY`].
 
 use super::{BufferIndex, BufferIndexExt, BufferIndexMany, Cell, Cells, Graphemes};
+use crate::Grapheme;
 use ansi::Style;
 use ansi::styled::Styled;
 use derive_more::{Deref, DerefMut, IntoIterator};
@@ -35,7 +36,6 @@ use std::borrow::{Borrow, BorrowMut};
 use std::fmt::{Debug, Display, Formatter, Write};
 use std::ops;
 use unicode_width::UnicodeWidthStr;
-use crate::Grapheme;
 
 #[derive(Deref, DerefMut, IntoIterator, Clone, PartialEq)]
 /// A styled 2D grid of terminal cells — the framebuffer.

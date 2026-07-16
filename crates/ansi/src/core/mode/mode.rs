@@ -1,6 +1,6 @@
+use crate::{Control, Esc, Escape, ModeSetting, ReportMode, ResetMode, SetMode};
 use std::fmt;
 use std::fmt::Display;
-use crate::{Control, Esc, Escape, ModeSetting, ReportMode, ResetMode, SetMode};
 
 /// Mode type
 ///
@@ -617,5 +617,3 @@ impl Escape for Mode {
         )
     }
 }
-
-

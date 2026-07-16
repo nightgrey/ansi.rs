@@ -3,12 +3,12 @@
 //! the listener, frames render only when something changed, and the
 //! session restores itself on exit (or panic).
 
+use crate::DocumentProgram;
 use ansi::events::{Event, KeyEventKind};
 use ansi::{Color, Key, Meta};
-use crate::DocumentProgram;
+use kosmos::*;
 use std::io;
 use terminal::SessionOptions;
-use kosmos::*;
 
 fn main() -> io::Result<()> {
     let mut program = DocumentProgram::new(

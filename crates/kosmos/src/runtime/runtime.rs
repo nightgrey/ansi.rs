@@ -1,4 +1,7 @@
-use crate::{Available, BufferDrawingContext, Document, DoubleBuffer, DrawingContextError, EncoderOptions, Graphemes, Presenter, Space};
+use crate::{
+    Available, BufferDrawingContext, Document, DoubleBuffer, DrawingContextError, EncoderOptions,
+    Graphemes, Presenter, Space,
+};
 use geometry::{Bounded, Size};
 use std::io;
 
@@ -254,10 +257,12 @@ impl<'a, W: io::Write> Runtime<Document<'a>, W> {
         // document covers fewer cells than it did then (caught by an
         // inline PTY run: a shrinking span left its old tail on screen).
         self.buffer.back.clear();
-        self.context.paint(&mut BufferDrawingContext::new(
-            &mut self.buffer.back,
-            &mut self.arena,
-        )).map_err(Into::into)
+        self.context
+            .paint(&mut BufferDrawingContext::new(
+                &mut self.buffer.back,
+                &mut self.arena,
+            ))
+            .map_err(Into::into)
     }
 
     /// One full frame: layout → paint → present. Inline runtimes let the
@@ -269,13 +274,12 @@ impl<'a, W: io::Write> Runtime<Document<'a>, W> {
     pub fn render(&mut self) -> io::Result<()> {
         self.validation();
         if self.is_inline() {
-            self.context.compute_layout(Space::new(
-                u32::from(self.size.width),
-                Available::Max,
-            ));
+            self.context
+                .compute_layout(Space::new(u32::from(self.size.width), Available::Max));
             let rows = self
                 .context
-                .get_layout_computation(self.context.root()).unwrap()
+                .get_layout_computation(self.context.root())
+                .unwrap()
                 .max_y()
                 .clamp(1, self.size.height);
             self.fit_content(rows)?;
@@ -339,10 +343,7 @@ mod tests {
     }
 
     /// The configuration `Program` wires for an inline session.
-    fn inline_runtime(
-        width: u16,
-        height: u16,
-    ) -> (Runtime<Document<'static>, Sink>, Sink) {
+    fn inline_runtime(width: u16, height: u16) -> (Runtime<Document<'static>, Sink>, Sink) {
         let sink = Sink::default();
         let runtime = Runtime::inline(width, height, sink.clone()).with_options(EncoderOptions {
             relative_cursor: true,
@@ -372,7 +373,10 @@ mod tests {
         runtime.render().unwrap();
         assert_eq!(runtime.content_size(), Size::new(10, 4));
         let grown = sink.take();
-        assert!(grown.contains("three") && grown.contains("four"), "{grown:?}");
+        assert!(
+            grown.contains("three") && grown.contains("four"),
+            "{grown:?}"
+        );
 
         // Shrinking: the abandoned rows are erased (ED below the new
         // bottom — the reference's partialClear).

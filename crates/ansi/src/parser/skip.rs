@@ -1,4 +1,3 @@
-
 memspan::skip_class! {
     pub fn skip_ground(
         ranges = [0x21..=0xFF],

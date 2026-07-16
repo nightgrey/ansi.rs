@@ -43,5 +43,5 @@ mod drawing;
 pub use drawing::*;
 mod computation;
 mod program;
-pub use program::*;
 pub use computation::*;
+pub use program::*;

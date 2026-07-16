@@ -1,5 +1,5 @@
-mod escape;
 mod cursor;
+mod escape;
 #[macro_use]
 mod macros;
 mod area;
@@ -11,12 +11,12 @@ mod mode;
 mod scroll;
 mod sgr;
 
-pub use escape::*;
 pub use area::*;
 pub use cost::*;
 pub use cursor::*;
 pub use edit::*;
 pub use erasure::*;
+pub use escape::*;
 pub use misc::*;
 pub use mode::*;
 pub use scroll::*;

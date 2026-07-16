@@ -6,7 +6,10 @@ pub use checked::*;
 pub use saturating::*;
 pub use wrapping::*;
 
-use std::ops::{Add, Sub, Mul, Div, Rem, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, Not};
+use std::ops::{
+    Add, AddAssign, BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, Div, DivAssign,
+    Mul, MulAssign, Not, Rem, RemAssign, Sub, SubAssign,
+};
 
 pub const trait Ops<Rhs = Self, Output = Self>:
     [const] Add<Rhs, Output = Output>

@@ -281,10 +281,7 @@ fn transition_table_rows(
     let mut rows = Vec::with_capacity(ordered_states.names.len());
     for ident in &ordered_states.names {
         let block = state_blocks.iter().find(|b| match &b.key {
-            StateKey::State(path) => path
-                .segments
-                .last()
-                .is_some_and(|s| &s.ident == ident),
+            StateKey::State(path) => path.segments.last().is_some_and(|s| &s.ident == ident),
             StateKey::Anywhere => false,
         });
 
@@ -729,9 +726,18 @@ mod tests {
         })
         .unwrap();
         // The specific 0x07 arm wins over the broad range that follows it.
-        assert_eq!(resolve(&machine, "Ground", 0x07), "(State :: Ground , Action :: Bel)");
-        assert_eq!(resolve(&machine, "Ground", 0x06), "(State :: Ground , Action :: Execute)");
-        assert_eq!(resolve(&machine, "Ground", 0x08), "(State :: Ground , Action :: Execute)");
+        assert_eq!(
+            resolve(&machine, "Ground", 0x07),
+            "(State :: Ground , Action :: Bel)"
+        );
+        assert_eq!(
+            resolve(&machine, "Ground", 0x06),
+            "(State :: Ground , Action :: Execute)"
+        );
+        assert_eq!(
+            resolve(&machine, "Ground", 0x08),
+            "(State :: Ground , Action :: Execute)"
+        );
     }
 
     #[test]
@@ -744,9 +750,18 @@ mod tests {
         })
         .unwrap();
         // Exclusive `0x20..0x30` covers 0x20..=0x2f; inclusive `0x40..=0x50` covers its end.
-        assert_eq!(resolve(&machine, "Ground", 0x2f), "(State :: None , Action :: A)");
-        assert_eq!(resolve(&machine, "Ground", 0x30), "(State :: Ground , Action :: None)");
-        assert_eq!(resolve(&machine, "Ground", 0x50), "(State :: None , Action :: B)");
+        assert_eq!(
+            resolve(&machine, "Ground", 0x2f),
+            "(State :: None , Action :: A)"
+        );
+        assert_eq!(
+            resolve(&machine, "Ground", 0x30),
+            "(State :: Ground , Action :: None)"
+        );
+        assert_eq!(
+            resolve(&machine, "Ground", 0x50),
+            "(State :: None , Action :: B)"
+        );
     }
 
     #[test]
@@ -757,9 +772,18 @@ mod tests {
         })
         .unwrap();
         // Anywhere fills the low bytes; the local arm overrides the printable range.
-        assert_eq!(resolve(&machine, "Ground", 0x1f), "(State :: Ground , Action :: Execute)");
-        assert_eq!(resolve(&machine, "Ground", 0x20), "(State :: Ground , Action :: Print)");
-        assert_eq!(resolve(&machine, "Ground", 0x7f), "(State :: Ground , Action :: Print)");
+        assert_eq!(
+            resolve(&machine, "Ground", 0x1f),
+            "(State :: Ground , Action :: Execute)"
+        );
+        assert_eq!(
+            resolve(&machine, "Ground", 0x20),
+            "(State :: Ground , Action :: Print)"
+        );
+        assert_eq!(
+            resolve(&machine, "Ground", 0x7f),
+            "(State :: Ground , Action :: Print)"
+        );
     }
 
     #[test]
@@ -789,11 +813,26 @@ mod tests {
         })
         .unwrap();
         // Specific pattern survives; the catch-all fills the gaps around it.
-        assert_eq!(resolve(&machine, "Ground", 0x20), "(State :: Ground , Action :: Print)");
-        assert_eq!(resolve(&machine, "Ground", 0x7e), "(State :: Ground , Action :: Print)");
-        assert_eq!(resolve(&machine, "Ground", 0x1f), "(State :: Ground , Action :: Execute)");
-        assert_eq!(resolve(&machine, "Ground", 0x7f), "(State :: Ground , Action :: Execute)");
-        assert_eq!(resolve(&machine, "Ground", 0xff), "(State :: Ground , Action :: Execute)");
+        assert_eq!(
+            resolve(&machine, "Ground", 0x20),
+            "(State :: Ground , Action :: Print)"
+        );
+        assert_eq!(
+            resolve(&machine, "Ground", 0x7e),
+            "(State :: Ground , Action :: Print)"
+        );
+        assert_eq!(
+            resolve(&machine, "Ground", 0x1f),
+            "(State :: Ground , Action :: Execute)"
+        );
+        assert_eq!(
+            resolve(&machine, "Ground", 0x7f),
+            "(State :: Ground , Action :: Execute)"
+        );
+        assert_eq!(
+            resolve(&machine, "Ground", 0xff),
+            "(State :: Ground , Action :: Execute)"
+        );
     }
 
     #[test]

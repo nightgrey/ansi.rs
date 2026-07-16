@@ -1,4 +1,4 @@
-use super::ops::{Ops, AssignOps};
+use super::ops::{AssignOps, Ops};
 use crate::{One, Zero};
 use std::fmt::Debug;
 use std::str::FromStr;

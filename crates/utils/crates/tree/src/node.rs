@@ -27,7 +27,7 @@ pub struct Node<K: Id, V> {
 impl<K: Id, V> Node<K, V> {
     pub(super) fn new(value: V) -> Self {
         Self {
-            value: value,
+            value,
             parent: K::null(),
             first_child: K::null(),
             last_child: K::null(),
@@ -41,7 +41,7 @@ impl<K: Id, V> Node<K, V> {
     pub fn value(&self) -> &V {
         &self.value
     }
-    
+
     #[inline]
     pub fn value_mut(&mut self) -> &mut V {
         &mut self.value

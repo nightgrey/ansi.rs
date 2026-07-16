@@ -1,6 +1,6 @@
+use crate::Escape;
 use std::fmt;
 use std::fmt::Display;
-use crate::Escape;
 
 /// Mode Setting
 ///

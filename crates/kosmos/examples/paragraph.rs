@@ -5,10 +5,12 @@
 //! ```
 
 use ansi::Mode::TextCursor;
-use ansi::{Color, EraseDisplay, EraseDisplayToEnd, EraseLineToStart, Home, Mode, ResetMode, escape};
+use ansi::{
+    Color, EraseDisplay, EraseDisplayToEnd, EraseLineToStart, Home, Mode, ResetMode, escape,
+};
+use kosmos::*;
 use std::io::{self};
 use tree::At;
-use kosmos::*;
 
 fn main() -> io::Result<()> {
     let mut stdout = io::stdout();

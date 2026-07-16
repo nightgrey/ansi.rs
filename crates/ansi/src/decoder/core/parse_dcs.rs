@@ -1,9 +1,9 @@
-use utils::Incremental;
-use crate::Control::{ESC, DCS};
+use crate::Control::{DCS, ESC};
 use crate::decoder::{DecoderFlags, parse_alt, sequence, unknown_dcs};
-use crate::events::{Event, HasMeta, KeyEvent, Key, Meta};
-use crate::{sequence, ParametersAccumulator};
+use crate::events::{Event, HasMeta, Key, KeyEvent, Meta};
 use crate::skip::skip_osc_data;
+use crate::{ParametersAccumulator, sequence};
+use utils::Incremental;
 
 pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Event> {
     if b.len() == 2 && b[0] == ESC {
@@ -13,16 +13,20 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Even
         }
         // Shortcut if this is an alt+P key.
         let c = (b[1] as char).to_ascii_lowercase();
-        return Incremental::Ok(Event::Key(
-                KeyEvent::Down(Key::Char(c)).and(Meta::Shift | Meta::Alt),
-            ), 2);
+        return Incremental::Ok(
+            Event::Key(KeyEvent::Down(Key::Char(c)).and(Meta::Shift | Meta::Alt)),
+            2,
+        );
     }
     if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {
-            Incremental::Ok(Event::Key(
-                KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase()))
-                    .and(Meta::Alt | Meta::Shift),
-            ), 2)
+            Incremental::Ok(
+                Event::Key(
+                    KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase()))
+                        .and(Meta::Alt | Meta::Shift),
+                ),
+                2,
+            )
         } else {
             Incremental::Advance(0)
         };
@@ -33,10 +37,9 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Even
     }
     let mut params = ParametersAccumulator::default();
 
-    let (sequence, mut i) = match sequence(b, DCS, b'P', more, &mut params)
-    {
+    let (sequence, mut i) = match sequence(b, DCS, b'P', more, &mut params) {
         Incremental::Advance(len) => return Incremental::Advance(len),
-        Incremental::Ok(sequence, len) => (sequence, len)
+        Incremental::Ok(sequence, len) => (sequence, len),
     };
 
     let start = i; // start of the sequence data

@@ -1,7 +1,10 @@
-use utils::{bitflags, Incremental};
-use crate::{Event, HasMeta, Key, KeyEvent, KeyEventKind, Meta};
 use crate::Control::{APC, CSI, DCS, DEL, ESC, OSC, PM, SOS, SS3, US};
-use crate::decoder::core::{parse_apc, parse_control, parse_csi, parse_dcs, parse_osc, parse_ss3, parse_st_terminated, parse_utf8};
+use crate::decoder::core::{
+    parse_apc, parse_control, parse_csi, parse_dcs, parse_osc, parse_ss3, parse_st_terminated,
+    parse_utf8,
+};
+use crate::{Event, HasMeta, Key, KeyEvent, KeyEventKind, Meta};
+use utils::{Incremental, bitflags};
 
 /// Decodes one event from the front of `buf`.
 ///
@@ -85,14 +88,16 @@ pub fn decode(buf: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event>
                 // C1 control code. UTF-8 never starts with a C1 control
                 // code; encode these as Ctrl+Alt+<code - 0x40>.
                 let key = Key::Char((b - 0x40) as char);
-                Incremental::Ok(Event::Key(KeyEvent::Down(key).and(Meta::Ctrl | Meta::Alt)), 1)
+                Incremental::Ok(
+                    Event::Key(KeyEvent::Down(key).and(Meta::Ctrl | Meta::Alt)),
+                    1,
+                )
             } else {
                 parse_utf8(buf, flags, more)
             }
         }
     }
 }
-
 
 bitflags!(pub struct DecoderFlags(u8) {
     /// When this flag is set, the driver will treat both Ctrl+Space and Ctrl+@
@@ -176,7 +181,10 @@ impl<T: AsRef<[u8]>> DecodeExt for T {
 mod tests {
     use super::*;
     use crate::decoder::Decoding;
-    use crate::{Key, KeyEvent, KeyEventKind, KeypadKey, Meta, HasMeta, PointerButton, PointerEvent, PoinerEventKind, ColorScheme, ModifierKey, Decoder};
+    use crate::{
+        ColorScheme, Decoder, HasMeta, Key, KeyEvent, KeyEventKind, KeypadKey, Meta, ModifierKey,
+        PoinerEventKind, PointerButton, PointerEvent,
+    };
     use crate::{ScrollButton, ScrollEvent, ScrollEventKind};
     use geometry::{Point, Size};
 
@@ -195,7 +203,10 @@ mod tests {
 
     #[test]
     fn urxvt() {
-        assert_eq!(decode_one(b"\x1b[14$"), Event::Key(KeyEvent::Down(Key::F(4)).and(Meta::Shift)));
+        assert_eq!(
+            decode_one(b"\x1b[14$"),
+            Event::Key(KeyEvent::Down(Key::F(4)).and(Meta::Shift))
+        );
     }
     #[test]
     fn text_and_controls() {
@@ -243,7 +254,10 @@ mod tests {
         assert_eq!(decode_one(flag.as_bytes()), KeyEvent::Down(code));
         // An invalid byte is consumed without producing an event.
         let code = Key::Char('a');
-        assert_eq!(decode_all(b"\xffa"), vec![Event::Unknown, Event::Key(KeyEvent::Down(code))]);
+        assert_eq!(
+            decode_all(b"\xffa"),
+            vec![Event::Unknown, Event::Key(KeyEvent::Down(code))]
+        );
     }
 
     #[test]
@@ -448,10 +462,16 @@ mod tests {
         // assert!(decode_all(b"\x1b[200~").is_empty()); // paste start
         assert_eq!(decode_one(b"\x1b[?1;2c"), Event::Unknown); // DA1
         assert_eq!(decode_one(b"\x1b[10;20R"), Event::Unknown); // CPR off row 1
-        assert_eq!(decode_one(b"\x1b]11;rgb:1e1e/2e2e/3e3e\x1b\\"), Event::Unknown); // OSC 11
+        assert_eq!(
+            decode_one(b"\x1b]11;rgb:1e1e/2e2e/3e3e\x1b\\"),
+            Event::Unknown
+        ); // OSC 11
         assert_eq!(decode_one(b"\x1bP>|kitty(0.32.2)\x1b\\"), Event::Unknown); // XTVersion
         // ... and decoding resumes cleanly right after them.
-        assert_eq!(decode_all(b"\x1b[201~x"), vec![Event::Unknown, Event::new(KeyEvent::Down('x'))]);
+        assert_eq!(
+            decode_all(b"\x1b[201~x"),
+            vec![Event::Unknown, Event::new(KeyEvent::Down('x'))]
+        );
     }
 
     /// Feeds `input` to a streaming [`Decoder`] one byte at a time,
@@ -488,7 +508,6 @@ mod tests {
             b"\x1bx",                             // alt+x
             b"\x1b\x1b",                          // alt+escape
         ] {
-
             assert_eq!(
                 decode_streaming(input),
                 decode_all(input),

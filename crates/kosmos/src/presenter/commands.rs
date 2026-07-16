@@ -131,7 +131,6 @@ impl fmt::Display for Command {
     }
 }
 
-
 pub struct Commands<'a, I> {
     buf: &'a Buffer, // the `next` buffer — the truth to paint
     spans: I,

@@ -16,14 +16,14 @@ use std::time::Duration;
 /// a bare SGR, simple numeric lists, a kitty key with a sub-parameter, and
 /// a longer SGR true-color run with sub-parameters.
 const PARAM_STRINGS: &[&str] = &[
-    "0",             // CSI 0 m
-    "1;5",           // modified key
-    "38;2;255;10;0", // 24-bit fg, legacy `;`
-    "38:2::255:10:0", // 24-bit fg, ITU `:` sub-params
-    "97;5:3",        // kitty key with event type
+    "0",               // CSI 0 m
+    "1;5",             // modified key
+    "38;2;255;10;0",   // 24-bit fg, legacy `;`
+    "38:2::255:10:0",  // 24-bit fg, ITU `:` sub-params
+    "97;5:3",          // kitty key with event type
     "1;2;3;4;5;6;7;8", // long main-param list
-    ";4",            // leading omitted param
-    "48;5;231",      // 256-color bg
+    ";4",              // leading omitted param
+    "48;5;231",        // 256-color bg
 ];
 
 /// Feed one parameter string through the accumulator the way the decoder

@@ -23,11 +23,11 @@
 //! (`CSI _` input mode, control-key-state translation), and all `text`
 //! synthesis — [`KeyEvent`] carries no text.
 
-use smallvec::SmallVec;
-use utils::Incremental;
 use crate::decode;
 use crate::decoder::DecoderFlags;
-use crate::events::{Event};
+use crate::events::Event;
+use smallvec::SmallVec;
+use utils::Incremental;
 
 /// A streaming bytes → [`Event`] decoder: [`feed`](Self::feed) it raw
 /// input chunks as they arrive, drain events with

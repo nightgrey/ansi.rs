@@ -159,7 +159,7 @@ impl<'buf> BufferDrawingContext<'buf> {
     }
 
     // Internal helpers
-    
+
     fn resolve_grapheme(&self) -> Grapheme {
         self.glyph.map(Grapheme::new).unwrap_or(Grapheme::SPACE)
     }

@@ -124,7 +124,11 @@ pub trait Nested<T, O: Offset = usize> {
 
     /// Like [`group`](Self::group), but returns `default` when out of bounds.
     #[inline]
-    fn group_or<'a, I: NestedIndex<T, O>>(&'a self, index: I, default: &'a I::Output) -> &'a I::Output
+    fn group_or<'a, I: NestedIndex<T, O>>(
+        &'a self,
+        index: I,
+        default: &'a I::Output,
+    ) -> &'a I::Output
     where
         Self: Sized,
     {
@@ -304,7 +308,9 @@ pub trait NestedGrow<T, O: Offset = usize>: NestedMut<T, O> {
 ///
 /// The unwrapping compiles to nothing (`match` on an uninhabited error), so
 /// heap-backed storage keeps its plain `push(..)` API at zero runtime cost.
-pub trait NestedInfallibleMut<T, O: Offset = usize>: NestedGrow<T, O, Error = core::convert::Infallible> {
+pub trait NestedInfallibleMut<T, O: Offset = usize>:
+    NestedGrow<T, O, Error = core::convert::Infallible>
+{
     /// Appends a **new group** consisting of a single element.
     #[inline]
     fn push<U: Into<T>>(&mut self, val: U) {
@@ -352,14 +358,17 @@ pub trait NestedInfallibleMut<T, O: Offset = usize>: NestedGrow<T, O, Error = co
         G: IntoIterator<Item = U>,
         I: IntoIterator<Item = G>,
     {
-        match Self::try_from_groups(iter.into_iter()) {
+        match Self::try_from_groups(iter) {
             Ok(nested) => nested,
             Err(e) => match e {},
         }
     }
 }
 
-impl<T, O: Offset, N: NestedGrow<T, O, Error = core::convert::Infallible>> NestedInfallibleMut<T, O> for N {}
+impl<T, O: Offset, N: NestedGrow<T, O, Error = core::convert::Infallible>> NestedInfallibleMut<T, O>
+    for N
+{
+}
 
 /// A trait for **constructing borrowed views** over existing storage.
 ///
@@ -387,4 +396,3 @@ pub trait NestedFrom<'a, T, O: Offset + 'a = usize>: Nested<T, O> {
         Self::from_raw_parts(nested.values(), nested.starts())
     }
 }
-

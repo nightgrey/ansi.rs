@@ -21,9 +21,7 @@ struct Backing {
 impl Backing {
     fn new(input: &syn::Ident) -> Self {
         Self::try_new(input).unwrap_or_else(|| {
-            panic!(
-                "unsupported backing type {input} — expected u8, u16, u32, u64, or u128",
-            )
+            panic!("unsupported backing type {input} — expected u8, u16, u32, u64, or u128",)
         })
     }
 
@@ -113,7 +111,10 @@ fn parse_field_type(ty: &syn::Type, payload_bits: u32) -> FieldType {
                         };
                     }
                     // Non-standard → arbitrary_int pseudo-type
-                    assert!(bits <= payload_bits, "u{bits} exceeds available payload of {payload_bits} bits");
+                    assert!(
+                        bits <= payload_bits,
+                        "u{bits} exceeds available payload of {payload_bits} bits"
+                    );
                     let storage = smallest_uint_tokens(bits);
                     return FieldType {
                         public_type: quote!(#ty),

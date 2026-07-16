@@ -110,7 +110,11 @@ pub trait Id: slotmap::Key {
         U: Default,
         F: FnOnce(Self) -> U,
     {
-        if self.is_some() { f(self) } else { U::default() }
+        if self.is_some() {
+            f(self)
+        } else {
+            U::default()
+        }
     }
 
     /// Sets `self` to `value` if it is currently null, then returns `&mut Self`.
@@ -144,7 +148,11 @@ pub trait Id: slotmap::Key {
     /// Returns `f(self)` if non-null, or the null sentinel otherwise.
     #[inline]
     fn and_then<F: FnOnce(Self) -> Self>(self, f: F) -> Self {
-        if self.is_none() { Self::none() } else { f(self) }
+        if self.is_none() {
+            Self::none()
+        } else {
+            f(self)
+        }
     }
 
     /// Returns `self` if non-null, or `default`.
@@ -169,7 +177,11 @@ pub trait Id: slotmap::Key {
     where
         Self: Default,
     {
-        if self.is_some() { self } else { Self::default() }
+        if self.is_some() {
+            self
+        } else {
+            Self::default()
+        }
     }
 }
 

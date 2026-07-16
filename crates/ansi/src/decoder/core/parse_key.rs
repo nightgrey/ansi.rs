@@ -1,7 +1,9 @@
 use crate::Control::ESC;
-use crate::events::{Event, HasMeta, KeyEvent, Key, Meta, KeypadKey, MediaKey, ModifierKey, KeyEventKind};
 use crate::Parameterized;
 use crate::Params;
+use crate::events::{
+    Event, HasMeta, Key, KeyEvent, KeyEventKind, KeypadKey, MediaKey, Meta, ModifierKey,
+};
 
 pub fn parse_alt(b: &[u8], more: bool) -> Option<bool> {
     if b.len() == 2 && b[0] == ESC {

@@ -1,7 +1,7 @@
+use crate::Control::{ESC, SS3};
+use crate::decoder::{DecoderFlags, arrow, parse_alt, unknown, unknown_ss3};
+use crate::events::{Event, HasMeta, Key, KeyEvent, KeypadKey, Meta};
 use utils::Incremental;
-use crate::Control::{SS3, ESC};
-use crate::decoder::{DecoderFlags, parse_alt, unknown, arrow, unknown_ss3};
-use crate::events::{Event, HasMeta, KeyEvent, Key, Meta, KeypadKey};
 
 /// Parses an SS3 sequence.
 ///
@@ -9,12 +9,15 @@ use crate::events::{Event, HasMeta, KeyEvent, Key, Meta, KeypadKey};
 pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Event> {
     if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {
-            Incremental::Ok(Event::Key(
-                KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase()))
-                    .and(Meta::Shift | Meta::Alt),
-            ), 2)
+            Incremental::Ok(
+                Event::Key(
+                    KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase()))
+                        .and(Meta::Shift | Meta::Alt),
+                ),
+                2,
+            )
         } else {
-           Incremental::Advance(0)
+            Incremental::Advance(0)
         };
     }
 

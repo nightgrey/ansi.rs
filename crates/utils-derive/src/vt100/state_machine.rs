@@ -259,8 +259,8 @@ pub fn expand(machine: &Machine) -> syn::Result<TokenStream2> {
         }
     }
 
-    let generated_state_enum = generate_state_enum(&machine)?;
-    let generated_action_enum = generate_action_enum(&machine)?;
+    let generated_state_enum = generate_state_enum(machine)?;
+    let generated_action_enum = generate_action_enum(machine)?;
 
     let state_arms = transition_state_arms(&state_blocks, &anywhere);
     let anywhere_byte_arms = transition_byte_arms(&anywhere);
@@ -694,7 +694,9 @@ mod tests {
             enum Action;
             enum Action;
         });
-        let Err(error) = result else { panic!("duplicate declaration should fail") };
+        let Err(error) = result else {
+            panic!("duplicate declaration should fail")
+        };
 
         assert!(error.to_string().contains("duplicate enum declaration"));
     }

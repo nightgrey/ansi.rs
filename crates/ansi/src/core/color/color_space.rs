@@ -11,7 +11,6 @@ pub enum ColorSpace {
     Rgb,
 }
 
-
 const impl From<usize> for ColorSpace {
     fn from(value: usize) -> Self {
         match value {

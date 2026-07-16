@@ -1,11 +1,11 @@
 use crate::{Escape, Param, Params};
+use crate::{Parameterized, ParameterizedMut};
+use crate::{ParseParametersError, from_str};
 use std::fmt;
 use std::ops::{Index, IndexMut};
 use std::slice::SliceIndex;
 use std::str::FromStr;
 use utils::{NestedFrom, NestedInfallibleMut, NestedIter, NestedVec};
-use crate::{Parameterized, ParameterizedMut};
-use crate::{from_str, ParseParametersError};
 
 /// Owned, growable parameters of a CSI/DCS control sequence.
 ///
@@ -160,7 +160,7 @@ impl<'a, const N: usize> From<&'a Params<'a>> for Parameters<N> {
 
 impl<U: Into<Param>, const N: usize> FromIterator<U> for Parameters<N> {
     #[inline]
-    fn from_iter<T: IntoIterator<Item =U>>(iter: T) -> Self {
+    fn from_iter<T: IntoIterator<Item = U>>(iter: T) -> Self {
         Self(NestedVec::from_iter(iter))
     }
 }
@@ -169,19 +169,17 @@ impl<const N: usize> FromStr for Parameters<N> {
     type Err = ParseParametersError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let mut params = Self::with_capacity(
-            s.bytes().filter(|&b| b == b';' || b == b':').count() + 1,
-        );
+        let mut params =
+            Self::with_capacity(s.bytes().filter(|&b| b == b';' || b == b':').count() + 1);
         from_str(s, &mut params)?;
         Ok(params)
     }
 }
 
-
 #[cfg(test)]
 mod tests {
-    use itertools::Itertools;
     use super::*;
+    use itertools::Itertools;
 
     #[test]
     fn parses_mains_and_subs() {

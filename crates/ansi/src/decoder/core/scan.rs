@@ -1,7 +1,9 @@
-use utils::Incremental;
 use crate::Control::ESC;
-use crate::parser::{skip::*};
-use crate::{CsiSequence, Final, Inter, Intermediates, ParametersAccumulator, ParametersArray, Prefix};
+use crate::parser::skip::*;
+use crate::{
+    CsiSequence, Final, Inter, Intermediates, ParametersAccumulator, ParametersArray, Prefix,
+};
+use utils::Incremental;
 
 /// The small, cheap-to-return metadata of a scanned CSI/DCS prologue. The
 /// (large) parameters are written into a caller-owned accumulator instead of
@@ -33,7 +35,6 @@ pub fn sequence(
         i += 1;
     }
 
-
     let mut prefix = Prefix::None;
     let mut intermediate = Inter::None;
     let mut final_char = Final::None;
@@ -53,7 +54,7 @@ pub fn sequence(
         i += 1;
     }
 
-  params.flush();
+    params.flush();
 
     let intermediate_end = i + skip_intermediates(&bytes[i..]);
 
@@ -69,20 +70,26 @@ pub fn sequence(
             return Incremental::Advance(i);
         }
 
-        return Incremental::Ok(DecodedSequence {
-            prefix,
-            intermediate,
-            final_char
-        }, i);
+        return Incremental::Ok(
+            DecodedSequence {
+                prefix,
+                intermediate,
+                final_char,
+            },
+            i,
+        );
     }
 
     final_char = unsafe { Final::from_u8_unchecked(bytes[i]) };
 
     i += 1;
 
-    Incremental::Ok(DecodedSequence {
-        prefix,
-        intermediate,
-        final_char
-    }, i )
+    Incremental::Ok(
+        DecodedSequence {
+            prefix,
+            intermediate,
+            final_char,
+        },
+        i,
+    )
 }

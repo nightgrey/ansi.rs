@@ -1,4 +1,8 @@
-use crate::layout::{Display, Size, Edges, Border, FlexDirection, FlexWrap, Length, Gap, AlignItems, AlignSelf, AlignContent, JustifyItems, JustifySelf, JustifyContent, TextDecoration, FontWeight, FontStyle, TextAlign};
+use crate::layout::{
+    AlignContent, AlignItems, AlignSelf, Border, Display, Edges, FlexDirection, FlexWrap,
+    FontStyle, FontWeight, Gap, JustifyContent, JustifyItems, JustifySelf, Length, Size, TextAlign,
+    TextDecoration,
+};
 use ansi::Color;
 use compact_str::CompactString;
 

@@ -1,8 +1,8 @@
-use utils::Incremental;
-use crate::Control::{OSC, ESC, BEL, ST, CAN, SUB};
-use crate::decoder::{DecoderFlags, parse_alt, unknown, canceled_aborted, unknown_osc};
-use crate::events::{Event, HasMeta, KeyEvent, Key, Meta};
+use crate::Control::{BEL, CAN, ESC, OSC, ST, SUB};
+use crate::decoder::{DecoderFlags, canceled_aborted, parse_alt, unknown, unknown_osc};
+use crate::events::{Event, HasMeta, Key, KeyEvent, Meta};
 use crate::parser::skip::skip_osc_data;
+use utils::Incremental;
 
 pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Event> {
     let default_key = |b: &[u8]| Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt));
@@ -52,7 +52,7 @@ pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Even
             // Truncated: the terminator may still arrive.
             return Incremental::Advance(0);
         }
-       return Incremental::Ok(unknown(&b[..i]), i);
+        return Incremental::Ok(unknown(&b[..i]), i);
     }
 
     let end = i; // end of the sequence data

@@ -35,7 +35,7 @@ where
     #[inline]
     fn clone(&self) -> Self {
         match self {
-            Ok(x, unit) => Ok(x.clone(), unit.clone())  ,
+            Ok(x, unit) => Ok(x.clone(), unit.clone()),
             Advance(x) => Advance(x.clone()),
         }
     }
@@ -131,7 +131,7 @@ impl<T, U> Incremental<T, U> {
     {
         match self {
             Advance(u) => *u,
-            Ok(_, u) => *   u,
+            Ok(_, u) => *u,
         }
     }
 
@@ -139,7 +139,7 @@ impl<T, U> Incremental<T, U> {
     #[inline]
     pub const fn as_ref(&self) -> Incremental<&T, &U> {
         match self {
-            Ok(x, u)  => Ok(x, u),
+            Ok(x, u) => Ok(x, u),
             Advance(u) => Advance(u),
         }
     }
@@ -147,7 +147,7 @@ impl<T, U> Incremental<T, U> {
     #[inline]
     pub const fn as_mut(&mut self) -> Incremental<&mut T, &mut U> {
         match self {
-            Ok(x, u)  => Ok(x, u),
+            Ok(x, u) => Ok(x, u),
             Advance(u) => Advance(u),
         }
     }
@@ -185,9 +185,9 @@ impl<T, U> Incremental<T, U> {
     #[inline]
     pub const fn map_or_else<V, D, F>(self, default: D, f: F) -> V
     where
-        D: [const] FnOnce() -> V + [const] Destruct,  // no error value for `None`
+        D: [const] FnOnce() -> V + [const] Destruct, // no error value for `None`
         F: [const] FnOnce(T) -> V + [const] Destruct,
-    Self: [const] Destruct,
+        Self: [const] Destruct,
     {
         match self {
             Ok(t, _) => f(t),
@@ -264,12 +264,16 @@ impl<T, U> Incremental<T, U> {
     // ------- iterator constructors (only for `Ok`) -------
     #[inline]
     pub const fn iter(&self) -> Iter<'_, T> {
-        Iter { inner: self.as_ref().ok() }
+        Iter {
+            inner: self.as_ref().ok(),
+        }
     }
 
     #[inline]
     pub const fn iter_mut(&mut self) -> IterMut<'_, T> {
-        IterMut { inner: self.as_mut().ok() }
+        IterMut {
+            inner: self.as_mut().ok(),
+        }
     }
 
     // ------- unwrap / expect -------
@@ -319,7 +323,7 @@ impl<T, U> Incremental<T, U> {
     {
         match self {
             Advance(u) => u,
-            Ok(t, u) => unwrap_failed(msg, &u),
+            Ok(_t, u) => unwrap_failed(msg, &u),
         }
     }
 
@@ -332,10 +336,12 @@ impl<T, U> Incremental<T, U> {
     {
         match self {
             Advance(u) => u,
-            Ok(t, u) => unwrap_failed("called `Incremental::unwrap_advance()` on an `Ok` value", &u),
+            Ok(_t, u) => unwrap_failed(
+                "called `Incremental::unwrap_advance()` on an `Ok` value",
+                &u,
+            ),
         }
     }
-
 
     // ------- boolean combinator methods -------
     #[inline]
@@ -392,7 +398,10 @@ impl<T, U> Incremental<T, U> {
     // ------- unsafe unchecked unwraps -------
     #[inline]
     #[track_caller]
-    pub const unsafe fn unwrap_unchecked(self) -> T where Self: [const] Destruct {
+    pub const unsafe fn unwrap_unchecked(self) -> T
+    where
+        Self: [const] Destruct,
+    {
         match self {
             Ok(t, _) => t,
             Advance(u) => {
@@ -428,7 +437,6 @@ impl<T, U> Incremental<&T, U> {
     where
         T: Copy,
         Self: [const] Destruct,
-
     {
         match self {
             Ok(&v, u) => Ok(v, u),
@@ -473,18 +481,25 @@ impl<T, U> Incremental<&mut T, U> {
 
 impl<T, U> Incremental<Option<T>, U> {
     #[inline]
-    pub const fn transpose(self) -> Option<Incremental<T, U>> where T: [const] Destruct, U: [const] Destruct {
+    pub const fn transpose(self) -> Option<Incremental<T, U>>
+    where
+        T: [const] Destruct,
+        U: [const] Destruct,
+    {
         match self {
             Ok(Some(x), u) => Some(Ok(x, u)),
-            Ok(None, u)    => Some(Advance(u)),
-            Advance(u)  => Some(Advance(u)),
+            Ok(None, u) => Some(Advance(u)),
+            Advance(u) => Some(Advance(u)),
         }
     }
 }
 
 impl<T, U> Incremental<Incremental<T, U>, U> {
     #[inline]
-    pub const fn flatten(self) -> Incremental<T, U> where Self: [const] Destruct {
+    pub const fn flatten(self) -> Incremental<T, U>
+    where
+        Self: [const] Destruct,
+    {
         match self {
             Ok(inner, _) => inner,
             Advance(u) => Advance(u),
@@ -496,7 +511,6 @@ impl<T, U> Incremental<Incremental<T, U>, U> {
 fn unwrap_failed(msg: &str, value: &dyn fmt::Debug) -> ! {
     panic!("{}: {:?}", msg, value)
 }
-
 
 /// An iterator over a reference to the [`std::prelude::rust_2015::Ok`] variant of a [`Result`].
 ///

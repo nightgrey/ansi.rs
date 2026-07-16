@@ -36,9 +36,9 @@
 
 mod core;
 pub mod decoder;
+pub mod escape;
 pub mod events;
 pub mod parser;
-pub mod escape;
 
 pub mod capabilities;
 
@@ -49,8 +49,6 @@ pub use parser::*;
 
 pub use capabilities::*;
 pub use escape::*;
-
-
 
 #[cfg(test)]
 mod tests {

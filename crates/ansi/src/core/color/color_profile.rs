@@ -1,7 +1,7 @@
 //! Global override of color control
+use crate::ColorSpace;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use derive_more::{Deref, DerefMut};
-use crate::ColorSpace;
 
 /// Selection for overriding color output
 #[allow(clippy::exhaustive_enums)]
@@ -72,7 +72,6 @@ impl GlobalColorProfile {
     pub(crate) fn set(&self, choice: impl Into<usize>) {
         self.0.store(choice.into(), Ordering::SeqCst);
     }
-
 }
 
 impl Default for GlobalColorProfile {
@@ -83,8 +82,8 @@ impl Default for GlobalColorProfile {
 
 #[cfg(test)]
 mod test {
-    use itertools::Itertools;
     use super::*;
+    use itertools::Itertools;
 
     #[test]
     fn choice_serialization() {
@@ -96,16 +95,8 @@ mod test {
             ColorProfile::Maximum(ColorSpace::Base),
             ColorProfile::None,
         ];
-        let values: Vec<usize> = expected
-            .iter()
-            .copied()
-            .map(ColorProfile::into)
-            .collect();
-        let actual: Vec<_> = values
-            .iter()
-            .cloned()
-            .map(ColorProfile::from)
-            .collect();
+        let values: Vec<usize> = expected.iter().copied().map(ColorProfile::into).collect();
+        let actual: Vec<_> = values.iter().cloned().map(ColorProfile::from).collect();
         assert_eq!(expected, actual);
     }
 }

@@ -3,8 +3,8 @@
 //! says they do — wrapping, alignment, hard breaks, and wide graphemes.
 
 use geometry::Bounded;
-use tree::At;
 use kosmos::*;
+use tree::At;
 
 struct Painted {
     buffer: Buffer,

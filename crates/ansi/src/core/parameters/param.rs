@@ -1,7 +1,7 @@
-use std::fmt;
-use std::num::NonZeroU16;
 use derive_more::{From, Into};
 use maybe::Maybe;
+use std::fmt;
+use std::num::NonZeroU16;
 
 /// Param
 ///
@@ -104,7 +104,7 @@ const impl PartialEq<Param> for u16 {
 const impl PartialEq<&Param> for Param {
     #[inline]
     fn eq(&self, other: &&Param) -> bool {
-       PartialEq::eq(*other, self)
+        PartialEq::eq(*other, self)
     }
 }
 
@@ -150,4 +150,3 @@ impl fmt::Debug for Param {
         }
     }
 }
-

@@ -1,8 +1,10 @@
+use crate::{
+    AnsiCharsExt, AsSeq, Control, DataString, DcsSequence, Escape, Final, Inter, Intermediates,
+    Param, Parameters, Params, Prefix, SequenceKind, SequenceLike, St, ToSequence,
+};
 use maybe::Maybe;
-use crate::{ToSequence, DataString, Final, Intermediates, Param, Prefix, St, AsSeq, DcsSequence, SequenceKind, SequenceLike,  Control, Escape, AnsiCharsExt, Inter, Parameters, Params};
 
-#[derive(Debug)]
-#[derive(Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OscSequence {
     pub intermediates: Intermediates,
     pub data: DataString,
@@ -16,7 +18,10 @@ impl OscSequence {
             final_char: Final::None,
         }
     }
-    pub fn with_intermediates<T>(mut self, intermediates: impl IntoIterator<Item = T>) -> Self where Intermediates: Extend<T> {
+    pub fn with_intermediates<T>(mut self, intermediates: impl IntoIterator<Item = T>) -> Self
+    where
+        Intermediates: Extend<T>,
+    {
         self.intermediates.extend(intermediates);
         self
     }
@@ -26,7 +31,10 @@ impl OscSequence {
         self
     }
 
-    pub fn with_final_char<T>(mut self, final_char: T) -> Self where Final: TryFrom<T> {
+    pub fn with_final_char<T>(mut self, final_char: T) -> Self
+    where
+        Final: TryFrom<T>,
+    {
         if let Ok(final_char) = Final::try_from(final_char) {
             self.final_char = final_char;
         }

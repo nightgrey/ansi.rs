@@ -1,9 +1,9 @@
+use derive_more::FromStrError;
 use maybe::Maybe;
+use maybe::MaybeConst;
 use std::ascii;
 use std::marker::Destruct;
-use derive_more::FromStrError;
 use thiserror::Error;
-use maybe::MaybeConst;
 
 pub const trait AnsiCharsExt {
     fn as_bytes(&self) -> &[u8];
@@ -270,7 +270,7 @@ macro_rules! impl_char {
                 Self::None
             }
         }
-        
+
         const impl Into<Option<char>> for $name {
             fn into(self) -> Option<char> {
                 match self {
@@ -382,17 +382,21 @@ macro_rules! impl_char {
     };
 }
 
-impl_char!(pub enum Prefix {
-    None,
-    /// U+003C
-    LessThanSign = 60,
-    /// U+003D
-    EqualsSign = 61,
-    /// U+003E
-    GreaterThanSign = 62,
-    /// U+003F
-    QuestionMark = 63,
-}, const |b| (0x3C..=0x7E).contains(&b), 0x3C..=0x3F);
+impl_char!(
+    pub enum Prefix {
+        None,
+        /// U+003C
+        LessThanSign = 60,
+        /// U+003D
+        EqualsSign = 61,
+        /// U+003E
+        GreaterThanSign = 62,
+        /// U+003F
+        QuestionMark = 63,
+    },
+    const |b| (0x3C..=0x7E).contains(&b),
+    0x3C..=0x3F
+);
 
 impl_char!(
     ///
@@ -402,155 +406,157 @@ impl_char!(
     /// > Use [`Final::is_csi`] and [`Final::is_escape`] to validate the type,
     /// or [`Final::matches_csi`] and [`Final::matches_escape`] to check if a byte is valid.
     pub enum Final {
-    None,
-    /// U+0030
-    Zero = 48,
-    /// U+0031
-    One = 49,
-    /// U+0032
-    Two = 50,
-    /// U+0033
-    Three = 51,
-    /// U+0034
-    Four = 52,
-    /// U+0035
-    Five = 53,
-    /// U+0036
-    Six = 54,
-    /// U+0037
-    Seven = 55,
-    /// U+0038
-    Eight = 56,
-    /// U+0039
-    Nine = 57,
-    /// U+0040
-    CommercialAt = 64,
-    /// U+0041
-    CapitalA = 65,
-    /// U+0042
-    CapitalB = 66,
-    /// U+0043
-    CapitalC = 67,
-    /// U+0044
-    CapitalD = 68,
-    /// U+0045
-    CapitalE = 69,
-    /// U+0046
-    CapitalF = 70,
-    /// U+0047
-    CapitalG = 71,
-    /// U+0048
-    CapitalH = 72,
-    /// U+0049
-    CapitalI = 73,
-    /// U+004A
-    CapitalJ = 74,
-    /// U+004B
-    CapitalK = 75,
-    /// U+004C
-    CapitalL = 76,
-    /// U+004D
-    CapitalM = 77,
-    /// U+004E
-    CapitalN = 78,
-    /// U+004F
-    CapitalO = 79,
-    /// U+0050
-    CapitalP = 80,
-    /// U+0051
-    CapitalQ = 81,
-    /// U+0052
-    CapitalR = 82,
-    /// U+0053
-    CapitalS = 83,
-    /// U+0054
-    CapitalT = 84,
-    /// U+0055
-    CapitalU = 85,
-    /// U+0056
-    CapitalV = 86,
-    /// U+0057
-    CapitalW = 87,
-    /// U+0058
-    CapitalX = 88,
-    /// U+0059
-    CapitalY = 89,
-    /// U+005A
-    CapitalZ = 90,
-    /// U+005B
-    LeftSquareBracket = 91,
-    /// U+005C
-    ReverseSolidus = 92,
-    /// U+005D
-    RightSquareBracket = 93,
-    /// U+005E
-    CircumflexAccent = 94,
-    /// U+005F
-    LowLine = 95,
-    /// U+0060
-    GraveAccent = 96,
-    /// U+0061
-    SmallA = 97,
-    /// U+0062
-    SmallB = 98,
-    /// U+0063
-    SmallC = 99,
-    /// U+0064
-    SmallD = 100,
-    /// U+0065
-    SmallE = 101,
-    /// U+0066
-    SmallF = 102,
-    /// U+0067
-    SmallG = 103,
-    /// U+0068
-    SmallH = 104,
-    /// U+0069
-    SmallI = 105,
-    /// U+006A
-    SmallJ = 106,
-    /// U+006B
-    SmallK = 107,
-    /// U+006C
-    SmallL = 108,
-    /// U+006D
-    SmallM = 109,
-    /// U+006E
-    SmallN = 110,
-    /// U+006F
-    SmallO = 111,
-    /// U+0070
-    SmallP = 112,
-    /// U+0071
-    SmallQ = 113,
-    /// U+0072
-    SmallR = 114,
-    /// U+0073
-    SmallS = 115,
-    /// U+0074
-    SmallT = 116,
-    /// U+0075
-    SmallU = 117,
-    /// U+0076
-    SmallV = 118,
-    /// U+0077
-    SmallW = 119,
-    /// U+0078
-    SmallX = 120,
-    /// U+0079
-    SmallY = 121,
-    /// U+007A
-    SmallZ = 122,
-    /// U+007B
-    LeftCurlyBracket = 123,
-    /// U+007C
-    VerticalLine = 124,
-    /// U+007D
-    RightCurlyBracket = 125,
-    /// U+007E
-    Tilde = 126,
-}, const |b| (0x30..=0x7E).contains(&b), 0x30..=0x7E);
-
+        None,
+        /// U+0030
+        Zero = 48,
+        /// U+0031
+        One = 49,
+        /// U+0032
+        Two = 50,
+        /// U+0033
+        Three = 51,
+        /// U+0034
+        Four = 52,
+        /// U+0035
+        Five = 53,
+        /// U+0036
+        Six = 54,
+        /// U+0037
+        Seven = 55,
+        /// U+0038
+        Eight = 56,
+        /// U+0039
+        Nine = 57,
+        /// U+0040
+        CommercialAt = 64,
+        /// U+0041
+        CapitalA = 65,
+        /// U+0042
+        CapitalB = 66,
+        /// U+0043
+        CapitalC = 67,
+        /// U+0044
+        CapitalD = 68,
+        /// U+0045
+        CapitalE = 69,
+        /// U+0046
+        CapitalF = 70,
+        /// U+0047
+        CapitalG = 71,
+        /// U+0048
+        CapitalH = 72,
+        /// U+0049
+        CapitalI = 73,
+        /// U+004A
+        CapitalJ = 74,
+        /// U+004B
+        CapitalK = 75,
+        /// U+004C
+        CapitalL = 76,
+        /// U+004D
+        CapitalM = 77,
+        /// U+004E
+        CapitalN = 78,
+        /// U+004F
+        CapitalO = 79,
+        /// U+0050
+        CapitalP = 80,
+        /// U+0051
+        CapitalQ = 81,
+        /// U+0052
+        CapitalR = 82,
+        /// U+0053
+        CapitalS = 83,
+        /// U+0054
+        CapitalT = 84,
+        /// U+0055
+        CapitalU = 85,
+        /// U+0056
+        CapitalV = 86,
+        /// U+0057
+        CapitalW = 87,
+        /// U+0058
+        CapitalX = 88,
+        /// U+0059
+        CapitalY = 89,
+        /// U+005A
+        CapitalZ = 90,
+        /// U+005B
+        LeftSquareBracket = 91,
+        /// U+005C
+        ReverseSolidus = 92,
+        /// U+005D
+        RightSquareBracket = 93,
+        /// U+005E
+        CircumflexAccent = 94,
+        /// U+005F
+        LowLine = 95,
+        /// U+0060
+        GraveAccent = 96,
+        /// U+0061
+        SmallA = 97,
+        /// U+0062
+        SmallB = 98,
+        /// U+0063
+        SmallC = 99,
+        /// U+0064
+        SmallD = 100,
+        /// U+0065
+        SmallE = 101,
+        /// U+0066
+        SmallF = 102,
+        /// U+0067
+        SmallG = 103,
+        /// U+0068
+        SmallH = 104,
+        /// U+0069
+        SmallI = 105,
+        /// U+006A
+        SmallJ = 106,
+        /// U+006B
+        SmallK = 107,
+        /// U+006C
+        SmallL = 108,
+        /// U+006D
+        SmallM = 109,
+        /// U+006E
+        SmallN = 110,
+        /// U+006F
+        SmallO = 111,
+        /// U+0070
+        SmallP = 112,
+        /// U+0071
+        SmallQ = 113,
+        /// U+0072
+        SmallR = 114,
+        /// U+0073
+        SmallS = 115,
+        /// U+0074
+        SmallT = 116,
+        /// U+0075
+        SmallU = 117,
+        /// U+0076
+        SmallV = 118,
+        /// U+0077
+        SmallW = 119,
+        /// U+0078
+        SmallX = 120,
+        /// U+0079
+        SmallY = 121,
+        /// U+007A
+        SmallZ = 122,
+        /// U+007B
+        LeftCurlyBracket = 123,
+        /// U+007C
+        VerticalLine = 124,
+        /// U+007D
+        RightCurlyBracket = 125,
+        /// U+007E
+        Tilde = 126,
+    },
+    const |b| (0x30..=0x7E).contains(&b),
+    0x30..=0x7E
+);
 
 const impl Final {
     #[inline]
@@ -574,50 +580,57 @@ const impl Final {
     }
 }
 
-impl_char!(pub enum Inter {
-    None,
-    /// U+0020
-    Space = 32,
-    /// U+0021
-    ExclamationMark = 33,
-    /// U+0022
-    QuotationMark = 34,
-    /// U+0023
-    NumberSign = 35,
-    /// U+0024
-    DollarSign = 36,
-    /// U+0025
-    PercentSign = 37,
-    /// U+0026
-    Ampersand = 38,
-    /// U+0027
-    Apostrophe = 39,
-    /// U+0028
-    LeftParenthesis = 40,
-    /// U+0029
-    RightParenthesis = 41,
-    /// U+002A
-    Asterisk = 42,
-    /// U+002B
-    PlusSign = 43,
-    /// U+002C
-    Comma = 44,
-    /// U+002D
-    HyphenMinus = 45,
-    /// U+002E
-    FullStop = 46,
-    /// U+002F
-    Solidus = 47,
-}, const |b| (0x20..=0x2F).contains(&b), 0x20..=0x2F);
+impl_char!(
+    pub enum Inter {
+        None,
+        /// U+0020
+        Space = 32,
+        /// U+0021
+        ExclamationMark = 33,
+        /// U+0022
+        QuotationMark = 34,
+        /// U+0023
+        NumberSign = 35,
+        /// U+0024
+        DollarSign = 36,
+        /// U+0025
+        PercentSign = 37,
+        /// U+0026
+        Ampersand = 38,
+        /// U+0027
+        Apostrophe = 39,
+        /// U+0028
+        LeftParenthesis = 40,
+        /// U+0029
+        RightParenthesis = 41,
+        /// U+002A
+        Asterisk = 42,
+        /// U+002B
+        PlusSign = 43,
+        /// U+002C
+        Comma = 44,
+        /// U+002D
+        HyphenMinus = 45,
+        /// U+002E
+        FullStop = 46,
+        /// U+002F
+        Solidus = 47,
+    },
+    const |b| (0x20..=0x2F).contains(&b),
+    0x20..=0x2F
+);
 
-impl_char!(pub enum St {
-    None,
-    /// U+001B
-    Escape = 27,
-    /// U+005C
-    ReverseSolidus = 92
-}, const |b| b == 0x1B || b == 0x5C, 0x1B | 0x5C);
-
+impl_char!(
+    pub enum St {
+        None,
+        /// U+001B
+        Escape = 27,
+        /// U+005C
+        ReverseSolidus = 92,
+    },
+    const |b| b == 0x1B || b == 0x5C,
+    0x1B | 0x5C
+);
 
 impl From<Prefix> for Final {
     fn from(value: Prefix) -> Self {
@@ -664,9 +677,9 @@ pub enum ParseCharError {
 }
 impl Into<FromStrError> for ParseCharError {
     fn into(self) -> FromStrError {
-       match self {
-           ParseCharError::Overflow => FromStrError::new("Adding this character would overflow"),
-           ParseCharError::Invalid => FromStrError::new("Invalid character"),
-       }
+        match self {
+            ParseCharError::Overflow => FromStrError::new("Adding this character would overflow"),
+            ParseCharError::Invalid => FromStrError::new("Invalid character"),
+        }
     }
 }

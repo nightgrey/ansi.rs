@@ -1,5 +1,5 @@
+use crate::{Control, Escape, Inter};
 use crate::{Final, Params, Prefix};
-use crate::{Inter, Control, Escape};
 
 pub enum SequenceKind {
     Esc,

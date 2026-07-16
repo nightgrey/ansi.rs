@@ -1,7 +1,7 @@
-use crate::{Event};
+use crate::Event;
+use crate::decoder::decode::{DecoderFlags, decode};
 use std::iter::FusedIterator;
 use utils::Incremental;
-use crate::decoder::decode::{decode, DecoderFlags};
 
 /// A borrowing [`Iterator`] over the [`Event`]s decoded from a byte buffer.
 ///
@@ -54,7 +54,7 @@ impl Iterator for Decoding<'_> {
                     i => {
                         self.buf = &self.buf[i..];
                     }
-                }
+                },
                 Incremental::Ok(event, i) => {
                     self.buf = &self.buf[i..];
                     return Some(event);

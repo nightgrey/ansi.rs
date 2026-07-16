@@ -1,7 +1,7 @@
 use crate::LayoutComputation;
+use crate::computation::measure_text;
 use crate::elements::{Element, ElementId, ElementKind};
 use crate::layout::{Display, Layout, Space};
-use crate::computation::measure_text;
 use compact_str::CompactString;
 use slotmap::Key;
 use smallvec::SmallVec;
@@ -46,12 +46,16 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
 
     #[inline]
     fn node(&self, node_id: taffy::NodeId) -> &tree::Node<ElementId, Element<'n>> {
-        self.tree.get_node(Self::tree_id(node_id)).expect("node must exist")
+        self.tree
+            .get_node(Self::tree_id(node_id))
+            .expect("node must exist")
     }
 
     #[inline]
     fn node_mut(&mut self, node_id: taffy::NodeId) -> &mut tree::Node<ElementId, Element<'n>> {
-        self.tree.get_node_mut(Self::tree_id(node_id)).expect("node must exist")
+        self.tree
+            .get_node_mut(Self::tree_id(node_id))
+            .expect("node must exist")
     }
 
     #[inline]

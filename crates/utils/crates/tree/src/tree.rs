@@ -1,5 +1,11 @@
-use crate::{At, Error, Id, Node, iter::{Descendants, Iter, IterMut, Keys, Nodes, NodesMut, Children, Ancestors, Predecessors, FollowingSiblings, PrecedingSiblings, Traverse, ReverseTraverse, Drain}};
-use derive_more::{Index, IndexMut, IntoIterator};
+use crate::{
+    At, Error, Id, Node,
+    iter::{
+        Ancestors, Children, Descendants, Drain, FollowingSiblings, Iter, IterMut, Keys, Nodes,
+        NodesMut, PrecedingSiblings, Predecessors, ReverseTraverse, Traverse,
+    },
+};
+use derive_more::IntoIterator;
 use smallvec::SmallVec;
 use std::fmt::Debug;
 use std::iter::FusedIterator;
@@ -692,10 +698,7 @@ mod tests {
         let x = tree.insert_at("x", At::Before(b));
         let y = tree.insert_at("y", At::After(b));
 
-        let kids: Vec<_> = tree
-            .children(root)
-            .map(|id| tree[id].clone())
-            .collect();
+        let kids: Vec<_> = tree.children(root).map(|id| tree[id].clone()).collect();
         assert_eq!(kids, vec!["a", "x", "b", "y", "c"]);
     }
 
@@ -804,8 +807,8 @@ mod tests {
     }
 
     mod iter {
-        use crate::NodeEdge;
         use super::*;
+        use crate::NodeEdge;
 
         #[test]
         fn children_iter() {

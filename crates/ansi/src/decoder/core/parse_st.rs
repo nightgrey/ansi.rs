@@ -1,7 +1,7 @@
+use crate::Control::{APC, CAN, ESC, PM, SOS, ST, SUB};
+use crate::decoder::{canceled_aborted, parse_alt, unknown};
+use crate::events::{Event, HasMeta, Key, KeyEvent, Meta};
 use utils::Incremental;
-use crate::Control::{SOS, PM, APC, ESC, ST, CAN, SUB};
-use crate::decoder::{parse_alt, unknown, canceled_aborted};
-use crate::events::{Event, HasMeta, KeyEvent, Key, Meta};
 
 /// Parses a control sequence terminated by an ST character. The 7-bit ST
 /// is spelled `ESC \`.
@@ -16,19 +16,25 @@ pub fn parse_st_terminated(
         match intro_8bit {
             SOS => {
                 let c = (bytes[1] as char).to_ascii_lowercase();
-                Incremental::Ok(Event::Key(
-                    KeyEvent::Down(Key::Char(c)).and(Meta::Shift | Meta::Alt),
-                ), 2)
+                Incremental::Ok(
+                    Event::Key(KeyEvent::Down(Key::Char(c)).and(Meta::Shift | Meta::Alt)),
+                    2,
+                )
             }
-            PM | APC => Incremental::Ok(Event::Key(
-                KeyEvent::Down(Key::Char(bytes[1] as char)).and(Meta::Alt),
-            ), 2),
+            PM | APC => Incremental::Ok(
+                Event::Key(KeyEvent::Down(Key::Char(bytes[1] as char)).and(Meta::Alt)),
+                2,
+            ),
             _ => Incremental::Advance(0),
         }
     };
 
     if let Some(is_alt) = parse_alt(bytes, more) {
-        return if is_alt { default_key() } else { Incremental::Advance(0) };
+        return if is_alt {
+            default_key()
+        } else {
+            Incremental::Advance(0)
+        };
     }
 
     if bytes.len() == 2 && bytes[0] == ESC {
@@ -92,5 +98,5 @@ pub fn parse_st_terminated(
         return Incremental::Ok(event, i);
     }
 
-    Incremental::Ok(unknown(&bytes[..i]), i )
+    Incremental::Ok(unknown(&bytes[..i]), i)
 }

@@ -4,8 +4,8 @@ pub trait Intersect<Rhs = Self> {
     type Output;
 
     fn intersect(&self, rhs: &Rhs) -> Self::Output;
-    
-    fn try_intersect(&self, rhs: &Rhs) -> Option<Self::Output>; 
+
+    fn try_intersect(&self, rhs: &Rhs) -> Option<Self::Output>;
 
     fn clip(&self, rhs: &Rhs) -> Rhs::Output
     where
@@ -40,7 +40,7 @@ impl<B: Bounded, U: Bounded> Intersect<U> for B {
             },
         }
     }
-    
+
     fn try_intersect(&self, rhs: &U) -> Option<Self::Output> {
         let result = self.intersect(rhs);
         (!result.is_empty()).then_some(result)

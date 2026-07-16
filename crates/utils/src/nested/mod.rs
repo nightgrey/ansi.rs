@@ -29,15 +29,6 @@ pub use offset::*;
 
 pub use index::*;
 
-
-
-
-
-
-
-
-
-
 /////////// ARRAY
 
 #[cfg(test)]

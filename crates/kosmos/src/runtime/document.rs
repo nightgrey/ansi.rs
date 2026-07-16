@@ -1,13 +1,16 @@
 use crate::computation::{DEFAULT_TAB_WIDTH, TextLayout, TextWrap};
-use crate::{measure_text, DrawingContextExt};
 use crate::{
-    Border, LayoutComputation, Dirty, DrawingContext, Element,
-    ElementId, ElementKind, Layout, LayoutContext, Layouted, Length, Space,
+    Border, Dirty, DrawingContext, Element, ElementId, ElementKind, Layout, LayoutComputation,
+    LayoutContext, Layouted, Length, Space,
 };
+use crate::{DrawingContextExt, measure_text};
 use geometry::{Bounded, Point, Rect};
 use smallvec::SmallVec;
 use std::ops::{Index, IndexMut};
-use tree::{Ancestors, At, Children, Descendants, FollowingSiblings, PrecedingSiblings, Predecessors, ReverseTraverse, Secondary, Traverse, Tree};
+use tree::{
+    Ancestors, At, Children, Descendants, FollowingSiblings, PrecedingSiblings, Predecessors,
+    ReverseTraverse, Secondary, Traverse, Tree,
+};
 
 #[derive(Debug, Clone)]
 pub struct Document<'a> {
@@ -51,7 +54,6 @@ impl<'a> Document<'a> {
     pub fn get_layout_computation_mut(&mut self, id: ElementId) -> Option<&mut LayoutComputation> {
         self.layouts.get_mut(id)
     }
-
 
     #[must_use]
     pub fn get(&self, id: ElementId) -> Option<&Element<'a>> {
@@ -195,12 +197,18 @@ impl<'a> Document<'a> {
     }
 
     /// Returns a double-ended iterator over the node and its following siblings.
-    pub fn following_siblings(&self, id: ElementId) -> FollowingSiblings<'_, ElementId, Element<'a>> {
+    pub fn following_siblings(
+        &self,
+        id: ElementId,
+    ) -> FollowingSiblings<'_, ElementId, Element<'a>> {
         self.elements.following_siblings(id)
     }
 
     /// Returns a double-ended iterator over the node and its preceding siblings.
-    pub fn preceding_siblings(&self, id: ElementId) -> PrecedingSiblings<'_, ElementId, Element<'a>> {
+    pub fn preceding_siblings(
+        &self,
+        id: ElementId,
+    ) -> PrecedingSiblings<'_, ElementId, Element<'a>> {
         self.elements.preceding_siblings(id)
     }
 
@@ -266,7 +274,8 @@ impl<'a> Document<'a> {
         self.layouts.clear();
 
         self.root_id = self.elements.insert(Element::Div());
-        self.layouts.insert(self.root_id, LayoutComputation::default());
+        self.layouts
+            .insert(self.root_id, LayoutComputation::default());
     }
 
     fn paint_node<C: DrawingContext>(
@@ -495,7 +504,7 @@ impl<'a> AsRef<Element<'a>> for DocumentNode<'a> {
 
 impl<'a> Layouted for DocumentNode<'a> {
     fn layout(&self) -> &Layout {
-       &self.document.elements[self.id].layout
+        &self.document.elements[self.id].layout
     }
 
     fn layout_mut(&mut self) -> &mut Layout {

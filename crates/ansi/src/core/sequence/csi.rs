@@ -1,16 +1,18 @@
-use crate::{AsSeq, SequenceLike, ToSequence, SequenceKind};
+use crate::core::Parameterized;
 use crate::parser::{Action, InlineParser};
-use crate::{Control, Escape, Inter, AnsiCharsExt, Intermediates, Param, Parameters, Params, Prefix, Final, ParseCharError};
+use crate::{
+    AnsiCharsExt, Control, Escape, Final, Inter, Intermediates, Param, Parameters, Params,
+    ParseCharError, Prefix,
+};
+use crate::{AsSeq, SequenceKind, SequenceLike, ToSequence};
 use derive_more::FromStrError;
+use maybe::Maybe;
 use std::io::Write;
 use std::ops::ControlFlow;
 use std::str::FromStr;
-use maybe::Maybe;
 use utils::NestedInfallibleMut;
-use crate::core::Parameterized;
 
-#[derive(Debug)]
-#[derive(Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CsiSequence {
     pub prefix: Prefix,
     pub params: Parameters,
@@ -27,13 +29,19 @@ impl CsiSequence {
             final_char: Final::None,
         }
     }
-    
-    pub fn with_prefix<T>(mut self, prefix: T) -> Self where Prefix: TryFrom<T> {
+
+    pub fn with_prefix<T>(mut self, prefix: T) -> Self
+    where
+        Prefix: TryFrom<T>,
+    {
         self.prefix = prefix.try_into().unwrap_or_default();
         self
     }
 
-    pub fn with_intermediates<T>(mut self, intermediates: impl IntoIterator<Item = T>) -> Self where Intermediates: Extend<T> {
+    pub fn with_intermediates<T>(mut self, intermediates: impl IntoIterator<Item = T>) -> Self
+    where
+        Intermediates: Extend<T>,
+    {
         self.intermediates.extend(intermediates);
         self
     }
@@ -41,14 +49,20 @@ impl CsiSequence {
         self.params.push_group(params);
         self
     }
-    pub fn with_params<T: Into<Param>, Group: IntoIterator<Item =T>>(mut self, params: impl IntoIterator<Item = Group>) -> Self {
+    pub fn with_params<T: Into<Param>, Group: IntoIterator<Item = T>>(
+        mut self,
+        params: impl IntoIterator<Item = Group>,
+    ) -> Self {
         for group in params {
             self.params.push_group(group);
         }
         self
     }
 
-    pub fn with_final_char<T>(mut self, final_char: T) -> Self where Final: TryFrom<T> {
+    pub fn with_final_char<T>(mut self, final_char: T) -> Self
+    where
+        Final: TryFrom<T>,
+    {
         if let Ok(final_char) = Final::try_from(final_char) {
             self.final_char = final_char;
         }

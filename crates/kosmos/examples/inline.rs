@@ -6,11 +6,11 @@
 //! Type to grow the region (text wraps), Backspace to shrink it, Enter to
 //! submit the line into the history above, Escape/Ctrl+C to quit.
 
-use ansi::events::{Event, KeyEventKind};
-use ansi::{escape, Color, Key, Meta};
 use crate::DocumentProgram;
-use std::io;
+use ansi::events::{Event, KeyEventKind};
+use ansi::{Color, Key, Meta, escape};
 use kosmos::*;
+use std::io;
 
 fn main() -> io::Result<()> {
     let mut stdout = io::stdout();

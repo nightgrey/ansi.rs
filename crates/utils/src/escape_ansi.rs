@@ -1,7 +1,6 @@
 use std::ascii;
 use std::fmt::{Debug, Display};
 use std::ops::Range;
-use std::slice::EscapeAscii;
 
 const HEX_DIGITS: [ascii::Char; 16] = *b"0123456789abcdef".as_ascii().unwrap();
 
@@ -206,127 +205,125 @@ const fn escape_control<const N: usize>(a: ascii::Char) -> ([ascii::Char; N], Ra
                 output[1] = ascii::Char::CapitalO;
                 output[2] = ascii::Char::CapitalH;
                 (output, 0..3)
-            },
+            }
             0x02 => {
                 output[0] = ascii::Char::CapitalS;
                 output[1] = ascii::Char::CapitalT;
                 output[2] = ascii::Char::CapitalX;
                 (output, 0..3)
-            },
+            }
             0x03 => {
                 output[0] = ascii::Char::CapitalE;
                 output[1] = ascii::Char::CapitalT;
                 output[2] = ascii::Char::CapitalX;
                 (output, 0..3)
-            },
+            }
             0x04 => {
                 output[0] = ascii::Char::CapitalE;
                 output[1] = ascii::Char::CapitalO;
                 output[2] = ascii::Char::CapitalT;
                 (output, 0..3)
-            },
+            }
             0x05 => {
                 output[0] = ascii::Char::CapitalE;
                 output[1] = ascii::Char::CapitalN;
                 output[2] = ascii::Char::CapitalQ;
                 (output, 0..3)
-            },
+            }
             0x06 => {
                 output[0] = ascii::Char::CapitalA;
                 output[1] = ascii::Char::CapitalC;
                 output[2] = ascii::Char::CapitalK;
                 (output, 0..3)
-            },
+            }
             0x07 => {
                 output[0] = ascii::Char::CapitalB;
                 output[1] = ascii::Char::CapitalE;
                 output[2] = ascii::Char::CapitalL;
                 (output, 0..3)
-            },
+            }
             0x0D => {
                 output[0] = ascii::Char::CapitalC;
                 output[1] = ascii::Char::CapitalR;
                 (output, 0..2)
-            },
+            }
             0x0E => {
                 output[0] = ascii::Char::CapitalS;
                 output[1] = ascii::Char::CapitalO;
                 (output, 0..2)
-            },
+            }
             0x0F => {
                 output[0] = ascii::Char::CapitalS;
                 output[1] = ascii::Char::CapitalI;
                 (output, 0..2)
-            },
+            }
             0x10 => {
                 output[0] = ascii::Char::CapitalD;
                 output[1] = ascii::Char::CapitalL;
                 output[2] = ascii::Char::CapitalE;
                 (output, 0..3)
-            },
+            }
             0x11 => {
                 output[0] = ascii::Char::CapitalD;
                 output[1] = ascii::Char::CapitalC;
                 output[2] = ascii::Char::Digit1;
                 (output, 0..3)
-            },
+            }
             0x12 => {
                 output[0] = ascii::Char::CapitalD;
                 output[1] = ascii::Char::CapitalC;
                 output[2] = ascii::Char::Digit2;
                 (output, 0..3)
-            },
+            }
             0x18 => {
                 output[0] = ascii::Char::CapitalC;
                 output[1] = ascii::Char::CapitalA;
                 output[2] = ascii::Char::CapitalN;
                 (output, 0..3)
-            },
+            }
             0x19 => {
                 output[0] = ascii::Char::CapitalE;
                 output[1] = ascii::Char::CapitalM;
                 (output, 0..2)
-            },
+            }
             0x1A => {
                 output[0] = ascii::Char::CapitalS;
                 output[1] = ascii::Char::CapitalU;
                 output[2] = ascii::Char::CapitalB;
                 (output, 0..3)
-            },
+            }
             0x1B => {
                 output[0] = ascii::Char::CapitalE;
                 output[1] = ascii::Char::CapitalS;
                 output[2] = ascii::Char::CapitalC;
                 (output, 0..3)
-            },
+            }
             0x1C => {
                 output[0] = ascii::Char::CapitalF;
                 output[1] = ascii::Char::CapitalS;
                 (output, 0..2)
-            },
+            }
             0x1D => {
                 output[0] = ascii::Char::CapitalG;
                 output[1] = ascii::Char::CapitalS;
                 (output, 0..2)
-
-            },
+            }
             0x1E => {
                 output[0] = ascii::Char::CapitalR;
                 output[1] = ascii::Char::CapitalS;
                 (output, 0..2)
-
-            },
+            }
             0x1F => {
                 output[0] = ascii::Char::CapitalU;
                 output[1] = ascii::Char::CapitalS;
                 (output, 0..2)
-            },
+            }
             0x7F => {
                 output[0] = ascii::Char::CapitalD;
                 output[1] = ascii::Char::CapitalE;
                 output[2] = ascii::Char::CapitalL;
                 (output, 0..3)
-            },
+            }
             _ => verbatim(a),
         }
     }
@@ -335,7 +332,7 @@ const fn escape_control<const N: usize>(a: ascii::Char) -> ([ascii::Char; N], Ra
 /// Escapes an ASCII character.
 ///
 /// Returns a buffer with the escaped representation and its corresponding range.
-const fn escape_ansi<const N: usize >(byte: u8) -> ([ascii::Char; N], Range<u8>) {
+const fn escape_ansi<const N: usize>(byte: u8) -> ([ascii::Char; N], Range<u8>) {
     const { assert!(N >= 4) };
 
     match byte {
@@ -352,13 +349,12 @@ const fn escape_ansi<const N: usize >(byte: u8) -> ([ascii::Char; N], Range<u8>)
     }
 }
 
-
 pub struct EscapeAnsi<'a>(pub &'a [u8]);
 
 impl<'a> Display for EscapeAnsi<'a> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for (char, range) in self.0.iter().copied().map(|b| escape_ansi::<4>(b)) {
-            f.write_str(&char[range.start as usize..range.end as usize].as_str())?;
+        for (char, range) in self.0.iter().copied().map(escape_ansi::<4>) {
+            f.write_str(char[range.start as usize..range.end as usize].as_str())?;
         }
         Ok(())
     }

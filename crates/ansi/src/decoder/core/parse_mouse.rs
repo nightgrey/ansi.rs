@@ -1,9 +1,12 @@
 // ---- Mouse -----------------------------------------------------------------
 
-use crate::events::{Event, Meta, PointerButton, ScrollEvent, ScrollButton, ScrollEventKind, PointerEvent, PoinerEventKind};
-use crate::{Params};
-use geometry::Point;
+use crate::Params;
 use crate::core::Parameterized;
+use crate::events::{
+    Event, Meta, PoinerEventKind, PointerButton, PointerEvent, ScrollButton, ScrollEvent,
+    ScrollEventKind,
+};
+use geometry::Point;
 use utils::Incremental;
 
 /// Fast path for SGR (1006) mouse reports: `CSI < Cb ; Cx ; Cy (M|m)`.

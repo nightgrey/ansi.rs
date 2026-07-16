@@ -79,7 +79,8 @@ impl<W: Write> Presenter<W> {
         arena: &Graphemes,
     ) -> io::Result<()> {
         self.writer.reset();
-        self.writer.write_escape(SetMode(Mode::SynchronizedOutput))?;
+        self.writer
+            .write_escape(SetMode(Mode::SynchronizedOutput))?;
 
         // Queued history rides in front of the frame; the dance leaves the
         // screen content where it was, so `prev` stays valid and the diff
@@ -111,12 +112,15 @@ impl<W: Write> Presenter<W> {
         if !self.encoder.options().relative_cursor
             && let Some(scroll) = ScrollDetection(prev, next).is_some()
         {
-            self.encoder
-                .encode(Command::Scroll {
+            self.encoder.encode(
+                Command::Scroll {
                     top: scroll.top,
                     bottom: scroll.bottom,
                     by: scroll.by,
-                }, arena, &mut self.writer)?;
+                },
+                arena,
+                &mut self.writer,
+            )?;
 
             Self::scroll(scroll, prev);
         }
@@ -194,7 +198,8 @@ impl<W: Write> Presenter<W> {
                 .encode(Command::Move { x: 0, y: 0 }, arena, &mut self.writer)?;
         }
 
-        self.writer.write_escape(ResetMode(Mode::SynchronizedOutput))?;
+        self.writer
+            .write_escape(ResetMode(Mode::SynchronizedOutput))?;
         self.writer.flush()
     }
 
@@ -789,18 +794,34 @@ mod tests {
         // screen itself never repaints — the frame is otherwise empty.
         // The line is truncated to the width (5 cells) on push.
         let mut rig = Rig::new(5, 3);
-        rig.frame(Buffer::from_grid([row("abcde"), row("fghij"), row("klmno")]));
+        rig.frame(Buffer::from_grid([
+            row("abcde"),
+            row("fghij"),
+            row("klmno"),
+        ]));
         rig.presenter.insert_above("hello world");
-        let frame = rig.frame(Buffer::from_grid([row("abcde"), row("fghij"), row("klmno")]));
+        let frame = rig.frame(Buffer::from_grid([
+            row("abcde"),
+            row("fghij"),
+            row("klmno"),
+        ]));
         assert_eq!(payload(&frame), "\r\n\x1b[3A\x1b[Lhello\r\n\x1b[0m");
     }
 
     #[test]
     fn insert_above_queues_one_row_per_line() {
         let mut rig = Rig::new(5, 3);
-        rig.frame(Buffer::from_grid([row("abcde"), row("fghij"), row("klmno")]));
+        rig.frame(Buffer::from_grid([
+            row("abcde"),
+            row("fghij"),
+            row("klmno"),
+        ]));
         rig.presenter.insert_above("one\ntwo");
-        let frame = rig.frame(Buffer::from_grid([row("abcde"), row("fghij"), row("klmno")]));
+        let frame = rig.frame(Buffer::from_grid([
+            row("abcde"),
+            row("fghij"),
+            row("klmno"),
+        ]));
         assert_eq!(payload(&frame), "\r\n\n\x1b[4A\x1b[2Lone\r\ntwo\r\n\x1b[0m");
     }
 

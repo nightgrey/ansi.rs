@@ -1,4 +1,4 @@
-use crate::{EventLike, Meta, HasMeta};
+use crate::{EventLike, HasMeta, Meta};
 use geometry::Point;
 
 #[derive(Debug, Copy)]

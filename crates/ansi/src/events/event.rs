@@ -1,13 +1,12 @@
 use crate::KeyEvent;
-use crate::{PointerButton, PointerEvent};
 use crate::ScrollEvent;
+use crate::Sequence;
 use crate::{ColorScheme, Key, Meta, ScrollButton, ScrollEventKind};
+use crate::{PointerButton, PointerEvent};
 use derive_more::From;
 use geometry::{Point, Size};
-use crate::Sequence;
 
-#[derive(Debug, From)]
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, From, Clone, PartialEq, Eq)]
 pub enum Event {
     /// A named key on the keyboard
     Key(KeyEvent),
@@ -39,7 +38,7 @@ impl Event {
     pub fn new(event: impl Into<Self>) -> Self {
         event.into()
     }
-    
+
     #[inline]
     pub fn Keydown(code: Key) -> Self {
         Event::Key(KeyEvent::Down(code))
@@ -89,7 +88,6 @@ impl Event {
     pub fn Pointerout(position: Point) -> Self {
         Event::Pointer(PointerEvent::Out(position))
     }
-
 
     #[must_use]
     pub fn Scrollmove(button: ScrollButton) -> Self {

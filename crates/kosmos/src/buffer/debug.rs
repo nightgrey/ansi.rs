@@ -259,7 +259,9 @@ struct Directory {
 
 impl Directory {
     fn record(&mut self, style: Style, y: u16, x: Range<u16>) {
-        let ranges = if let Some((_, ranges)) = self.entries.iter_mut().find(|(s, _)| *s == style) { ranges } else {
+        let ranges = if let Some((_, ranges)) = self.entries.iter_mut().find(|(s, _)| *s == style) {
+            ranges
+        } else {
             self.entries.push((style, Vec::new()));
             &mut self.entries.last_mut().unwrap().1
         };

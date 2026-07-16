@@ -64,7 +64,11 @@ impl ScrollDetection<'_> {
         };
         debug_assert!(bot < h);
 
-        Some(Scroll { top, bottom: bot, by: k })
+        Some(Scroll {
+            top,
+            bottom: bot,
+            by: k,
+        })
     }
 
     fn hash<'a>(cells: impl IntoIterator<Item = &'a Cell>) -> u64 {

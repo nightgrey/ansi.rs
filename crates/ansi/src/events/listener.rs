@@ -1,3 +1,4 @@
+use crate::Decoder;
 use crate::events::Event;
 use filedescriptor::FileDescriptor;
 use geometry::Size;
@@ -11,7 +12,6 @@ use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use crate::Decoder;
 
 const TTY: usize = 1;
 const SIGWINCH: usize = 2;
@@ -40,18 +40,18 @@ impl Waker {
 /// Poll-based TTY + SIGWINCH listener: owns the input side of the
 /// terminal and turns raw bytes into [`Event`]s via a streaming
 /// [`Decoder`].
-/// 
+///
 /// # Examples
-/// 
+///
 /// ```rust ignore
 /// fn main() -> io::Result<()> {
 ///     let mut listener = EventListener::new()?;
 ///     println!("listening — press q or Ctrl+C to quit\r");
-/// 
+///
 ///     loop {
 ///         let event = listener.read()?;
 ///         println!("{event:?}");
-/// 
+///
 ///         if let Event::Key(k) = &event
 ///             && k.kind == KeyEventKind::Down
 ///             && matches!(

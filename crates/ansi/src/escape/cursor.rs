@@ -1,6 +1,6 @@
-use crate::{sequence, CostModel};
-use derive_more::{Deref, DerefMut};
 use crate::escape::relative_cursor_cost;
+use crate::{CostModel, sequence};
+use derive_more::{Deref, DerefMut};
 
 sequence!(
     /// [DECSCUSR] - Set Cursor Style
@@ -62,8 +62,6 @@ sequence!(
         write!(w, "\x1B[{};{}H", this.0 + 1, this.1 + 1)
     }
 );
-
-
 
 impl CostModel for CursorPosition {
     fn cost(&self) -> usize {
@@ -203,7 +201,6 @@ sequence!(
     }
 );
 
-
 impl CostModel for CursorUp {
     fn cost(&self) -> usize {
         relative_cursor_cost(self.value())
@@ -338,7 +335,6 @@ sequence!(
     }
 );
 
-
 impl CostModel for CursorHorizontalAbsolute {
     fn cost(&self) -> usize {
         3 + (self.0.saturating_add(1)).cost()
@@ -452,7 +448,6 @@ sequence!(
     }
 );
 
-
 sequence!(
     /// [CUP] — Cursor Position (Home)
     ///
@@ -471,7 +466,6 @@ sequence!(
         write!(w, "\x1B[H")
     }
 );
-
 
 impl CostModel for Home {
     fn cost(&self) -> usize {

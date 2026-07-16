@@ -67,7 +67,6 @@ sequence!(
     }
 );
 
-
 impl CostModel for DeleteCharacter {
     fn cost(&self) -> usize {
         match self.0 {

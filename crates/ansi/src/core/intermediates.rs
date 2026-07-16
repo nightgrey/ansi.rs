@@ -1,14 +1,12 @@
-use derive_more::{AsMut, AsRef, Deref, DerefMut, Index, IndexMut, IntoIterator};
-use std::borrow::{Borrow, BorrowMut};
-use std::{fmt};
-use std::str::FromStr;
-use itertools::{FoldWhile, Itertools};
-use tinyvec::ArrayVec;
 use crate::{Inter, ParseCharError};
+use derive_more::{AsMut, AsRef, Deref, DerefMut, Index, IndexMut, IntoIterator};
+use itertools::{FoldWhile, Itertools};
+use std::borrow::{Borrow, BorrowMut};
+use std::fmt;
+use std::str::FromStr;
+use tinyvec::ArrayVec;
 
-#[derive(
-    Eq, Clone, PartialOrd, Ord, Deref, DerefMut, Index, IndexMut,  AsMut, IntoIterator,
-)]
+#[derive(Eq, Clone, PartialOrd, Ord, Deref, DerefMut, Index, IndexMut, AsMut, IntoIterator)]
 #[as_mut(forward)]
 #[into_iterator(owned, ref, ref_mut)]
 pub struct Intermediates(ArrayVec<[Inter; 2]>);
@@ -85,7 +83,6 @@ impl Intermediates {
         Self::try_from_iter(bytes)
     }
 
-
     #[inline]
     pub fn try_from_str(string: &str) -> Result<Self, ParseCharError> {
         // NOTE: The original implementation used `filter_map`, which silently skips
@@ -95,9 +92,7 @@ impl Intermediates {
 
     #[inline]
     pub fn try_from_chars(chars: &[char]) -> Result<Self, ParseCharError> {
-        Self::try_from_iter(
-            chars
-        )
+        Self::try_from_iter(chars)
     }
 
     /// Creates a lossy `Intermediates` from an iterator of convertible values.
@@ -122,12 +117,12 @@ impl Intermediates {
     pub fn from_iter_lossy<I, T>(iter: I) -> Self
     where
         I: IntoIterator<Item = T>,
-        Inter: TryFrom<T>
+        Inter: TryFrom<T>,
     {
-        Self(iter.into_iter().map_while(|maybe_intermediate| Inter::try_from(maybe_intermediate).ok())
-            .fold_while(
-                ArrayVec::<[Inter; 2]>::default(),
-                |mut array, inter| {
+        Self(
+            iter.into_iter()
+                .map_while(|maybe_intermediate| Inter::try_from(maybe_intermediate).ok())
+                .fold_while(ArrayVec::<[Inter; 2]>::default(), |mut array, inter| {
                     if array.len() == 2 {
                         return FoldWhile::Done(array);
                     }
@@ -137,10 +132,10 @@ impl Intermediates {
                     } else {
                         FoldWhile::Continue(array)
                     }
-                },
-            ).into_inner())
+                })
+                .into_inner(),
+        )
     }
-
 
     /// Creates a lossy `Intermediates` from an iterator of convertible values.
     ///
@@ -175,12 +170,18 @@ impl Intermediates {
     ///
     /// If the intermediate is invalid or `Intermediates` is full.
     #[inline]
-    pub fn push<T>(&mut self, intermediate: T) where Inter: TryFrom<T, Error = ParseCharError> {
+    pub fn push<T>(&mut self, intermediate: T)
+    where
+        Inter: TryFrom<T, Error = ParseCharError>,
+    {
         self.0.push(Inter::try_from(intermediate).unwrap());
     }
-    
+
     #[inline]
-    pub fn try_push<T>(&mut self, intermediate: T) -> Result<(), ParseCharError> where Inter: TryFrom<T, Error = ParseCharError> {
+    pub fn try_push<T>(&mut self, intermediate: T) -> Result<(), ParseCharError>
+    where
+        Inter: TryFrom<T, Error = ParseCharError>,
+    {
         match Inter::try_from(intermediate) {
             Ok(intermediate) => {
                 if self.0.try_push(intermediate).is_some() {
@@ -205,7 +206,12 @@ impl Intermediates {
     #[inline]
     #[must_use]
     pub fn as_chars(&self) -> &[char] {
-        unsafe { &*core::ptr::slice_from_raw_parts(std::ptr::from_ref::<[Inter]>(self.0.as_inner()) as *const char, self.0.len()) }
+        unsafe {
+            &*core::ptr::slice_from_raw_parts(
+                std::ptr::from_ref::<[Inter]>(self.0.as_inner()) as *const char,
+                self.0.len(),
+            )
+        }
     }
 
     /// Returns `Intermediates` as a slice of bytes.
@@ -214,9 +220,13 @@ impl Intermediates {
     #[inline]
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
-        unsafe { &*core::ptr::slice_from_raw_parts(std::ptr::from_ref::<[Inter]>(self.0.as_inner()) as *const u8, self.0.len()) }
+        unsafe {
+            &*core::ptr::slice_from_raw_parts(
+                std::ptr::from_ref::<[Inter]>(self.0.as_inner()) as *const u8,
+                self.0.len(),
+            )
+        }
     }
-
 
     /// Returns `Intermediates` as a string.
     ///
@@ -392,30 +402,46 @@ impl TryFrom<&str> for Intermediates {
     }
 }
 
-impl<T: Copy> From<&[T]> for Intermediates where Inter: TryFrom<T> {
+impl<T: Copy> From<&[T]> for Intermediates
+where
+    Inter: TryFrom<T>,
+{
     #[inline]
     fn from(bytes: &[T]) -> Self {
         Self::from_iter_lossy(bytes.iter().copied())
     }
 }
 
-impl<T, const M: usize> From<[T; M]> for Intermediates where Inter: TryFrom<T> {
+impl<T, const M: usize> From<[T; M]> for Intermediates
+where
+    Inter: TryFrom<T>,
+{
     #[inline]
     fn from(array: [T; M]) -> Self {
         Self::from_iter_lossy(array)
     }
 }
 
-impl<T> FromIterator<T> for Intermediates where Inter: TryFrom<T> {
+impl<T> FromIterator<T> for Intermediates
+where
+    Inter: TryFrom<T>,
+{
     fn from_iter<__T: IntoIterator<Item = T>>(iter: __T) -> Self {
         Self::from_iter_lossy(iter)
     }
 }
 
-impl<T> Extend<T> for Intermediates where Inter: TryFrom<T> {
+impl<T> Extend<T> for Intermediates
+where
+    Inter: TryFrom<T>,
+{
     #[inline]
-    fn extend<I: IntoIterator<Item =T>>(&mut self, iter: I) {
-        Extend::extend(&mut self.0, iter.into_iter().map_while(|maybe_intermediate| Inter::try_from(maybe_intermediate).ok()));
+    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+        Extend::extend(
+            &mut self.0,
+            iter.into_iter()
+                .map_while(|maybe_intermediate| Inter::try_from(maybe_intermediate).ok()),
+        );
     }
 }
 
@@ -430,7 +456,7 @@ impl FromStr for Intermediates {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn as_str() {
         let intermediates: Intermediates = Intermediates::from_str_lossy("a$");

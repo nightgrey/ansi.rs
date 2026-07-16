@@ -1,5 +1,5 @@
-use crate::{Mode, ModeKind, ModeSetting};
 use crate::Escape;
+use crate::{Mode, ModeKind, ModeSetting};
 use derive_more::Deref;
 use std::io;
 

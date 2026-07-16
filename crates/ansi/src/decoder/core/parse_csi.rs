@@ -1,10 +1,13 @@
 use crate::Control::{CSI, ESC};
-use crate::decoder::{DecoderFlags, sequence, unknown, parse_sgr_mouse, parse_legacy_key, unknown_csi, parse_x10_mouse, parse_kitty_key, parse_xterm_modify_other_keys, parse_kitty_key_ext};
-use crate::events::{Event, HasMeta, KeyEvent, Key, Meta, ColorScheme};
-use crate::{sequence, Parameterized, ParametersAccumulator};
+use crate::decoder::core::sgr_mouse_fast;
+use crate::decoder::{
+    DecoderFlags, parse_kitty_key, parse_kitty_key_ext, parse_legacy_key, parse_sgr_mouse,
+    parse_x10_mouse, parse_xterm_modify_other_keys, sequence, unknown, unknown_csi,
+};
+use crate::events::{ColorScheme, Event, HasMeta, Key, KeyEvent, Meta};
+use crate::{Parameterized, ParametersAccumulator, sequence};
 use geometry::Size;
 use utils::Incremental;
-use crate::decoder::core::sgr_mouse_fast;
 
 pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event> {
     if b.len() == 2 && b[0] == ESC {
@@ -13,9 +16,10 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event
             return Incremental::Advance(0);
         }
         // Shortcut if this is an alt+[ key.
-        return Incremental::Ok(Event::Key(
-            KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt),
-        ), 2);
+        return Incremental::Ok(
+            Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt)),
+            2,
+        );
     }
 
     // Fast path for SGR mouse reports (`CSI < Cb ; Cx ; Cy M/m`) — the
@@ -35,18 +39,20 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event
         }
     }
 
-
     let mut params = ParametersAccumulator::default();
-    let (sequence, i) = match sequence(b, CSI, b'[', more, &mut params)
-    {
+    let (sequence, i) = match sequence(b, CSI, b'[', more, &mut params) {
         Incremental::Advance(len) => return Incremental::Advance(len),
-        Incremental::Ok(sequence, len) => (sequence, len)
+        Incremental::Ok(sequence, len) => (sequence, len),
     };
 
     let params = sequence.params;
     // (prefix, intermediate, final). Arms yield `None` to fall through to
     // an unknown sequence (the reference decoder's `break`).
-    let event: Option<Event> = match (sequence.prefix.to_u8(), sequence.intermediate.to_u8(), sequence.final_char.to_u8()) {
+    let event: Option<Event> = match (
+        sequence.prefix.to_u8(),
+        sequence.intermediate.to_u8(),
+        sequence.final_char.to_u8(),
+    ) {
         // Report Mode (DECRPM) — DEC mode.
         // @RESTORE(Event::ModeReport):
         #[cfg(any())]
@@ -89,7 +95,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event
         (b'<', 0, final_byte @ (b'm' | b'M')) => {
             // SGR mouse
             if params.count() == 3 {
-                Some(parse_sgr_mouse(final_byte , params.as_params()))
+                Some(parse_sgr_mouse(final_byte, params.as_params()))
             } else {
                 None
             }

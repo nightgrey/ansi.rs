@@ -1,14 +1,13 @@
-use crate::{DataString, Inter, AnsiCharsExt, Intermediates, Prefix, St};
+use crate::core::Parameterized;
+use crate::{AnsiCharsExt, DataString, Inter, Intermediates, Prefix, St};
 use crate::{AsSeq, CsiSequence, EscSequence, OscSequence, SequenceKind, SequenceLike, ToSequence};
 use crate::{Control, Escape};
-use crate::{Param, Parameters, Params, Final};
-use std::io::Write;
+use crate::{Final, Param, Parameters, Params};
 use maybe::Maybe;
+use std::io::Write;
 use utils::NestedInfallibleMut;
-use crate::core::Parameterized;
 
-#[derive(Debug)]
-#[derive(Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DcsSequence {
     pub prefix: Prefix,
     pub params: Parameters,
@@ -28,12 +27,18 @@ impl DcsSequence {
         }
     }
 
-    pub fn with_prefix<T>(mut self, prefix: T) -> Self where Prefix: TryFrom<T> {
+    pub fn with_prefix<T>(mut self, prefix: T) -> Self
+    where
+        Prefix: TryFrom<T>,
+    {
         self.prefix = prefix.try_into().unwrap_or_default();
         self
     }
 
-    pub fn with_intermediates<T>(mut self, intermediates: impl IntoIterator<Item = T>) -> Self where Intermediates: Extend<T> {
+    pub fn with_intermediates<T>(mut self, intermediates: impl IntoIterator<Item = T>) -> Self
+    where
+        Intermediates: Extend<T>,
+    {
         self.intermediates.extend(intermediates);
         self
     }
@@ -43,7 +48,10 @@ impl DcsSequence {
         self
     }
 
-    pub fn with_params<T: Into<Param>, Group: IntoIterator<Item =T>>(mut self, params: impl IntoIterator<Item = Group>) -> Self {
+    pub fn with_params<T: Into<Param>, Group: IntoIterator<Item = T>>(
+        mut self,
+        params: impl IntoIterator<Item = Group>,
+    ) -> Self {
         for group in params {
             self.params.push_group(group);
         }
@@ -55,13 +63,15 @@ impl DcsSequence {
         self
     }
 
-    pub fn with_final_char<T>(mut self, final_char: T) -> Self where St: TryFrom<T> {
+    pub fn with_final_char<T>(mut self, final_char: T) -> Self
+    where
+        St: TryFrom<T>,
+    {
         if let Ok(final_char) = St::try_from(final_char) {
             self.final_char = final_char;
         }
         self
     }
-
 }
 impl SequenceLike for DcsSequence {
     fn new() -> Self {
@@ -116,7 +126,7 @@ impl SequenceLike for Dcs<'_> {
         self.intermediates
     }
     fn final_char(&self) -> Final {
-       self.final_char.into()
+        self.final_char.into()
     }
     fn params(&self) -> Option<Params<'_>> {
         Some(self.params)

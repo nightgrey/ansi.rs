@@ -1,3 +1,4 @@
+use crate::core::Parameterized;
 use crate::{Escape, Param, Parameters};
 use std::fmt;
 use std::fmt::{Debug, Display};
@@ -5,7 +6,6 @@ use std::io::Write;
 use std::ops::Index;
 use std::slice::SliceIndex;
 use utils::{NestedFrom, NestedIter, NestedSlice};
-use crate::core::Parameterized;
 
 /// A borrowed view over the parameters of a CSI/DCS control sequence.
 ///
@@ -56,7 +56,7 @@ impl<'a> Params<'a> {
     pub fn from_parameters<const N: usize>(params: &'a Parameters<N>) -> Self {
         Self(NestedSlice::from_nested(&params.0))
     }
-    
+
     /// Creates a view over raw parts (see [`utils::NestedFrom`] for the
     /// invariant the parts must uphold).
     #[inline]
@@ -65,7 +65,6 @@ impl<'a> Params<'a> {
         Self(NestedSlice::from_raw_parts(values, starts))
     }
 }
-
 
 impl<'a> Parameterized for Params<'a> {
     type Inner = NestedSlice<'a, Param, u8>;
@@ -84,7 +83,6 @@ impl<'a> Parameterized for Params<'a> {
         *self
     }
 }
-
 
 impl Default for Params<'_> {
     #[inline]
@@ -143,7 +141,7 @@ impl<'a> IntoIterator for Params<'a> {
     type IntoIter = NestedIter<'a, Param, u8>;
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
-       self.0.into_iter()
+        self.0.into_iter()
     }
 }
 

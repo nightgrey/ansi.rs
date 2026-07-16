@@ -1,9 +1,9 @@
+use crate::Control::{DEL, US};
+use crate::decoder::{DecoderFlags, parse_control, unknown};
+use crate::events::{Event, HasMeta, Key, KeyEvent, Meta};
+use simdutf8::compat::from_utf8;
 use std::process::exit;
 use std::str::Utf8Error;
-use simdutf8::compat::from_utf8;
-use crate::Control::{US, DEL};
-use crate::decoder::{DecoderFlags, parse_control, unknown};
-use crate::events::{Event, KeyEvent, Key, HasMeta, Meta};
 use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete, UnicodeSegmentation};
 use utils::Incremental;
 
@@ -59,7 +59,9 @@ pub fn parse_utf8(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Even
     const MAX_CLUSTER: usize = 64;
     let str = match from_utf8(&b[..b.len().min(MAX_CLUSTER)]) {
         Ok(str) => str,
-        Err(e) if e.valid_up_to() == 0 && e.error_len().is_none() && more => return Incremental::Advance(0),
+        Err(e) if e.valid_up_to() == 0 && e.error_len().is_none() && more => {
+            return Incremental::Advance(0);
+        }
         Err(e) if e.valid_up_to() == 0 => return Incremental::Ok(unknown(&b[..1]), 1),
         Err(e) => from_utf8(&b[..e.valid_up_to()]).unwrap(),
     };
@@ -87,7 +89,12 @@ pub fn parse_utf8(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Even
 
     let cluster = str.graphemes(true).next().unwrap_or(str);
     let code = if cluster.ceil_char_boundary(1) == cluster.len() {
-        Key::Char(cluster.chars().next().unwrap_or(char::REPLACEMENT_CHARACTER))
+        Key::Char(
+            cluster
+                .chars()
+                .next()
+                .unwrap_or(char::REPLACEMENT_CHARACTER),
+        )
     } else {
         Key::Extended(cluster.into())
     };

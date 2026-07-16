@@ -131,7 +131,10 @@ impl Encoder {
             )?;
         }
         if self.pen.style != Style::default() {
-            w.write_escape(SelectGraphicRendition::Diff(self.pen.style, Style::default()))?;
+            w.write_escape(SelectGraphicRendition::Diff(
+                self.pen.style,
+                Style::default(),
+            ))?;
         }
         w.write_all(b"\r\n")?;
         self.pen.clear();
@@ -214,7 +217,9 @@ impl Encoder {
                 if to_eol && EraseLineToEnd.cost() <= spaces {
                     // EL leaves the cursor in place.
                     w.write_escape(EraseLineToEnd)?;
-                } else if self.options.capabilities.contains(Capabilities::ECH) && ech.cost() < spaces {
+                } else if self.options.capabilities.contains(Capabilities::ECH)
+                    && ech.cost() < spaces
+                {
                     // So does ECH.
                     w.write_escape(ech)?;
                 } else {
@@ -289,11 +294,7 @@ impl Encoder {
                 // ED leaves the cursor in place.
                 w.write_escape(EraseDisplayToEnd)?;
             }
-            Command::Scroll {
-                top,
-                bottom,
-                by,
-            } => {
+            Command::Scroll { top, bottom, by } => {
                 // Invariant (BCE): terminal bg must be default when this
                 // executes — exposed lines are erased with the *current*
                 // background color, and our rewritten prev assumes
@@ -363,8 +364,8 @@ impl Encoder {
         let cr = self.move_to_relative(Point { x: 0, y: from.y }, to);
 
         // Method #3: Home, then relative movement from the origin.
-        let home =
-            (!self.options.relative_cursor).then(|| self.move_to_relative(Point { x: 0, y: 0 }, to));
+        let home = (!self.options.relative_cursor)
+            .then(|| self.move_to_relative(Point { x: 0, y: 0 }, to));
 
         let rel_cost = rel.0.cost() + rel.1.cost();
         let cr_cost = 1 + cr.0.cost() + cr.1.cost();
@@ -410,7 +411,9 @@ impl Encoder {
     fn move_to_relative(&mut self, mut from: Point, to: Point) -> (Plan, Plan) {
         let mut y_step = Plan::None;
         if to.y != from.y {
-            if self.options.capabilities.contains(Capabilities::VPA) && !self.options.relative_cursor {
+            if self.options.capabilities.contains(Capabilities::VPA)
+                && !self.options.relative_cursor
+            {
                 y_step = Plan::Vpa(VerticalPositionAbsolute(to.y));
             }
 
@@ -448,7 +451,9 @@ impl Encoder {
 
         let mut x_step = Plan::None;
         if to.x != from.x {
-            if self.options.capabilities.contains(Capabilities::HPA) && !self.options.relative_cursor {
+            if self.options.capabilities.contains(Capabilities::HPA)
+                && !self.options.relative_cursor
+            {
                 x_step = Plan::Hpa(HorizontalPositionAbsolute(to.x));
             }
 
@@ -505,7 +510,10 @@ impl Encoder {
         // BCE for the scroll the `\n`s cause, and a clean slate for the
         // caller's line content.
         if self.pen.style != Style::default() {
-            w.write_escape(SelectGraphicRendition::Diff(self.pen.style, Style::default()))?;
+            w.write_escape(SelectGraphicRendition::Diff(
+                self.pen.style,
+                Style::default(),
+            ))?;
             self.pen.style = Style::default();
         }
         self.encode(
@@ -657,7 +665,6 @@ impl Escape for Plan {
                 Ok(())
             }
             Plan::Backspaces(n) => {
-
                 for _ in 0..*n as usize {
                     w.write_all(&[Control::BS])?;
                 }
@@ -808,10 +815,18 @@ mod tests {
         let arena = Graphemes::new();
         let mut w = Vec::new();
         let g = crate::Cell::new('a').grapheme();
-        e.encode(Command::Grapheme { grapheme: g, width: 1 }, &arena, &mut w)
-            .unwrap();
+        e.encode(
+            Command::Grapheme {
+                grapheme: g,
+                width: 1,
+            },
+            &arena,
+            &mut w,
+        )
+        .unwrap();
         assert_eq!(e.pen.point(), Some(Point { x: 80, y: 0 }));
-        e.encode(Command::Move { x: 0, y: 1 }, &arena, &mut w).unwrap();
+        e.encode(Command::Move { x: 0, y: 1 }, &arena, &mut w)
+            .unwrap();
         assert_eq!(String::from_utf8(w).unwrap(), "a\r\n");
         assert_eq!(e.pen.point(), Some(Point { x: 0, y: 1 }));
     }

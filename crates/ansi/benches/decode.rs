@@ -4,7 +4,7 @@
 //! iterator across representative input mixes: plain text, UTF-8, legacy
 //! CSI/SS3 keys, SGR mouse, and kitty keyboard sequences.
 
-use ansi::{Decoding, DecoderFlags, decode};
+use ansi::{DecoderFlags, Decoding, decode};
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::time::Duration;
@@ -23,11 +23,25 @@ fn text_input() -> Vec<u8> {
 /// A stream of legacy/SS3 key sequences: arrows, function keys, editing keys.
 fn key_input() -> Vec<u8> {
     let keys: &[&[u8]] = &[
-        b"\x1b[A", b"\x1b[B", b"\x1b[C", b"\x1b[D", // arrows
-        b"\x1bOP", b"\x1bOQ", b"\x1bOR", b"\x1bOS", // F1-F4 (SS3)
-        b"\x1b[15~", b"\x1b[17~", b"\x1b[18~", // F5-F7
-        b"\x1b[H", b"\x1b[F", b"\x1b[3~", b"\x1b[5~", b"\x1b[6~", // home/end/del/pgup/pgdn
-        b"\x1b[1;5A", b"\x1b[1;2C", b"\x1b[1;3D", // modified arrows
+        b"\x1b[A",
+        b"\x1b[B",
+        b"\x1b[C",
+        b"\x1b[D", // arrows
+        b"\x1bOP",
+        b"\x1bOQ",
+        b"\x1bOR",
+        b"\x1bOS", // F1-F4 (SS3)
+        b"\x1b[15~",
+        b"\x1b[17~",
+        b"\x1b[18~", // F5-F7
+        b"\x1b[H",
+        b"\x1b[F",
+        b"\x1b[3~",
+        b"\x1b[5~",
+        b"\x1b[6~", // home/end/del/pgup/pgdn
+        b"\x1b[1;5A",
+        b"\x1b[1;2C",
+        b"\x1b[1;3D", // modified arrows
     ];
     let mut buf = Vec::new();
     for i in 0..512 {
@@ -97,7 +111,6 @@ fn bench_decode(c: &mut Criterion) {
 
         // The ergonomic batch tier: iterate every decoded event.
         group.bench_function(format!("iter/{name}"), |b| {
-
             let mut decoder = Decoding::new(black_box(buf));
             b.iter(|| {
                 let mut n = 0usize;
@@ -122,7 +135,13 @@ fn bench_decode(c: &mut Criterion) {
                             events += 1;
                             rest = &rest[len..];
                         }
-                        Incremental::Advance(len) => if len > 0 { rest = &rest[len..] } else { break },
+                        Incremental::Advance(len) => {
+                            if len > 0 {
+                                rest = &rest[len..]
+                            } else {
+                                break;
+                            }
+                        }
                     }
                 }
                 black_box(events)

@@ -1,5 +1,3 @@
-
-
 /// Incremental UTF-8 machine.
 #[derive(Debug)]
 pub struct Utf8Machine {

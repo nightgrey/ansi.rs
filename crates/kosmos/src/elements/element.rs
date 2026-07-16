@@ -62,7 +62,7 @@ impl<'a> Element<'a> {
             },
         }
     }
-    
+
     pub fn text(mut self, text: impl Into<Cow<'a, str>>) -> Self {
         self.kind = match self.kind {
             ElementKind::Span(_) => ElementKind::Span(text.into()),

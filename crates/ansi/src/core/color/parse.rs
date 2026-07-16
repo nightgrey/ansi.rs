@@ -1,7 +1,7 @@
-use std::io;
-use thiserror::Error;
 use crate::Color;
 use crate::parser::{Action, InlineParser, State};
+use std::io;
+use thiserror::Error;
 
 /// Parse error with byte offset information.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -32,9 +32,6 @@ pub enum EncodeError {
     #[error("I/O error during encoding.")]
     IoError(io::Error),
 }
-
-
-
 
 // impl FromStr for Color {
 //     type Err = ParseColorError;

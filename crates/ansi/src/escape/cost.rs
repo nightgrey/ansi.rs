@@ -1,4 +1,9 @@
-use super::{SetCursorStyle, CursorPosition, CursorBackward, CursorDown, CursorForward, CursorUp, CursorHorizontalAbsolute, HorizontalPositionAbsolute, VerticalPositionAbsolute, Home, EraseLineToEnd, EraseLineToStart, EraseCharacter, InsertCharacter, DeleteCharacter, Repeat, ReverseIndex};
+use super::{
+    CursorBackward, CursorDown, CursorForward, CursorHorizontalAbsolute, CursorPosition, CursorUp,
+    DeleteCharacter, EraseCharacter, EraseLineToEnd, EraseLineToStart, Home,
+    HorizontalPositionAbsolute, InsertCharacter, Repeat, ReverseIndex, SetCursorStyle,
+    VerticalPositionAbsolute,
+};
 
 /// Byte-length calculation for escape sequences.
 ///
@@ -46,11 +51,10 @@ pub(crate) fn relative_cursor_cost(n: u16) -> usize {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::escape::{Fmt};
+    use crate::escape::Fmt;
 
     macro_rules! assert_cost {
         (@$sequence:expr) => {

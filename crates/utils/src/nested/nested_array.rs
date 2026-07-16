@@ -57,7 +57,9 @@ impl<T, const N: usize, const M: usize, O: Offset> NestedArray<T, N, M, O> {
     }
 }
 
-impl<T: Default, const N: usize, const M: usize, O: Offset> Nested<T, O> for NestedArray<T, N, M, O> {
+impl<T: Default, const N: usize, const M: usize, O: Offset> Nested<T, O>
+    for NestedArray<T, N, M, O>
+{
     #[inline]
     fn values(&self) -> &[T] {
         &self.values
@@ -69,7 +71,9 @@ impl<T: Default, const N: usize, const M: usize, O: Offset> Nested<T, O> for Nes
     }
 }
 
-impl<T: Default, const N: usize, const M: usize, O: Offset> NestedMut<T, O> for NestedArray<T, N, M, O> {
+impl<T: Default, const N: usize, const M: usize, O: Offset> NestedMut<T, O>
+    for NestedArray<T, N, M, O>
+{
     #[inline]
     fn values_mut(&mut self) -> &mut [T] {
         &mut self.values
@@ -81,7 +85,9 @@ impl<T: Default, const N: usize, const M: usize, O: Offset> NestedMut<T, O> for 
     }
 }
 
-impl<T: Default, const N: usize, const M: usize, O: Offset> NestedGrow<T, O> for NestedArray<T, N, M, O> {
+impl<T: Default, const N: usize, const M: usize, O: Offset> NestedGrow<T, O>
+    for NestedArray<T, N, M, O>
+{
     type Error = NestedError;
 
     #[inline]
@@ -168,7 +174,11 @@ impl<T: Default, const N: usize, const M: usize, O: Offset> NestedGrow<T, O> for
             return self.clear();
         }
         self.values.truncate(len);
-        while self.starts.last().is_some_and(|&start| start.to_usize() > len) {
+        while self
+            .starts
+            .last()
+            .is_some_and(|&start| start.to_usize() > len)
+        {
             self.starts.pop();
         }
         if self.starts.last().map(|s| s.to_usize()) != Some(len) {
@@ -188,27 +198,35 @@ impl<T: Default, const N: usize, const M: usize, O: Offset> NestedGrow<T, O> for
     }
 }
 
-impl<T: Default + Clone, const N: usize, const M: usize, O: Offset> Clone for NestedArray<T, N, M, O> {
+impl<T: Default + Clone, const N: usize, const M: usize, O: Offset> Clone
+    for NestedArray<T, N, M, O>
+{
     #[inline]
     fn clone(&self) -> Self {
         Self {
             values: self.values.clone(),
-            starts: self.starts.clone(),
+            starts: self.starts,
         }
     }
 }
 
-impl<T: Default + Copy, const N: usize, const M: usize, O: Offset> Copy for NestedArray<T, N, M, O> {
+impl<T: Default + Copy, const N: usize, const M: usize, O: Offset> Copy
+    for NestedArray<T, N, M, O>
+{
 }
 
-impl<T: Default + PartialEq, const N: usize, const M: usize, O: Offset> PartialEq for NestedArray<T, N, M, O> {
+impl<T: Default + PartialEq, const N: usize, const M: usize, O: Offset> PartialEq
+    for NestedArray<T, N, M, O>
+{
     fn eq(&self, other: &Self) -> bool {
         self.values.eq(&other.values) && self.starts.eq(&other.starts)
     }
 }
 
 impl<T: Default + Eq, const N: usize, const M: usize, O: Offset> Eq for NestedArray<T, N, M, O> {}
-impl<T: Default, I: SliceIndex<[T]>, const N: usize, const M: usize> Index<I> for NestedArray<T, N, M> {
+impl<T: Default, I: SliceIndex<[T]>, const N: usize, const M: usize> Index<I>
+    for NestedArray<T, N, M>
+{
     type Output = I::Output;
 
     #[inline]
@@ -217,7 +235,9 @@ impl<T: Default, I: SliceIndex<[T]>, const N: usize, const M: usize> Index<I> fo
     }
 }
 
-impl<T: Default, I: SliceIndex<[T]>, const N: usize, const M: usize> IndexMut<I> for NestedArray<T, N, M> {
+impl<T: Default, I: SliceIndex<[T]>, const N: usize, const M: usize> IndexMut<I>
+    for NestedArray<T, N, M>
+{
     #[inline]
     fn index_mut(&mut self, index: I) -> &mut Self::Output {
         self.values_mut().index_mut(index)
@@ -230,7 +250,9 @@ impl<T: Default, const N: usize, const M: usize, O: Offset> AsRef<[T]> for Neste
     }
 }
 
-impl<'a, T: Default, const N: usize, const M: usize, O: Offset> IntoIterator for &'a NestedArray<T, N, M, O> {
+impl<'a, T: Default, const N: usize, const M: usize, O: Offset> IntoIterator
+    for &'a NestedArray<T, N, M, O>
+{
     type Item = &'a [T];
     type IntoIter = NestedIter<'a, T, O>;
     #[inline]
@@ -239,7 +261,9 @@ impl<'a, T: Default, const N: usize, const M: usize, O: Offset> IntoIterator for
     }
 }
 
-impl<'a, T: Default, const N: usize, const M: usize, O: Offset> IntoIterator for &'a mut NestedArray<T, N, M, O> {
+impl<'a, T: Default, const N: usize, const M: usize, O: Offset> IntoIterator
+    for &'a mut NestedArray<T, N, M, O>
+{
     type Item = &'a mut [T];
     type IntoIter = NestedIterMut<'a, T, O>;
     #[inline]
@@ -248,13 +272,17 @@ impl<'a, T: Default, const N: usize, const M: usize, O: Offset> IntoIterator for
     }
 }
 
-impl<T: Default + Debug, const N: usize, const M: usize, O: Offset> Debug for NestedArray<T, N, M, O> {
+impl<T: Default + Debug, const N: usize, const M: usize, O: Offset> Debug
+    for NestedArray<T, N, M, O>
+{
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         Debug::fmt(&self.borrow(), f)
     }
 }
 
-impl<T: Default + Debug, const N: usize, const M: usize, O: Offset> Display for NestedArray<T, N, M, O> {
+impl<T: Default + Debug, const N: usize, const M: usize, O: Offset> Display
+    for NestedArray<T, N, M, O>
+{
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         Debug::fmt(self, f)
     }
@@ -267,7 +295,6 @@ impl<T: Default, const N: usize, const M: usize, O: Offset> Default for NestedAr
     }
 }
 
-
 /// Each value becomes its own single-element group.
 impl<T: Default, const N: usize, const M: usize> FromIterator<T> for NestedArray<T, N, M> {
     #[inline]
@@ -275,7 +302,7 @@ impl<T: Default, const N: usize, const M: usize> FromIterator<T> for NestedArray
         let mut nested = Self::new();
 
         for value in iter {
-           nested.try_push(value).expect("overflow");
+            nested.try_push(value).expect("overflow");
         }
 
         nested

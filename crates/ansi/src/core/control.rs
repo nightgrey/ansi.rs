@@ -132,8 +132,6 @@ pub mod Control {
     pub const APC: u8 = 0x9E;
 }
 
-
-
 /*
 use core::{fmt};
 use std::intrinsics::transmute;

@@ -45,7 +45,6 @@ sequence!(
     }
 );
 
-
 impl CostModel for EraseLineToStart {
     fn cost(&self) -> usize {
         4 // \x1B [ 1 K

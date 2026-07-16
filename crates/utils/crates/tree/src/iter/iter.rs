@@ -118,7 +118,11 @@ impl<'a, K: 'a + Id, V: 'a> Iterator for Predecessors<'a, K, V> {
             return None;
         }
 
-        self.0.node = self.0.tree.prev_sibling(key).or_else(|| self.0.tree.parent(key))?;
+        self.0.node = self
+            .0
+            .tree
+            .prev_sibling(key)
+            .or_else(|| self.0.tree.parent(key))?;
 
         Some(key)
     }
@@ -149,7 +153,8 @@ impl<'a, K: 'a + Id, V: 'a> Iterator for Children<'a, K, V> {
     type Item = K;
 
     fn next(&mut self) -> Option<K> {
-        self.0.next_head(|tree, node| tree.next_sibling(node).unwrap_or_default())
+        self.0
+            .next_head(|tree, node| tree.next_sibling(node).unwrap_or_default())
     }
 }
 
@@ -185,7 +190,10 @@ impl<'a, K: 'a + Id, V: 'a> PrecedingSiblings<'a, K, V> {
         Self(DoubleEndedIter {
             tree,
             head: key,
-            tail: tree.parent(key).and_then(|parent_id| tree.first_child(parent_id)).unwrap_or_default(),
+            tail: tree
+                .parent(key)
+                .and_then(|parent_id| tree.first_child(parent_id))
+                .unwrap_or_default(),
         })
     }
 }
@@ -194,13 +202,15 @@ impl<'a, K: 'a + Id, V: 'a> Iterator for PrecedingSiblings<'a, K, V> {
     type Item = K;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.0.next_head(|tree, node| tree.prev_sibling(node).unwrap_or_default())
+        self.0
+            .next_head(|tree, node| tree.prev_sibling(node).unwrap_or_default())
     }
 }
 
 impl<'a, K: 'a + Id, V: 'a> DoubleEndedIterator for PrecedingSiblings<'a, K, V> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.0.next_tail(|tree, node| tree.next_sibling(node).unwrap_or_default())
+        self.0
+            .next_tail(|tree, node| tree.next_sibling(node).unwrap_or_default())
     }
 }
 
@@ -218,7 +228,10 @@ impl<'a, K: 'a + Id, V: 'a> FollowingSiblings<'a, K, V> {
         Self(DoubleEndedIter {
             tree,
             head: key,
-            tail: tree.parent(key).and_then(|parent_id| tree.last_child(parent_id)).unwrap_or_default(),
+            tail: tree
+                .parent(key)
+                .and_then(|parent_id| tree.last_child(parent_id))
+                .unwrap_or_default(),
         })
     }
 }
@@ -227,13 +240,15 @@ impl<'a, K: 'a + Id, V: 'a> Iterator for FollowingSiblings<'a, K, V> {
     type Item = K;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.0.next_head(|tree, node| tree.next_sibling(node).unwrap_or_default())
+        self.0
+            .next_head(|tree, node| tree.next_sibling(node).unwrap_or_default())
     }
 }
 
 impl<'a, K: 'a + Id, V: 'a> DoubleEndedIterator for FollowingSiblings<'a, K, V> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.0.next_tail(|tree, node| tree.prev_sibling(node).unwrap_or_default())
+        self.0
+            .next_tail(|tree, node| tree.prev_sibling(node).unwrap_or_default())
     }
 }
 
@@ -331,12 +346,10 @@ impl<K: Id, V> Iterator for ReverseTraverse<'_, K, V> {
                 Some(last_child) => Some(NodeEdge::End(last_child)),
                 None => Some(NodeEdge::Start(id)),
             },
-            NodeEdge::Start(id) => {
-                self.tree.prev_sibling(id).map_or_else(
-                    || self.tree.parent(id).map(NodeEdge::Start),
-                    |id| Some(NodeEdge::End(id)),
-                )
-            }
+            NodeEdge::Start(id) => self.tree.prev_sibling(id).map_or_else(
+                || self.tree.parent(id).map(NodeEdge::Start),
+                |id| Some(NodeEdge::End(id)),
+            ),
         };
 
         Some(next)

@@ -1,14 +1,13 @@
 use super::{AsSeq, SequenceKind, SequenceLike, ToSequence};
-use super::{CsiSequence, Csi};
+use super::{Csi, CsiSequence};
 use super::{Dcs, DcsSequence};
 use super::{Esc, EscSequence};
-use super::{OscSequence, Osc};
+use super::{Osc, OscSequence};
+use crate::Inter;
 use crate::{Escape, Final, Params};
 use derive_more::From;
-use crate::Inter;
 
-#[derive(Debug, From)]
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, From, Clone, PartialEq, Eq)]
 pub enum Sequence {
     Esc(EscSequence),
     Csi(CsiSequence),

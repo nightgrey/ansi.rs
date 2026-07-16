@@ -1,9 +1,9 @@
+use super::skip::*;
 use crate::parser::{Action, State};
-use std::marker::Destruct;
-use std::num::NonZero;
 use derive_more::{Deref, DerefMut};
 use maybe::Maybe;
-use super::skip::*;
+use std::marker::Destruct;
+use std::num::NonZero;
 
 #[derive(Clone, Debug)]
 pub struct InlineParser<'a> {
@@ -36,7 +36,7 @@ impl<'a> InlineParser<'a> {
     }
 
     /// Skips ground data and returns the number of bytes advanced.
-    /// 
+    ///
     /// Sets the current position to the end of the skipped data.
     fn skip_ground(&mut self) -> usize {
         let len = skip_ground(&self.bytes[self.len..]);
@@ -73,7 +73,7 @@ impl<'a> InlineParser<'a> {
     pub fn remaining(&self) -> &[u8] {
         &self.bytes[self.len..]
     }
-    
+
     pub fn is_done(&self) -> bool {
         self.len >= self.bytes.len()
     }
@@ -152,7 +152,6 @@ impl<'a> Iterator for InlineParser<'a> {
         Some(transition)
     }
 
-
     fn count(self) -> usize
     where
         Self: Sized + Destruct,
@@ -184,7 +183,7 @@ impl<'a> GroundlessInlineParser<'a> {
     /// Creates a new parser from a string slice.
     pub fn new(input: &'a [u8]) -> Self {
         Self {
-            inner: InlineParser::new(input)
+            inner: InlineParser::new(input),
         }
     }
 
@@ -198,9 +197,9 @@ impl<'a> Iterator for GroundlessInlineParser<'a> {
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.inner.state == State::Ground {
-        self.inner.skip_ground();
+            self.inner.skip_ground();
         }
 
-   self.inner.next()
+        self.inner.next()
     }
 }

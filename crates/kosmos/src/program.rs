@@ -7,13 +7,13 @@
 //! program does no work and draws no frames. Resizes are applied to the
 //! runtime before the app sees the [`Event::Resize`], and always redraw.
 
+use crate::Document;
+use crate::runtime::{Canvas, Runtime, RuntimeContext};
 use ansi::events::{Event, EventListener, Waker};
 use std::fs::File;
 use std::io::{self, BufWriter};
 use std::time::Duration;
 use terminal::{SessionOptions, TerminalSession};
-use crate::Document;
-use crate::runtime::{Canvas, Runtime, RuntimeContext};
 
 /// The runtime a [`Program`] drives: frames go through a buffered writer
 /// onto the session's TTY.
@@ -131,7 +131,7 @@ where
         } else {
             Runtime::new(size.width, size.height, writer)
         }
-            .with_options(encoder);
+        .with_options(encoder);
         Ok(Self {
             runtime,
             listener,

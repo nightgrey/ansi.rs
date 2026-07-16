@@ -1,10 +1,9 @@
-use maybe::Maybe;
-use crate::{Inter, AnsiCharsExt, Intermediates, Parameters, Final, Prefix, Param, St};
+use crate::{AnsiCharsExt, Final, Inter, Intermediates, Param, Parameters, Prefix, St};
 use crate::{AsSeq, OscSequence, SequenceKind, SequenceLike, ToSequence};
 use crate::{Control, Escape};
+use maybe::Maybe;
 
-#[derive(Debug)]
-#[derive(Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EscSequence {
     pub intermediates: Intermediates,
     pub final_char: Final,
@@ -17,12 +16,18 @@ impl EscSequence {
             final_char: Final::None,
         }
     }
-    pub fn with_intermediates<T>(mut self, intermediates: impl IntoIterator<Item = T>) -> Self where Intermediates: Extend<T> {
+    pub fn with_intermediates<T>(mut self, intermediates: impl IntoIterator<Item = T>) -> Self
+    where
+        Intermediates: Extend<T>,
+    {
         self.intermediates.extend(intermediates);
         self
     }
 
-    pub fn with_final_char<T>(mut self, final_char: T) -> Self where Final: TryFrom<T> {
+    pub fn with_final_char<T>(mut self, final_char: T) -> Self
+    where
+        Final: TryFrom<T>,
+    {
         if let Ok(final_char) = Final::try_from(final_char) {
             self.final_char = final_char;
         }

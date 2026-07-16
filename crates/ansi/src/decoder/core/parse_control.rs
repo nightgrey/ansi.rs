@@ -1,6 +1,6 @@
-use crate::Control::{NUL, BS, TAB, CR, ESC, DEL, SP, SOH, SUB, FS, US};
+use crate::Control::{BS, CR, DEL, ESC, FS, NUL, SOH, SP, SUB, TAB, US};
 use crate::decoder::decode::DecoderFlags;
-use crate::events::{Event, HasMeta, KeyEvent, Key, Meta};
+use crate::events::{Event, HasMeta, Key, KeyEvent, Meta};
 
 pub fn parse_control(b: u8, flags: DecoderFlags) -> Event {
     let k = match b {

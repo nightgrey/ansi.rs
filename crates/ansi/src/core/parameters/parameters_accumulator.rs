@@ -1,5 +1,5 @@
-use crate::{Param, ParametersArray, Params, MAX_PARAMETERS};
 use crate::core::{Parameterized, ParameterizedMut};
+use crate::{MAX_PARAMETERS, Param, ParametersArray, Params};
 
 /// Accumulator for the numeric parameter string of an ECMA-48 CSI or DCS
 /// control sequence.
@@ -81,7 +81,6 @@ impl<const N: usize> ParametersAccumulator<N> {
         );
         self.has_any = true;
     }
-
 
     /// Start a new main parameter.
     pub fn split(&mut self) {

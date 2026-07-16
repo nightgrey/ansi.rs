@@ -1,3 +1,4 @@
+use std::str::FromStr;
 use crate::{EventLike, Meta, HasMeta};
 use compact_str::CompactString;
 
@@ -13,9 +14,9 @@ pub struct KeyEvent {
 impl KeyEvent {
     #[allow(non_snake_case)]
     #[must_use]
-    pub fn Up(code: Key) -> Self {
+    pub fn Up(code: impl Into<Key>) -> Self {
         Self {
-            code,
+            code: code.into(),
             kind: KeyEventKind::Up,
             repeat: false,
             meta: Meta::empty(),
@@ -24,17 +25,20 @@ impl KeyEvent {
 
     #[allow(non_snake_case)]
     #[must_use]
-    pub fn Down(code: Key) -> Self {
+    pub fn Down(code: impl Into<Key>) -> Self {
         Self {
-            code,
+            code: code.into(),
             kind: KeyEventKind::Down,
             repeat: false,
             meta: Meta::empty(),
         }
     }
 
-    pub fn map(mut self, f: impl FnOnce(Key) -> Key) -> Self {
-        self.code = f(self.code);
+    pub fn map<T>(mut self, f: impl FnOnce(Key) -> T) -> Self
+    where
+        T: Into<Key>,
+    {
+        self.code = f(self.code).into();
         self
     }
 
@@ -103,6 +107,41 @@ pub enum Key {
     Pause,
     PrintScreen,
     ScrollLock,
+}
+
+const impl From<char> for Key {
+    #[inline]
+    fn from(c: char) -> Self {
+        Self::Char(c)
+    }
+}
+
+impl From<&str> for Key {
+    #[inline]
+    fn from(s: &str) -> Self {
+        Self::Extended(CompactString::from_str(s).unwrap())
+    }
+}
+
+const impl From<MediaKey> for Key {
+    #[inline]
+    fn from(m: MediaKey) -> Self {
+        Self::Media(m)
+    }
+}
+
+const impl From<ModifierKey> for Key {
+    #[inline]
+    fn from(m: ModifierKey) -> Self {
+        Self::Modifier(m)
+    }
+}
+
+const impl From<KeypadKey> for Key {
+    #[inline]
+    fn from(k: KeypadKey) -> Self {
+        Self::Keypad(k)
+    }
 }
 
 #[derive(Debug, Copy)]

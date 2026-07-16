@@ -235,7 +235,7 @@ mod tests {
         assert_eq!(decode_one(flag.as_bytes()), KeyEvent::Down(code));
         // An invalid byte is consumed without producing an event.
         let code = Key::Char('a');
-        assert_eq!(decode_all(b"\xffa"), vec![KeyEvent::Down(code)]);
+        assert_eq!(decode_all(b"\xffa"), vec![Event::Unknown, Event::Key(KeyEvent::Down(code))]);
     }
 
     #[test]
@@ -438,13 +438,12 @@ mod tests {
         // Sequences we recognize but have no Event variant for are consumed
         // whole, not decoded as keys.
         // assert!(decode_all(b"\x1b[200~").is_empty()); // paste start
-        assert!(decode_all(b"\x1b[?1;2c").is_empty()); // DA1
-        assert!(decode_all(b"\x1b[10;20R").is_empty()); // CPR off row 1
-        assert!(decode_all(b"\x1b]11;rgb:1e1e/2e2e/3e3e\x1b\\").is_empty()); // OSC 11
-        assert!(decode_all(b"\x1bP>|kitty(0.32.2)\x1b\\").is_empty()); // XTVersion
+        assert_eq!(decode_one(b"\x1b[?1;2c"), Event::Unknown); // DA1
+        assert_eq!(decode_one(b"\x1b[10;20R"), Event::Unknown); // CPR off row 1
+        assert_eq!(decode_one(b"\x1b]11;rgb:1e1e/2e2e/3e3e\x1b\\"), Event::Unknown); // OSC 11
+        assert_eq!(decode_one(b"\x1bP>|kitty(0.32.2)\x1b\\"), Event::Unknown); // XTVersion
         // ... and decoding resumes cleanly right after them.
-        let code = Key::Char('x');
-        assert_eq!(decode_all(b"\x1b[201~x"), vec![KeyEvent::Down(code)]);
+        assert_eq!(decode_all(b"\x1b[201~x"), vec![Event::Unknown, Event::new(KeyEvent::Down('x'))]);
     }
 
     /// Feeds `input` to a streaming [`Decoder`] one byte at a time,

@@ -35,7 +35,12 @@ pub enum Event {
 }
 
 impl Event {
-    #[must_use]
+    #[inline]
+    pub fn new(event: impl Into<Self>) -> Self {
+        event.into()
+    }
+    
+    #[inline]
     pub fn Keydown(code: Key) -> Self {
         Event::Key(KeyEvent::Down(code))
     }

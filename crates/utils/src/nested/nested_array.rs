@@ -201,6 +201,13 @@ impl<T: Default + Clone, const N: usize, const M: usize, O: Offset> Clone for Ne
 impl<T: Default + Copy, const N: usize, const M: usize, O: Offset> Copy for NestedArray<T, N, M, O> {
 }
 
+impl<T: Default + PartialEq, const N: usize, const M: usize, O: Offset> PartialEq for NestedArray<T, N, M, O> {
+    fn eq(&self, other: &Self) -> bool {
+        self.values.eq(&other.values) && self.starts.eq(&other.starts)
+    }
+}
+
+impl<T: Default + Eq, const N: usize, const M: usize, O: Offset> Eq for NestedArray<T, N, M, O> {}
 impl<T: Default, I: SliceIndex<[T]>, const N: usize, const M: usize> Index<I> for NestedArray<T, N, M> {
     type Output = I::Output;
 

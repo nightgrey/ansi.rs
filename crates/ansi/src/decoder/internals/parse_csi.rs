@@ -1,5 +1,5 @@
 use crate::Control::{CSI, ESC};
-use crate::decoder::{DecoderFlags, Prologue, scan_prologue, unknown, parse_sgr_mouse, parse_legacy_key, unknown_csi, parse_x10_mouse, parse_kitty_key, parse_xterm_modify_other_keys, parse_kitty_key_ext};
+use crate::decoder::{DecoderFlags, Start, scan, unknown, parse_sgr_mouse, parse_legacy_key, unknown_csi, parse_x10_mouse, parse_kitty_key, parse_xterm_modify_other_keys, parse_kitty_key_ext};
 use crate::events::{Event, MetaEvent, KeyEvent, Key, Meta, ColorScheme};
 use crate::parser::State;
 use crate::traits::Parameterized;
@@ -22,10 +22,10 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
     }
 
     let (i, prefix, params, intermediate, final_byte) =
-        match scan_prologue(b, CSI, b'[', State::CsiEntry, more)
+        match scan(b, CSI, b'[', State::CsiEntry, more)
     {
-        Prologue::Incomplete => return (0, None),
-        Prologue::NoFinal { len, intermediate } => {
+        Start::Incomplete => return (0, None),
+        Start::NoFinal { len, intermediate } => {
             // Special case for URxvt keys: CSI <number> $ is an invalid
             // sequence, but URxvt uses it for shift modified keys.
             if intermediate == b'$' && len > 0 && b[len - 1] == b'$' {
@@ -40,18 +40,16 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Ev
             }
             return (len, unknown(&b[..len]));
         }
-        Prologue::Done { len, prefix, params, intermediate, final_byte } => {
+        Start::Done { len, prefix, params, intermediate, final_byte } => {
             (len, prefix, params, intermediate, final_byte)
         }
     };
 
     let parameters = params.as_params();
 
-    let next_intermediates = [prefix, intermediate];
-
     // (prefix, intermediate, final). Arms yield `None` to fall through to
     // an unknown sequence (the reference decoder's `break`).
-    let event: Option<Event> = match (next_intermediates, final_byte) {
+    let event: Option<Event> = match ([prefix, intermediate], final_byte) {
         // Report Mode (DECRPM) — DEC mode.
         // @RESTORE(Event::ModeReport):
         #[cfg(any())]

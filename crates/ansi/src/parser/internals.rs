@@ -2,25 +2,6 @@ use crate::parser::{Action, State};
 use maybe::Maybe;
 use std::fmt::from_fn;
 
-
-memspan::skip_class! {
-    pub fn skip_ground(
-        ranges = [0x21..=0xFF],
-    );
-}
-
-memspan::skip_class! {
-    pub fn skip_osc_data(
-        ranges = [0x20..=0xFF],
-    );
-}
-
-memspan::skip_class! {
-    pub fn skip_dcs_data(
-        ranges = [0x20..=0x7E, 0x80u8..=0xFFu8],
-    );
-}
-
 pub type AccumulatingIntermediates = tinyvec::ArrayVec<[u8; 2]>;
 
 #[derive(Debug)]

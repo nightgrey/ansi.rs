@@ -1,8 +1,10 @@
+use std::process::exit;
+use std::str::Utf8Error;
+use simdutf8::compat::from_utf8;
 use crate::Control::{US, DEL};
 use crate::decoder::{DecoderFlags, parse_control, unknown};
 use crate::events::{Event, KeyEvent, Key, MetaEvent, Meta};
-use unicode_segmentation::UnicodeSegmentation;
-
+use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete, UnicodeSegmentation};
 pub fn parse_utf8(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     if b.is_empty() {
         return (0, None);
@@ -24,31 +26,45 @@ pub fn parse_utf8(b: &[u8], flags: DecoderFlags, more: bool) -> (usize, Option<E
         return (1, Some(Event::Key(k)));
     }
 
-    // Multi-byte UTF-8: report the first grapheme cluster. Only the
-    // longest valid UTF-8 prefix (capped, so a pathological cluster
-    // doesn't make us re-validate an entire paste buffer) participates
-    // in segmentation; a cluster cut off by the cap or by invalid bytes
-    // is simply reported in pieces, the same as one split across reads.
+    // // Multi-byte UTF-8: report the first grapheme cluster. Only the
+    // // longest valid UTF-8 prefix (capped, so a pathological cluster
+    // // doesn't make us re-validate an entire paste buffer) participates
+    // // in segmentation; a cluster cut off by the cap or by invalid bytes
+    // // is simply reported in pieces, the same as one split across reads.
     const MAX_CLUSTER: usize = 64;
-    let prefix = &b[..b.len().min(MAX_CLUSTER)];
-    let valid = match str::from_utf8(prefix) {
-        Ok(s) => s,
-        // `error_len() == None` means the buffer ends inside a code
-        // point — with more input coming, hold it back instead of
-        // mangling the split character into a dropped byte.
+    let str = match from_utf8(&b[..b.len().min(MAX_CLUSTER)]) {
+        Ok(str) => str,
         Err(e) if e.valid_up_to() == 0 && e.error_len().is_none() && more => return (0, None),
         Err(e) if e.valid_up_to() == 0 => return (1, unknown(&b[..1])),
-        Err(e) => str::from_utf8(&prefix[..e.valid_up_to()]).unwrap(),
+        Err(e) => from_utf8(&b[..e.valid_up_to()]).unwrap(),
     };
+    // let mut cursor = GraphemeCursor::new(0, str.len(), true);
+    // match cursor.next_boundary(&str, 0) {
+    //     Ok(Some(offset)) => {
+    //         let cluster = &str[..offset];
+    //         match offset {
+    //             0 => (1, unknown(cluster.as_bytes())),
+    //             _ => {
+    //                 let next_char_boundary = cluster.ceil_char_boundary(1);
+    //                 (cluster.len(), Some(Event::Keydown(if next_char_boundary == cluster.len() {
+    //                     Key::Char(cluster.chars().next().unwrap())
+    //                 } else {
+    //                     Key::Extended(cluster.into())
+    //                 })))
+    //             }
+    //         }
+    //     },
+    //     Ok(None) => {
+    //         (1, unknown(&b[..1]))
+    //     }
+    //     Err(_) => (1, Some(Event::Keydown(Key::Char(char::REPLACEMENT_CHARACTER))))
+    // }
 
-    let cluster = valid.graphemes(true).next().unwrap_or(valid);
-    let mut chars = cluster.chars();
-    let first = chars.next().unwrap_or(char::REPLACEMENT_CHARACTER);
-    let code = if chars.next().is_some() {
-        // Use `Code::Extended` for multi-codepoint graphemes.
-        Key::Extended(cluster.into())
+    let cluster = str.graphemes(true).next().unwrap_or(str);
+    let code = if cluster.ceil_char_boundary(1) == cluster.len() {
+        Key::Char(cluster.chars().next().unwrap_or(char::REPLACEMENT_CHARACTER))
     } else {
-        Key::Char(first)
+        Key::Extended(cluster.into())
     };
 
     (cluster.len(), Some(Event::Key(KeyEvent::Down(code))))

@@ -1,5 +1,5 @@
 use crate::Control::{ESC, DCS, ST};
-use crate::decoder::{DecoderFlags, parse_maybe_alt, Prologue, scan_prologue, unknown, unknown_dcs};
+use crate::decoder::{DecoderFlags, parse_maybe_alt, Start, scan, unknown, unknown_dcs};
 use crate::events::{Event, MetaEvent, KeyEvent, Key, Meta};
 use crate::parser::State;
 
@@ -33,10 +33,10 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
         };
     }
 
-    let (mut i, prefix, params, intermed, final_byte) = match scan_prologue(b, DCS, b'P', State::DcsEntry, more) {
-        Prologue::Incomplete => return (0, None),
-        Prologue::NoFinal { len, .. } => return (len, unknown(&b[..len])),
-        Prologue::Done { len, prefix, params, intermediate, final_byte } => {
+    let (mut i, prefix, params, intermed, final_byte) = match scan(b, DCS, b'P', State::DcsEntry, more) {
+        Start::Incomplete => return (0, None),
+        Start::NoFinal { len, .. } => return (len, unknown(&b[..len])),
+        Start::Done { len, prefix, params, intermediate, final_byte } => {
             (len, prefix, params, intermediate, final_byte)
         }
     };

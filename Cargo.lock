@@ -47,11 +47,13 @@ dependencies = [
  "polling",
  "rustix",
  "signal-hook",
+ "simdutf8",
  "smallvec 2.0.0-alpha.12",
  "tagged",
  "thiserror 2.0.18",
  "tinyvec",
  "unicode-segmentation",
+ "unicode_reader",
  "utils",
  "vte",
 ]
@@ -1553,6 +1555,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "simdutf8"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
+
+[[package]]
 name = "similar"
 version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1866,6 +1874,16 @@ name = "unicode-xid"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
+
+[[package]]
+name = "unicode_reader"
+version = "1.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68d43b506d20b459657e0f0fe3bf0fdbac65b61cbcc2bff842fc6614a8dc179"
+dependencies = [
+ "smallvec 1.15.1",
+ "unicode-segmentation",
+]
 
 [[package]]
 name = "utils"

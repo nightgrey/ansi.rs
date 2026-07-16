@@ -69,9 +69,18 @@ pub struct ParametersAccumulator<const N: usize = MAX_PARAMETERS> {
 // --- Core API --------------------------------------------------------------
 
 impl<const N: usize> ParametersAccumulator<N> {
+    /// Push the next byte.
+    pub fn push(&mut self, byte: u8) {
+        match byte {
+            b'0'..=b'9' => self.digit(byte),
+            b';' => self.separate(Separator::Main),
+            b':' => self.separate(Separator::Sub),
+            _ => {}
+        }
+    }
     /// Feed one ASCII digit byte (`b'0'`..`b'9'`).
     #[inline]
-    pub fn add(&mut self, digit: u8) {
+    pub fn digit(&mut self, digit: u8) {
         self.value = Some(
             self.value
                 .unwrap_or(0)
@@ -207,7 +216,7 @@ mod tests {
         let mut acc = ParametersAccumulator::default();
         for byte in s.bytes() {
             match byte {
-                b'0'..=b'9' => acc.add(byte),
+                b'0'..=b'9' => acc.digit(byte),
                 b';' => acc.separate(Separator::Main),
                 b':' => acc.separate(Separator::Sub),
                 _ => unreachable!(),

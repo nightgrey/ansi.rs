@@ -1,9 +1,11 @@
 use crate::parser::{Action, State};
 use std::marker::Destruct;
 use std::num::NonZero;
+use derive_more::{Deref, DerefMut};
 use maybe::Maybe;
-use crate::parser::internals::{skip_dcs_data, skip_ground, skip_osc_data};
+use super::skip::*;
 
+#[derive(Clone, Debug)]
 pub struct InlineParser<'a> {
     pub state: State,
     pub bytes: &'a [u8],
@@ -25,10 +27,18 @@ impl<'a> InlineParser<'a> {
         self
     }
 
+    pub fn iter(&mut self) -> &mut Self {
+        self.into_iter()
+    }
+
+    pub fn groundless(self) -> GroundlessInlineParser<'a> {
+        GroundlessInlineParser { inner: self }.into_iter()
+    }
+
     /// Skips ground data and returns the number of bytes advanced.
     /// 
     /// Sets the current position to the end of the skipped data.
-    pub fn skip_ground(&mut self) -> usize {
+    fn skip_ground(&mut self) -> usize {
         let len = skip_ground(&self.bytes[self.len..]);
 
         if len > 0 {
@@ -38,9 +48,8 @@ impl<'a> InlineParser<'a> {
         len
     }
 
-
     /// Skips DCS data and returns the number of bytes advanced.
-    pub fn skip_dcs_data(&mut self) -> usize {
+    fn skip_dcs_data(&mut self) -> usize {
         let len = skip_dcs_data(&self.bytes[self.len..]);
 
         if len > 0 {
@@ -49,9 +58,9 @@ impl<'a> InlineParser<'a> {
 
         len
     }
-    
+
     /// Skips OSC data and returns the number of bytes advanced.
-    pub fn skip_osc_data(&mut self) -> usize {
+    fn skip_osc_data(&mut self) -> usize {
         let len = skip_osc_data(&self.bytes[self.len..]);
 
         if len > 0 {
@@ -161,5 +170,37 @@ impl<'a> Iterator for InlineParser<'a> {
         } else {
             Err(unsafe { NonZero::new_unchecked(len - self.len) })
         }
+    }
+}
+
+#[derive(Clone, Debug, Deref, DerefMut)]
+pub struct GroundlessInlineParser<'a> {
+    #[deref]
+    #[deref_mut]
+    inner: InlineParser<'a>,
+}
+
+impl<'a> GroundlessInlineParser<'a> {
+    /// Creates a new parser from a string slice.
+    pub fn new(input: &'a [u8]) -> Self {
+        Self {
+            inner: InlineParser::new(input)
+        }
+    }
+
+    pub fn iter(&mut self) -> &mut Self {
+        self.into_iter()
+    }
+}
+
+impl<'a> Iterator for GroundlessInlineParser<'a> {
+    type Item = Transition<'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.inner.state == State::Ground {
+        self.inner.skip_ground();
+        }
+
+   self.inner.next()
     }
 }

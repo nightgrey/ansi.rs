@@ -1,6 +1,7 @@
 use crate::Control::{OSC, ESC, BEL, ST, CAN, SUB};
 use crate::decoder::{DecoderFlags, parse_maybe_alt, unknown, ignored, unknown_osc};
 use crate::events::{Event, MetaEvent, KeyEvent, Key, Meta};
+use crate::parser::skip::skip_osc_data;
 
 pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<Event>) {
     let default_key = |b: &[u8]| Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt));
@@ -40,9 +41,10 @@ pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> (usize, Option<E
     }
 
     // Advance to the end of the sequence.
-    while i < b.len() && !matches!(b[i], BEL | ESC | ST | CAN | SUB) {
-        i += 1;
-    }
+    // while i < b.len() && !matches!(b[i], BEL | ESC | ST | CAN | SUB) {
+    //     i += 1;
+    // }
+    i += skip_osc_data(&b[i..]);
 
     if i >= b.len() {
         if more {

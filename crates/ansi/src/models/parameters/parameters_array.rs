@@ -15,7 +15,7 @@ pub const MAX_PARAMETERS: usize = 32;
 /// Growth is fallible: overflow surfaces as an error instead of a panic
 /// (excess parameters are the caller's call to drop). The read API lives on
 /// [`Parameterized`]; growth on [`ParameterizedMut`].
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct ParametersArray<const N: usize = MAX_PARAMETERS>(NestedArray<Param, N, N, u8>);
 
 impl<const N: usize> ParametersArray<N> {

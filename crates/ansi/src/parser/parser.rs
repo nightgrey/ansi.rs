@@ -1,6 +1,6 @@
 use crate::traits::{Parameterized, ParameterizedMut};
 use crate::{ParametersAccumulator, Separator};
-use super::{State, AccumulatingIntermediates, Handler, internals::*, Action};
+use super::{State, AccumulatingIntermediates, Handler, skip::*, Action};
 
 #[derive(Debug, Default)]
 pub struct Parser {
@@ -120,7 +120,7 @@ impl Parser {
                     debug_assert!(self.prefix.is_none());
                     self.prefix = Some(byte);
                 }
-                b'0'..=b'9' => self.params.add(byte),
+                b'0'..=b'9' => self.params.digit(byte),
                 b':' => self.params.separate(Separator::Sub),
                 b';' => self.params.separate(Separator::Main),
                 _ => {}

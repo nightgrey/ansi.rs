@@ -32,7 +32,7 @@ const PARAM_STRINGS: &[&str] = &[
 fn accumulate(acc: &mut ParametersAccumulator, s: &str) {
     for &byte in s.as_bytes() {
         match byte {
-            b'0'..=b'9' => acc.add(byte),
+            b'0'..=b'9' => acc.digit(byte),
             b';' => acc.separate(Separator::Main),
             b':' => acc.separate(Separator::Sub),
             _ => {}

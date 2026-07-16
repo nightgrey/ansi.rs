@@ -27,11 +27,12 @@ memspan = "0.1.0"
 tinyvec = "1.11.0"
 bytemuck = "1.25.0"
 log = "0.4.32"
+simdutf8 = "0.1.5"
+unicode_reader = "*"
 [dev-dependencies]
 criterion = { version = "0.8.2", features = ["html_reports"] }
 vte = "0.15.0"
 memspan = "0.1.0"
-
 [[bench]]
 name = "sgr"
 harness = false

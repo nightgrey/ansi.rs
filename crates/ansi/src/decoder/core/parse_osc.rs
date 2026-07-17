@@ -1,11 +1,11 @@
 use crate::Control::{BEL, CAN, ESC, OSC, ST, SUB};
-use crate::decoder::{DecoderFlags, canceled_aborted, parse_alt, unknown, unknown_osc};
+use crate::decoder::{DecoderOptions, canceled_aborted, parse_alt, unknown, unknown_osc};
 use crate::events::{Event, HasMeta, Key, KeyEvent, Meta};
 use crate::parser::skip::skip_osc_data;
 use utils::Incremental;
 use crate::{params, DataString, Final, Intermediates, OscSequence, Sequence, St};
 
-pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Event> {
+pub fn parse_osc(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Event> {
     let default_key = |b: &[u8]| Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt));
     if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {

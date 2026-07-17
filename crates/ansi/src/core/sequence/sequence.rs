@@ -1,4 +1,4 @@
-use super::{AsSeq, SequenceLike, ToSequence};
+use super::{SequenceLike};
 use super::{Csi, CsiSequence};
 use super::{Dcs, DcsSequence};
 use super::{Esc, EscSequence};
@@ -23,6 +23,8 @@ pub enum Sequence {
 }
 
 impl SequenceLike for Sequence {
+    type Borrowed<'a> = Seq<'a> where Self: 'a;
+    type Owned = Self;
     fn kind(&self) -> SequenceKind {
         match self {
             Self::Esc(seq) => seq.kind(),
@@ -66,16 +68,18 @@ impl SequenceLike for Sequence {
             Self::Osc(seq) => seq.data(),
         }
     }
-}
-
-impl<'a> AsSeq<'a, Seq<'a>> for Sequence {
-    fn as_seq(&'a self) -> Seq<'a> {
+    
+    fn as_seq(&self) -> Self::Borrowed<'_> {
         match self {
-            Self::Esc(esc) => Seq::Esc(esc.as_seq()),
-            Self::Csi(csi) => Seq::Csi(csi.as_seq()),
-            Self::Dcs(dcs) => Seq::Dcs(dcs.as_seq()),
-            Self::Osc(osc) => Seq::Osc(osc.as_seq()),
+            Self::Esc(seq) => Seq::Esc(seq.as_seq()),
+            Self::Csi(seq) => Seq::Csi(seq.as_seq()),
+            Self::Dcs(seq) => Seq::Dcs(seq.as_seq()),
+            Self::Osc(seq) => Seq::Osc(seq.as_seq()),
         }
+    }
+    
+    fn to_sequence(&self) -> Self::Owned {
+        self.clone()
     }
 }
 
@@ -93,6 +97,8 @@ pub enum Seq<'a> {
     Osc(Osc<'a>),
 }
 impl SequenceLike for Seq<'_> {
+    type Borrowed<'a> = Seq<'a> where Self: 'a;
+    type Owned = Sequence;
     fn kind(&self) -> SequenceKind {
         match self {
             Self::Esc(seq) => seq.kind(),
@@ -136,11 +142,12 @@ impl SequenceLike for Seq<'_> {
             Self::Osc(seq) => seq.data(),
         }
     }
-}
-
-impl<'a> ToSequence<'a> for Seq<'a> {
-    type Owned = Sequence;
-    fn to_sequence(&'a self) -> Self::Owned {
+    
+    fn as_seq(&self) -> Self::Borrowed<'_> {
+        self.clone()
+    }
+    
+    fn to_sequence(&self) -> Self::Owned {
         match self {
             Self::Esc(esc) => Sequence::Esc(esc.to_sequence()),
             Self::Csi(csi) => Sequence::Csi(csi.to_sequence()),

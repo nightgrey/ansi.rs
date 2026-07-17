@@ -1,13 +1,13 @@
 use crate::Control::{ESC, SS3};
-use crate::decoder::{DecoderFlags, arrow, parse_alt, unknown, unknown_ss3};
-use crate::events::{Event, HasMeta, Key, KeyEvent, KeypadKey, Meta};
+use crate::decoder::{DecoderOptions, arrow, parse_alt, unknown, unknown_ss3};
+use crate::events::{Event, HasMeta, Key, KeyEvent, NumpadKey, Meta};
 use utils::Incremental;
 use crate::decoder::core::parse_xterm_meta;
 
 /// Parses an SS3 sequence.
 ///
 /// See <https://vt100.net/docs/vt220-rm/chapter4.html#S4.4.4.2>
-pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Event> {
+pub fn parse_ss3(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Event> {
     if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {
             Incremental::Ok(
@@ -57,16 +57,16 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Even
         b'F' => KeyEvent::Down(Key::End),
         b'H' => KeyEvent::Down(Key::Home),
         b'P'..=b'S' => KeyEvent::Down(Key::F(1 + gl - b'P')),
-        b'M' => KeyEvent::Down(Key::Keypad(KeypadKey::Enter)),
-        b'X' => KeyEvent::Down(Key::Keypad(KeypadKey::Equal)),
+        b'M' => KeyEvent::Down(Key::Keypad(NumpadKey::Enter)),
+        b'X' => KeyEvent::Down(Key::Keypad(NumpadKey::Equal)),
         // VT220 application keypad: j..y
-        b'j' => KeyEvent::Down(Key::Keypad(KeypadKey::Multiply)),
-        b'k' => KeyEvent::Down(Key::Keypad(KeypadKey::Plus)),
-        b'l' => KeyEvent::Down(Key::Keypad(KeypadKey::Comma)),
-        b'm' => KeyEvent::Down(Key::Keypad(KeypadKey::Minus)),
-        b'n' => KeyEvent::Down(Key::Keypad(KeypadKey::Decimal)),
-        b'o' => KeyEvent::Down(Key::Keypad(KeypadKey::Divide)),
-        b'p'..=b'y' => KeyEvent::Down(Key::Keypad(KeypadKey::Digit(gl - b'p'))),
+        b'j' => KeyEvent::Down(Key::Keypad(NumpadKey::Multiply)),
+        b'k' => KeyEvent::Down(Key::Keypad(NumpadKey::Plus)),
+        b'l' => KeyEvent::Down(Key::Keypad(NumpadKey::Comma)),
+        b'm' => KeyEvent::Down(Key::Keypad(NumpadKey::Minus)),
+        b'n' => KeyEvent::Down(Key::Keypad(NumpadKey::Decimal)),
+        b'o' => KeyEvent::Down(Key::Keypad(NumpadKey::Divide)),
+        b'p'..=b'y' => KeyEvent::Down(Key::Keypad(NumpadKey::Digit(gl - b'p'))),
         _ => return Incremental::Ok(unknown_ss3(&b[..i]), i),
     };
 

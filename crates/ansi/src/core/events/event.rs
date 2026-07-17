@@ -1,3 +1,5 @@
+use std::fmt;
+use std::fmt::{Debug};
 use crate::KeyEvent;
 use crate::ScrollEvent;
 use crate::Sequence;

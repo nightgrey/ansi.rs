@@ -3,7 +3,7 @@ use crate::core::parameters::parameterized::ParameterizedMut;
 use crate::parser::{InlineParser, State};
 use std::convert::Infallible;
 use thiserror::Error;
-use utils::{NestedError, NestedGrow};
+use utils::{NestedError, NestedVariableMut};
 
 /// Error returned when parsing a parameter string.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
@@ -38,8 +38,8 @@ impl From<Infallible> for ParseParametersError {
 pub(crate) fn from_str<'a, P>(s: &'a str, params: &'a mut P) -> Result<(), ParseParametersError>
 where
     P: ParameterizedMut,
-    P::Inner: NestedGrow<Param, u8>,
-    ParseParametersError: From<<P::Inner as NestedGrow<Param, u8>>::Error>,
+    P::Inner: NestedVariableMut<Param, u8>,
+    ParseParametersError: From<<P::InnerMut as NestedVariableMut<Param, u8>>::Error>,
 {
     if s.is_empty() {
         return Ok(());

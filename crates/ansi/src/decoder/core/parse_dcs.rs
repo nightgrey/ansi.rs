@@ -1,11 +1,11 @@
 use crate::Control::{DCS, ESC};
-use crate::decoder::{DecoderFlags, parse_alt, sequence, unknown_dcs};
+use crate::decoder::{DecoderOptions, parse_alt, sequence, unknown_dcs};
 use crate::events::{Event, HasMeta, Key, KeyEvent, Meta};
 use crate::skip::skip_osc_data;
-use crate::{ParametersAccumulator, sequence, Sequence, DcsSequence, Intermediates, St, DataString};
+use crate::{Sequence, DcsSequence, Intermediates, St, DataString, Accumulating, ParametersArray, Parameters, Parameterized};
 use utils::Incremental;
 
-pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Event> {
+pub fn parse_dcs(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Event> {
     if b.len() == 2 && b[0] == ESC {
         if more {
             // More input may turn this into a full DCS sequence.
@@ -35,12 +35,15 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Even
     if b[i] == DCS || b[i] == ESC {
         i += 1;
     }
-    let mut params = ParametersAccumulator::default();
+    let mut accumulator = Accumulating::new(ParametersArray::<32>::new());
 
-    let (sequence, mut i) = match sequence(b, more, &mut params) {
+    let (sequence, mut i) = match sequence(b, more, &mut accumulator) {
         Incremental::Advance(len) => return Incremental::Advance(len),
         Incremental::Ok(sequence, len) => (sequence, len),
     };
+
+    let params = accumulator.into_inner();
+
 
     let start = i; // start of the sequence data
     i += skip_osc_data(&b[start..]);
@@ -51,7 +54,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Even
             return Incremental::Advance(0);
         }
         return Incremental::Ok(Event::Other(Sequence::Dcs(DcsSequence {
-            params: params.into_parameters(),
+            params: Parameters::from_params(params.as_params()),
             prefix: sequence.prefix,
             intermediates: Intermediates::from([sequence.intermediate]),
             final_char: St::from_u8(sequence.final_char.to_u8()),
@@ -111,7 +114,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Even
     }
 
     Incremental::Ok(Event::Other(Sequence::Dcs(DcsSequence {
-        params: params.into_parameters(),
+        params: Parameters::from_params(params.as_params()),
         prefix: sequence.prefix,
         intermediates: Intermediates::from([sequence.intermediate]),
         final_char: St::from_u8(sequence.final_char.to_u8()),

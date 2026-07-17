@@ -5,8 +5,8 @@
 //! `ParametersAccumulator` (the decoder's hot path: ASCII digit/separator
 //! bytes → parameters). Also covers the `FromStr` wire parser.
 
-use ansi::{Parameterized, ParameterizedMut};
-use ansi::{Parameters, ParametersAccumulator, ParametersArray};
+use ansi::{Accumulating, Parameterized, ParameterizedMut};
+use ansi::{Parameters, ParametersArray};
 use criterion::{Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::str::FromStr;
@@ -29,12 +29,12 @@ const PARAM_STRINGS: &[&str] = &[
 /// Feed one parameter string through the accumulator the way the decoder
 /// does: digits via `add`, `;`/`:` via `separate`, then `finish`.
 #[inline]
-fn accumulate(acc: &mut ParametersAccumulator, s: &str) {
+fn accumulate<P: ParameterizedMut>(acc: &mut    Accumulating<P>, s: &str) {
     for &byte in s.as_bytes() {
         match byte {
             b'0'..=b'9' => acc.digit(byte),
-            b';' => acc.split(),
-            b':' => acc.split_sub(),
+            b';' => acc.next(),
+            b':' => acc.sub(),
             _ => {}
         }
     }
@@ -50,13 +50,13 @@ fn bench_accumulator(c: &mut Criterion) {
     // Per-string: reset + accumulate one sequence, then read it back — the
     // exact lifecycle inside `decode` for one CSI.
     group.bench_function("per_sequence", |b| {
-        let mut acc = ParametersAccumulator::default();
+        let mut acc = Accumulating::<Parameters>::default();
         b.iter(|| {
             let mut total = 0usize;
             for &s in black_box(PARAM_STRINGS) {
                 acc.clear();
                 accumulate(&mut acc, s);
-                total += acc.len() + usize::from(acc.has_any());
+                total += acc.len() + usize::from(acc.did_accumulate());
                 black_box(acc.as_params());
             }
             black_box(total)

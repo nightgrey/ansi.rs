@@ -1,17 +1,17 @@
 mod nested;
 pub use nested::*;
 
-mod nested_slice;
-pub use nested_slice::*;
+mod slice;
+pub use slice::*;
 
-mod nested_slice_mut;
-pub use nested_slice_mut::*;
+mod slice_mut;
+pub use slice_mut::*;
 
-mod nested_vec;
-pub use nested_vec::*;
+mod vec;
+pub use vec::*;
 
-mod nested_array;
-pub use nested_array::*;
+mod array;
+pub use array::*;
 
 pub mod iter;
 pub use iter::*;

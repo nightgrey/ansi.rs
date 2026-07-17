@@ -1,15 +1,15 @@
 use crate::Control::{CSI, ESC};
 use crate::decoder::core::{parse_xterm_meta, sgr_mouse_fast};
 use crate::decoder::{
-    DecoderFlags, parse_kitty_key, parse_kitty_key_ext, parse_legacy_key, parse_sgr_mouse,
+    DecoderOptions, parse_kitty_key, parse_kitty_key_ext, parse_legacy_key, parse_sgr_mouse,
     parse_x10_mouse, parse_xterm_modify_other_keys, sequence, unknown, unknown_csi,
 };
 use crate::events::{ColorScheme, Event, HasMeta, Key, KeyEvent, Meta};
-use crate::{Parameterized, ParametersAccumulator, sequence, Sequence, CsiSequence, Intermediates};
+use crate::{Parameterized, sequence, Sequence, CsiSequence, Intermediates, Accumulating, ParametersArray, Parameters};
 use geometry::Size;
 use utils::Incremental;
 
-pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event> {
+pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Event> {
     if b.len() == 2 && b[0] == ESC {
         if more {
             // More input may turn this into a full CSI sequence.
@@ -39,11 +39,13 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event
         }
     }
 
-    let mut params = ParametersAccumulator::default();
-    let (sequence, i) = match sequence(b, more, &mut params) {
+    let mut accumulator = Accumulating::new(ParametersArray::<32>::new());
+    let (sequence, i) = match sequence(b, more, &mut accumulator) {
         Incremental::Advance(len) => return Incremental::Advance(len),
         Incremental::Ok(sequence, len) => (sequence, len),
     };
+    
+    let params = accumulator.into_inner();
 
     // (prefix, intermediate, final). Arms yield `None` to fall through to
     // an unknown sequence (the reference decoder's `break`).
@@ -210,11 +212,11 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event
             }
 
             let key = match param {
-                1 if flags.contains(DecoderFlags::Find) => Key::Find,
+                1 if flags.contains(DecoderOptions::Find) => Key::Find,
                 1 => Key::Home,
                 2 => Key::Insert,
                 3 => Key::Delete,
-                4 if flags.contains(DecoderFlags::Select) => Key::Select,
+                4 if flags.contains(DecoderOptions::Select) => Key::Select,
                 4 => Key::End,
                 5 => Key::PageUp,
                 6 => Key::PageDown,

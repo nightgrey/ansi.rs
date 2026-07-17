@@ -1,5 +1,5 @@
 use crate::nested::error::NestedError;
-use crate::{Nested, NestedGrow, NestedIter, NestedIterMut, NestedMut, NestedSliceMut, Offset};
+use crate::{Nested, NestedVariableMut, NestedIter, NestedIterMut, NestedFixedMut, NestedSliceMut, Offset};
 use core::ops::{Index, IndexMut};
 use std::fmt::{Debug, Display};
 use std::slice::SliceIndex;
@@ -10,13 +10,13 @@ use tinyvec::ArrayVec;
 /// `N` = max total values across all groups.
 /// `M` = max entries of the `starts` array (one more than the group count).
 ///
-/// Growth is fallible only ([`NestedGrow`] with `Error =`[`NestedError`]):
+/// Growth is fallible only ([`NestedVariableMut`] with `Error =`[`NestedError`]):
 /// overflow surfaces at the call site instead of panicking. On error, a
 /// partially-written group may remain (the multi-item `try_push_group` /
 /// `try_extend_group` write as they iterate).
 pub struct NestedArray<T, const N: usize, const M: usize = N, O: Offset = usize> {
-    values: ArrayVec<[T; N]>,
-    starts: ArrayVec<[O; M]>,
+    pub(crate) values: ArrayVec<[T; N]>,
+    pub(crate) starts: ArrayVec<[O; M]>,
 }
 
 impl<T: Default, const N: usize, const M: usize, O: Offset> NestedArray<T, N, M, O> {
@@ -71,7 +71,7 @@ impl<T: Default, const N: usize, const M: usize, O: Offset> Nested<T, O>
     }
 }
 
-impl<T: Default, const N: usize, const M: usize, O: Offset> NestedMut<T, O>
+impl<T: Default, const N: usize, const M: usize, O: Offset> NestedFixedMut<T, O>
     for NestedArray<T, N, M, O>
 {
     #[inline]
@@ -85,7 +85,7 @@ impl<T: Default, const N: usize, const M: usize, O: Offset> NestedMut<T, O>
     }
 }
 
-impl<T: Default, const N: usize, const M: usize, O: Offset> NestedGrow<T, O>
+impl<T: Default, const N: usize, const M: usize, O: Offset> NestedVariableMut<T, O>
     for NestedArray<T, N, M, O>
 {
     type Error = NestedError;

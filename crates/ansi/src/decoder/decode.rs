@@ -15,7 +15,7 @@ use utils::{Incremental, bitflags};
 /// (a lone ESC is the Escape key, `ESC [` is alt+[), matching
 /// [`events_with`].
 #[must_use]
-pub fn decode(buf: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event> {
+pub fn decode(buf: &[u8], options: DecoderOptions, more: bool) -> Incremental<Event> {
     if buf.is_empty() {
         return Incremental::Advance(0);
     }
@@ -33,15 +33,15 @@ pub fn decode(buf: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event>
             }
 
             match buf[1] {
-                b'O' => parse_ss3(buf, flags, more), // Esc-prefixed SS3
-                b'P' => parse_dcs(buf, flags, more), // Esc-prefixed DCS
-                b'[' => parse_csi(buf, flags, more), // Esc-prefixed CSI
-                b']' => parse_osc(buf, flags, more), // Esc-prefixed OSC
-                b'_' => parse_apc(buf, flags, more), // Esc-prefixed APC
+                b'O' => parse_ss3(buf, options, more), // Esc-prefixed SS3
+                b'P' => parse_dcs(buf, options, more), // Esc-prefixed DCS
+                b'[' => parse_csi(buf, options, more), // Esc-prefixed CSI
+                b']' => parse_osc(buf, options, more), // Esc-prefixed OSC
+                b'_' => parse_apc(buf, options, more), // Esc-prefixed APC
                 b'^' => parse_st_terminated(buf, PM, b'^', None, more),
                 b'X' => parse_st_terminated(buf, SOS, b'X', None, more),
                 _ => {
-                    let decoded = decode(&buf[1..], flags, more);
+                    let decoded = decode(&buf[1..], options, more);
 
                     let progress = decoded.progress();
 
@@ -63,16 +63,16 @@ pub fn decode(buf: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event>
                 }
             }
         }
-        SS3 => parse_ss3(buf, flags, more),
-        DCS => parse_dcs(buf, flags, more),
-        CSI => parse_csi(buf, flags, more),
-        OSC => parse_osc(buf, flags, more),
-        APC => parse_apc(buf, flags, more),
+        SS3 => parse_ss3(buf, options, more),
+        DCS => parse_dcs(buf, options, more),
+        CSI => parse_csi(buf, options, more),
+        OSC => parse_osc(buf, options, more),
+        APC => parse_apc(buf, options, more),
         PM => parse_st_terminated(buf, crate::Control::PM, b'^', None, more),
         SOS => parse_st_terminated(buf, crate::Control::SOS, b'X', None, more),
         b => {
             if b <= US || b == DEL || b == b' ' {
-                Incremental::Ok(parse_control(b, flags), 1)
+                Incremental::Ok(parse_control(b, options), 1)
             } else if b < DEL {
                 // Printable ASCII (0x21..=0x7E): the overwhelmingly common
                 // case. Build the key directly, skipping the UTF-8
@@ -93,13 +93,13 @@ pub fn decode(buf: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event>
                     1,
                 )
             } else {
-                parse_utf8(buf, flags, more)
+                parse_utf8(buf, options, more)
             }
         }
     }
 }
 
-bitflags!(pub struct DecoderFlags(u8) {
+bitflags!(pub struct DecoderOptions(u8) {
     /// When this flag is set, the driver will treat both Ctrl+Space and Ctrl+@
     /// as the same key sequence.
     ///
@@ -173,7 +173,7 @@ pub trait DecodeExt {
 
 impl<T: AsRef<[u8]>> DecodeExt for T {
     fn decode(&self) -> Incremental<Event> {
-        decode(self.as_ref(), DecoderFlags::None, false)
+        decode(self.as_ref(), DecoderOptions::None, false)
     }
 }
 
@@ -181,7 +181,7 @@ impl<T: AsRef<[u8]>> DecodeExt for T {
 mod tests {
     use super::*;
     use crate::decoder::Decoding;
-    use crate::{ColorScheme, Decoder, HasMeta, Key, KeyEvent, KeyEventKind, KeypadKey, Meta, ModifierKey, PoinerEventKind, PointerButton, PointerEvent, Sequence, SequenceLike};
+    use crate::{ColorScheme, Decoder, HasMeta, Key, KeyEvent, KeyEventKind, NumpadKey, Meta, ModifierKey, PoinerEventKind, PointerButton, PointerEvent, Sequence, SequenceLike};
     use crate::{ScrollButton, ScrollEvent, ScrollEventKind};
     use geometry::{Point, Size};
 
@@ -321,7 +321,7 @@ mod tests {
         // SS3 function keys.
         let code1 = Key::F(1);
         assert_eq!(decode_one(b"\x1bOP"), KeyEvent::Down(code1));
-        let code1 = Key::Keypad(KeypadKey::Enter);
+        let code1 = Key::Keypad(NumpadKey::Enter);
         assert_eq!(decode_one(b"\x1bOM"), KeyEvent::Down(code1));
     }
 
@@ -354,7 +354,7 @@ mod tests {
             })
         );
         // Functional keys and release extension on legacy sequences.
-        let code1 = Key::Modifier(ModifierKey::LeftShift);
+        let code1 = Key::Modifier(ModifierKey::Shift);
         assert_eq!(decode_one(b"\x1b[57441u"), KeyEvent::Down(code1));
         assert_eq!(
             decode_one(b"\x1b[1;1:3A"),

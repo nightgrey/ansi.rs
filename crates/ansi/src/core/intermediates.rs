@@ -7,7 +7,7 @@ use std::str::FromStr;
 use tinyvec::ArrayVec;
 use maybe::Maybe;
 
-#[derive(Eq, Clone, PartialOrd, Ord, Deref, DerefMut, Index, IndexMut, AsMut, IntoIterator)]
+#[derive(Eq, Clone, Copy, PartialOrd, Ord, Deref, DerefMut, Index, IndexMut, AsMut, IntoIterator)]
 #[as_mut(forward)]
 #[into_iterator(owned, ref, ref_mut)]
 pub struct Intermediates(ArrayVec<[Inter; 2]>);

@@ -1,7 +1,7 @@
-use crate::core::{ParametersAccumulator, Params};
+use crate::core::{Params};
 use crate::parser::Action;
 use crate::parser::skip::{skip_dcs_data, skip_ground, skip_osc_data};
-use crate::{Param, Prefix, State};
+use crate::{Accumulating, Param, ParametersArray, Prefix, State};
 use maybe::Maybe;
 use std::fmt::from_fn;
 use tinyvec::{Array, ArrayVec};
@@ -45,7 +45,7 @@ pub trait Handler {
 pub struct Parser {
     pub state: State,
     pub prefix: u8,
-    pub params: ParametersAccumulator,
+    pub params: Accumulating<ParametersArray<32>>,
     pub intermediates: ArrayVec<[u8; 2]>,
 }
 
@@ -155,13 +155,13 @@ impl Parser {
             }
 
             Action::Param => match byte {
-                // Private markers + prefixes
+                b'0'..=b'9' => self.params.digit(byte),
+                b';' => self.params.next(),
+                b':' => self.params.sub(), 
+                // Prefixes
                 b' '..=b'/' | b'<'..=b'?' => {
                     self.prefix = byte;
                 }
-                b'0'..=b'9' => self.params.digit(byte),
-                b':' => self.params.split_sub(),
-                b';' => self.params.split(),
                 _ => {}
             },
 

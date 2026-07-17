@@ -1,7 +1,7 @@
 use maybe::Maybe;
 use crate::Control::ESC;
 use crate::parser::skip::*;
-use crate::{Action, CsiSequence, Final, Inter, Intermediates, ParametersAccumulator, ParametersArray, Prefix, State};
+use crate::{Accumulating, Action, CsiSequence, Final, Inter, ParameterizedMut, ParametersArray, Prefix, State};
 use utils::Incremental;
 
 /// The small, cheap-to-return metadata of a scanned CSI/DCS prologue. The
@@ -20,10 +20,10 @@ pub struct DecodedSequence {
 /// prologue shared by CSI and DCS sequences, accumulating parameters into
 /// `params` (which the caller reads back via [`ParametersAccumulator::as_params`]).
 #[inline]
-pub fn sequence(
+pub fn sequence<P: ParameterizedMut>(
     bytes: &[u8],
     more: bool,
-    params: &mut ParametersAccumulator,
+    params: &mut Accumulating<P>,
 ) -> Incremental<DecodedSequence> {
     let mut i = 0;
     let mut state = State::Ground;
@@ -50,8 +50,8 @@ pub fn sequence(
             }
             Action::Param => match byte {
                 b'0'..=b'9' => params.digit(byte),
-                b':' => params.split_sub(),
-                b';' => params.split(),
+                b':' => params.sub(),
+                b';' => params.next(),
                 // 0x3C..=0x3F: private-parameter markers `<`, `=`, `>`, `?`.
                 0x3C..=0x3F => prefix = unsafe { Prefix::from_u8_unchecked(byte) },
                 _ => {}

@@ -1,7 +1,4 @@
-use crate::{
-    Nested, NestedFrom, NestedGrow, NestedInfallibleMut, NestedIter, NestedIterMut, NestedMut,
-    NestedSliceMut, Offset,
-};
+use crate::{Nested, NestedFrom, NestedVariableMut, NestedInfallibleMut, NestedIter, NestedIterMut, NestedFixedMut, NestedSliceMut, Offset, NestedArray};
 use core::convert::Infallible;
 use core::ops::{Index, IndexMut};
 use smallvec::SmallVec;
@@ -35,6 +32,21 @@ impl<T, const N: usize, const M: usize, O: Offset> NestedVec<T, N, M, O> {
         }
     }
 
+    #[inline]
+    #[must_use]
+    pub fn from_arrays<const A: usize, const B: usize>(values: [T; A], starts: [O; B]) -> Self {
+        Self {
+            values: SmallVec::from_buf(values),
+            starts: SmallVec::from_buf(starts),
+        }
+    }
+    
+    #[inline]
+    #[must_use]
+    pub fn from_array<const A: usize, const B: usize>(array: NestedArray<T, A, B, O>) -> Self where T: Default {
+        Self::from_arrays(array.values.into_inner(), array.starts.into_inner())
+    }
+
     /// Creates a `NestedVec` with the specified capacity for total elements.
     /// The `starts` array will have `capacity + 1` entries (one more than elements).
     #[inline]
@@ -64,7 +76,7 @@ impl<T, const N: usize, const M: usize, O: Offset> NestedVec<T, N, M, O> {
     }
 }
 
-impl<'a, T: Clone, const N: usize, const M: usize, O: Offset + 'a> NestedFrom<'a, T, O>
+impl<'a, T: Copy, const N: usize, const M: usize, O: Offset + 'a> NestedFrom<'a, T, O>
     for NestedVec<T, N, M, O>
 {
     #[inline]
@@ -80,8 +92,8 @@ impl<'a, T: Clone, const N: usize, const M: usize, O: Offset + 'a> NestedFrom<'a
             values.len()
         );
         Self {
-            values: SmallVec::from(values),
-            starts: SmallVec::from(starts),
+            values: SmallVec::from_slice_copy(values),
+            starts: SmallVec::from_slice_copy(starts),
         }
     }
 }
@@ -98,7 +110,7 @@ impl<T, const N: usize, const M: usize, O: Offset> Nested<T, O> for NestedVec<T,
     }
 }
 
-impl<T, const N: usize, const M: usize, O: Offset> NestedMut<T, O> for NestedVec<T, N, M, O> {
+impl<T, const N: usize, const M: usize, O: Offset> NestedFixedMut<T, O> for NestedVec<T, N, M, O> {
     #[inline]
     fn values_mut(&mut self) -> &mut [T] {
         &mut self.values
@@ -110,7 +122,7 @@ impl<T, const N: usize, const M: usize, O: Offset> NestedMut<T, O> for NestedVec
     }
 }
 
-impl<T, const N: usize, const M: usize, O: Offset> NestedGrow<T, O> for NestedVec<T, N, M, O> {
+impl<T, const N: usize, const M: usize, O: Offset> NestedVariableMut<T, O> for NestedVec<T, N, M, O> {
     type Error = Infallible;
 
     #[inline]

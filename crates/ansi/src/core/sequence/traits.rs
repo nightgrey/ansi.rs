@@ -2,6 +2,9 @@ use crate::{Control, Escape, Inter, SequenceKind, St};
 use crate::{Final, Params, Prefix};
 
 pub const trait SequenceLike: Escape {
+    type Borrowed<'a>: SequenceLike where Self: 'a;
+    type Owned: SequenceLike;
+    
     fn kind(&self) -> SequenceKind;
 
     fn prefix(&self) -> &Prefix {
@@ -28,15 +31,7 @@ pub const trait SequenceLike: Escape {
             SequenceKind::Osc => &[Control::ESC, Control::OSC],
         }
     }
-}
-
-pub const trait AsSeq<'a, Borrowed: ?Sized> {
-    /// Borrws a `Seq`.
-    fn as_seq(&'a self) -> Borrowed;
-}
-pub trait ToSequence<'a> {
-    /// The resulting type after obtaining an owned sequence.
-    type Owned: AsSeq<'a, Self>;
-
-    fn to_sequence(&'a self) -> Self::Owned;
+    
+    fn as_seq(&self) -> Self::Borrowed<'_>;
+    fn to_sequence(&self) -> Self::Owned;
 }

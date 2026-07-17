@@ -1,6 +1,6 @@
 use crate::{
-    AnsiCharsExt, AsSeq, Control, DataString, DcsSequence, Escape, Final, Inter, Intermediates,
-    Param, Parameters, Params, Prefix, SequenceKind, SequenceLike, St, ToSequence,
+    AnsiCharsExt, Control, DataString, DcsSequence, Escape, Final, Inter, Intermediates,
+    Param, Parameters, Params, Prefix, SequenceKind, SequenceLike, St,
 };
 use maybe::Maybe;
 
@@ -32,6 +32,8 @@ impl OscSequence {
     }
 }
 impl SequenceLike for OscSequence {
+    type Borrowed<'a> = Osc<'a> where Self: 'a;
+    type Owned = Self;
     fn kind(&self) -> SequenceKind {
         SequenceKind::Osc
     }
@@ -44,6 +46,17 @@ impl SequenceLike for OscSequence {
     }
     fn data(&self) -> Option<&[u8]> {
         Some(&self.data)
+    }
+
+    fn as_seq(&self) -> Self::Borrowed<'_> {
+        Osc {
+            final_char: &self.final_char,
+            data: &self.data,
+        }
+    }
+
+    fn to_sequence(&self) -> Self::Owned {
+        self.clone()
     }
 }
 
@@ -68,6 +81,8 @@ impl Osc<'_> {
 }
 
 impl SequenceLike for Osc<'_> {
+    type Borrowed<'a> = Osc<'a> where Self: 'a;
+    type Owned = OscSequence;
     fn kind(&self) -> SequenceKind {
         SequenceKind::Osc
     }
@@ -81,12 +96,21 @@ impl SequenceLike for Osc<'_> {
     fn data(&self) -> Option<&[u8]> {
         Some(self.data)
     }
+
+    fn as_seq(&self) -> Self::Borrowed<'_> {
+        self.clone()
+    }
+
+    fn to_sequence(&self) -> Self::Owned {
+        OscSequence {
+            final_char: *self.final_char,
+            data: DataString::new(self.data),
+        }
+    }
 }
 
 impl Escape for Osc<'_> {
     fn escape(&self, mut w: &mut dyn std::io::Write) -> std::io::Result<()> {
-        use crate::Write;
-
         w.write_all(&[Control::ESC, Control::OSC])?;
         w.write_all(self.data)?;
         if self.final_char.is_some() {
@@ -94,24 +118,5 @@ impl Escape for Osc<'_> {
         }
 
         Ok(())
-    }
-}
-
-impl<'a> AsSeq<'a, Osc<'a>> for OscSequence {
-    fn as_seq(&'a self) -> Osc<'a> {
-        Osc {
-            final_char: &self.final_char,
-            data: &self.data,
-        }
-    }
-}
-impl<'a> ToSequence<'a> for Osc<'a> {
-    type Owned = OscSequence;
-
-    fn to_sequence(&'a self) -> Self::Owned {
-        OscSequence {
-            final_char: *self.final_char,
-            data: DataString::new(self.data),
-        }
     }
 }

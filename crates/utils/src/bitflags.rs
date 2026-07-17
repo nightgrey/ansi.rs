@@ -50,7 +50,6 @@ macro_rules! bitflags {
     // Convenience arm: derive the iterator name as `${Name}Iter`, so callers
     // don't have to declare the second struct manually.
     //
-
     (
         $(#[$meta:meta])* $vis:vis struct $Name:ident($T:ty) {
             $(
@@ -277,22 +276,6 @@ macro_rules! bitflags {
             }
         }
 
-        impl ::std::fmt::Debug for $Name {
-            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-                if self.is_empty() {
-                    return f.write_str(concat!(stringify!($Name), "::None"));
-                }
-
-                f.debug_tuple(stringify!($Name))
-                    .field(&self.to_string())
-                    .finish()
-            }
-        }
-        impl ::std::fmt::Display for $Name {
-            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-                f.write_str(self.to_string().as_ref())
-            }
-        }
         impl ::std::str::FromStr for $Name {
             type Err = $crate::ParseFlagsError;
 
@@ -419,6 +402,17 @@ macro_rules! bitflags {
                 let mut out = Self::None;
                 out.extend(iter);
                 out
+            }
+        }
+        impl ::std::fmt::Debug for $Name {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                if self.is_empty() {
+                    return f.write_str(concat!(stringify!($Name), "::None"));
+                }
+
+                f.debug_tuple(stringify!($Name))
+                    .field(&self.to_string())
+                    .finish()
             }
         }
 
@@ -558,3 +552,10 @@ macro_rules! bitflags {
         }
     };
 }
+
+
+// impl ::std::fmt::Display for $Name {
+// fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+//     f.write_str(self.to_string().as_ref())
+// }
+// }

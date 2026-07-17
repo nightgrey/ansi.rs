@@ -1,11 +1,11 @@
-use crate::{Escape, Param, Params};
+use crate::{Escape, Param, ParametersArray, Params};
 use crate::{Parameterized, ParameterizedMut};
 use crate::{ParseParametersError, from_str};
 use std::fmt;
 use std::ops::{Index, IndexMut};
 use std::slice::SliceIndex;
 use std::str::FromStr;
-use utils::{NestedFrom, NestedInfallibleMut, NestedIter, NestedVec};
+use utils::{NestedFrom, NestedVariableMut, NestedInfallibleMut, NestedIter, NestedVec, Nested, NestedArray};
 
 /// Owned, growable parameters of a CSI/DCS control sequence.
 ///
@@ -30,6 +30,13 @@ impl<const N: usize> Parameters<N> {
     #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
         Self(NestedVec::with_capacity(capacity))
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn from_array<const A: usize>(array: ParametersArray<A>) -> Self  {
+        let inner = array.into_inner();
+        Self(NestedVec::from_raw_parts(inner.values(), inner.starts()))
     }
 
     /// Builds parameters from an iterator of main-parameter groups.
@@ -92,9 +99,14 @@ impl<const N: usize> Parameterized for Parameters<N> {
 }
 
 impl<const N: usize> ParameterizedMut for Parameters<N> {
+    type InnerMut =  NestedVec<Param, N, N, u8>;
     #[inline]
     fn inner_mut(&mut self) -> &mut Self::Inner {
         &mut self.0
+    }
+
+    fn capacity(&self) -> usize {
+        self.0.capacity()
     }
 }
 

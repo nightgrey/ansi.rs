@@ -1,6 +1,6 @@
 use crate::core::Parameterized;
 use crate::{AnsiCharsExt, DataString, Inter, Intermediates, Prefix, St};
-use crate::{AsSeq, CsiSequence, EscSequence, OscSequence, SequenceKind, SequenceLike, ToSequence};
+use crate::{CsiSequence, EscSequence, OscSequence, SequenceKind, SequenceLike};
 use crate::{Control, Escape};
 use crate::{Final, Param, Parameters, Params};
 use maybe::Maybe;
@@ -74,6 +74,8 @@ impl DcsSequence {
     }
 }
 impl SequenceLike for DcsSequence {
+    type Borrowed<'a> = Dcs<'a> where Self: 'a;
+    type Owned = Self;
     fn kind(&self) -> SequenceKind {
         SequenceKind::Dcs
     }
@@ -88,6 +90,20 @@ impl SequenceLike for DcsSequence {
     }
     fn data(&self) -> Option<&[u8]> {
         Some(&self.data)
+    }
+
+    fn as_seq(&self) -> Dcs<'_> {
+        Dcs {
+            prefix: &self.prefix,
+            final_char: &self.final_char,
+            intermediates: &self.intermediates,
+            params: self.params.as_params(),
+            data: &self.data,
+        }
+    }
+
+    fn to_sequence(&self) -> Self::Owned {
+       self.clone()
     }
 }
 
@@ -117,6 +133,8 @@ impl Dcs<'_> {
     }
 }
 impl SequenceLike for Dcs<'_> {
+    type Borrowed<'a> = Dcs<'a> where Self: 'a;
+    type Owned = DcsSequence;
     fn kind(&self) -> SequenceKind {
         SequenceKind::Dcs
     }
@@ -131,6 +149,20 @@ impl SequenceLike for Dcs<'_> {
     }
     fn data(&self) -> Option<&[u8]> {
         Some(self.data)
+    }
+    
+    fn as_seq(&self) -> Self::Borrowed<'_> {
+        self.clone()
+    }
+    
+    fn to_sequence(&self) -> Self::Owned {
+        DcsSequence {
+            prefix: *self.prefix,
+            final_char: *self.final_char,
+            intermediates: Intermediates::from(self.intermediates),
+            params: self.params.to_parameters(),
+            data: DataString::new(self.data),
+        }   
     }
 }
 impl Escape for Dcs<'_> {
@@ -149,30 +181,5 @@ impl Escape for Dcs<'_> {
             w.write_all(self.final_char.as_str().as_bytes())?;
         }
         Ok(())
-    }
-}
-
-impl<'a> AsSeq<'a, Dcs<'a>> for DcsSequence {
-    fn as_seq(&'a self) -> Dcs<'a> {
-        Dcs {
-            prefix: &self.prefix,
-            final_char: &self.final_char,
-            intermediates: &self.intermediates,
-            params: self.params.as_params(),
-            data: self.data.as_ref(),
-        }
-    }
-}
-impl<'a> ToSequence<'a> for Dcs<'a> {
-    type Owned = DcsSequence;
-
-    fn to_sequence(&'a self) -> Self::Owned {
-        DcsSequence {
-            prefix: Prefix::None,
-            final_char: *self.final_char,
-            intermediates: Intermediates::from_iter(self.intermediates),
-            params: self.params.to_parameters(),
-            data: DataString::new(self.data),
-        }
     }
 }

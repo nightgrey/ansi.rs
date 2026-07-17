@@ -24,7 +24,7 @@
 //! synthesis — [`KeyEvent`] carries no text.
 
 use crate::decode;
-use crate::decoder::DecoderFlags;
+use crate::decoder::DecoderOptions;
 use crate::events::Event;
 use smallvec::SmallVec;
 use utils::Incremental;
@@ -38,13 +38,13 @@ use utils::Incremental;
 #[derive(Debug, Default)]
 pub struct Decoder<const N: usize = 128> {
     buf: SmallVec<u8, N>,
-    flags: DecoderFlags,
+    flags: DecoderOptions,
 }
 
 impl<const N: usize> Decoder<N> {
     /// A decoder using the given legacy key-encoding flags.
     #[must_use]
-    pub fn with_flags(mut self, flags: DecoderFlags) -> Self {
+    pub fn with_flags(mut self, flags: DecoderOptions) -> Self {
         self.flags = flags;
         self
     }
@@ -97,7 +97,7 @@ impl Decoder {
     pub fn with_capacity<const N: usize>(capacity: usize) -> Decoder<N> {
         Decoder {
             buf: SmallVec::with_capacity(capacity),
-            flags: DecoderFlags::default(),
+            flags: DecoderOptions::default(),
         }
     }
 }

@@ -3,7 +3,7 @@
 //! A "nested" collection is a flattened storage of elements `T` together with an
 //! array of start indices that define sub‑slices. Four traits cover the
 //! capability axis: read‑only access ([`Nested`]), in‑place mutation
-//! ([`NestedMut`]), growth with an associated error ([`NestedGrow`], plus the
+//! ([`NestedFixedMut`]), growth with an associated error ([`NestedVariableMut`], plus the
 //! blanket [`NestedInfallibleMut`] for infallible implementors), and
 //! construction from raw parts ([`NestedFrom`]).
 //!
@@ -19,7 +19,7 @@
 //! - **Group level (nested)** is always spelled out: [`group`](Nested::group),
 //!   [`group_or`](Nested::group_or), [`groups`](Nested::groups),
 //!   [`count`](Nested::count) (the number of groups),
-//!   [`group_mut`](NestedMut::group_mut), [`groups_mut`](NestedMut::groups_mut).
+//!   [`group_mut`](NestedFixedMut::group_mut), [`groups_mut`](NestedFixedMut::groups_mut).
 
 use crate::{NestedIndex, NestedIter, NestedIterMut, NestedSlice, NestedSliceMut, Offset};
 use std::slice::SliceIndex;
@@ -154,7 +154,7 @@ pub trait Nested<T, O: Offset = usize> {
 /// A trait for **in-place mutation** of a nested sequence.
 ///
 /// Extends [`Nested<T>`] with methods that modify existing elements. It does
-/// *not* allow adding or removing elements — that's [`NestedGrow`], which
+/// *not* allow adding or removing elements — that's [`NestedVariableMut`], which
 /// borrowed views cannot honestly implement (a `&mut`-slice view can neither
 /// grow nor shrink what it borrows).
 ///
@@ -163,7 +163,7 @@ pub trait Nested<T, O: Offset = usize> {
 /// - [`NestedVec`](crate::NestedVec)
 /// - [`NestedArray`](crate::NestedArray)
 /// - [`NestedSliceMut`](crate::NestedSliceMut)
-pub trait NestedMut<T, O: Offset = usize>: Nested<T, O> {
+pub trait NestedFixedMut<T, O: Offset = usize>: Nested<T, O> {
     /// Returns a mutable reference to the flat array of all element values.
     fn values_mut(&mut self) -> &mut [T];
 
@@ -236,7 +236,7 @@ pub trait NestedMut<T, O: Offset = usize>: Nested<T, O> {
 ///
 /// - [`NestedVec`](crate::NestedVec)
 /// - [`NestedArray`](crate::NestedArray)
-pub trait NestedGrow<T, O: Offset = usize>: NestedMut<T, O> {
+pub trait NestedVariableMut<T, O: Offset = usize>: NestedFixedMut<T, O> {
     /// The error growth can fail with: [`Infallible`](core::convert::Infallible)
     /// for heap-backed storage, [`NestedError`](crate::NestedError) for
     /// fixed-capacity storage.
@@ -304,12 +304,12 @@ pub trait NestedGrow<T, O: Offset = usize>: NestedMut<T, O> {
 }
 
 /// Infallible growth ergonomics, implemented blanket-wise for every
-/// [`NestedGrow`] whose `Error` is [`Infallible`](core::convert::Infallible).
+/// [`NestedVariableMut`] whose `Error` is [`Infallible`](core::convert::Infallible).
 ///
 /// The unwrapping compiles to nothing (`match` on an uninhabited error), so
 /// heap-backed storage keeps its plain `push(..)` API at zero runtime cost.
 pub trait NestedInfallibleMut<T, O: Offset = usize>:
-    NestedGrow<T, O, Error = core::convert::Infallible>
+    NestedVariableMut<T, O, Error = core::convert::Infallible>
 {
     /// Appends a **new group** consisting of a single element.
     #[inline]
@@ -365,7 +365,7 @@ pub trait NestedInfallibleMut<T, O: Offset = usize>:
     }
 }
 
-impl<T, O: Offset, N: NestedGrow<T, O, Error = core::convert::Infallible>> NestedInfallibleMut<T, O>
+impl<T, O: Offset, N: NestedVariableMut<T, O, Error = core::convert::Infallible>> NestedInfallibleMut<T, O>
     for N
 {
 }

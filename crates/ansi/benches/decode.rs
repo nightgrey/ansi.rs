@@ -4,7 +4,7 @@
 //! iterator across representative input mixes: plain text, UTF-8, legacy
 //! CSI/SS3 keys, SGR mouse, and kitty keyboard sequences.
 
-use ansi::{DecoderFlags, Decoding, decode};
+use ansi::{DecoderOptions, Decoding, decode};
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::time::Duration;
@@ -128,7 +128,7 @@ fn bench_decode(c: &mut Criterion) {
                 let mut rest: &[u8] = black_box(buf);
                 let mut events = 0usize;
                 while !rest.is_empty() {
-                    match decode(rest, DecoderFlags::None, false) {
+                    match decode(rest, DecoderOptions::None, false) {
                         Incremental::Ok(event, len) => {
                             black_box(&event);
                             events += 1;

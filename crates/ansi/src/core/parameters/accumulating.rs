@@ -1,7 +1,4 @@
-use derive_more::Deref;
-use utils::Nested;
-use crate::core::{Parameterized, ParameterizedMut};
-use crate::{MAX_PARAMETERS, Param, ParametersArray, Params, Parameters};
+use crate::{Param, ParameterizedMut, ParametersArray, Params, MAX_PARAMETERS};
 
 /// Accumulator for the numeric parameter string of an ECMA-48 CSI or DCS
 /// control sequence.
@@ -25,7 +22,7 @@ use crate::{MAX_PARAMETERS, Param, ParametersArray, Params, Parameters};
 ///   per-sequence defaults. A trailing `;` before the final character
 ///   (`CSI 4 ; m`) emits a trailing omitted parameter the same way.
 /// * A sequence with no parameter string at all, such as `CSI m`, leaves the
-///   parameter list empty ([`has_any`](Self::has_any) is `false`).
+///   parameter list empty ([`has_any`](Self::did_accumulate) is `false`).
 /// * Numeric values saturate at `u16::MAX`; overflow of the storage capacity
 ///   is silently dropped so dispatch still proceeds with whatever fit.
 ///
@@ -39,11 +36,10 @@ use crate::{MAX_PARAMETERS, Param, ParametersArray, Params, Parameters};
 /// ```
 ///
 /// Reuse with [`clear`](Self::clear).
-#[derive(Debug, Default, Clone, Deref)]
-pub struct ParametersAccumulator<const N: usize = MAX_PARAMETERS> {
+#[derive(Debug, Default, Clone)]
+pub struct Accumulating<P> {
     /// The accumulated parameters.
-    #[deref]
-    inner: ParametersArray<N>,
+    inner: P,
     /// Decimal value being built from incoming ASCII digits; `None` while no
     /// digit has arrived for the current field — i.e. an omitted parameter.
     value: Option<u16>,
@@ -58,19 +54,38 @@ pub struct ParametersAccumulator<const N: usize = MAX_PARAMETERS> {
     /// Distinguishes `CSI m` (no params, `flush` still emits a synthetic `0`)
     /// from `CSI 0 m` (one explicit `0`). The decoder uses this to reject bare
     /// `CSI u` as unknown.
-    has_any: bool,
+    did_accumulate: bool,
 }
+impl<P: ParameterizedMut> Accumulating<P> {
+    pub fn new(inner: P) -> Self {
+        Self {
+            inner,
+            value: None,
+            in_group: false,
+            is_pending: false,
+            did_accumulate: false,
+        }
+    }
 
-// --- Core API --------------------------------------------------------------
 
-impl<const N: usize> ParametersAccumulator<N> {
-    /// Push the next byte.
-    pub fn push(&mut self, byte: u8) {
+
+    /// Accumulate the next byte.
+    pub fn accumulate(&mut self, byte: u8) {
         match byte {
             b'0'..=b'9' => self.digit(byte),
-            b';' => self.split(),
-            b':' => self.split_sub(),
+            b';' => self.next(),
+            b':' => self.sub(),
             _ => {}
+        }
+    }
+
+    /// Accumulate the next byte, or call `f` if it's not a digit or separator.
+    pub fn accumulate_or_else<F: FnOnce(u8)>(&mut self, byte: u8, f: F) {
+        match byte {
+            b'0'..=b'9' => self.digit(byte),
+            b';' => self.next(),
+            b':' => self.sub(),
+            _ => f(byte),
         }
     }
     /// Feed one ASCII digit byte (`b'0'`..`b'9'`).
@@ -82,11 +97,11 @@ impl<const N: usize> ParametersAccumulator<N> {
                 .saturating_mul(10)
                 .saturating_add(u16::from(digit - b'0')),
         );
-        self.has_any = true;
+        self.did_accumulate = true;
     }
 
     /// Start a new main parameter.
-    pub fn split(&mut self) {
+    pub fn next(&mut self) {
         // Set is_pending *before* flush so a leading `;` (CSI ;4m)
         // still pushes the omitted parameter. flush resets is_pending,
         // so set it again after to mark the freshly opened slot.
@@ -94,10 +109,11 @@ impl<const N: usize> ParametersAccumulator<N> {
         self.flush_value();
         self.in_group = false;
         self.is_pending = true;
-        self.has_any = true;
+        self.did_accumulate = true;
     }
 
-    pub fn split_sub(&mut self) {
+    /// Start a new sub-parameter.
+    pub fn sub(&mut self) {
         let value = Param::from(self.value.take());
         if self.in_group {
             // Already in a sub group — extend the current group.
@@ -115,16 +131,7 @@ impl<const N: usize> ParametersAccumulator<N> {
             }
         }
         self.is_pending = false;
-        self.has_any = true;
-    }
-    /// Reset the accumulator to its initial empty state.
-    #[inline]
-    pub fn clear(&mut self) {
-        self.inner.clear();
-        self.value = None;
-        self.in_group = false;
-        self.is_pending = false;
-        self.has_any = false;
+        self.did_accumulate = true;
     }
 
     /// Called when the final character of the sequence is reached.
@@ -139,38 +146,14 @@ impl<const N: usize> ParametersAccumulator<N> {
         self.is_pending = false;
     }
 
-    /// Push the pending value (or an omitted [`Param::None`]) into the
-    /// parameters using whatever group mode is active, then clear it.
-    ///
-    /// Conditional: if neither a digit (`value`) nor a separator
-    /// (`is_pending`) has been seen, nothing is pushed — keeping `CSI m`
-    /// (no params) distinguishable from `CSI 0 m` (one explicit `0`).
+    /// Reset the accumulator to its initial empty state.
     #[inline]
-    fn flush_value(&mut self) {
-        if self.value.is_none() && !self.is_pending {
-            return;
-        }
-
-        let value = Param::from(self.value.take());
-        let _result = if self.in_group {
-            self.inner.try_extend(value)
-        } else {
-            self.inner.try_push(value)
-        };
-
+    pub fn clear(&mut self) {
+        self.inner.clear();
+        self.value = None;
+        self.in_group = false;
         self.is_pending = false;
-    }
-
-    /// A view of the finished parameters.
-    #[inline]
-    pub fn as_params(&self) -> Params<'_> {
-        self.inner.as_params()
-    }
-
-    #[inline]
-    pub fn into_parameters(self) -> Parameters {
-        let inner = self.inner.into_inner();
-        Parameters::from_raw_parts(&inner.values(), &inner.starts())
+        self.did_accumulate = false;
     }
 
     /// Total accumulated parameters, counted flat.
@@ -194,27 +177,69 @@ impl<const N: usize> ParametersAccumulator<N> {
     /// `false` means the sequence had no parameter string at all — use this
     /// to distinguish `CSI m` from `CSI 0 m`.
     #[inline]
-    pub fn has_any(&self) -> bool {
-        self.has_any
+    pub fn did_accumulate(&self) -> bool {
+        self.did_accumulate
     }
 
     #[inline]
-    pub fn into_inner(self) -> ParametersArray<N> {
+    pub fn into_inner(self) -> P {
         self.inner
+    }
+
+    #[inline]
+    pub fn inner(&self) -> &P {
+        &self.inner
+    }
+
+
+    /// Push the pending value (or an omitted [`Param::None`]) into the
+    /// parameters using whatever group mode is active, then clear it.
+    ///
+    /// Conditional: if neither a digit (`value`) nor a separator
+    /// (`is_pending`) has been seen, nothing is pushed — keeping `CSI m`
+    /// (no params) distinguishable from `CSI 0 m` (one explicit `0`).
+    #[inline]
+    fn flush_value(&mut self) {
+        if self.value.is_none() && !self.is_pending {
+            return;
+        }
+
+        let value = Param::from(self.value.take());
+        let _result = if self.in_group {
+            self.inner.try_extend(value)
+        } else {
+            self.inner.try_push(value)
+        };
+
+        self.is_pending = false;
+    }
+
+    #[inline]
+    pub fn as_params(&self) -> Params<'_> {
+        self.inner.as_params()
+    }
+}
+impl<P: ParameterizedMut> From<P> for Accumulating<P> {
+    fn from(inner: P) -> Self {
+        Self::new(inner)
     }
 }
 
+
 #[cfg(test)]
 mod tests {
+    use crate::{Parameterized, Parameters};
     use super::*;
+
+    type ParametersAccumulator = Accumulating<Parameters>;
 
     fn accumulate(s: &str) -> ParametersAccumulator {
         let mut acc = ParametersAccumulator::default();
         for byte in s.bytes() {
             match byte {
                 b'0'..=b'9' => acc.digit(byte),
-                b';' => acc.split(),
-                b':' => acc.split_sub(),
+                b';' => acc.next(),
+                b':' => acc.sub(),
                 _ => unreachable!(),
             }
         }
@@ -225,25 +250,26 @@ mod tests {
     #[test]
     fn empty_input_accumulates_nothing() {
         let acc = accumulate("");
-        assert!(acc.as_params().is_empty());
-        assert!(!acc.has_any());
+        assert!(acc.is_empty());
+        assert!(!acc.did_accumulate());
     }
 
     #[test]
     fn omission_is_preserved() {
         let acc = accumulate(";5");
-        assert!(acc.has_any());
-        let pa = acc.as_params();
+        assert!(acc.did_accumulate());
+        let pa = acc.into_inner();
         assert_eq!(pa.count(), 2);
         assert_eq!(pa.main(0), None);
         assert_eq!(pa.main(1), Some(5));
 
         let acc = accumulate("0;5");
-        assert_eq!(acc.as_params().main(0), Some(0));
+        let pa = acc.into_inner();
+        assert_eq!(pa.main(0), Some(0));
 
         // Trailing `;`: a trailing omitted parameter.
         let acc = accumulate("4;");
-        let pa = acc.as_params();
+        let pa = acc.into_inner();
         assert_eq!(pa.count(), 2);
         assert_eq!(pa.main(0), Some(4));
         assert_eq!(pa.main(1), None);
@@ -252,7 +278,7 @@ mod tests {
     #[test]
     fn subparameters_group() {
         let acc = accumulate("38:2:255;1");
-        let pa = acc.as_params();
+        let pa = acc.into_inner();
         assert_eq!(pa.count(), 2);
         assert_eq!(pa.main(0), Some(38));
         assert_eq!(pa.sub(0, 1), Some(2));

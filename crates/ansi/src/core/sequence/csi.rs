@@ -1,7 +1,7 @@
 use crate::core::Parameterized;
 use crate::parser::{Action, InlineParser};
 use crate::{AnsiCharsExt, Control, Escape, Final, Inter, Intermediates, Param, Parameters, Params, ParseCharError, Prefix, TinyParser};
-use crate::{AsSeq, SequenceKind, SequenceLike, ToSequence};
+use crate::{    SequenceKind, SequenceLike};
 use derive_more::FromStrError;
 use maybe::Maybe;
 use std::io::Write;
@@ -68,6 +68,9 @@ impl CsiSequence {
 }
 
 impl SequenceLike for CsiSequence {
+    type Borrowed<'a> = Csi<'a>;
+    type Owned = Self;
+    
     fn kind(&self) -> SequenceKind {
         SequenceKind::Csi
     }
@@ -80,105 +83,24 @@ impl SequenceLike for CsiSequence {
     fn params(&self) -> Option<Params<'_>> {
         Some(Params::from(&self.params))
     }
+    
+    fn as_seq(&self) -> Self::Borrowed<'_> {
+        Csi {
+            prefix: &self.prefix,
+            final_char: &self.final_char,
+            intermediates: &self.intermediates,
+            params: self.params.as_params(),
+        }
+    }
+    
+    fn to_sequence(&self) -> Self::Owned {
+        self.clone()
+    }
 }
 
 impl Escape for CsiSequence {
     fn escape(&self, w: &mut dyn Write) -> std::io::Result<()> {
         Escape::escape(&self.as_seq(), w)
-    }
-}
-
-impl FromStr for CsiSequence {
-    type Err = FromStrError;
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let bytes = s.as_bytes();
-
-        let mut current: Option<u16> = None;
-        let mut in_group = false;
-        // Whether any parameter byte was seen — a bare `CSI m` has *no*
-        // parameters, as opposed to `CSI ; m` (two omitted ones).
-        let mut has_any = false;
-        let mut parser = TinyParser::new(bytes);
-  
-        match parser.try_fold(CsiSequence::new(), |mut csi, step| {
-            match step.action {
-                Action::Param => {
-                    match step.byte {
-                        b'0'..=b'9' => {
-                            let digit = u16::from(step.byte - b'0');
-                            match current
-                                .unwrap_or(0)
-                                .checked_mul(10)
-                                .and_then(|x| x.checked_add(digit))
-                            {
-                                Some(next) => {
-                                    current = Some(next);
-                                    has_any = true;
-                                }
-                                None => {
-                                    return ControlFlow::Break(Err(FromStrError::new("overflow")));
-                                }
-                            }
-                        }
-                        // Private markers + prefixes
-                        b' '..=b'/' | b'<'..=b'?' => {
-                            csi.prefix = Prefix::new(step.byte);
-                        }
-
-                        b':' => {
-                            let value = Param::from(current.take());
-                            if in_group {
-                                csi.params.extend(value);
-                            } else {
-                                csi.params.push(value);
-                            }
-                            in_group = true;
-                            has_any = true;
-                        }
-                        b';' => {
-                            let value = current.take();
-                            if in_group {
-                                csi.params.extend(value);
-                            } else {
-                                csi.params.push(value);
-                            }
-                            in_group = false;
-                            has_any = true;
-                        }
-                        _ => {}
-                    }
-                }
-                Action::Collect => {
-                    if let Err(e) = csi.intermediates.try_push(step.byte) {
-                        return ControlFlow::Break(Err(e.into()));
-                    }
-                }
-                Action::CsiDispatch => {
-                    // Close the trailing (possibly omitted) value, but only
-                    // if a parameter string appeared at all.
-                    if current.is_some() || has_any {
-                        let value = current.take();
-                        if in_group {
-                            csi.params.extend(value);
-                        } else {
-                            csi.params.push(value);
-                        }
-                    }
-
-                    csi.final_char = Final::new(step.byte);
-                    return ControlFlow::Break(Ok(csi));
-                }
-                Action::None => {}
-                _ => {
-                    return ControlFlow::Break(Err(FromStrError::new("invalid CSI")));
-                }
-            }
-
-            ControlFlow::Continue(csi)
-        }) {
-            ControlFlow::Break(x) => x,
-            ControlFlow::Continue(x) => Ok(x),
-        }
     }
 }
 
@@ -199,7 +121,9 @@ impl Csi<'_> {
         }
     }
 }
-impl SequenceLike for Csi<'_> {
+impl<'a> SequenceLike for Csi<'a> {
+    type Borrowed<'b> = Csi<'b> where Self: 'b;
+    type Owned = CsiSequence;
     fn kind(&self) -> SequenceKind {
         SequenceKind::Csi
     }
@@ -211,6 +135,19 @@ impl SequenceLike for Csi<'_> {
     }
     fn params(&self) -> Option<Params<'_>> {
         Some(self.params)
+    }
+
+    fn as_seq(&self) -> Self::Borrowed<'_> {
+        self.clone()
+    }
+
+    fn to_sequence(&self) -> Self::Owned {
+        CsiSequence {
+            prefix: *self.prefix,
+            final_char: *self.final_char,
+            intermediates: Intermediates::from(self.intermediates),
+            params: self.params.to_parameters(),
+        }
     }
 }
 
@@ -232,28 +169,5 @@ impl Escape for Csi<'_> {
             w.write_all(self.final_char.as_str().as_bytes())?;
         }
         Ok(())
-    }
-}
-
-impl<'a> AsSeq<'a, Csi<'a>> for CsiSequence {
-    fn as_seq(&'a self) -> Csi<'a> {
-        Csi {
-            prefix: &self.prefix,
-            final_char: &self.final_char,
-            intermediates: &self.intermediates,
-            params: self.params.as_params(),
-        }
-    }
-}
-impl<'a> ToSequence<'a> for Csi<'a> {
-    type Owned = CsiSequence;
-
-    fn to_sequence(&'a self) -> Self::Owned {
-        CsiSequence {
-            prefix: *self.prefix,
-            final_char: *self.final_char,
-            intermediates: Intermediates::from_iter(self.intermediates),
-            params: self.params.to_parameters(),
-        }
     }
 }

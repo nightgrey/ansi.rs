@@ -1,5 +1,5 @@
 use crate::Control::{DEL, US};
-use crate::decoder::{DecoderFlags, parse_control, unknown};
+use crate::decoder::{DecoderOptions, parse_control, unknown};
 use crate::events::{Event, HasMeta, Key, KeyEvent, Meta};
 use simdutf8::compat::from_utf8;
 use std::process::exit;
@@ -7,7 +7,7 @@ use std::str::Utf8Error;
 use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete, UnicodeSegmentation};
 use utils::Incremental;
 
-pub fn parse_utf8(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event> {
+pub fn parse_utf8(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Event> {
     if b.is_empty() {
         return Incremental::Advance(0);
     }

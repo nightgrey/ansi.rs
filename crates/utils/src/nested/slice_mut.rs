@@ -1,4 +1,4 @@
-use crate::{Nested, NestedIter, NestedIterMut, NestedMut, Offset};
+use crate::{Nested, NestedIter, NestedIterMut, NestedFixedMut, Offset};
 use core::ops::{Index, IndexMut};
 use std::fmt::{Debug, Display};
 use std::slice::SliceIndex;
@@ -11,8 +11,8 @@ use std::slice::SliceIndex;
 /// still providing slice-based access to individual groups.
 ///
 /// Elements can be mutated in place, but the view borrows fixed-length slices,
-/// so groups can neither be added nor removed: it implements [`NestedMut`] but
-/// not [`NestedGrow`](crate::NestedMut).
+/// so groups can neither be added nor removed: it implements [`NestedFixedMut`] but
+/// not [`NestedGrow`](crate::NestedFixedMut).
 ///
 /// It also cannot implement [`NestedView`](crate::NestedFrom) — a mutable view
 /// cannot be built from the shared references that trait takes — so it keeps
@@ -69,7 +69,7 @@ impl<T, O: Offset> Nested<T, O> for NestedSliceMut<'_, T, O> {
     }
 }
 
-impl<T, O: Offset> NestedMut<T, O> for NestedSliceMut<'_, T, O> {
+impl<T, O: Offset> NestedFixedMut<T, O> for NestedSliceMut<'_, T, O> {
     #[inline]
     fn values_mut(&mut self) -> &mut [T] {
         &mut *self.values

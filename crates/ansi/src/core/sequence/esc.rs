@@ -1,5 +1,5 @@
 use crate::{AnsiCharsExt, Final, Inter, Intermediates, Param, Parameters, Prefix, St};
-use crate::{AsSeq, OscSequence, SequenceKind, SequenceLike, ToSequence};
+use crate::{SequenceKind, SequenceLike};
 use crate::{Control, Escape};
 use maybe::Maybe;
 
@@ -33,15 +33,10 @@ impl EscSequence {
         }
         self
     }
-
-    pub fn as_seq(&self) -> Esc<'_> {
-        Esc {
-            intermediates: &self.intermediates,
-            final_char: &self.final_char,
-        }
-    }
 }
 impl SequenceLike for EscSequence {
+    type Borrowed<'a> = Esc<'a> where Self: 'a;
+    type Owned = EscSequence;
     fn kind(&self) -> SequenceKind {
         SequenceKind::Esc
     }
@@ -50,6 +45,17 @@ impl SequenceLike for EscSequence {
     }
     fn final_char(&self) -> Final {
         self.final_char
+    }
+
+    fn as_seq(&self) -> Self::Borrowed<'_> {
+        Esc {
+            final_char: &self.final_char,
+            intermediates: &self.intermediates,
+        }
+    }
+
+    fn to_sequence(&self) -> Self::Owned {
+        self.clone()
     }
 }
 
@@ -80,6 +86,8 @@ impl Esc<'_> {
 }
 
 impl SequenceLike for Esc<'_> {
+    type Borrowed<'a> = Esc<'a> where Self: 'a;
+    type Owned = EscSequence;
     fn kind(&self) -> SequenceKind {
         SequenceKind::Esc
     }
@@ -88,6 +96,17 @@ impl SequenceLike for Esc<'_> {
     }
     fn final_char(&self) -> Final {
         *self.final_char
+    }
+
+    fn as_seq(&self) -> Self::Borrowed<'_> {
+        self.clone()
+    }
+
+    fn to_sequence(&self) -> Self::Owned {
+        EscSequence {
+            intermediates: Intermediates::from(self.intermediates),
+            final_char: *self.final_char,
+        }
     }
 }
 
@@ -99,24 +118,5 @@ impl Escape for Esc<'_> {
             w.write_all(self.final_char.as_str().as_bytes())?;
         }
         Ok(())
-    }
-}
-
-impl<'a> AsSeq<'a, Esc<'a>> for EscSequence {
-    fn as_seq(&'a self) -> Esc<'a> {
-        Esc {
-            final_char: &self.final_char,
-            intermediates: &self.intermediates,
-        }
-    }
-}
-impl<'a> ToSequence<'a> for Esc<'a> {
-    type Owned = EscSequence;
-
-    fn to_sequence(&'a self) -> Self::Owned {
-        EscSequence {
-            final_char: *self.final_char,
-            intermediates: Intermediates::from_iter(self.intermediates),
-        }
     }
 }

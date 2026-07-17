@@ -82,7 +82,7 @@ impl fmt::Display for Command {
                 write!(f, "Style(")?;
                 let mut sep = "";
                 if style.attributes != Attribute::None {
-                    write!(f, "{}", style.attributes)?;
+                    write!(f, "{:?}", style.attributes)?;
                     sep = ", ";
                 }
                 if style.foreground != Color::None {

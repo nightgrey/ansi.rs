@@ -1,5 +1,5 @@
 use crate::Event;
-use crate::decoder::decode::{DecoderFlags, decode};
+use crate::decoder::decode::{DecoderOptions, decode};
 use std::iter::FusedIterator;
 use utils::Incremental;
 
@@ -18,23 +18,23 @@ use utils::Incremental;
 /// ```
 #[derive(Debug, Clone)]
 pub struct Decoding<'a> {
-    flags: DecoderFlags,
+    flags: DecoderOptions,
     buf: &'a [u8],
 }
 
 impl<'a> Decoding<'a> {
-    /// Iterates the events decoded from `buf`, using default [`DecoderFlags`].
+    /// Iterates the events decoded from `buf`, using default [`DecoderOptions`].
     #[must_use]
     pub fn new(slice: &'a [u8]) -> Self {
         Self {
-            flags: DecoderFlags::default(),
+            flags: DecoderOptions::default(),
             buf: slice,
         }
     }
 
     /// Iterates with the given legacy key-encoding flags.
     #[must_use]
-    pub fn with_flags(mut self, flags: DecoderFlags) -> Self {
+    pub fn with_flags(mut self, flags: DecoderOptions) -> Self {
         self.flags = flags;
         self
     }

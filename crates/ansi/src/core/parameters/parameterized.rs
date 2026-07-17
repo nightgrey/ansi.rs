@@ -19,7 +19,7 @@
 //! | group | [`main`](Parameterized::main), [`main_or`](Parameterized::main_or), [`sub`](Parameterized::sub), [`sub_or`](Parameterized::sub_or), [`has_subs`](Parameterized::has_subs), [`group`](Parameterized::group), [`group_or`](Parameterized::group_or), [`groups`](Parameterized::groups), [`groups_or`](Parameterized::groups_or), [`count`](Parameterized::count) | [`param_group`](Parameterized::param_group), [`param_group_or`](Parameterized::param_group_or), [`param_groups`](Parameterized::param_groups), [`param_group_mut`](ParameterizedMut::param_group_mut), [`param_groups_mut`](ParameterizedMut::param_groups_mut) |
 
 use crate::{Param, Parameters, Params};
-use utils::{Nested, NestedGrow, NestedIter, NestedIterMut, NestedMut};
+use utils::{Nested, NestedVariableMut, NestedIter, NestedIterMut, NestedFixedMut};
 
 pub trait Parameterized {
     type Inner: Nested<Param, u8>;
@@ -196,11 +196,11 @@ pub trait Parameterized {
 }
 
 pub trait ParameterizedMut: Parameterized
-where
-    Self::Inner: NestedGrow<Param, u8>,
 {
+    type InnerMut: NestedVariableMut<Param, u8>;
+    
     /// The underlying nested storage, mutably.
-    fn inner_mut(&mut self) -> &mut Self::Inner;
+    fn inner_mut(&mut self) -> &mut Self::InnerMut;
 
     // ── growth ────────────────────────────────────────────────────────
 
@@ -209,7 +209,7 @@ where
     fn try_push<U: Into<Param>>(
         &mut self,
         val: U,
-    ) -> Result<(), <Self::Inner as NestedGrow<Param, u8>>::Error> {
+    ) -> Result<(), <Self::InnerMut as NestedVariableMut<Param, u8>>::Error> {
         self.inner_mut().try_push(val)
     }
 
@@ -218,7 +218,7 @@ where
     fn try_push_group<U: Into<Param>>(
         &mut self,
         items: impl IntoIterator<Item = U>,
-    ) -> Result<(), <Self::Inner as NestedGrow<Param, u8>>::Error> {
+    ) -> Result<(), <Self::InnerMut as NestedVariableMut<Param, u8>>::Error> {
         self.inner_mut().try_push_group(items)
     }
 
@@ -228,7 +228,7 @@ where
     fn try_extend<U: Into<Param>>(
         &mut self,
         val: U,
-    ) -> Result<(), <Self::Inner as NestedGrow<Param, u8>>::Error> {
+    ) -> Result<(), <Self::InnerMut as NestedVariableMut<Param, u8>>::Error> {
         self.inner_mut().try_extend(val)
     }
 
@@ -238,7 +238,7 @@ where
     fn try_extend_group<U: Into<Param>>(
         &mut self,
         items: impl IntoIterator<Item = U>,
-    ) -> Result<(), <Self::Inner as NestedGrow<Param, u8>>::Error> {
+    ) -> Result<(), <Self::InnerMut as NestedVariableMut<Param, u8>>::Error> {
         self.inner_mut().try_extend_group(items)
     }
 
@@ -255,10 +255,7 @@ where
     }
 
     /// Total value capacity of the underlying storage.
-    #[inline]
-    fn capacity(&self) -> usize {
-        self.inner().capacity()
-    }
+    fn capacity(&self) -> usize;
 
     /// Removes the last parameter (flat). Returns `true` if one was removed.
     #[inline]
@@ -269,7 +266,7 @@ where
     /// Builds parameter storage from an iterator of main-parameter groups.
     fn try_from_groups<U, G, I>(
         iter: I,
-    ) -> Result<Self, <Self::Inner as NestedGrow<Param, u8>>::Error>
+    ) -> Result<Self, <Self::InnerMut as NestedVariableMut<Param, u8>>::Error>
     where
         Self: Sized + Default,
         U: Into<Param>,

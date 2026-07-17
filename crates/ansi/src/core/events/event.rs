@@ -29,11 +29,14 @@ pub enum Event {
     /// A color scheme change event.
     ColorScheme(ColorScheme),
 
-    /// An unknown sequence.
+    /// A sequence.
     Other(Sequence),
+
+    /// An unrecognized event.
     Unknown,
 }
 
+#[allow(non_snake_case)]
 impl Event {
     #[inline]
     pub fn new(event: impl Into<Self>) -> Self {
@@ -41,13 +44,13 @@ impl Event {
     }
 
     #[inline]
-    pub fn Keydown(code: Key) -> Self {
-        Event::Key(KeyEvent::Down(code))
+    pub fn Keydown(key: impl Into<Key>) -> Self {
+        Event::Key(KeyEvent::Down(key))
     }
 
     #[must_use]
-    pub fn Keyup(code: Key) -> Self {
-        Event::Key(KeyEvent::Up(code))
+    pub fn Keyup(key: impl Into<Key>) -> Self {
+        Event::Key(KeyEvent::Up(key))
     }
 
     #[must_use]
@@ -101,11 +104,6 @@ impl Event {
     }
 
     #[must_use]
-    pub fn Scroll(button: ScrollButton) -> Self {
-        Self::Scrollmove(button)
-    }
-
-    #[must_use]
     pub fn Scrollend(button: ScrollButton) -> Self {
         Event::Scroll(ScrollEvent {
             button,
@@ -113,6 +111,28 @@ impl Event {
             meta: Meta::empty(),
             position: Point::default(),
         })
+    }
+
+    pub fn Resize(size: Size) -> Self {
+        Event::Resize(size)
+    }
+    pub fn Focus() -> Self {
+        Event::Focus
+    }
+    pub fn Blur() -> Self {
+        Event::Blur
+    }
+
+    pub fn ColorScheme(scheme: ColorScheme) -> Self {
+        Event::ColorScheme(scheme)
+    }
+
+    pub fn Other(seq: Sequence) -> Self {
+        Event::Other(seq)
+    }
+
+    pub fn Unknown() -> Self {
+        Event::Unknown
     }
 
     pub fn is_key(&self) -> bool {
@@ -147,16 +167,57 @@ impl Event {
         matches!(self, Event::Other(_))
     }
 
-    pub fn unwrap_other(&self) -> Sequence {
-        match self {
-            Event::Other(seq) => seq.clone(),
-            _ => panic!("Event is not Other"),
-        }
-    }
-
     pub fn is_unknown(&self) -> bool {
         matches!(self, Event::Unknown)
     }
+
+    pub fn key(&self) -> Option<&KeyEvent> {
+        if let Event::Key(key) = self {
+            Some(key)
+        } else {
+            None
+        }
+    }
+    
+    pub fn pointer(&self) -> Option<&PointerEvent> {
+        if let Event::Pointer(ptr) = self {
+            Some(ptr)
+        } else {
+            None
+        }
+    }
+    
+    pub fn scroll(&self) -> Option<&ScrollEvent> {
+        if let Event::Scroll(scroll) = self {
+            Some(scroll)
+        } else {
+            None
+        }
+    }   
+    
+    pub fn resize(&self) -> Option<&Size> {
+        if let Event::Resize(size) = self {
+            Some(size)
+        } else {
+            None
+        }
+    }
+    
+    pub fn color_scheme(&self) -> Option<&ColorScheme> {
+        if let Event::ColorScheme(scheme) = self {
+            Some(scheme)
+        } else {
+            None
+        }
+    }
+    
+    pub fn other(self) -> Option<Sequence> {
+        match self {
+            Event::Other(seq) => Some(seq),
+            _ => None
+        }
+    }
+
 }
 
 impl PartialEq<KeyEvent> for Event {

@@ -1,4 +1,4 @@
-use crate::{EventLike, HasMeta, Meta};
+use crate::{EventLike, WithMeta, Meta, WithButton, PointerEvent, PointerButton};
 use geometry::Point;
 
 #[derive(Debug, Copy)]
@@ -31,16 +31,11 @@ const impl ScrollEvent {
             position: Point::default(),
         }
     }
-
-    pub fn map(mut self, f: impl [const] FnOnce(ScrollButton) -> ScrollButton) -> Self {
-        self.button = f(self.button);
-        self
-    }
 }
 
 impl EventLike for ScrollEvent {}
 
-impl HasMeta for ScrollEvent {
+impl WithMeta for ScrollEvent {
     fn meta(&self) -> Meta {
         self.meta
     }
@@ -48,7 +43,15 @@ impl HasMeta for ScrollEvent {
         &mut self.meta
     }
 }
-
+impl WithButton for ScrollEvent {
+    type Button = ScrollButton;
+    fn button(&self) -> &Self::Button {
+        &self.button
+    }
+    fn button_mut(&mut self) -> &mut Self::Button {
+        &mut self.button
+    }
+}
 #[derive(Default, Debug, Copy)]
 #[derive_const(Clone, PartialEq, Eq)]
 pub enum ScrollButton {

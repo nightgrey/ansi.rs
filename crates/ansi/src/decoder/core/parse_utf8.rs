@@ -1,6 +1,6 @@
 use crate::Control::{DEL, US};
 use crate::decoder::{DecoderOptions, parse_control, unknown};
-use crate::events::{Event, HasMeta, Key, KeyEvent, Meta};
+use crate::events::{Event, WithMeta, Key, KeyEvent, Meta};
 use simdutf8::compat::from_utf8;
 use unicode_segmentation::UnicodeSegmentation;
 use utils::Incremental;
@@ -20,7 +20,7 @@ pub fn parse_utf8(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Ev
         let mut k = KeyEvent::Down(Key::Char(code));
         if code.is_ascii_uppercase() {
             // Convert upper case letters to lower case + shift modifier.
-            k.code = Key::Char(code.to_ascii_lowercase());
+            k.key = Key::Char(code.to_ascii_lowercase());
             k.meta |= Meta::Shift;
         }
         return Incremental::Ok(Event::Key(k), 1);

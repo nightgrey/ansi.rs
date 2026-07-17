@@ -1,6 +1,6 @@
 use crate::Control::{APC, CAN, ESC, PM, SOS, ST, SUB};
 use crate::decoder::{canceled_aborted, parse_alt, unknown};
-use crate::events::{Event, HasMeta, Key, KeyEvent, Meta};
+use crate::events::{Event, WithMeta, Key, KeyEvent, Meta};
 use utils::Incremental;
 
 /// Parses a control sequence terminated by an ST character. The 7-bit ST

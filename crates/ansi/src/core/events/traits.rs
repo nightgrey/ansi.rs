@@ -2,7 +2,7 @@ use crate::Meta;
 
 pub trait EventLike {}
 
-pub trait HasMeta: EventLike + Sized {
+pub trait WithMeta: EventLike + Sized {
     fn meta(&self) -> Meta;
     fn meta_mut(&mut self) -> &mut Meta;
 
@@ -58,6 +58,23 @@ pub trait HasMeta: EventLike + Sized {
 
     fn and_keypad(mut self) -> Self {
         *self.meta_mut() |= Meta::Keypad;
+        self
+    }
+}
+
+pub trait WithButton: EventLike + Sized {
+    type Button;
+    
+    fn button(&self) -> &Self::Button;
+    fn button_mut(&mut self) -> &mut Self::Button;
+
+    fn map<F: FnOnce(&Self::Button) -> Self::Button>(mut self, f: F) -> Self {
+        *self.button_mut() = f(self.button());
+        self
+    }
+
+    fn with(mut self, button: Self::Button) -> Self {
+        *self.button_mut() = button;
         self
     }
 }

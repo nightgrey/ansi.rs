@@ -35,7 +35,7 @@ fn main() -> io::Result<()> {
         if k.kind != KeyEventKind::Down {
             return Tick::Continue;
         }
-        match &k.code {
+        match &k.key {
             Key::Escape => return Tick::Quit,
             Key::Char('c' | 'd') if k.meta.contains(Meta::Ctrl) => return Tick::Quit,
             Key::Char(c) => line.push(*c),

@@ -1,6 +1,6 @@
 use crate::Control::APC;
 use crate::decoder::{DecoderOptions, parse_alt, parse_st_terminated};
-use crate::events::{Event, HasMeta, Key, KeyEvent};
+use crate::events::{Event, WithMeta, Key, KeyEvent};
 use utils::Incremental;
 
 pub fn parse_apc(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Event> {

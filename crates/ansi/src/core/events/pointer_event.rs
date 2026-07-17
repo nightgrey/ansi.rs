@@ -1,4 +1,4 @@
-use crate::{EventLike, HasMeta, Meta};
+use crate::{EventLike, WithMeta, Meta, WithButton, KeyEvent, Key};
 use geometry::Point;
 
 #[derive(Debug, Copy)]
@@ -98,8 +98,17 @@ const impl PointerEvent {
 }
 
 impl EventLike for PointerEvent {}
+impl WithButton for PointerEvent {
+    type Button = PointerButton;
+    fn button(&self) -> &Self::Button {
+        &self.button
+    }
+    fn button_mut(&mut self) -> &mut Self::Button {
+        &mut self.button
+    }
+}
 
-impl HasMeta for PointerEvent {
+impl WithMeta for PointerEvent {
     fn meta(&self) -> Meta {
         self.meta
     }

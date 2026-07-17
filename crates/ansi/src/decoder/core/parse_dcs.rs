@@ -1,6 +1,6 @@
 use crate::Control::{DCS, ESC};
 use crate::decoder::{DecoderOptions, parse_alt, sequence};
-use crate::events::{Event, HasMeta, Key, KeyEvent, Meta};
+use crate::events::{Event, WithMeta, Key, KeyEvent, Meta};
 use crate::skip::skip_osc_data;
 use crate::{
     Accumulating, DataString, DcsSequence, Intermediates, Parameterized, Parameters,

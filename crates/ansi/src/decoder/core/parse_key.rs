@@ -2,7 +2,7 @@ use crate::Control::ESC;
 use crate::Parameterized;
 use crate::Params;
 use crate::events::{
-    Event, HasMeta, Key, KeyEvent, KeyEventKind, MediaKey, Meta, ModifierKey, NumpadKey,
+    Event, WithMeta, Key, KeyEvent, KeyEventKind, MediaKey, Meta, ModifierKey, NumpadKey,
 };
 
 pub fn parse_alt(b: &[u8], more: bool) -> Option<bool> {
@@ -169,11 +169,11 @@ pub fn parse_kitty_key(pa: Params) -> Event {
                 let code = u32::from(group.first().map_or(1, |p| p.get_or(1)));
                 match map_kitty_key(code) {
                     Some((key, meta)) => {
-                        event.code = key;
+                        event.key = key;
                         event.meta = meta;
                     }
                     None => {
-                        event.code =
+                        event.key =
                             Key::Char(char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER));
                     }
                 }

@@ -3,7 +3,7 @@ use crate::decoder::core::{
     parse_apc, parse_control, parse_csi, parse_dcs, parse_osc, parse_ss3, parse_st_terminated,
     parse_utf8,
 };
-use crate::{Event, HasMeta, Key, KeyEvent, KeyEventKind, Meta};
+use crate::{Event, WithMeta, Key, KeyEvent, KeyEventKind, Meta};
 use utils::{Incremental, bitflags};
 
 /// Decodes one event from the front of `buf`.
@@ -80,7 +80,7 @@ pub fn decode(buf: &[u8], options: DecoderOptions, more: bool) -> Incremental<Ev
                 let mut k = KeyEvent::Down(Key::Char(b as char));
                 if b.is_ascii_uppercase() {
                     // Upper case letters decode as lower case + shift.
-                    k.code = Key::Char((b | 0x20) as char);
+                    k.key = Key::Char((b | 0x20) as char);
                     k.meta |= Meta::Shift;
                 }
                 Incremental::Ok(Event::Key(k), 1)
@@ -182,7 +182,7 @@ mod tests {
     use super::*;
     use crate::decoder::Decoding;
     use crate::{
-        ColorScheme, Decoder, HasMeta, Key, KeyEvent, KeyEventKind, Meta, ModifierKey, NumpadKey,
+        ColorScheme, Decoder, WithMeta, Key, KeyEvent, KeyEventKind, Meta, ModifierKey, NumpadKey,
         PoinerEventKind, PointerButton, PointerEvent, Sequence, SequenceLike,
     };
     use crate::{ScrollButton, ScrollEvent, ScrollEventKind};
@@ -341,7 +341,7 @@ mod tests {
         assert_eq!(
             decode_one(b"\x1b[97;1:2u"),
             Event::Key(KeyEvent {
-                code: Key::Char('a'),
+                key: Key::Char('a'),
                 kind: KeyEventKind::Down,
                 meta: Meta::empty(),
                 repeat: true,
@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(
             decode_one(b"\x1b[97;1:3u"),
             Event::Key(KeyEvent {
-                code: Key::Char('a'),
+                key: Key::Char('a'),
                 kind: KeyEventKind::Up,
                 meta: Meta::empty(),
                 repeat: false,
@@ -362,7 +362,7 @@ mod tests {
         assert_eq!(
             decode_one(b"\x1b[1;1:3A"),
             Event::Key(KeyEvent {
-                code: Key::Up,
+                key: Key::Up,
                 kind: KeyEventKind::Up,
                 meta: Meta::empty(),
                 repeat: false,
@@ -456,12 +456,6 @@ mod tests {
     }
 
     #[test]
-    fn qwe() {
-        let d = decode_one(b"\x1b]11;rgb:1e1e/2e2e/3e3e\x1b\\");
-        dbg!(std::str::from_utf8(d.unwrap_other().data().unwrap()).unwrap());
-    }
-
-    #[test]
     fn other() {
         // Sequences we recognize but have no Event variant for are consumed
         // whole, not decoded as keys.
@@ -473,7 +467,7 @@ mod tests {
         // ... and decoding resumes cleanly right after them.
         assert_eq!(
             decode_all(b"\x1b[201~x"),
-            vec![Event::Unknown, Event::new(KeyEvent::Down('x'))]
+            vec![Event::Unknown, Event::Keydown('x')]
         );
     }
 

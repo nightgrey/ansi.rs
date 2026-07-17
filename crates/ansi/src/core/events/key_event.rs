@@ -1,11 +1,11 @@
-use crate::{EventLike, HasMeta, Meta};
+use crate::{EventLike, WithMeta, Meta, WithButton};
 use compact_str::CompactString;
 use std::fmt;
 use std::fmt::{Debug, Display, Formatter};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct KeyEvent {
-    pub code: Key,
+    pub key: Key,
     pub kind: KeyEventKind,
     pub meta: Meta,
     pub repeat: bool,
@@ -14,9 +14,9 @@ pub struct KeyEvent {
 impl KeyEvent {
     #[allow(non_snake_case)]
     #[must_use]
-    pub fn Up(code: impl Into<Key>) -> Self {
+    pub fn Up(key: impl Into<Key>) -> Self {
         Self {
-            code: code.into(),
+            key: key.into(),
             kind: KeyEventKind::Up,
             repeat: false,
             meta: Meta::empty(),
@@ -25,33 +25,19 @@ impl KeyEvent {
 
     #[allow(non_snake_case)]
     #[must_use]
-    pub fn Down(code: impl Into<Key>) -> Self {
+    pub fn Down(key: impl Into<Key>) -> Self {
         Self {
-            code: code.into(),
+            key: key.into(),
             kind: KeyEventKind::Down,
             repeat: false,
             meta: Meta::empty(),
         }
     }
-
-    pub fn map<T>(mut self, f: impl FnOnce(Key) -> T) -> Self
-    where
-        T: Into<Key>,
-    {
-        self.code = f(self.code).into();
-        self
-    }
-
-    #[must_use]
-    pub fn with(mut self, key: impl Into<Key>) -> Self {
-        self.code = key.into();
-        self
-    }
 }
 
 impl EventLike for KeyEvent {}
 
-impl HasMeta for KeyEvent {
+impl WithMeta for KeyEvent {
     fn meta(&self) -> Meta {
         self.meta
     }
@@ -59,7 +45,15 @@ impl HasMeta for KeyEvent {
         &mut self.meta
     }
 }
-
+impl WithButton for KeyEvent {
+    type Button = Key;
+    fn button(&self) -> &Self::Button {
+        &self.key
+    }
+    fn button_mut(&mut self) -> &mut Self::Button {
+        &mut self.key
+    }
+}
 impl Display for KeyEvent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let kind = fmt::from_fn(|f| {
@@ -71,9 +65,9 @@ impl Display for KeyEvent {
         });
 
         if !self.meta.is_empty() {
-            write!(f, "{} {}+{}", kind, self.meta, self.code)?;
+            write!(f, "{} {}+{}", kind, self.meta, self.key)?;
         } else {
-            write!(f, "{} {}", kind, self.code)?;
+            write!(f, "{} {}", kind, self.key)?;
         }
 
         Ok(())

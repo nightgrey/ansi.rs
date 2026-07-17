@@ -4,7 +4,7 @@ use crate::decoder::{
     DecoderOptions, parse_kitty_key, parse_kitty_key_ext, parse_legacy_key, parse_sgr_mouse,
     parse_x10_mouse, parse_xterm_modify_other_keys, sequence, unknown_csi,
 };
-use crate::events::{ColorScheme, Event, HasMeta, Key, KeyEvent, Meta};
+use crate::events::{ColorScheme, Event, WithMeta, Key, KeyEvent, Meta};
 use crate::{
     Accumulating, CsiSequence, Intermediates, Parameterized, ParametersArray, Sequence,
 };

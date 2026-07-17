@@ -5,7 +5,6 @@ use crate::{
 use crate::{SequenceKind, SequenceLike};
 use maybe::Maybe;
 use std::io::Write;
-use utils::NestedInfallibleMut;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CsiSequence {

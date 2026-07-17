@@ -48,7 +48,7 @@ pub(crate) fn relative_cursor_cost(n: u16) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::escape::Fmt;
+    use crate::escape::*;
 
     macro_rules! assert_cost {
         (@$sequence:expr) => {
@@ -76,7 +76,7 @@ mod tests {
         assert_cost!(
             PARAMS
                 .iter()
-                .flat_map(|&r| PARAMS.iter().map(move |&c| CursorPosition(r, c)))
+                    .flat_map(|&r| PARAMS.iter().map(move |&c| CursorPosition(r, c)))
         );
     }
 

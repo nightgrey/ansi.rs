@@ -1,18 +1,18 @@
+mod accumulating;
 mod from_str;
 mod param;
 mod parameterized;
 mod parameters;
 mod parameters_array;
 mod params;
-mod accumulating;
 
+pub use accumulating::*;
 pub use from_str::*;
 pub use param::*;
 pub use parameterized::*;
 pub use parameters::*;
 pub use parameters_array::*;
 pub use params::*;
-pub use accumulating::*;
 
 #[macro_export]
 macro_rules! params {

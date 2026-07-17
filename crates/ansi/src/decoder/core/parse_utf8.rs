@@ -2,9 +2,7 @@ use crate::Control::{DEL, US};
 use crate::decoder::{DecoderOptions, parse_control, unknown};
 use crate::events::{Event, HasMeta, Key, KeyEvent, Meta};
 use simdutf8::compat::from_utf8;
-use std::process::exit;
-use std::str::Utf8Error;
-use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete, UnicodeSegmentation};
+use unicode_segmentation::UnicodeSegmentation;
 use utils::Incremental;
 
 pub fn parse_utf8(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Event> {
@@ -43,13 +41,12 @@ pub fn parse_utf8(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Ev
         0xF0..=0xF7 => 4,
         _ => 0, // stray continuation / invalid lead: use the slow path
     };
-    if len != 0 && b.len() > len && b[len] < 0x80 {
-        if let Ok(str) = from_utf8(&b[..len]) {
+    if len != 0 && b.len() > len && b[len] < 0x80
+        && let Ok(str) = from_utf8(&b[..len]) {
             // Valid single codepoint with an ASCII byte after it.
             let ch = str.chars().next().unwrap_or(char::REPLACEMENT_CHARACTER);
             return Incremental::Ok(Event::Key(KeyEvent::Down(Key::Char(ch))), len);
         }
-    }
 
     // // Multi-byte UTF-8: report the first grapheme cluster. Only the
     // // longest valid UTF-8 prefix (capped, so a pathological cluster

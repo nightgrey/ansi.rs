@@ -1,5 +1,7 @@
 use crate::nested::error::NestedError;
-use crate::{Nested, NestedVariableMut, NestedIter, NestedIterMut, NestedFixedMut, NestedSliceMut, Offset};
+use crate::{
+    Nested, NestedFixedMut, NestedIter, NestedIterMut, NestedSliceMut, NestedVariableMut, Offset,
+};
 use core::ops::{Index, IndexMut};
 use std::fmt::{Debug, Display};
 use std::slice::SliceIndex;

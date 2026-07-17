@@ -34,17 +34,17 @@
 #![feature(try_blocks)]
 #![feature(is_ascii_octdigit)]
 
+pub mod capabilities;
 mod core;
 pub mod decoder;
 pub mod escape;
-pub mod parser;
 pub mod listener;
-pub mod capabilities;
+pub mod parser;
 
 pub use core::*;
 pub use decoder::*;
-pub use parser::*;
 pub use listener::*;
+pub use parser::*;
 
 pub use capabilities::*;
 pub use escape::*;

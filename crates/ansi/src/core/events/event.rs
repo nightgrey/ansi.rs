@@ -1,5 +1,3 @@
-use std::fmt;
-use std::fmt::{Debug};
 use crate::KeyEvent;
 use crate::ScrollEvent;
 use crate::Sequence;
@@ -7,6 +5,7 @@ use crate::{ColorScheme, Key, Meta, ScrollButton, ScrollEventKind};
 use crate::{PointerButton, PointerEvent};
 use derive_more::From;
 use geometry::{Point, Size};
+use std::fmt::Debug;
 
 #[derive(Debug, From, Clone, PartialEq, Eq)]
 pub enum Event {
@@ -115,50 +114,49 @@ impl Event {
             position: Point::default(),
         })
     }
-    
+
     pub fn is_key(&self) -> bool {
         matches!(self, Event::Key(_))
     }
-    
+
     pub fn is_pointer(&self) -> bool {
         matches!(self, Event::Pointer(_))
     }
-    
+
     pub fn is_scroll(&self) -> bool {
         matches!(self, Event::Scroll(_))
     }
-    
+
     pub fn is_resize(&self) -> bool {
         matches!(self, Event::Resize(_))
     }
-    
+
     pub fn is_focus(&self) -> bool {
         matches!(self, Event::Focus)
     }
-    
+
     pub fn is_blur(&self) -> bool {
         matches!(self, Event::Blur)
     }
-    
+
     pub fn is_color_scheme(&self) -> bool {
         matches!(self, Event::ColorScheme(_))
     }
-    
+
     pub fn is_other(&self) -> bool {
         matches!(self, Event::Other(_))
     }
-    
+
     pub fn unwrap_other(&self) -> Sequence {
         match self {
             Event::Other(seq) => seq.clone(),
             _ => panic!("Event is not Other"),
         }
     }
-    
+
     pub fn is_unknown(&self) -> bool {
         matches!(self, Event::Unknown)
     }
-    
 }
 
 impl PartialEq<KeyEvent> for Event {

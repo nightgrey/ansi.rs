@@ -1,8 +1,8 @@
 use crate::Control::{ESC, SS3};
-use crate::decoder::{DecoderOptions, arrow, parse_alt, unknown, unknown_ss3};
-use crate::events::{Event, HasMeta, Key, KeyEvent, NumpadKey, Meta};
-use utils::Incremental;
 use crate::decoder::core::parse_xterm_meta;
+use crate::decoder::{DecoderOptions, arrow, parse_alt, unknown, unknown_ss3};
+use crate::events::{Event, HasMeta, Key, KeyEvent, Meta, NumpadKey};
+use utils::Incremental;
 
 /// Parses an SS3 sequence.
 ///

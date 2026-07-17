@@ -2,10 +2,12 @@ use crate::Control::{CSI, ESC};
 use crate::decoder::core::{parse_xterm_meta, sgr_mouse_fast};
 use crate::decoder::{
     DecoderOptions, parse_kitty_key, parse_kitty_key_ext, parse_legacy_key, parse_sgr_mouse,
-    parse_x10_mouse, parse_xterm_modify_other_keys, sequence, unknown, unknown_csi,
+    parse_x10_mouse, parse_xterm_modify_other_keys, sequence, unknown_csi,
 };
 use crate::events::{ColorScheme, Event, HasMeta, Key, KeyEvent, Meta};
-use crate::{Parameterized, sequence, Sequence, CsiSequence, Intermediates, Accumulating, ParametersArray, Parameters};
+use crate::{
+    Accumulating, CsiSequence, Intermediates, Parameterized, ParametersArray, Sequence,
+};
 use geometry::Size;
 use utils::Incremental;
 
@@ -33,18 +35,17 @@ pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Eve
     if intro < b.len() && b[intro - 1] == ESC && b[intro] == b'[' {
         intro += 1;
     }
-    if b.get(intro) == Some(&b'<') {
-        if let Some(result) = sgr_mouse_fast(b, intro, more) {
+    if b.get(intro) == Some(&b'<')
+        && let Some(result) = sgr_mouse_fast(b, intro, more) {
             return result;
         }
-    }
 
     let mut accumulator = Accumulating::new(ParametersArray::<32>::new());
     let (sequence, i) = match sequence(b, more, &mut accumulator) {
         Incremental::Advance(len) => return Incremental::Advance(len),
         Incremental::Ok(sequence, len) => (sequence, len),
     };
-    
+
     let params = accumulator.into_inner();
 
     // (prefix, intermediate, final). Arms yield `None` to fall through to
@@ -301,11 +302,14 @@ pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Eve
 
     match event {
         Some(event) => Incremental::Ok(event, i),
-        None => Incremental::Ok(Event::Other(Sequence::Csi(CsiSequence {
-            params: params.into_parameters(),
-            prefix: sequence.prefix,
-            intermediates: Intermediates::from([sequence.intermediate]),
-            final_char: sequence.final_char,
-        })), i),
+        None => Incremental::Ok(
+            Event::Other(Sequence::Csi(CsiSequence {
+                params: params.into_parameters(),
+                prefix: sequence.prefix,
+                intermediates: Intermediates::from([sequence.intermediate]),
+                final_char: sequence.final_char,
+            })),
+            i,
+        ),
     }
 }

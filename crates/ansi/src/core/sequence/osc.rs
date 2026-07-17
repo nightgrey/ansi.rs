@@ -1,6 +1,5 @@
 use crate::{
-    AnsiCharsExt, Control, DataString, DcsSequence, Escape, Final, Inter, Intermediates,
-    Param, Parameters, Params, Prefix, SequenceKind, SequenceLike, St,
+    AnsiCharsExt, Control, DataString, Escape, Final, Params, SequenceKind, SequenceLike,
 };
 use maybe::Maybe;
 
@@ -32,7 +31,10 @@ impl OscSequence {
     }
 }
 impl SequenceLike for OscSequence {
-    type Borrowed<'a> = Osc<'a> where Self: 'a;
+    type Borrowed<'a>
+        = Osc<'a>
+    where
+        Self: 'a;
     type Owned = Self;
     fn kind(&self) -> SequenceKind {
         SequenceKind::Osc
@@ -71,6 +73,12 @@ pub struct Osc<'a> {
     pub final_char: &'a Final,
 }
 
+impl Default for Osc<'_> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Osc<'_> {
     pub fn new() -> Self {
         Self {
@@ -81,7 +89,10 @@ impl Osc<'_> {
 }
 
 impl SequenceLike for Osc<'_> {
-    type Borrowed<'a> = Osc<'a> where Self: 'a;
+    type Borrowed<'a>
+        = Osc<'a>
+    where
+        Self: 'a;
     type Owned = OscSequence;
     fn kind(&self) -> SequenceKind {
         SequenceKind::Osc
@@ -110,7 +121,7 @@ impl SequenceLike for Osc<'_> {
 }
 
 impl Escape for Osc<'_> {
-    fn escape(&self, mut w: &mut dyn std::io::Write) -> std::io::Result<()> {
+    fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
         w.write_all(&[Control::ESC, Control::OSC])?;
         w.write_all(self.data)?;
         if self.final_char.is_some() {

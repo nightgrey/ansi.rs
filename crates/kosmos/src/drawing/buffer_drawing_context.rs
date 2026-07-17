@@ -1,13 +1,12 @@
 use crate::drawing::DrawingContext;
 use crate::{
-    Border, Buffer, Cells, DrawingContextError, DrawingContextState, FontStyle, FontWeight,
-    Grapheme, Graphemes, Layout, TextDecoration,
+    Buffer, Cells, DrawingContextError, DrawingContextState, FontStyle, FontWeight,
+    Grapheme, Graphemes, TextDecoration,
 };
 use ansi::{Attribute, Color, Style};
 use geometry::{Bounded, Intersect, Outer, Point, Rect, Size, Translate};
 use maybe::Maybe;
 use smallvec::SmallVec;
-use std::io;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -280,7 +279,7 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
     }
 
     fn save(&mut self) -> &mut Self {
-        self.stacks.push(self.state.clone());
+        self.stacks.push(self.state);
         self
     }
 

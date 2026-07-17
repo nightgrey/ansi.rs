@@ -1,4 +1,7 @@
-use crate::{Nested, NestedFrom, NestedVariableMut, NestedInfallibleMut, NestedIter, NestedIterMut, NestedFixedMut, NestedSliceMut, Offset, NestedArray};
+use crate::{
+    Nested, NestedArray, NestedFixedMut, NestedFrom, NestedInfallibleMut, NestedIter,
+    NestedIterMut, NestedSliceMut, NestedVariableMut, Offset,
+};
 use core::convert::Infallible;
 use core::ops::{Index, IndexMut};
 use smallvec::SmallVec;
@@ -40,10 +43,13 @@ impl<T, const N: usize, const M: usize, O: Offset> NestedVec<T, N, M, O> {
             starts: SmallVec::from_buf(starts),
         }
     }
-    
+
     #[inline]
     #[must_use]
-    pub fn from_array<const A: usize, const B: usize>(array: NestedArray<T, A, B, O>) -> Self where T: Default {
+    pub fn from_array<const A: usize, const B: usize>(array: NestedArray<T, A, B, O>) -> Self
+    where
+        T: Default,
+    {
         Self::from_arrays(array.values.into_inner(), array.starts.into_inner())
     }
 
@@ -122,7 +128,9 @@ impl<T, const N: usize, const M: usize, O: Offset> NestedFixedMut<T, O> for Nest
     }
 }
 
-impl<T, const N: usize, const M: usize, O: Offset> NestedVariableMut<T, O> for NestedVec<T, N, M, O> {
+impl<T, const N: usize, const M: usize, O: Offset> NestedVariableMut<T, O>
+    for NestedVec<T, N, M, O>
+{
     type Error = Infallible;
 
     #[inline]

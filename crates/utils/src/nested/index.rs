@@ -17,7 +17,10 @@ pub trait NestedIndex<T, O: Offset = usize> {
 
     /// Returns a mutable reference to the output at this location, if in
     /// bounds.
-    fn get_mut(self, nested: &mut (impl NestedFixedMut<T, O> + ?Sized)) -> Option<&mut Self::Output>;
+    fn get_mut(
+        self,
+        nested: &mut (impl NestedFixedMut<T, O> + ?Sized),
+    ) -> Option<&mut Self::Output>;
 }
 
 impl<T, O: Offset> NestedIndex<T, O> for usize {
@@ -36,7 +39,10 @@ impl<T, O: Offset> NestedIndex<T, O> for usize {
     }
 
     #[inline]
-    fn get_mut(self, nested: &mut (impl NestedFixedMut<T, O> + ?Sized)) -> Option<&mut Self::Output> {
+    fn get_mut(
+        self,
+        nested: &mut (impl NestedFixedMut<T, O> + ?Sized),
+    ) -> Option<&mut Self::Output> {
         if self >= nested.count() {
             return None;
         }
@@ -56,7 +62,10 @@ impl<T, O: Offset> NestedIndex<T, O> for (usize, usize) {
     }
 
     #[inline]
-    fn get_mut(self, nested: &mut (impl NestedFixedMut<T, O> + ?Sized)) -> Option<&mut Self::Output> {
+    fn get_mut(
+        self,
+        nested: &mut (impl NestedFixedMut<T, O> + ?Sized),
+    ) -> Option<&mut Self::Output> {
         let (group, element) = self;
         NestedIndex::<T, O>::get_mut(group, nested)?.get_mut(element)
     }

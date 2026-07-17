@@ -1,9 +1,9 @@
-use crate::Control::{BEL, CAN, ESC, OSC, ST, SUB};
-use crate::decoder::{DecoderOptions, canceled_aborted, parse_alt, unknown, unknown_osc};
+use crate::Control::{CAN, ESC, OSC, SUB};
+use crate::decoder::{DecoderOptions, canceled_aborted, parse_alt, unknown};
 use crate::events::{Event, HasMeta, Key, KeyEvent, Meta};
 use crate::parser::skip::skip_osc_data;
+use crate::{DataString, Final, OscSequence, Sequence};
 use utils::Incremental;
-use crate::{params, DataString, Final, Intermediates, OscSequence, Sequence, St};
 
 pub fn parse_osc(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Event> {
     let default_key = |b: &[u8]| Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt));
@@ -83,10 +83,13 @@ pub fn parse_osc(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
     }
 
     if end <= start {
-        return Incremental::Ok(Event::Other(Sequence::Osc(OscSequence {
-            data: DataString::new(&b[start..end]),
-            final_char: Final::from_u8(st),
-        })), i);
+        return Incremental::Ok(
+            Event::Other(Sequence::Osc(OscSequence {
+                data: DataString::new(&b[start..end]),
+                final_char: Final::from_u8(st),
+            })),
+            i,
+        );
     }
 
     // Terminal color reports (OSC 10/11/12) and the clipboard reply
@@ -129,8 +132,11 @@ pub fn parse_osc(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
         }
     }
 
-    Incremental::Ok(Event::Other(Sequence::Osc(OscSequence {
-        data: DataString::new(&b[start..i]),
-        final_char: Final::from_u8(st),
-    })), i)
+    Incremental::Ok(
+        Event::Other(Sequence::Osc(OscSequence {
+            data: DataString::new(&b[start..i]),
+            final_char: Final::from_u8(st),
+        })),
+        i,
+    )
 }

@@ -2,9 +2,9 @@ use derive_more::FromStrError;
 use maybe::Maybe;
 use maybe::MaybeConst;
 use std::ascii;
+use std::fmt;
 use std::marker::Destruct;
 use thiserror::Error;
-use std::fmt;
 pub const trait AnsiCharsExt {
     fn as_bytes(&self) -> &[u8];
     fn as_str(&self) -> &str;

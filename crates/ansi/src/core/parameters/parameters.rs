@@ -5,7 +5,9 @@ use std::fmt;
 use std::ops::{Index, IndexMut};
 use std::slice::SliceIndex;
 use std::str::FromStr;
-use utils::{NestedFrom, NestedVariableMut, NestedInfallibleMut, NestedIter, NestedVec, Nested, NestedArray};
+use utils::{
+    Nested, NestedFrom, NestedInfallibleMut, NestedIter, NestedVariableMut, NestedVec,
+};
 
 /// Owned, growable parameters of a CSI/DCS control sequence.
 ///
@@ -34,7 +36,7 @@ impl<const N: usize> Parameters<N> {
 
     #[inline]
     #[must_use]
-    pub fn from_array<const A: usize>(array: ParametersArray<A>) -> Self  {
+    pub fn from_array<const A: usize>(array: ParametersArray<A>) -> Self {
         let inner = array.into_inner();
         Self(NestedVec::from_raw_parts(inner.values(), inner.starts()))
     }
@@ -99,7 +101,7 @@ impl<const N: usize> Parameterized for Parameters<N> {
 }
 
 impl<const N: usize> ParameterizedMut for Parameters<N> {
-    type InnerMut =  NestedVec<Param, N, N, u8>;
+    type InnerMut = NestedVec<Param, N, N, u8>;
     #[inline]
     fn inner_mut(&mut self) -> &mut Self::Inner {
         &mut self.0

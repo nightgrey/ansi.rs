@@ -2,7 +2,7 @@ use crate::Control::ESC;
 use crate::Parameterized;
 use crate::Params;
 use crate::events::{
-    Event, HasMeta, Key, KeyEvent, KeyEventKind, NumpadKey, MediaKey, Meta, ModifierKey,
+    Event, HasMeta, Key, KeyEvent, KeyEventKind, MediaKey, Meta, ModifierKey, NumpadKey,
 };
 
 pub fn parse_alt(b: &[u8], more: bool) -> Option<bool> {

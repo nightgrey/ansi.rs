@@ -181,7 +181,10 @@ impl<T: AsRef<[u8]>> DecodeExt for T {
 mod tests {
     use super::*;
     use crate::decoder::Decoding;
-    use crate::{ColorScheme, Decoder, HasMeta, Key, KeyEvent, KeyEventKind, NumpadKey, Meta, ModifierKey, PoinerEventKind, PointerButton, PointerEvent, Sequence, SequenceLike};
+    use crate::{
+        ColorScheme, Decoder, HasMeta, Key, KeyEvent, KeyEventKind, Meta, ModifierKey, NumpadKey,
+        PoinerEventKind, PointerButton, PointerEvent, Sequence, SequenceLike,
+    };
     use crate::{ScrollButton, ScrollEvent, ScrollEventKind};
     use geometry::{Point, Size};
 

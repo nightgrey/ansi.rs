@@ -1,5 +1,5 @@
 use crate::{
-    Available, BufferDrawingContext, Document, DoubleBuffer, DrawingContextError, EncoderOptions,
+    Available, BufferDrawingContext, Document, DoubleBuffer, EncoderOptions,
     Graphemes, Presenter, Space,
 };
 use geometry::{Bounded, Size};

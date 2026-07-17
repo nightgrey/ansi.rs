@@ -44,7 +44,7 @@ impl Iterator for Decoding<'_> {
     type Item = Event;
 
     fn next(&mut self) -> Option<Event> {
-        while self.buf.len() > 0 {
+        while !self.buf.is_empty() {
             match decode(self.buf, self.flags, false) {
                 Incremental::Advance(i) => match i {
                     0 => break,

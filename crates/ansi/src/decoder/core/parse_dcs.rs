@@ -1,8 +1,11 @@
 use crate::Control::{DCS, ESC};
-use crate::decoder::{DecoderOptions, parse_alt, sequence, unknown_dcs};
+use crate::decoder::{DecoderOptions, parse_alt, sequence};
 use crate::events::{Event, HasMeta, Key, KeyEvent, Meta};
 use crate::skip::skip_osc_data;
-use crate::{Sequence, DcsSequence, Intermediates, St, DataString, Accumulating, ParametersArray, Parameters, Parameterized};
+use crate::{
+    Accumulating, DataString, DcsSequence, Intermediates, Parameterized, Parameters,
+    ParametersArray, Sequence, St,
+};
 use utils::Incremental;
 
 pub fn parse_dcs(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Event> {
@@ -44,7 +47,6 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
 
     let params = accumulator.into_inner();
 
-
     let start = i; // start of the sequence data
     i += skip_osc_data(&b[start..]);
 
@@ -53,16 +55,19 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
             // Truncated: the terminator may still arrive.
             return Incremental::Advance(0);
         }
-        return Incremental::Ok(Event::Other(Sequence::Dcs(DcsSequence {
-            params: Parameters::from_params(params.as_params()),
-            prefix: sequence.prefix,
-            intermediates: Intermediates::from([sequence.intermediate]),
-            final_char: St::from_u8(sequence.final_char.to_u8()),
-            data: DataString::new(&b[start..i]),
-        })), i);
+        return Incremental::Ok(
+            Event::Other(Sequence::Dcs(DcsSequence {
+                params: Parameters::from_params(params.as_params()),
+                prefix: sequence.prefix,
+                intermediates: Intermediates::from([sequence.intermediate]),
+                final_char: St::from_u8(sequence.final_char.to_u8()),
+                data: DataString::new(&b[start..i]),
+            })),
+            i,
+        );
     }
 
-    let end = i; // end of the sequence data
+    let _end = i; // end of the sequence data
     i += 1;
 
     // Check the 7-bit ST (string terminator) character.
@@ -113,11 +118,14 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
         }
     }
 
-    Incremental::Ok(Event::Other(Sequence::Dcs(DcsSequence {
-        params: Parameters::from_params(params.as_params()),
-        prefix: sequence.prefix,
-        intermediates: Intermediates::from([sequence.intermediate]),
-        final_char: St::from_u8(sequence.final_char.to_u8()),
-        data: DataString::new(&b[start..i]),
-    })), i)
+    Incremental::Ok(
+        Event::Other(Sequence::Dcs(DcsSequence {
+            params: Parameters::from_params(params.as_params()),
+            prefix: sequence.prefix,
+            intermediates: Intermediates::from([sequence.intermediate]),
+            final_char: St::from_u8(sequence.final_char.to_u8()),
+            data: DataString::new(&b[start..i]),
+        })),
+        i,
+    )
 }

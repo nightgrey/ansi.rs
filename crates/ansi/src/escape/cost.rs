@@ -1,9 +1,3 @@
-use super::{
-    CursorBackward, CursorDown, CursorForward, CursorHorizontalAbsolute, CursorPosition, CursorUp,
-    DeleteCharacter, EraseCharacter, EraseLineToEnd, EraseLineToStart, Home,
-    HorizontalPositionAbsolute, InsertCharacter, Repeat, ReverseIndex, SetCursorStyle,
-    VerticalPositionAbsolute,
-};
 
 /// Byte-length calculation for escape sequences.
 ///

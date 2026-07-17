@@ -8,7 +8,7 @@ use crate::Event;
 // unrecognized sequences are consumed and dropped. The per-introducer helpers
 // are kept so the call sites stay diff-able against the reference.
 
-pub fn unknown(b: &[u8]) -> Event {
+pub fn unknown(_b: &[u8]) -> Event {
     // @RESTORE(Event::Sequence?): report `b` instead of dropping it.
     Event::Unknown
 }
@@ -20,7 +20,7 @@ pub use unknown as unknown_dcs;
 
 /// A cancelled/aborted sequence (CAN/SUB, or a dangling ESC that isn't an
 /// ST): its bytes are consumed, but it produces nothing meaningful.
-pub fn canceled_aborted(b: &[u8]) -> Event {
+pub fn canceled_aborted(_b: &[u8]) -> Event {
     Event::Unknown
 }
 

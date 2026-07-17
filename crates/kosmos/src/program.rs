@@ -9,11 +9,11 @@
 
 use crate::Document;
 use crate::runtime::{Canvas, Runtime, RuntimeContext};
-use ansi::events::{Event};
+use ansi::events::Event;
+use ansi::{EventListener, Waker};
 use std::fs::File;
 use std::io::{self, BufWriter};
 use std::time::Duration;
-use ansi::{EventListener, Waker};
 use terminal::{SessionOptions, TerminalSession};
 
 /// The runtime a [`Program`] drives: frames go through a buffered writer

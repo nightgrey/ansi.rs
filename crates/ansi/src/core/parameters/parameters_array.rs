@@ -3,7 +3,7 @@ use crate::{Escape, Param, Parameters, Params, ParseParametersError};
 use crate::{Parameterized, ParameterizedMut};
 use std::fmt;
 use std::str::FromStr;
-use utils::{Nested, NestedArray, NestedVariableMut, NestedVec};
+use utils::{Nested, NestedArray, NestedVariableMut};
 
 /// ECMA-48 caps a control sequence at 32 parameters; the decoder sizes its
 /// stack-allocated parameter storage to it.
@@ -29,7 +29,7 @@ impl<const N: usize> ParametersArray<N> {
     pub fn new() -> Self {
         Self(NestedArray::new())
     }
-    
+
     #[inline]
     #[must_use]
     pub fn into_parameters<const A: usize>(self) -> Parameters<A> {
@@ -57,7 +57,7 @@ impl<const N: usize> Parameterized for ParametersArray<N> {
 }
 
 impl<const N: usize> ParameterizedMut for ParametersArray<N> {
-    type InnerMut =  NestedArray<Param, N, N, u8>;
+    type InnerMut = NestedArray<Param, N, N, u8>;
     #[inline]
     fn inner_mut(&mut self) -> &mut Self::Inner {
         &mut self.0

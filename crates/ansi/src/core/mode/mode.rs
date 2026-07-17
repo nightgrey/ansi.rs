@@ -1,4 +1,4 @@
-use crate::{Control, Esc, Escape, ModeSetting, ReportMode, ResetMode, SetMode};
+use crate::{Escape, ModeSetting, ReportMode, ResetMode, SetMode};
 use std::fmt;
 use std::fmt::Display;
 
@@ -508,7 +508,7 @@ impl Display for Mode {
 }
 
 impl Escape for Mode {
-    fn escape(&self, mut w: &mut dyn std::io::Write) -> std::io::Result<()> {
+    fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
         write!(
             w,
             "{}",

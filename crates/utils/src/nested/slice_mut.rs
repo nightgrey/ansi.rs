@@ -1,4 +1,4 @@
-use crate::{Nested, NestedIter, NestedIterMut, NestedFixedMut, Offset};
+use crate::{Nested, NestedFixedMut, NestedIter, NestedIterMut, Offset};
 use core::ops::{Index, IndexMut};
 use std::fmt::{Debug, Display};
 use std::slice::SliceIndex;

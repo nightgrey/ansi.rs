@@ -553,7 +553,6 @@ macro_rules! bitflags {
     };
 }
 
-
 // impl ::std::fmt::Display for $Name {
 // fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
 //     f.write_str(self.to_string().as_ref())

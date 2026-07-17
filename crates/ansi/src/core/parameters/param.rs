@@ -75,15 +75,15 @@ const impl From<Option<u16>> for Param {
     }
 }
 
-const impl Into<u16> for Param {
-    fn into(self) -> u16 {
-        self.get_or_default()
+const impl From<Param> for u16 {
+    fn from(val: Param) -> Self {
+        val.get_or_default()
     }
 }
 
-const impl Into<Option<u16>> for Param {
-    fn into(self) -> Option<u16> {
-        self.get()
+const impl From<Param> for Option<u16> {
+    fn from(val: Param) -> Self {
+        val.get()
     }
 }
 

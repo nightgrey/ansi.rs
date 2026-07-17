@@ -1,10 +1,12 @@
-use crate::{Control, Escape, Inter, SequenceKind, St};
+use crate::{Control, Escape, Inter, SequenceKind};
 use crate::{Final, Params, Prefix};
 
 pub const trait SequenceLike: Escape {
-    type Borrowed<'a>: SequenceLike where Self: 'a;
+    type Borrowed<'a>: SequenceLike
+    where
+        Self: 'a;
     type Owned: SequenceLike;
-    
+
     fn kind(&self) -> SequenceKind;
 
     fn prefix(&self) -> &Prefix {
@@ -31,7 +33,7 @@ pub const trait SequenceLike: Escape {
             SequenceKind::Osc => &[Control::ESC, Control::OSC],
         }
     }
-    
+
     fn as_seq(&self) -> Self::Borrowed<'_>;
     fn to_sequence(&self) -> Self::Owned;
 }

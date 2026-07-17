@@ -1,7 +1,7 @@
-use std::fmt;
-use std::fmt::{Debug, Display, Formatter};
 use crate::{EventLike, HasMeta, Meta};
 use compact_str::CompactString;
+use std::fmt;
+use std::fmt::{Debug, Display, Formatter};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct KeyEvent {
@@ -81,7 +81,9 @@ impl Display for KeyEvent {
 }
 impl Debug for KeyEvent {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("KeyEvent").field(&fmt::from_fn(|f| Display::fmt(self, f))).finish()
+        f.debug_tuple("KeyEvent")
+            .field(&fmt::from_fn(|f| Display::fmt(self, f)))
+            .finish()
     }
 }
 #[derive(Debug, Copy)]
@@ -118,14 +120,12 @@ pub enum Key {
     Extended(CompactString),
 
     // Cursor / Navigation keys
-
     Left,
     Right,
     Up,
     Down,
 
     // Whitespace & editing keys
-
     Space,
     Enter,
     Backspace,
@@ -134,7 +134,6 @@ pub enum Key {
     CapsLock,
 
     // Function keys
-
     /// Function key (F1–F24). Commonly used for shortcuts in terminals and applications.
     F(u8),
 
@@ -146,7 +145,6 @@ pub enum Key {
     PageDown,
 
     // System keys
-
     /// Captures the screen or active window to clipboard.
     PrintScreen,
     /// Toggles scroll‑lock behavior.
@@ -155,7 +153,6 @@ pub enum Key {
     Pause,
 
     // Specialized key groups
-
     /// Media control key (play/pause, volume, etc.) – see [`MediaKey`].
     Media(MediaKey),
     /// Numeric keypad key (0‑9, decimal, operator) – see [`NumpadKey`].
@@ -169,9 +166,7 @@ pub enum Key {
     /// Num Lock key – toggles the numeric keypad between number and navigation modes.
     NumLock,
 
-
     // Legacy keys
-
     /// "Begin" opens a new document or file.
     ///
     /// It was part of the VT220 keyboard, and is no longer used in modern day PCs.
@@ -184,7 +179,6 @@ pub enum Key {
     ///
     /// It was part of the VT220 keyboard, and is no longer used in modern day PCs.
     Select,
-
 }
 
 const impl From<char> for Key {
@@ -298,7 +292,6 @@ pub enum ModifierKey {
     IsoLevel3Shift,
     IsoLevel5Shift,
 }
-
 
 impl Display for Key {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {

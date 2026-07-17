@@ -21,7 +21,7 @@ bitflags!(
         NumLock = 7,
         ScrollLock = 8,
         Keypad = 9,
-    } 
+    }
 );
 
 impl fmt::Display for Meta {

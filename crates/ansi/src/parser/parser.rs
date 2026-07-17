@@ -1,44 +1,31 @@
-use crate::core::{Params};
+use crate::core::Params;
 use crate::parser::Action;
 use crate::parser::skip::{skip_dcs_data, skip_ground, skip_osc_data};
-use crate::{Accumulating, Param, ParametersArray, Prefix, State};
+use crate::{Accumulating, ParametersArray, State};
 use maybe::Maybe;
 use std::fmt::from_fn;
 use tinyvec::{Array, ArrayVec};
 
 pub trait Handler {
-    fn print(&mut self, bytes: &[u8]) {}
+    fn print(&mut self, _bytes: &[u8]) {}
 
-    fn control(&mut self, byte: u8) {}
+    fn control(&mut self, _byte: u8) {}
 
-    fn esc(&mut self, intermediates: &[u8], final_char: u8) {}
+    fn esc(&mut self, _intermediates: &[u8], _final_char: u8) {}
 
-    fn csi(
-        &mut self,
-        prefix: u8,
-        params: Params,
-        intermediates: &[u8],
-        final_char: u8,
-    ) {
-    }
+    fn csi(&mut self, _prefix: u8, _params: Params, _intermediates: &[u8], _final_char: u8) {}
 
-    fn dcs(
-        &mut self,
-        prefix: u8,
-        params: Params,
-        intermediates: &[u8]
-    ) {
-    }
+    fn dcs(&mut self, _prefix: u8, _params: Params, _intermediates: &[u8]) {}
 
-    fn dcs_data(&mut self, bytes: &[u8]) {}
+    fn dcs_data(&mut self, _bytes: &[u8]) {}
 
-    fn dcs_end(&mut self, byte: u8) {}
+    fn dcs_end(&mut self, _byte: u8) {}
 
     fn osc(&mut self) {}
 
-    fn osc_data(&mut self, bytes: &[u8]) {}
+    fn osc_data(&mut self, _bytes: &[u8]) {}
 
-    fn osc_end(&mut self, byte: u8) {}
+    fn osc_end(&mut self, _byte: u8) {}
 }
 
 #[derive(Debug, Default)]
@@ -157,7 +144,7 @@ impl Parser {
             Action::Param => match byte {
                 b'0'..=b'9' => self.params.digit(byte),
                 b';' => self.params.next(),
-                b':' => self.params.sub(), 
+                b':' => self.params.sub(),
                 // Prefixes
                 b' '..=b'/' | b'<'..=b'?' => {
                     self.prefix = byte;
@@ -180,11 +167,7 @@ impl Parser {
 
             Action::Dcs => {
                 self.params.flush();
-                handler.dcs(
-                    self.prefix,
-                    self.params.as_params(),
-                    &self.intermediates,
-                );
+                handler.dcs(self.prefix, self.params.as_params(), &self.intermediates);
             }
             Action::DcsData => {
                 let bytes = &[byte];
@@ -391,13 +374,7 @@ mod tests {
                 final_char: Final::new(final_byte),
             }));
         }
-        fn csi(
-            &mut self,
-            prefix: u8,
-            params: Params,
-            intermediates: &[u8],
-            final_char: u8,
-        ) {
+        fn csi(&mut self, prefix: u8, params: Params, intermediates: &[u8], final_char: u8) {
             dbg!(prefix, final_char);
             self.push(Record::Csi(CsiSequence {
                 prefix: Prefix::new(prefix),
@@ -406,12 +383,7 @@ mod tests {
                 final_char: Final::new(final_char),
             }));
         }
-        fn dcs(
-            &mut self,
-            _prefix: u8,
-            _params: Params,
-            _intermediates: &[u8],
-        ) {
+        fn dcs(&mut self, _prefix: u8, _params: Params, _intermediates: &[u8]) {
             self.push(Record::Dcs(DcsSequence {
                 prefix: Prefix::None,
                 params: _params.to_parameters(),

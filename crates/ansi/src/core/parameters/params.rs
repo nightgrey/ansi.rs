@@ -106,17 +106,15 @@ impl Display for Params<'_> {
 impl Debug for Params<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list()
-            .entries(
-                self.param_groups()
-                    .map(|group| fmt::from_fn(|f2| {
-                        if group.len() > 1 {
-                            f2.debug_list().entries(group.iter()).finish()
-
-                        } else {
-                            write!(f2, "{:?}", group[0])
-                        }
-                    })),
-            )
+            .entries(self.param_groups().map(|group| {
+                fmt::from_fn(|f2| {
+                    if group.len() > 1 {
+                        f2.debug_list().entries(group.iter()).finish()
+                    } else {
+                        write!(f2, "{:?}", group[0])
+                    }
+                })
+            }))
             .finish()
     }
 }

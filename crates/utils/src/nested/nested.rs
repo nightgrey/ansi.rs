@@ -365,8 +365,8 @@ pub trait NestedInfallibleMut<T, O: Offset = usize>:
     }
 }
 
-impl<T, O: Offset, N: NestedVariableMut<T, O, Error = core::convert::Infallible>> NestedInfallibleMut<T, O>
-    for N
+impl<T, O: Offset, N: NestedVariableMut<T, O, Error = core::convert::Infallible>>
+    NestedInfallibleMut<T, O> for N
 {
 }
 

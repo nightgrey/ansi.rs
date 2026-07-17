@@ -1,4 +1,4 @@
-use crate::{Param, ParameterizedMut, ParametersArray, Params, MAX_PARAMETERS};
+use crate::{Param, ParameterizedMut, Params};
 
 /// Accumulator for the numeric parameter string of an ECMA-48 CSI or DCS
 /// control sequence.
@@ -66,8 +66,6 @@ impl<P: ParameterizedMut> Accumulating<P> {
             did_accumulate: false,
         }
     }
-
-
 
     /// Accumulate the next byte.
     pub fn accumulate(&mut self, byte: u8) {
@@ -191,7 +189,6 @@ impl<P: ParameterizedMut> Accumulating<P> {
         &self.inner
     }
 
-
     /// Push the pending value (or an omitted [`Param::None`]) into the
     /// parameters using whatever group mode is active, then clear it.
     ///
@@ -225,11 +222,10 @@ impl<P: ParameterizedMut> From<P> for Accumulating<P> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
-    use crate::{Parameterized, Parameters};
     use super::*;
+    use crate::{Parameterized, Parameters};
 
     type ParametersAccumulator = Accumulating<Parameters>;
 

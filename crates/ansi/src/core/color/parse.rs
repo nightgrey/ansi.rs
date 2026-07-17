@@ -1,5 +1,3 @@
-use crate::Color;
-use crate::parser::{Action, InlineParser, State};
 use std::io;
 use thiserror::Error;
 

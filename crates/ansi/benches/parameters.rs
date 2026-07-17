@@ -29,7 +29,7 @@ const PARAM_STRINGS: &[&str] = &[
 /// Feed one parameter string through the accumulator the way the decoder
 /// does: digits via `add`, `;`/`:` via `separate`, then `finish`.
 #[inline]
-fn accumulate<P: ParameterizedMut>(acc: &mut    Accumulating<P>, s: &str) {
+fn accumulate<P: ParameterizedMut>(acc: &mut Accumulating<P>, s: &str) {
     for &byte in s.as_bytes() {
         match byte {
             b'0'..=b'9' => acc.digit(byte),

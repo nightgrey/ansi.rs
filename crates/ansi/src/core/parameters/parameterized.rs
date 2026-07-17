@@ -19,7 +19,7 @@
 //! | group | [`main`](Parameterized::main), [`main_or`](Parameterized::main_or), [`sub`](Parameterized::sub), [`sub_or`](Parameterized::sub_or), [`has_subs`](Parameterized::has_subs), [`group`](Parameterized::group), [`group_or`](Parameterized::group_or), [`groups`](Parameterized::groups), [`groups_or`](Parameterized::groups_or), [`count`](Parameterized::count) | [`param_group`](Parameterized::param_group), [`param_group_or`](Parameterized::param_group_or), [`param_groups`](Parameterized::param_groups), [`param_group_mut`](ParameterizedMut::param_group_mut), [`param_groups_mut`](ParameterizedMut::param_groups_mut) |
 
 use crate::{Param, Parameters, Params};
-use utils::{Nested, NestedVariableMut, NestedIter, NestedIterMut, NestedFixedMut};
+use utils::{Nested, NestedFixedMut, NestedIter, NestedIterMut, NestedVariableMut};
 
 pub trait Parameterized {
     type Inner: Nested<Param, u8>;
@@ -195,10 +195,9 @@ pub trait Parameterized {
     }
 }
 
-pub trait ParameterizedMut: Parameterized
-{
+pub trait ParameterizedMut: Parameterized {
     type InnerMut: NestedVariableMut<Param, u8>;
-    
+
     /// The underlying nested storage, mutably.
     fn inner_mut(&mut self) -> &mut Self::InnerMut;
 

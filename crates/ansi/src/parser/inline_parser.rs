@@ -32,7 +32,7 @@ impl<'a> InlineParser<'a> {
     }
 
     pub fn groundless(self) -> GroundlessInlineParser<'a> {
-        GroundlessInlineParser { inner: self }.into_iter()
+        GroundlessInlineParser { inner: self }
     }
 
     /// Skips ground data and returns the number of bytes advanced.
@@ -267,7 +267,7 @@ impl<'a> Iterator for TinyParser<'a> {
         if self.pos >= self.bytes.len() {
             return None;
         }
-        
+
         let prev_state = self.state;
         let byte = self.bytes[self.pos];
 

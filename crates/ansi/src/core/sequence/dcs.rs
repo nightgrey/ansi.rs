@@ -1,7 +1,7 @@
 use crate::core::Parameterized;
 use crate::{AnsiCharsExt, DataString, Inter, Intermediates, Prefix, St};
-use crate::{CsiSequence, EscSequence, OscSequence, SequenceKind, SequenceLike};
 use crate::{Control, Escape};
+use crate::{SequenceKind, SequenceLike};
 use crate::{Final, Param, Parameters, Params};
 use maybe::Maybe;
 use std::io::Write;
@@ -74,7 +74,10 @@ impl DcsSequence {
     }
 }
 impl SequenceLike for DcsSequence {
-    type Borrowed<'a> = Dcs<'a> where Self: 'a;
+    type Borrowed<'a>
+        = Dcs<'a>
+    where
+        Self: 'a;
     type Owned = Self;
     fn kind(&self) -> SequenceKind {
         SequenceKind::Dcs
@@ -103,7 +106,7 @@ impl SequenceLike for DcsSequence {
     }
 
     fn to_sequence(&self) -> Self::Owned {
-       self.clone()
+        self.clone()
     }
 }
 
@@ -121,6 +124,12 @@ pub struct Dcs<'a> {
     pub data: &'a [u8],
     pub final_char: &'a St,
 }
+impl Default for Dcs<'_> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Dcs<'_> {
     pub fn new() -> Self {
         Self {
@@ -133,7 +142,10 @@ impl Dcs<'_> {
     }
 }
 impl SequenceLike for Dcs<'_> {
-    type Borrowed<'a> = Dcs<'a> where Self: 'a;
+    type Borrowed<'a>
+        = Dcs<'a>
+    where
+        Self: 'a;
     type Owned = DcsSequence;
     fn kind(&self) -> SequenceKind {
         SequenceKind::Dcs
@@ -150,11 +162,11 @@ impl SequenceLike for Dcs<'_> {
     fn data(&self) -> Option<&[u8]> {
         Some(self.data)
     }
-    
+
     fn as_seq(&self) -> Self::Borrowed<'_> {
         self.clone()
     }
-    
+
     fn to_sequence(&self) -> Self::Owned {
         DcsSequence {
             prefix: *self.prefix,
@@ -162,7 +174,7 @@ impl SequenceLike for Dcs<'_> {
             intermediates: Intermediates::from(self.intermediates),
             params: self.params.to_parameters(),
             data: DataString::new(self.data),
-        }   
+        }
     }
 }
 impl Escape for Dcs<'_> {

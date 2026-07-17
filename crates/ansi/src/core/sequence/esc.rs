@@ -1,6 +1,6 @@
-use crate::{AnsiCharsExt, Final, Inter, Intermediates, Param, Parameters, Prefix, St};
-use crate::{SequenceKind, SequenceLike};
+use crate::{AnsiCharsExt, Final, Inter, Intermediates};
 use crate::{Control, Escape};
+use crate::{SequenceKind, SequenceLike};
 use maybe::Maybe;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -35,7 +35,10 @@ impl EscSequence {
     }
 }
 impl SequenceLike for EscSequence {
-    type Borrowed<'a> = Esc<'a> where Self: 'a;
+    type Borrowed<'a>
+        = Esc<'a>
+    where
+        Self: 'a;
     type Owned = EscSequence;
     fn kind(&self) -> SequenceKind {
         SequenceKind::Esc
@@ -70,6 +73,12 @@ pub struct Esc<'a> {
     pub final_char: &'a Final,
 }
 
+impl Default for Esc<'_> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Esc<'_> {
     pub fn new() -> Self {
         Self {
@@ -86,7 +95,10 @@ impl Esc<'_> {
 }
 
 impl SequenceLike for Esc<'_> {
-    type Borrowed<'a> = Esc<'a> where Self: 'a;
+    type Borrowed<'a>
+        = Esc<'a>
+    where
+        Self: 'a;
     type Owned = EscSequence;
     fn kind(&self) -> SequenceKind {
         SequenceKind::Esc

@@ -1,12 +1,10 @@
 use crate::core::Parameterized;
-use crate::parser::{Action, InlineParser};
-use crate::{AnsiCharsExt, Control, Escape, Final, Inter, Intermediates, Param, Parameters, Params, ParseCharError, Prefix, TinyParser};
-use crate::{    SequenceKind, SequenceLike};
-use derive_more::FromStrError;
+use crate::{
+    AnsiCharsExt, Control, Escape, Final, Inter, Intermediates, Param, Parameters, Params, Prefix,
+};
+use crate::{SequenceKind, SequenceLike};
 use maybe::Maybe;
 use std::io::Write;
-use std::ops::ControlFlow;
-use std::str::FromStr;
 use utils::NestedInfallibleMut;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -70,7 +68,7 @@ impl CsiSequence {
 impl SequenceLike for CsiSequence {
     type Borrowed<'a> = Csi<'a>;
     type Owned = Self;
-    
+
     fn kind(&self) -> SequenceKind {
         SequenceKind::Csi
     }
@@ -83,7 +81,7 @@ impl SequenceLike for CsiSequence {
     fn params(&self) -> Option<Params<'_>> {
         Some(Params::from(&self.params))
     }
-    
+
     fn as_seq(&self) -> Self::Borrowed<'_> {
         Csi {
             prefix: &self.prefix,
@@ -92,7 +90,7 @@ impl SequenceLike for CsiSequence {
             params: self.params.as_params(),
         }
     }
-    
+
     fn to_sequence(&self) -> Self::Owned {
         self.clone()
     }
@@ -111,6 +109,12 @@ pub struct Csi<'a> {
     pub params: Params<'a>,
     pub final_char: &'a Final,
 }
+impl Default for Csi<'_> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Csi<'_> {
     pub fn new() -> Self {
         Self {
@@ -122,7 +126,10 @@ impl Csi<'_> {
     }
 }
 impl<'a> SequenceLike for Csi<'a> {
-    type Borrowed<'b> = Csi<'b> where Self: 'b;
+    type Borrowed<'b>
+        = Csi<'b>
+    where
+        Self: 'b;
     type Owned = CsiSequence;
     fn kind(&self) -> SequenceKind {
         SequenceKind::Csi

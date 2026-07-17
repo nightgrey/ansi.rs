@@ -1,6 +1,6 @@
 use crate::Graphemes;
 use crate::presenter::pen::Pen;
-use crate::presenter::{Command, Scroll};
+use crate::presenter::Command;
 use ansi::{
     Capabilities, Color, Control, CostModel, CursorBackward, CursorDown, CursorForward,
     CursorPosition, CursorUp, DECSTBM, DeleteCharacter, EraseCharacter, EraseDisplayToEnd,

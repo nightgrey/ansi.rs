@@ -3,6 +3,7 @@ use crate::decoder::{DecoderFlags, canceled_aborted, parse_alt, unknown, unknown
 use crate::events::{Event, HasMeta, Key, KeyEvent, Meta};
 use crate::parser::skip::skip_osc_data;
 use utils::Incremental;
+use crate::{params, DataString, Final, Intermediates, OscSequence, Sequence, St};
 
 pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Event> {
     let default_key = |b: &[u8]| Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt));
@@ -58,8 +59,9 @@ pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Even
     let end = i; // end of the sequence data
     i += 1;
 
+    let st = b[i - 1];
     // Check the 7-bit ST (string terminator) character.
-    match b[i - 1] {
+    match st {
         CAN | SUB => return Incremental::Ok(canceled_aborted(&b[..i]), i),
         ESC => {
             if more && i >= b.len() {
@@ -81,7 +83,10 @@ pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Even
     }
 
     if end <= start {
-        return Incremental::Ok(unknown(&b[..i]), i);
+        return Incremental::Ok(Event::Other(Sequence::Osc(OscSequence {
+            data: DataString::new(&b[start..end]),
+            final_char: Final::from_u8(st),
+        })), i);
     }
 
     // Terminal color reports (OSC 10/11/12) and the clipboard reply
@@ -124,5 +129,8 @@ pub fn parse_osc(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Even
         }
     }
 
-    Incremental::Ok(unknown_osc(&b[..i]), i)
+    Incremental::Ok(Event::Other(Sequence::Osc(OscSequence {
+        data: DataString::new(&b[start..i]),
+        final_char: Final::from_u8(st),
+    })), i)
 }

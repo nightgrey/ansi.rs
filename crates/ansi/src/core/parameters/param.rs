@@ -145,8 +145,8 @@ impl fmt::Display for Param {
 impl fmt::Debug for Param {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.get() {
-            Some(v) => write!(f, "Param::Some({v})"),
-            None => write!(f, "Param::None"),
+            Some(v) => write!(f, "{v}"),
+            None => write!(f, "_"),
         }
     }
 }

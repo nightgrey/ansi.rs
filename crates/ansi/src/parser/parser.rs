@@ -1,51 +1,50 @@
 use crate::core::{ParametersAccumulator, Params};
 use crate::parser::Action;
 use crate::parser::skip::{skip_dcs_data, skip_ground, skip_osc_data};
-use crate::{Param, State};
+use crate::{Param, Prefix, State};
 use maybe::Maybe;
 use std::fmt::from_fn;
 use tinyvec::{Array, ArrayVec};
 
 pub trait Handler {
-    fn print(&mut self, _bytes: &[u8]) {}
+    fn print(&mut self, bytes: &[u8]) {}
 
-    fn control(&mut self, _byte: u8) {}
+    fn control(&mut self, byte: u8) {}
 
-    fn esc(&mut self, _intermediates: &[u8], _final_byte: u8) {}
+    fn esc(&mut self, intermediates: &[u8], final_char: u8) {}
 
     fn csi(
         &mut self,
-        _prefix: Option<char>,
-        _params: Params,
-        _intermediates: &[u8],
-        _final_char: char,
+        prefix: u8,
+        params: Params,
+        intermediates: &[u8],
+        final_char: u8,
     ) {
     }
 
     fn dcs(
         &mut self,
-        _prefix: Option<char>,
-        _params: Params,
-        _intermediates: &[u8],
-        _final_char: char,
+        prefix: u8,
+        params: Params,
+        intermediates: &[u8]
     ) {
     }
 
-    fn dcs_data(&mut self, _bytes: &[u8]) {}
+    fn dcs_data(&mut self, bytes: &[u8]) {}
 
-    fn dcs_end(&mut self, _byte: u8) {}
+    fn dcs_end(&mut self, byte: u8) {}
 
     fn osc(&mut self) {}
 
-    fn osc_data(&mut self, _bytes: &[u8]) {}
+    fn osc_data(&mut self, bytes: &[u8]) {}
 
-    fn osc_end(&mut self, _byte: u8) {}
+    fn osc_end(&mut self, byte: u8) {}
 }
 
 #[derive(Debug, Default)]
 pub struct Parser {
     pub state: State,
-    pub prefix: Option<u8>,
+    pub prefix: u8,
     pub params: ParametersAccumulator,
     pub intermediates: ArrayVec<[u8; 2]>,
 }
@@ -94,7 +93,7 @@ impl Parser {
     }
 
     pub fn clear(&mut self) {
-        self.prefix = None;
+        self.prefix = 0;
         self.params.clear();
         self.intermediates.clear();
     }
@@ -158,8 +157,7 @@ impl Parser {
             Action::Param => match byte {
                 // Private markers + prefixes
                 b' '..=b'/' | b'<'..=b'?' => {
-                    debug_assert!(self.prefix.is_none());
-                    self.prefix = Some(byte);
+                    self.prefix = byte;
                 }
                 b'0'..=b'9' => self.params.digit(byte),
                 b':' => self.params.split_sub(),
@@ -173,20 +171,19 @@ impl Parser {
             Action::CsiDispatch => {
                 self.params.flush();
                 handler.csi(
-                    self.prefix.map(|b| b as char),
+                    self.prefix,
                     self.params.as_params(),
                     &self.intermediates,
-                    byte as char,
+                    byte,
                 );
             }
 
             Action::Dcs => {
                 self.params.flush();
                 handler.dcs(
-                    self.prefix.map(|b| b as char),
+                    self.prefix,
                     self.params.as_params(),
                     &self.intermediates,
-                    byte as char,
                 );
             }
             Action::DcsData => {
@@ -396,10 +393,10 @@ mod tests {
         }
         fn csi(
             &mut self,
-            prefix: Option<char>,
+            prefix: u8,
             params: Params,
             intermediates: &[u8],
-            final_char: char,
+            final_char: u8,
         ) {
             dbg!(prefix, final_char);
             self.push(Record::Csi(CsiSequence {
@@ -411,16 +408,15 @@ mod tests {
         }
         fn dcs(
             &mut self,
-            _prefix: Option<char>,
+            _prefix: u8,
             _params: Params,
             _intermediates: &[u8],
-            _final_char: char,
         ) {
             self.push(Record::Dcs(DcsSequence {
                 prefix: Prefix::None,
                 params: _params.to_parameters(),
                 intermediates: Intermediates::new(_intermediates),
-                final_char: St::new(_final_char),
+                final_char: St::None,
                 data: Default::default(),
             }));
         }
@@ -509,7 +505,6 @@ mod tests {
                 Recorder::record(b"\x1b]2;jwilm@jwilm-desk: ~/code/alacritty\x07"),
                 vec![Record::Osc(
                     OscSequence::new()
-                        .with_intermediates([(']')])
                         .with_data(b"2;jwilm@jwilm-desk: ~/code/alacritty")
                         .with_final_char((0x07))
                 ),],
@@ -532,7 +527,6 @@ mod tests {
                 Recorder::record(b"\x1b]11;ff/00/ff\x07"),
                 vec![Record::Osc(
                     OscSequence::new()
-                        .with_intermediates([(']')])
                         .with_data(b"11;ff/00/ff")
                         .with_final_char((0x07))
                 ),],
@@ -548,7 +542,6 @@ mod tests {
                 vec![
                     Record::Osc(
                         OscSequence::new()
-                            .with_intermediates([(']')])
                             .with_data(b"11;ff/00/ff")
                             .with_final_char((0x1b))
                     ),
@@ -594,7 +587,6 @@ mod tests {
                     Record::Osc(
                         OscSequence::new()
                             .with_data(b"2;\xe6\x9c\xab")
-                            .with_intermediates([(']')])
                             .with_final_char((0x1b))
                     ),
                     Record::Esc(
@@ -616,7 +608,6 @@ mod tests {
                 vec![
                     Record::Osc(
                         OscSequence::new()
-                            .with_intermediates([(']')])
                             .with_final_char((0x1b))
                             .with_data(b";;;;;;;;;;;;;;;;;")
                     ),
@@ -653,7 +644,6 @@ mod tests {
                 events,
                 vec![Record::Osc(
                     OscSequence::new()
-                        .with_intermediates([(']')])
                         .with_data(data.collect::<Vec<_>>().as_slice())
                         .with_final_char((0x07))
                 ),]

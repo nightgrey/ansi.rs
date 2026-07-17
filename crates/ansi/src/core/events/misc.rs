@@ -1,4 +1,13 @@
+use derive_more::From;
 use utils::bitflags;
+
+#[derive(Copy, Debug, Clone, PartialEq, Eq, Default)]
+/// A color scheme change event.
+pub enum ColorScheme {
+    #[default]
+    Dark,
+    Light,
+}
 
 bitflags!(pub struct Meta(u16) {
     Shift = 0,

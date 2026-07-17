@@ -1,9 +1,6 @@
 use crate::core::Parameterized;
 use crate::parser::{Action, InlineParser};
-use crate::{
-    AnsiCharsExt, Control, Escape, Final, Inter, Intermediates, Param, Parameters, Params,
-    ParseCharError, Prefix,
-};
+use crate::{AnsiCharsExt, Control, Escape, Final, Inter, Intermediates, Param, Parameters, Params, ParseCharError, Prefix, TinyParser};
 use crate::{AsSeq, SequenceKind, SequenceLike, ToSequence};
 use derive_more::FromStrError;
 use maybe::Maybe;
@@ -69,10 +66,8 @@ impl CsiSequence {
         self
     }
 }
+
 impl SequenceLike for CsiSequence {
-    fn new() -> Self {
-        Self::new()
-    }
     fn kind(&self) -> SequenceKind {
         SequenceKind::Csi
     }
@@ -86,11 +81,13 @@ impl SequenceLike for CsiSequence {
         Some(Params::from(&self.params))
     }
 }
+
 impl Escape for CsiSequence {
     fn escape(&self, w: &mut dyn Write) -> std::io::Result<()> {
         Escape::escape(&self.as_seq(), w)
     }
 }
+
 impl FromStr for CsiSequence {
     type Err = FromStrError;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
@@ -101,14 +98,14 @@ impl FromStr for CsiSequence {
         // Whether any parameter byte was seen — a bare `CSI m` has *no*
         // parameters, as opposed to `CSI ; m` (two omitted ones).
         let mut has_any = false;
-        let mut parser = InlineParser::new(bytes);
-
-        match parser.try_fold(CsiSequence::new(), |mut csi, transition| {
-            match transition.action {
+        let mut parser = TinyParser::new(bytes);
+  
+        match parser.try_fold(CsiSequence::new(), |mut csi, step| {
+            match step.action {
                 Action::Param => {
-                    match transition.byte() {
+                    match step.byte {
                         b'0'..=b'9' => {
-                            let digit = u16::from(transition.byte() - b'0');
+                            let digit = u16::from(step.byte - b'0');
                             match current
                                 .unwrap_or(0)
                                 .checked_mul(10)
@@ -125,7 +122,7 @@ impl FromStr for CsiSequence {
                         }
                         // Private markers + prefixes
                         b' '..=b'/' | b'<'..=b'?' => {
-                            csi.prefix = Prefix::new(transition.byte());
+                            csi.prefix = Prefix::new(step.byte);
                         }
 
                         b':' => {
@@ -139,7 +136,7 @@ impl FromStr for CsiSequence {
                             has_any = true;
                         }
                         b';' => {
-                            let value = Param::from(current.take());
+                            let value = current.take();
                             if in_group {
                                 csi.params.extend(value);
                             } else {
@@ -152,7 +149,7 @@ impl FromStr for CsiSequence {
                     }
                 }
                 Action::Collect => {
-                    if let Err(e) = csi.intermediates.try_push(transition.byte()) {
+                    if let Err(e) = csi.intermediates.try_push(step.byte) {
                         return ControlFlow::Break(Err(e.into()));
                     }
                 }
@@ -160,7 +157,7 @@ impl FromStr for CsiSequence {
                     // Close the trailing (possibly omitted) value, but only
                     // if a parameter string appeared at all.
                     if current.is_some() || has_any {
-                        let value = Param::from(current.take());
+                        let value = current.take();
                         if in_group {
                             csi.params.extend(value);
                         } else {
@@ -168,7 +165,7 @@ impl FromStr for CsiSequence {
                         }
                     }
 
-                    csi.final_char = Final::new(transition.byte());
+                    csi.final_char = Final::new(step.byte);
                     return ControlFlow::Break(Ok(csi));
                 }
                 Action::None => {}
@@ -192,9 +189,8 @@ pub struct Csi<'a> {
     pub params: Params<'a>,
     pub final_char: &'a Final,
 }
-
-impl SequenceLike for Csi<'_> {
-    fn new() -> Self {
+impl Csi<'_> {
+    pub fn new() -> Self {
         Self {
             prefix: &Prefix::None,
             intermediates: &[],
@@ -202,6 +198,8 @@ impl SequenceLike for Csi<'_> {
             final_char: &Final::None,
         }
     }
+}
+impl SequenceLike for Csi<'_> {
     fn kind(&self) -> SequenceKind {
         SequenceKind::Csi
     }

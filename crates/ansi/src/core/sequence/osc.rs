@@ -6,26 +6,16 @@ use maybe::Maybe;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OscSequence {
-    pub intermediates: Intermediates,
     pub data: DataString,
     pub final_char: Final,
 }
 impl OscSequence {
     pub fn new() -> Self {
         Self {
-            intermediates: Intermediates::empty(),
             data: DataString::empty(),
             final_char: Final::None,
         }
     }
-    pub fn with_intermediates<T>(mut self, intermediates: impl IntoIterator<Item = T>) -> Self
-    where
-        Intermediates: Extend<T>,
-    {
-        self.intermediates.extend(intermediates);
-        self
-    }
-
     pub fn with_data(mut self, data: &[u8]) -> Self {
         self.data.extend_from_slice(data);
         self
@@ -42,15 +32,10 @@ impl OscSequence {
     }
 }
 impl SequenceLike for OscSequence {
-    fn new() -> Self {
-        Self::new()
-    }
     fn kind(&self) -> SequenceKind {
         SequenceKind::Osc
     }
-    fn intermediates(&self) -> &[Inter] {
-        self.intermediates.as_slice()
-    }
+
     fn final_char(&self) -> Final {
         self.final_char
     }
@@ -69,25 +54,24 @@ impl Escape for OscSequence {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Osc<'a> {
-    pub intermediates: &'a [Inter],
     pub data: &'a [u8],
     pub final_char: &'a Final,
 }
 
-impl SequenceLike for Osc<'_> {
-    fn new() -> Self {
+impl Osc<'_> {
+    pub fn new() -> Self {
         Self {
-            intermediates: &[],
             data: &[],
             final_char: &Final::None,
         }
     }
+}
+
+impl SequenceLike for Osc<'_> {
     fn kind(&self) -> SequenceKind {
         SequenceKind::Osc
     }
-    fn intermediates(&self) -> &[Inter] {
-        self.intermediates
-    }
+
     fn final_char(&self) -> Final {
         *self.final_char
     }
@@ -104,7 +88,6 @@ impl Escape for Osc<'_> {
         use crate::Write;
 
         w.write_all(&[Control::ESC, Control::OSC])?;
-        w.write_all(self.intermediates.as_bytes())?;
         w.write_all(self.data)?;
         if self.final_char.is_some() {
             w.write_all(self.final_char.as_str().as_bytes())?;
@@ -118,7 +101,6 @@ impl<'a> AsSeq<'a, Osc<'a>> for OscSequence {
     fn as_seq(&'a self) -> Osc<'a> {
         Osc {
             final_char: &self.final_char,
-            intermediates: &self.intermediates,
             data: &self.data,
         }
     }
@@ -129,7 +111,6 @@ impl<'a> ToSequence<'a> for Osc<'a> {
     fn to_sequence(&'a self) -> Self::Owned {
         OscSequence {
             final_char: *self.final_char,
-            intermediates: Intermediates::from_iter(self.intermediates),
             data: DataString::new(self.data),
         }
     }

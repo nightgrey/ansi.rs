@@ -1,6 +1,7 @@
 use derive_more::Deref;
+use utils::Nested;
 use crate::core::{Parameterized, ParameterizedMut};
-use crate::{MAX_PARAMETERS, Param, ParametersArray, Params};
+use crate::{MAX_PARAMETERS, Param, ParametersArray, Params, Parameters};
 
 /// Accumulator for the numeric parameter string of an ECMA-48 CSI or DCS
 /// control sequence.
@@ -164,6 +165,12 @@ impl<const N: usize> ParametersAccumulator<N> {
     #[inline]
     pub fn as_params(&self) -> Params<'_> {
         self.inner.as_params()
+    }
+
+    #[inline]
+    pub fn into_parameters(self) -> Parameters {
+        let inner = self.inner.into_inner();
+        Parameters::from_raw_parts(&inner.values(), &inner.starts())
     }
 
     /// Total accumulated parameters, counted flat.

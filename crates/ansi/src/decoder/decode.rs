@@ -181,10 +181,7 @@ impl<T: AsRef<[u8]>> DecodeExt for T {
 mod tests {
     use super::*;
     use crate::decoder::Decoding;
-    use crate::{
-        ColorScheme, Decoder, HasMeta, Key, KeyEvent, KeyEventKind, KeypadKey, Meta, ModifierKey,
-        PoinerEventKind, PointerButton, PointerEvent,
-    };
+    use crate::{ColorScheme, Decoder, HasMeta, Key, KeyEvent, KeyEventKind, KeypadKey, Meta, ModifierKey, PoinerEventKind, PointerButton, PointerEvent, Sequence, SequenceLike};
     use crate::{ScrollButton, ScrollEvent, ScrollEventKind};
     use geometry::{Point, Size};
 
@@ -456,17 +453,20 @@ mod tests {
     }
 
     #[test]
-    fn consumed_without_event() {
+    fn qwe() {
+        let d = decode_one(b"\x1b]11;rgb:1e1e/2e2e/3e3e\x1b\\");
+        dbg!(std::str::from_utf8(d.unwrap_other().data().unwrap()).unwrap());
+    }
+
+    #[test]
+    fn other() {
         // Sequences we recognize but have no Event variant for are consumed
         // whole, not decoded as keys.
-        // assert!(decode_all(b"\x1b[200~").is_empty()); // paste start
-        assert_eq!(decode_one(b"\x1b[?1;2c"), Event::Unknown); // DA1
-        assert_eq!(decode_one(b"\x1b[10;20R"), Event::Unknown); // CPR off row 1
-        assert_eq!(
-            decode_one(b"\x1b]11;rgb:1e1e/2e2e/3e3e\x1b\\"),
-            Event::Unknown
-        ); // OSC 11
-        assert_eq!(decode_one(b"\x1bP>|kitty(0.32.2)\x1b\\"), Event::Unknown); // XTVersion
+        assert!(decode_one(b"\x1b[200~").is_other()); // paste start
+        assert!(decode_one(b"\x1b[?1;2c").is_other()); // DA1
+        assert!(decode_one(b"\x1b[10;20R").is_other()); // CPR off row 1
+        assert!(decode_one(b"\x1b]11;rgb:1e1e/2e2e/3e3e\x1b\\").is_other()); // OSC 11
+        assert!(decode_one(b"\x1bP>|kitty(0.32.2)\x1b\\").is_other()); // XTVersion
         // ... and decoding resumes cleanly right after them.
         assert_eq!(
             decode_all(b"\x1b[201~x"),

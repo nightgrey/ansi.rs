@@ -2,6 +2,7 @@ use crate::Control::{ESC, SS3};
 use crate::decoder::{DecoderFlags, arrow, parse_alt, unknown, unknown_ss3};
 use crate::events::{Event, HasMeta, Key, KeyEvent, KeypadKey, Meta};
 use utils::Incremental;
+use crate::decoder::core::parse_xterm_meta;
 
 /// Parses an SS3 sequence.
 ///
@@ -71,7 +72,7 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Even
 
     // Handle weird SS3 <modifier> Func.
     if m > 0 {
-        k.meta |= Meta::from_xterm(m - 1);
+        k.meta |= parse_xterm_meta(m - 1);
     }
 
     Incremental::Ok(Event::Key(k), i)

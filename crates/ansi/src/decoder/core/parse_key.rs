@@ -42,7 +42,7 @@ pub fn parse_legacy_key(final_byte: u8, params: Params) -> Option<Event> {
     }
     if params.count() > 1 {
         // CSI 1 ; <modifiers> <cmd>
-        k.meta |= Meta::from_xterm(params.main_or(1, 1) - 1);
+        k.meta |= parse_xterm_meta(params.main_or(1, 1) - 1);
     }
 
     // Don't forget to handle Kitty keyboard protocol.
@@ -198,7 +198,7 @@ pub fn parse_kitty_key(pa: Params) -> Event {
             1 => {
                 let m = group.first().map_or(1, |p| p.get_or(1));
                 if m > 1 {
-                    event.meta = Meta::from_kitty(m - 1);
+                    event.meta = parse_kitty_meta(m - 1);
                 }
                 // The event type (defaults to a press).
                 match group.get(1).map(|p| p.get_or(1)) {
@@ -236,7 +236,7 @@ pub fn parse_kitty_key_ext(pa: Params, mut k: KeyEvent) -> Event {
 pub fn parse_xterm_modify_other_keys(pa: Params) -> Event {
     let xmod = pa.main_or(1, 1);
     let xcode = pa.main_or(2, 1);
-    let meta = Meta::from_xterm(xmod - 1);
+    let meta = parse_xterm_meta(xmod - 1);
 
     let key = match u32::from(xcode) {
         0x08 => Key::Backspace,
@@ -259,64 +259,62 @@ pub fn arrow(n: u8) -> Key {
     }
 }
 
-impl Meta {
-    // Kitty keyboard protocol modifier bits.
-    #[must_use]
-    pub fn from_kitty(bits: u16) -> Self {
-        const KITTY_SHIFT: u16 = 1 << 0;
-        const KITTY_ALT: u16 = 1 << 1;
-        const KITTY_CTRL: u16 = 1 << 2;
-        const KITTY_SUPER: u16 = 1 << 3;
-        const KITTY_HYPER: u16 = 1 << 4;
-        const KITTY_META: u16 = 1 << 5;
-        const KITTY_CAPS_LOCK: u16 = 1 << 6;
-        const KITTY_NUM_LOCK: u16 = 1 << 7;
+// Kitty keyboard protocol modifier bits.
+#[must_use]
+pub fn parse_kitty_meta(bits: u16) -> Meta {
+    const KITTY_SHIFT: u16 = 1 << 0;
+    const KITTY_ALT: u16 = 1 << 1;
+    const KITTY_CTRL: u16 = 1 << 2;
+    const KITTY_SUPER: u16 = 1 << 3;
+    const KITTY_HYPER: u16 = 1 << 4;
+    const KITTY_META: u16 = 1 << 5;
+    const KITTY_CAPS_LOCK: u16 = 1 << 6;
+    const KITTY_NUM_LOCK: u16 = 1 << 7;
 
-        let mut meta = Meta::empty();
-        if bits & KITTY_SHIFT != 0 {
-            meta |= Meta::Shift;
-        }
-        if bits & KITTY_ALT != 0 {
-            meta |= Meta::Alt;
-        }
-        if bits & KITTY_CTRL != 0 {
-            meta |= Meta::Ctrl;
-        }
-        if bits & KITTY_SUPER != 0 {
-            meta |= Meta::Super;
-        }
-        if bits & KITTY_HYPER != 0 {
-            meta |= Meta::Hyper;
-        }
-        if bits & KITTY_META != 0 {
-            meta |= Meta::Meta;
-        }
-        if bits & KITTY_CAPS_LOCK != 0 {
-            meta |= Meta::CapsLock;
-        }
-        if bits & KITTY_NUM_LOCK != 0 {
-            meta |= Meta::NumLock;
-        }
+    let mut meta = Meta::empty();
+    if bits & KITTY_SHIFT != 0 {
+        meta |= Meta::Shift;
+    }
+    if bits & KITTY_ALT != 0 {
+        meta |= Meta::Alt;
+    }
+    if bits & KITTY_CTRL != 0 {
+        meta |= Meta::Ctrl;
+    }
+    if bits & KITTY_SUPER != 0 {
+        meta |= Meta::Super;
+    }
+    if bits & KITTY_HYPER != 0 {
+        meta |= Meta::Hyper;
+    }
+    if bits & KITTY_META != 0 {
+        meta |= Meta::Meta;
+    }
+    if bits & KITTY_CAPS_LOCK != 0 {
+        meta |= Meta::CapsLock;
+    }
+    if bits & KITTY_NUM_LOCK != 0 {
+        meta |= Meta::NumLock;
+    }
 
-        meta
+    meta
+}
+/// Converts an xterm `1 + bitfield` modifier parameter (already decremented
+/// by one) into [`Meta`]. Bits: 1 shift, 2 alt, 4 ctrl, 8 meta.
+#[must_use]
+pub fn parse_xterm_meta(bits: u16) -> Meta {
+    let mut meta = Meta::empty();
+    if bits & 1 != 0 {
+        meta |= Meta::Shift;
     }
-    /// Converts an xterm `1 + bitfield` modifier parameter (already decremented
-    /// by one) into [`Meta`]. Bits: 1 shift, 2 alt, 4 ctrl, 8 meta.
-    #[must_use]
-    pub fn from_xterm(bits: u16) -> Meta {
-        let mut meta = Meta::empty();
-        if bits & 1 != 0 {
-            meta |= Meta::Shift;
-        }
-        if bits & 2 != 0 {
-            meta |= Meta::Alt;
-        }
-        if bits & 4 != 0 {
-            meta |= Meta::Ctrl;
-        }
-        if bits & 8 != 0 {
-            meta |= Meta::Meta;
-        }
-        meta
+    if bits & 2 != 0 {
+        meta |= Meta::Alt;
     }
+    if bits & 4 != 0 {
+        meta |= Meta::Ctrl;
+    }
+    if bits & 8 != 0 {
+        meta |= Meta::Meta;
+    }
+    meta
 }

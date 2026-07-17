@@ -4,7 +4,7 @@ use maybe::MaybeConst;
 use std::ascii;
 use std::marker::Destruct;
 use thiserror::Error;
-
+use std::fmt;
 pub const trait AnsiCharsExt {
     fn as_bytes(&self) -> &[u8];
     fn as_str(&self) -> &str;
@@ -21,7 +21,7 @@ macro_rules! impl_char {
     ) => {
         #[doc = concat!(stringify!($name), " character (", stringify!($pat), ")")]
         $(#[$meta])*
-        #[derive(Debug, Copy, Hash)]
+        #[derive(Copy, Hash)]
         #[derive_const(Clone, Eq, PartialEq, Ord, PartialOrd, MaybeConst)]
         #[repr(u8)]
         $vis enum $name {
@@ -271,27 +271,20 @@ macro_rules! impl_char {
             }
         }
 
-        const impl Into<Option<char>> for $name {
-            fn into(self) -> Option<char> {
-                match self {
-                    Self::None => None,
-                    _ => Some(self.to_char()),
+        const impl From<$name> for Option<char> {
+            fn from(value: $name) -> Self {
+                match value {
+                    $name::None => None,
+                    _ => Some(value.to_char()),
                 }
             }
         }
-        const impl From<Option<char>> for $name {
-            fn from(value: Option<char>) -> Self {
+
+        const impl From<$name> for Option<u8> {
+            fn from(value: $name) -> Self {
                 match value {
-                    Some(c) => Self::try_from_char(c).unwrap_or(Self::None),
-                    None => Self::None,
-                }
-            }
-        }
-        const impl From<Option<u8>> for $name {
-            fn from(value: Option<u8>) -> Self {
-                match value {
-                    Some(b) => Self::try_from_u8(b).unwrap_or(Self::None),
-                    None => Self::None,
+                    $name::None => None,
+                    _ => Some(value.to_u8()),
                 }
             }
         }
@@ -368,6 +361,25 @@ macro_rules! impl_char {
             }
         }
 
+        impl fmt::Debug for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                let name = stringify!($name);
+
+                if self.is_none() {
+                    return write!(f, "{}::None", name);
+                }
+
+                f.debug_tuple(name).field(&self.to_char()).finish()
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                fmt::Display::fmt(&self.to_char(), f)
+            }
+        }
+
+
         const impl AnsiCharsExt for &[$name] {
             #[inline]
             fn as_bytes(&self) -> &[u8] {
@@ -400,11 +412,11 @@ impl_char!(
 
 impl_char!(
     ///
-    /// > Note: The range of final characters differs between ESC (`0x30..=0x7E`) and
-    /// CSI (`0x40..=0x7E`) sequences. This type covers the full range, which includes both.
+    /// > Note: The range of final characters differs between ESC (`0x30..=0x7E`),
+    /// CSI (`0x40..=0x7E`) and OSC/DCS (`0x1B..=0x5C`) sequences. This type covers all.
     /// >
-    /// > Use [`Final::is_csi`] and [`Final::is_escape`] to validate the type,
-    /// or [`Final::matches_csi`] and [`Final::matches_escape`] to check if a byte is valid.
+    /// > To differentiate, use [`Final::is_csi`], [`Final::is_escape`], [`Final::is_osc`] and [`Final::is_dcs`].
+    /// > To check if a byte is valid, use [`Final::matches_csi`], [`Final::matches_escape`], [`Final::matches_osc`] and [`Final::matches_dcs`].
     pub enum Final {
         None,
         /// U+0030
@@ -628,8 +640,8 @@ impl_char!(
         /// U+005C
         ReverseSolidus = 92,
     },
-    const |b| b == 0x1B || b == 0x5C,
-    0x1B | 0x5C
+    const |b| (0x1B..=0x5C).contains(&b),
+    0x1B..=0x5C
 );
 
 impl From<Prefix> for Final {
@@ -675,9 +687,9 @@ pub enum ParseCharError {
     #[error("Invalid character")]
     Invalid,
 }
-impl Into<FromStrError> for ParseCharError {
-    fn into(self) -> FromStrError {
-        match self {
+impl From<ParseCharError> for FromStrError {
+    fn from(value: ParseCharError) -> Self {
+        match value {
             ParseCharError::Overflow => FromStrError::new("Adding this character would overflow"),
             ParseCharError::Invalid => FromStrError::new("Invalid character"),
         }

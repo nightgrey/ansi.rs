@@ -203,3 +203,84 @@ impl<'a> Iterator for GroundlessInlineParser<'a> {
         self.inner.next()
     }
 }
+
+#[derive(Clone, Debug)]
+pub struct Step {
+    pub byte: u8,
+    pub action: Action,
+    pub state: State,
+    pub prev_state: State,
+}
+
+impl Step {
+    pub fn exit(&self) -> Action {
+        self.prev_state.exit()
+    }
+    pub fn entry(&self) -> Action {
+        self.state.entry()
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct TinyParser<'a> {
+    pub state: State,
+    pub bytes: &'a [u8],
+    pub pos: usize,
+}
+impl<'a> TinyParser<'a> {
+    /// Creates a new parser from a string slice.
+    pub fn new(input: &'a [u8]) -> Self {
+        Self {
+            state: State::Ground,
+            bytes: input,
+            pos: 0,
+        }
+    }
+
+    pub fn with(mut self, state: State) -> Self {
+        self.state = state;
+        self
+    }
+
+    pub fn iter(&mut self) -> &mut Self {
+        self.into_iter()
+    }
+
+    pub fn remaining(&self) -> &[u8] {
+        &self.bytes[self.pos..]
+    }
+
+    pub fn is_done(&self) -> bool {
+        self.pos >= self.bytes.len()
+    }
+
+    pub fn clear(&mut self) {
+        self.pos = 0;
+        self.state = State::Ground;
+    }
+}
+
+impl<'a> Iterator for TinyParser<'a> {
+    type Item = Step;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.pos >= self.bytes.len() {
+            return None;
+        }
+        
+        let prev_state = self.state;
+        let byte = self.bytes[self.pos];
+
+        let (next_state, action) = self.state.transition(byte);
+        // Update parser state *after* capturing the “before” values
+        self.state = next_state;
+        self.pos += 1;
+
+        Some(Step {
+            byte,
+            prev_state,
+            state: next_state,
+            action,
+        })
+    }
+}

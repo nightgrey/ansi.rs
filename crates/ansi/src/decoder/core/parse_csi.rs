@@ -1,11 +1,11 @@
 use crate::Control::{CSI, ESC};
-use crate::decoder::core::sgr_mouse_fast;
+use crate::decoder::core::{parse_xterm_meta, sgr_mouse_fast};
 use crate::decoder::{
     DecoderFlags, parse_kitty_key, parse_kitty_key_ext, parse_legacy_key, parse_sgr_mouse,
     parse_x10_mouse, parse_xterm_modify_other_keys, sequence, unknown, unknown_csi,
 };
 use crate::events::{ColorScheme, Event, HasMeta, Key, KeyEvent, Meta};
-use crate::{Parameterized, ParametersAccumulator, sequence};
+use crate::{Parameterized, ParametersAccumulator, sequence, Sequence, CsiSequence, Intermediates};
 use geometry::Size;
 use utils::Incremental;
 
@@ -136,7 +136,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event
                 // let m = Event::CursorPosition(Point::new(col - 1, row - 1));
                 if row == 1 && col - 1 <= 0b1111 {
                     break 'arm Some(Event::Key(
-                        KeyEvent::Down(Key::F(3)).and(Meta::from_xterm(col - 1)),
+                        KeyEvent::Down(Key::F(3)).and(parse_xterm_meta(col - 1)),
                     ));
                 }
                 break 'arm None;
@@ -230,7 +230,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event
             let mut k = KeyEvent::Down(key);
             // Modifiers
             if let Some(m) = params.main(1) {
-                k.meta |= Meta::from_xterm(m - 1);
+                k.meta |= parse_xterm_meta(m - 1);
             }
 
             // Handle URxvt weird keys.
@@ -299,6 +299,11 @@ pub fn parse_csi(b: &[u8], flags: DecoderFlags, more: bool) -> Incremental<Event
 
     match event {
         Some(event) => Incremental::Ok(event, i),
-        None => Incremental::Ok(unknown_csi(&b[..i]), i),
+        None => Incremental::Ok(Event::Other(Sequence::Csi(CsiSequence {
+            params: params.into_parameters(),
+            prefix: sequence.prefix,
+            intermediates: Intermediates::from([sequence.intermediate]),
+            final_char: sequence.final_char,
+        })), i),
     }
 }

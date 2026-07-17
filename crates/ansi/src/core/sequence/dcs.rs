@@ -74,9 +74,6 @@ impl DcsSequence {
     }
 }
 impl SequenceLike for DcsSequence {
-    fn new() -> Self {
-        Self::new()
-    }
     fn kind(&self) -> SequenceKind {
         SequenceKind::Dcs
     }
@@ -108,9 +105,8 @@ pub struct Dcs<'a> {
     pub data: &'a [u8],
     pub final_char: &'a St,
 }
-
-impl SequenceLike for Dcs<'_> {
-    fn new() -> Self {
+impl Dcs<'_> {
+    pub fn new() -> Self {
         Self {
             prefix: &Prefix::None,
             intermediates: &[],
@@ -119,6 +115,8 @@ impl SequenceLike for Dcs<'_> {
             final_char: &St::None,
         }
     }
+}
+impl SequenceLike for Dcs<'_> {
     fn kind(&self) -> SequenceKind {
         SequenceKind::Dcs
     }

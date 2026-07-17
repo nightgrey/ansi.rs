@@ -1,10 +1,11 @@
 use crate::{Inter, ParseCharError};
-use derive_more::{AsMut, AsRef, Deref, DerefMut, Index, IndexMut, IntoIterator};
+use derive_more::{AsMut, Deref, DerefMut, Index, IndexMut, IntoIterator};
 use itertools::{FoldWhile, Itertools};
 use std::borrow::{Borrow, BorrowMut};
 use std::fmt;
 use std::str::FromStr;
 use tinyvec::ArrayVec;
+use maybe::Maybe;
 
 #[derive(Eq, Clone, PartialOrd, Ord, Deref, DerefMut, Index, IndexMut, AsMut, IntoIterator)]
 #[as_mut(forward)]
@@ -248,7 +249,7 @@ impl fmt::Display for Intermediates {
 impl fmt::Debug for Intermediates {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.as_str().fmt(f)
+        f.debug_list().entries(self.iter().filter(|inter| !inter.is_none())).finish()
     }
 }
 impl Default for Intermediates {

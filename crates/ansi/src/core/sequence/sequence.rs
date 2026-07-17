@@ -1,4 +1,4 @@
-use super::{AsSeq, SequenceKind, SequenceLike, ToSequence};
+use super::{AsSeq, SequenceLike, ToSequence};
 use super::{Csi, CsiSequence};
 use super::{Dcs, DcsSequence};
 use super::{Esc, EscSequence};
@@ -6,6 +6,13 @@ use super::{Osc, OscSequence};
 use crate::Inter;
 use crate::{Escape, Final, Params};
 use derive_more::From;
+
+pub enum SequenceKind {
+    Esc,
+    Csi,
+    Dcs,
+    Osc,
+}
 
 #[derive(Debug, From, Clone, PartialEq, Eq)]
 pub enum Sequence {
@@ -16,9 +23,6 @@ pub enum Sequence {
 }
 
 impl SequenceLike for Sequence {
-    fn new() -> Self {
-        Self::Esc(EscSequence::new())
-    }
     fn kind(&self) -> SequenceKind {
         match self {
             Self::Esc(seq) => seq.kind(),
@@ -89,10 +93,6 @@ pub enum Seq<'a> {
     Osc(Osc<'a>),
 }
 impl SequenceLike for Seq<'_> {
-    fn new() -> Self {
-        Self::Esc(Esc::new())
-    }
-
     fn kind(&self) -> SequenceKind {
         match self {
             Self::Esc(seq) => seq.kind(),

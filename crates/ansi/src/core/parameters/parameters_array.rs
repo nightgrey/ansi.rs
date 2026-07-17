@@ -22,6 +22,7 @@ impl<const N: usize> ParametersArray<N> {
     /// Total value capacity of this storage. The default `N` is
     /// [`MAX_PARAMETERS`].
     pub const CAPACITY: usize = N;
+    pub const MAX: usize = 32;
 
     #[inline]
     #[must_use]

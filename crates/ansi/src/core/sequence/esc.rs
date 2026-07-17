@@ -33,8 +33,7 @@ impl EscSequence {
         }
         self
     }
-}
-impl EscSequence {
+
     pub fn as_seq(&self) -> Esc<'_> {
         Esc {
             intermediates: &self.intermediates,
@@ -43,9 +42,6 @@ impl EscSequence {
     }
 }
 impl SequenceLike for EscSequence {
-    fn new() -> Self {
-        Self::new()
-    }
     fn kind(&self) -> SequenceKind {
         SequenceKind::Esc
     }
@@ -69,6 +65,12 @@ pub struct Esc<'a> {
 }
 
 impl Esc<'_> {
+    pub fn new() -> Self {
+        Self {
+            intermediates: &[],
+            final_char: &Final::None,
+        }
+    }
     pub fn to_sequence(&self) -> EscSequence {
         EscSequence {
             intermediates: Intermediates::from_iter(self.intermediates.iter().copied()),
@@ -78,12 +80,6 @@ impl Esc<'_> {
 }
 
 impl SequenceLike for Esc<'_> {
-    fn new() -> Self {
-        Self {
-            intermediates: &[],
-            final_char: &Final::None,
-        }
-    }
     fn kind(&self) -> SequenceKind {
         SequenceKind::Esc
     }

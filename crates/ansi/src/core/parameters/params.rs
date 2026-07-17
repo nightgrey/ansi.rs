@@ -33,11 +33,6 @@ use utils::{NestedFrom, NestedIter, NestedSlice};
 ///   [`sub_or`](Self::sub_or), [`has_subs`](Self::has_subs),
 ///   [`group`](Self::group), [`groups`](Self::groups),
 ///   [`count`](Self::count).
-///
-/// There is deliberately no zero-cost `&[u16]` view: [`Param`] is
-/// offset-encoded (`n + 1` in a `NonZeroU16`), so bytewise reinterpretation
-/// is wrong by construction. Where a contiguous run of `u16`s is genuinely
-/// required, [`iter_or`](Self::iter_or) pays the copy explicitly.
 #[derive(Copy)]
 #[derive_const(Clone)]
 pub struct Params<'a>(pub(super) NestedSlice<'a, Param, u8>);
@@ -113,7 +108,14 @@ impl Debug for Params<'_> {
         f.debug_list()
             .entries(
                 self.param_groups()
-                    .map(|g| fmt::from_fn(|f2| f2.debug_list().entries(g.iter()).finish())),
+                    .map(|group| fmt::from_fn(|f2| {
+                        if group.len() > 1 {
+                            f2.debug_list().entries(group.iter()).finish()
+
+                        } else {
+                            write!(f2, "{:?}", group[0])
+                        }
+                    })),
             )
             .finish()
     }

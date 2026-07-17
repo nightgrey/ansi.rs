@@ -1,22 +1,18 @@
-use crate::{Control, Escape, Inter};
+use crate::{Control, Escape, Inter, SequenceKind, St};
 use crate::{Final, Params, Prefix};
 
-pub enum SequenceKind {
-    Esc,
-    Csi,
-    Dcs,
-    Osc,
-}
-
 pub const trait SequenceLike: Escape {
-    fn new() -> Self;
     fn kind(&self) -> SequenceKind;
 
     fn prefix(&self) -> &Prefix {
         &Prefix::None
     }
-    fn intermediates(&self) -> &[Inter];
-    fn final_char(&self) -> Final;
+    fn intermediates(&self) -> &[Inter] {
+        &[]
+    }
+    fn final_char(&self) -> Final {
+        Final::None
+    }
     fn params(&self) -> Option<Params<'_>> {
         None
     }

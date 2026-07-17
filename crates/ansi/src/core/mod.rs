@@ -7,6 +7,7 @@ pub mod mode;
 pub mod parameters;
 pub mod sequence;
 pub mod style;
+pub mod events;
 
 pub use chars::*;
 pub use color::*;
@@ -17,3 +18,4 @@ pub use mode::*;
 pub use parameters::*;
 pub use sequence::*;
 pub use style::*;
+pub use events::*;

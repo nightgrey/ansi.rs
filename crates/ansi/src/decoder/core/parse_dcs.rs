@@ -2,7 +2,7 @@ use crate::Control::{DCS, ESC};
 use crate::decoder::{DecoderFlags, parse_alt, sequence, unknown_dcs};
 use crate::events::{Event, HasMeta, Key, KeyEvent, Meta};
 use crate::skip::skip_osc_data;
-use crate::{ParametersAccumulator, sequence};
+use crate::{ParametersAccumulator, sequence, Sequence, DcsSequence, Intermediates, St, DataString};
 use utils::Incremental;
 
 pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Event> {
@@ -50,7 +50,13 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Even
             // Truncated: the terminator may still arrive.
             return Incremental::Advance(0);
         }
-        return Incremental::Ok(unknown_dcs(&b[..i]), i);
+        return Incremental::Ok(Event::Other(Sequence::Dcs(DcsSequence {
+            params: params.into_parameters(),
+            prefix: sequence.prefix,
+            intermediates: Intermediates::from([sequence.intermediate]),
+            final_char: St::from_u8(sequence.final_char.to_u8()),
+            data: DataString::new(&b[start..i]),
+        })), i);
     }
 
     let end = i; // end of the sequence data
@@ -104,5 +110,11 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderFlags, more: bool) -> Incremental<Even
         }
     }
 
-    Incremental::Ok(unknown_dcs(&b[..i]), i)
+    Incremental::Ok(Event::Other(Sequence::Dcs(DcsSequence {
+        params: params.into_parameters(),
+        prefix: sequence.prefix,
+        intermediates: Intermediates::from([sequence.intermediate]),
+        final_char: St::from_u8(sequence.final_char.to_u8()),
+        data: DataString::new(&b[start..i]),
+    })), i)
 }

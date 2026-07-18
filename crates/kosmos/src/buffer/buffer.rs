@@ -389,11 +389,17 @@ impl Buffer {
         style: Option<Style>,
     ) -> Option<usize> {
         let index = self.index_of(&index);
-        if !self.contains(&(index + width)) {
+        // `index + width` is one *past* the write — checking `contains` on it
+        // rejected the buffer's last cell (a full-viewport border always
+        // failed its bottom-right corner).
+        if index + width.max(1) > self.inner.len() {
             return None;
         }
 
         self.inner[index].set(char, width);
+        if let Some(style) = style {
+            self.inner[index].replace(style);
+        }
         Some(1)
     }
 

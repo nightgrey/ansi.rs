@@ -27,7 +27,7 @@
 //! [`Cell::EMPTY`].
 
 use super::{BufferIndex, BufferIndexExt, BufferIndexMany, Cell, Cells, Graphemes};
-use crate::Grapheme;
+use crate::{Grapheme, MeasurableSource};
 use ansi::Style;
 use ansi::styled::Styled;
 use derive_more::{Deref, DerefMut, IntoIterator};
@@ -35,7 +35,7 @@ use geometry::{Bounded, Point, Row};
 use std::borrow::{Borrow, BorrowMut};
 use std::fmt::{Debug, Display, Formatter, Write};
 use std::ops;
-use unicode_width::UnicodeWidthStr;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 #[derive(Deref, DerefMut, IntoIterator, Clone, PartialEq)]
 /// A styled 2D grid of terminal cells — the framebuffer.
@@ -335,7 +335,7 @@ impl Buffer {
     /// assert!(buf.contains(0usize..50usize));  // valid range
     /// ```
     #[inline]
-    pub fn contains(&self, index: impl BufferIndexExt) -> bool {
+    pub fn contains(&self, index: &impl BufferIndexExt) -> bool {
         index.within(self)
     }
 
@@ -371,7 +371,7 @@ impl Buffer {
         style: impl Into<Option<Style>>,
         arena: &mut Graphemes,
     ) -> Option<usize> {
-        let point = self.point_of(index);
+        let point = self.point_of(&index);
 
         self.set_string(
             point..Point::new(self.width(), point.y),
@@ -381,6 +381,22 @@ impl Buffer {
         )
     }
 
+    pub fn set_char(
+        &mut self,
+        index: impl BufferIndexExt<Output = Cell>,
+        char: char,
+        width: usize,
+        style: Option<Style>,
+    ) -> Option<usize> {
+        let index = self.index_of(&index);
+        if !self.contains(&(index + width)) {
+            return None;
+        }
+
+        self.inner[index].set(char, width);
+        Some(1)
+    }
+
     pub fn set_grapheme(
         &mut self,
         index: impl BufferIndexExt<Output = Cell>,
@@ -388,7 +404,7 @@ impl Buffer {
         width: usize,
         style: Option<Style>,
     ) -> Option<usize> {
-        let position = self.point_of(index);
+        let position = self.point_of(&index);
         if width == 0 || position.x.checked_add(width as u16)? > self.width {
             return None;
         }
@@ -487,7 +503,7 @@ impl Buffer {
     /// checking — use [`contains`](Self::contains) or
     /// [`within`](BufferIndexExt::within) first if needed.
     #[inline]
-    pub fn index_of(&self, index: impl BufferIndexExt) -> usize {
+    pub fn index_of(&self, index: &impl BufferIndexExt) -> usize {
         index.as_index(self)
     }
 
@@ -495,25 +511,25 @@ impl Buffer {
     ///
     /// For range indices this returns the `(x, y)` of the range's start.
     #[inline]
-    pub fn point_of(&self, index: impl BufferIndexExt) -> Point {
+    pub fn point_of(&self, index: &impl BufferIndexExt) -> Point {
         index.as_point(self)
     }
 
     /// The column (`x`) of the first cell covered by `index`.
     #[inline]
-    pub fn x_of(&self, index: impl BufferIndexExt) -> u16 {
+    pub fn x_of(&self, index: &impl BufferIndexExt) -> u16 {
         index.x(self)
     }
 
     /// The row (`y`) of the first cell covered by `index`.
     #[inline]
-    pub fn y_of(&self, index: impl BufferIndexExt) -> u16 {
+    pub fn y_of(&self, index: &impl BufferIndexExt) -> u16 {
         index.y(self)
     }
 
     /// Convert `index` to a `Range<usize>` in flat storage.
     #[inline]
-    pub fn range_of(&self, index: impl BufferIndexExt) -> ops::Range<usize> {
+    pub fn range_of(&self, index: &impl BufferIndexExt) -> ops::Range<usize> {
         index.as_range(self)
     }
 
@@ -522,19 +538,19 @@ impl Buffer {
     /// Returns `1` for point-like indices and the slice length for range
     /// indices.
     #[inline]
-    pub fn len_of(&self, index: impl BufferIndexExt) -> usize {
+    pub fn len_of(&self, index: &impl BufferIndexExt) -> usize {
         index.len(self)
     }
 
     /// The flat offset of the first cell covered by `index`.
     #[inline]
-    pub fn start_of(&self, index: impl BufferIndexExt) -> usize {
+    pub fn start_of(&self, index: &impl BufferIndexExt) -> usize {
         index.start(self)
     }
 
     /// The flat offset just past the last cell covered by `index`.
     #[inline]
-    pub fn end_of(&self, index: impl BufferIndexExt) -> usize {
+    pub fn end_of(&self, index: &impl BufferIndexExt) -> usize {
         index.end(self)
     }
 

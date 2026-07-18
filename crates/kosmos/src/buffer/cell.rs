@@ -275,7 +275,7 @@ impl GraphemeSource for &str {
     }
 }
 
-impl GraphemeSource for Extended<'_, &str> {
+impl<'a> GraphemeSource for Extended<'a> {
     fn width(&self) -> u8 {
         let (str, _) = self;
         UnicodeWidthStr::width(*str) as u8

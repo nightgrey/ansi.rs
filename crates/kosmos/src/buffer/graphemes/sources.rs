@@ -1,3 +1,4 @@
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use crate::{Grapheme, Graphemes, GraphemesError};
 
 /// A source value that can be converted into an [`Grapheme`].
@@ -56,7 +57,7 @@ const impl Source for &str {
     }
 }
 
-impl Source for Extended<'_, &str> {
+impl Source for Extended<'_> {
     fn try_into(self) -> Result<Grapheme, GraphemesError> {
         let (str, arena) = self;
         match str.len() {
@@ -70,7 +71,6 @@ impl Source for Extended<'_, &str> {
         }
     }
 }
-
 /// A source value that can be converted into an inline [`Grapheme`].
 ///
 /// # Examples
@@ -100,19 +100,55 @@ const impl InlineSource for &str {}
 /// assert_eq!(grapheme.as_str(&arena), "👩‍👩‍👧‍👦");
 /// ```
 pub const trait ExtendedSource: Source {}
-const impl<'a> ExtendedSource for Extended<'a, &str> {}
+const impl<'a> ExtendedSource for Extended<'a> {}
 
 const impl ExtendedSource for Grapheme {}
 
 /// A pair of a value and a mutable reference to an arena.
-pub type Extended<'a, T> = (T, &'a mut Graphemes);
+pub type Extended<'a> = (&'a str, &'a mut Graphemes);
 
 pub const trait ExtendedBy<'a>: Sized {
-    fn extended(&'a self, graphemes: &'a mut Graphemes) -> Extended<'a, Self>;
+    fn extended(&'a self, graphemes: &'a mut Graphemes) -> Extended<'a>;
 }
 
 const impl<'a> ExtendedBy<'a> for &'a str {
-    fn extended(&'a self, graphemes: &'a mut Graphemes) -> Extended<'a, Self> {
+    fn extended(&'a self, graphemes: &'a mut Graphemes) -> Extended<'a> {
         (self, graphemes)
+    }
+}
+
+pub trait MeasurableSource: Source {
+    fn measure(&self) -> Option<usize>;
+}
+
+impl MeasurableSource for &str {
+    fn measure(&self) -> Option<usize> {
+        Some(UnicodeWidthStr::width(*self))
+    }
+}
+
+impl MeasurableSource for char {
+    fn measure(&self) -> Option<usize> {
+        UnicodeWidthChar::width(*self)
+    }
+}
+impl MeasurableSource for Grapheme {
+    fn measure(&self) -> Option<usize> {
+        if self.is_extended() {
+            return None;
+        } else if self.is_empty() {
+            return Some(0);
+        } else if self.is_inline() {
+            return Some(UnicodeWidthStr::width(self.as_inline_str()));
+        } else {
+            None
+        }
+    }
+}   
+
+impl MeasurableSource for Extended<'_> {
+    fn measure(&self) -> Option<usize> {
+        let (str, _) = self;
+        Some(UnicodeWidthStr::width(*str))
     }
 }

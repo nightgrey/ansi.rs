@@ -78,6 +78,14 @@ impl Cells {
         style: Option<Style>,
     ) -> usize {
         let span = width.max(1);
+        
+        if span == 1 {
+                cells[0].set(grapheme, width);
+                if let Some(style) = style {
+                    cells[0].replace(style);
+                }
+            return 1;
+        }
 
         if let Some((cell, rest)) = cells.split_first_mut() {
             cell.set(grapheme, width);

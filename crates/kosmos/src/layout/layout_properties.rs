@@ -1,5 +1,6 @@
 // Inline styling
 
+use ansi::Attribute;
 use maybe::Maybe;
 
 /// Horizontal alignment of each line within the content box.
@@ -25,6 +26,16 @@ impl From<bool> for TextDecoration {
     }
 }
 
+impl From<TextDecoration> for Attribute {
+    fn from(value: TextDecoration) -> Self {
+        match value {
+            TextDecoration::None => Attribute::empty(),
+            TextDecoration::Underline => Attribute::Underline,
+            TextDecoration::Strikethrough => Attribute::Strikethrough,
+        }
+    }
+}
+
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub enum FontWeight {
     #[default]
@@ -41,6 +52,16 @@ impl From<usize> for FontWeight {
         }
     }
 }
+
+impl From<FontWeight> for Attribute {
+    fn from(value: FontWeight) -> Self {
+        match value {
+            FontWeight::Normal => Attribute::empty(),
+            FontWeight::Bold => Attribute::Bold,
+        }
+    }
+}
+
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 #[repr(u8)]
 pub enum FontStyle {
@@ -50,6 +71,14 @@ pub enum FontStyle {
 }
 
 // Block styling
+impl From<FontStyle> for Attribute {
+    fn from(value: FontStyle) -> Self {
+        match value {
+            FontStyle::Normal => Attribute::empty(),
+            FontStyle::Italic => Attribute::Italic,
+        }
+    }
+}
 
 #[derive(Copy, Debug, Clone, PartialEq, Default)]
 pub enum Display {

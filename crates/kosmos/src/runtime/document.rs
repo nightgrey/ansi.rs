@@ -293,8 +293,7 @@ impl<'a> Document<'a> {
         ctx.try_with(|ctx| {
             ctx.translate(border_bounds.min)
                 .intersect(Rect::from(border_bounds.size()))
-                .layout(layout)
-                .border_style(node.border);
+                .clone_from_layout(&layout);
 
             let local_bounds = Rect::from(border_bounds.size());
             let content_clip = content_bounds - border_bounds.min;
@@ -304,7 +303,7 @@ impl<'a> Document<'a> {
             }
 
             if node.border != Border::None {
-                ctx.border(local_bounds)?;
+                ctx.rect_border(local_bounds)?;
             }
 
             ctx.try_with(|ctx| {
@@ -374,7 +373,7 @@ impl<'a> Document<'a> {
                 let (text, run_style) = &runs[fragment.run];
 
                 ctx.try_with(|ctx| {
-                    ctx.layout(*run_style);
+                    ctx.clone_from_layout(run_style);
                     ctx.text(
                         Point::new(
                             content.min.x + offset + fragment.x,

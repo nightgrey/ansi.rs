@@ -18,6 +18,7 @@ bitflags = { workspace = true }
 unicode-width = { workspace = true }
 unicode-segmentation = { workspace = true }
 unicode-linebreak = { workspace = true }
+tinyvec = { workspace = true }
 derive_more = { workspace = true }
 rustix = { workspace = true }
 bilge = { workspace = true }

@@ -131,7 +131,14 @@ impl Cells {
             if span > rest.len() {
                 break;
             }
-            let advance = Cells::write_grapheme(rest, graphemes.insert(grapheme), width, style);
+            // Inline graphemes (≤ 4 UTF-8 bytes — all ASCII, most scripts)
+            // never touch the arena; only oversized clusters are stored.
+            let advance = Cells::write_grapheme(
+                rest,
+                Grapheme::new((grapheme, &mut *graphemes)),
+                width,
+                style,
+            );
             written += advance;
             rest = &mut rest[advance..];
         }

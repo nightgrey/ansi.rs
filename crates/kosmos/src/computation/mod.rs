@@ -1,5 +1,5 @@
 mod text;
-pub(crate) use text::*;
+pub use text::*;
 
 mod layout_computation;
 pub use layout_computation::*;

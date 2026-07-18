@@ -1,5 +1,6 @@
 use super::{Entry, Grapheme, Slot};
 use std::collections::{BTreeMap, BTreeSet};
+use std::hash::Hasher;
 use std::fmt;
 use thiserror::Error;
 
@@ -53,9 +54,13 @@ use thiserror::Error;
 /// stored in the freed bytes, à la `malloc`) is deliberately avoided: the
 /// smallest entry is 3 bytes, far too small to hold link pointers.
 ///
-/// The arena is **not** a deduplicating interner — each insert gets its own
-/// region. This keeps the common path (inline graphemes that never touch the
-/// arena) at zero cost.
+/// The arena **is** a deduplicating interner: inserting a cluster that is
+/// already stored returns the existing slot. The frame pipeline re-inserts
+/// every extended cluster on every repaint — without interning that grew the
+/// arena unboundedly (until the 16 MiB cap panicked) *and* gave identical
+/// cells different handles across frames, defeating the presenter diff.
+/// Interning keeps occupancy bounded by the set of distinct clusters
+/// displayed, and the inline path (≤ 4 bytes) still never touches the arena.
 #[derive(Default, Clone, PartialEq)]
 pub struct Graphemes {
     /// Contiguous byte storage; `len()` is the high-water mark.
@@ -66,6 +71,10 @@ pub struct Graphemes {
     slots: BTreeMap<usize, usize>,
     /// Free regions keyed by `(size, slot)`, for best-fit allocation.
     sizes: BTreeSet<(usize, usize)>,
+    /// Intern index: content hash -> live slots with that hash. Collisions
+    /// are resolved by comparing stored bytes; `try_remove` unregisters, so
+    /// a reused region can never be aliased by a stale index entry.
+    index: BTreeMap<u64, Vec<usize>>,
 }
 
 impl Graphemes {
@@ -79,6 +88,7 @@ impl Graphemes {
         len: 0,
         slots: BTreeMap::new(),
         sizes: BTreeSet::new(),
+        index: BTreeMap::new(),
     };
 
     /// Maximum arena size: 16 MiB − 1, the addressable range of the 24-bit
@@ -143,7 +153,19 @@ impl Graphemes {
         }
     }
 
+    /// Content hash for the intern index.
+    fn content_hash(bytes: &[u8]) -> u64 {
+        let mut hasher = rapidhash::fast::RapidHasher::default();
+        hasher.write(bytes);
+        hasher.finish()
+    }
+
     /// Insert a UTF-8 grapheme cluster, returning a [`Grapheme`].
+    ///
+    /// Interning: if the same cluster is already stored, its existing slot is
+    /// returned instead of allocating a duplicate — so equal clusters yield
+    /// equal handles and repeated re-insertion (a repaint) cannot grow the
+    /// arena.
     pub fn try_insert(&mut self, s: &str) -> Result<Grapheme, GraphemesError> {
         let len = s.len();
         // An empty payload would write a 0 length-prefix, which is the freed
@@ -159,6 +181,18 @@ impl Graphemes {
             });
         }
 
+        let hash = Self::content_hash(s.as_bytes());
+        if let Some(candidates) = self.index.get(&hash) {
+            for &slot in candidates {
+                let slot = Slot::new(slot as u32);
+                if let Ok(meta) = self.try_resolve(slot)
+                    && &self.inner[meta.start..meta.end] == s.as_bytes()
+                {
+                    return Ok(slot.into());
+                }
+            }
+        }
+
         let needed = Self::PREFIX + len;
         let slot = self.allocate(needed)?;
         let index = slot.as_usize();
@@ -169,6 +203,7 @@ impl Graphemes {
         self.inner[index + Self::PREFIX..index + needed].copy_from_slice(s.as_bytes());
 
         self.len += needed;
+        self.index.entry(hash).or_default().push(index);
         Ok(slot.into())
     }
 
@@ -191,6 +226,17 @@ impl Graphemes {
         let slot = Slot::try_from(g)?;
         let meta = self.try_resolve(slot)?;
         let index = meta.index();
+
+        // Unregister from the intern index before the bytes are poisoned, so
+        // the freed region can never be returned for a future insert of the
+        // same content.
+        let hash = Self::content_hash(&self.inner[meta.start..meta.end]);
+        if let Some(candidates) = self.index.get_mut(&hash) {
+            candidates.retain(|&s| s != index);
+            if candidates.is_empty() {
+                self.index.remove(&hash);
+            }
+        }
 
         // Poison the prefix so a stale handle to *this* slot reads length 0
         // and panics, rather than yielding stale content. Best-effort: once a
@@ -305,6 +351,7 @@ impl Graphemes {
         self.inner.clear();
         self.slots.clear();
         self.sizes.clear();
+        self.index.clear();
         self.len = 0;
     }
 
@@ -632,6 +679,42 @@ mod tests {
         assert_eq!(arena.count_total(), 0);
         assert_eq!(arena.count_occupied(), 0);
         assert_eq!(arena.count_free(), 0);
+        check_invariants(&arena);
+    }
+
+    #[test]
+    fn insert_interns_equal_content() {
+        let mut arena = Graphemes::new();
+        let s = "👨\u{200D}👩\u{200D}👦";
+        let g1 = arena.try_insert(s).unwrap();
+        let occupied = arena.count_occupied();
+
+        // Same content -> same slot, no growth (the repaint path).
+        let g2 = arena.try_insert(s).unwrap();
+        assert_eq!(g1, g2, "equal clusters intern to equal handles");
+        assert_eq!(arena.count_occupied(), occupied);
+        check_invariants(&arena);
+    }
+
+    #[test]
+    fn remove_unregisters_from_the_intern_index() {
+        let mut arena = Graphemes::new();
+        let s = "interned-cluster";
+        let g1 = arena.try_insert(s).unwrap();
+        let _guard = arena.try_insert("tail-guard").unwrap();
+        arena.remove(g1);
+
+        // Freed content must not be resurrected from the index; the region
+        // is reused via the ordinary allocator instead.
+        let g2 = arena.try_insert(s).unwrap();
+        assert_eq!(arena.get(&g2), Some(s));
+        // And a *different* insert into the reused region earlier must never
+        // alias: overwrite the slot, then re-insert the original content.
+        arena.remove(g2);
+        let other = arena.try_insert("other-content!!!").unwrap();
+        let g3 = arena.try_insert(s).unwrap();
+        assert_eq!(arena.get(&other), Some("other-content!!!"));
+        assert_eq!(arena.get(&g3), Some(s));
         check_invariants(&arena);
     }
 

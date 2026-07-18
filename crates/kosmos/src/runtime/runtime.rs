@@ -230,6 +230,9 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
     pub fn clear(&mut self) {
         self.context.clear();
         self.buffer.clear();
+        // Both buffers are blank now — no cell references the arena, so its
+        // interned clusters can be reclaimed too.
+        self.arena.clear();
         self.presenter.clear();
         self.invalidate();
     }

@@ -82,7 +82,9 @@ impl fmt::Display for Command {
                 write!(f, "Style(")?;
                 let mut sep = "";
                 if style.attributes != Attribute::None {
-                    write!(f, "{:?}", style.attributes)?;
+                    // Inherent `to_string` from the bitflags macro — the
+                    // plain "Bold | Underline" form, without Debug's wrapper.
+                    write!(f, "{}", style.attributes.to_string())?;
                     sep = ", ";
                 }
                 if style.foreground != Color::None {

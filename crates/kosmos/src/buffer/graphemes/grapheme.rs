@@ -157,31 +157,22 @@ impl Grapheme {
     }
 
     /// Returns the byte length of the UTF-8 data.
+    ///
+    /// An inline grapheme may hold *multiple* scalars (e.g. a base char plus
+    /// a combining mark), so the length is the count of leading non-pad
+    /// bytes — decoding only the first scalar's length dropped the rest.
+    /// `0x00` never occurs inside a cluster (controls are filtered out), so
+    /// it is unambiguous as padding.
     #[inline]
     fn len_utf8(self) -> usize {
         if self.is_extended() {
             return 0;
         }
 
-        const MAX_1: u8 = 0x7F;
-        const MIN_2: u8 = 0xC2;
-        const MAX_2: u8 = 0xDF;
-        const MIN_3: u8 = 0xE0;
-        const MAX_3: u8 = 0xEF;
-        const MIN_4: u8 = 0xF0;
-        const MAX_4: u8 = 0xF4;
-
-        let byte = self.inner[0];
-
-        if byte <= MAX_1 {
-            1
-        } else if byte <= MAX_2 {
-            2
-        } else if byte <= MAX_3 {
-            3
-        } else {
-            4
-        }
+        self.inner
+            .iter()
+            .position(|&byte| byte == 0)
+            .unwrap_or(Grapheme::MAX_LEN)
     }
 }
 

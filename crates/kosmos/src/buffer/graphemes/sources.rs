@@ -8,8 +8,9 @@ use crate::{Grapheme, Graphemes, GraphemesError};
 /// # Examples
 ///
 /// ```
-/// # use crate::{Encode, Grapheme, Graphemes};
-/// let extended = Grapheme::new("👩‍👩‍👧‍👦".extended(&mut Graphemes::new()));
+/// # use kosmos::{Grapheme, Graphemes};
+/// let mut arena = Graphemes::new();
+/// let extended = Grapheme::new(("👩‍👩‍👧‍👦", &mut arena));
 /// let inline = Grapheme::new('A');
 /// ```
 pub const trait Source {
@@ -76,10 +77,9 @@ impl Source for Extended<'_> {
 /// # Examples
 ///
 /// ```
-/// # use crate::{Encode, Grapheme, Graphemes};
-/// let mut arena = Graphemes::new();
+/// # use kosmos::Grapheme;
 /// let grapheme = Grapheme::new('a');
-/// assert_eq!(grapheme.as_char(), 'a');
+/// assert_eq!(grapheme.as_inline_str(), "a");
 /// ```
 pub const trait InlineSource: [const] Source {}
 const impl InlineSource for Grapheme {}
@@ -94,9 +94,9 @@ const impl InlineSource for &str {}
 /// # Examples
 ///
 /// ```
-/// # use crate::{Encode, Grapheme, Graphemes};
+/// # use kosmos::{Grapheme, Graphemes};
 /// let mut arena = Graphemes::new();
-/// let grapheme = Grapheme::new("👩‍👩‍👧‍👦".extended(&mut arena));
+/// let grapheme = Grapheme::new(("👩‍👩‍👧‍👦", &mut arena));
 /// assert_eq!(grapheme.as_str(&arena), "👩‍👩‍👧‍👦");
 /// ```
 pub const trait ExtendedSource: Source {}

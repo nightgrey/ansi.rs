@@ -69,8 +69,8 @@ impl<W: io::Write> Render for Runtime<Canvas, W> {
 /// A terminal application: session + events + frame pipeline, composed.
 ///
 /// ```no_run
-/// # use program::{DocumentProgram, Tick};
-/// # use ansi::events::Event;
+/// # use kosmos::{DocumentProgram, Tick};
+/// # use ansi::Event;
 /// # fn main() -> std::io::Result<()> {
 /// let mut program = DocumentProgram::fullscreen()?;
 /// program.run(|runtime, event| match event {

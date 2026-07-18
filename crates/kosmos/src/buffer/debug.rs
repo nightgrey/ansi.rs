@@ -175,25 +175,28 @@ impl Display for BufferDebug<'_> {
             return Ok(());
         }
         writeln!(f)?;
-        f.write_escape(SelectGraphicRendition::Set(Style::Bold))?;
-        writeln!(f, "Styles{RESET}")?;
+        if self.color {
+            f.write_escape(SelectGraphicRendition::Set(Style::Bold))?;
+            writeln!(f, "Styles{RESET}")?;
+        } else {
+            writeln!(f, "Styles")?;
+        }
         for (style, regions) in &directory.entries {
             write!(f, "- ")?;
+            if self.color {
+                Fmt::write_escape(f, SelectGraphicRendition::Diff(Style::None, *style))?;
+                write!(f, "{}{RESET} ", style_summary(style))?;
+            } else {
+                write!(f, "{} ", style_summary(style))?;
+            }
+
             let merged = merge_regions(regions);
             for region in merged.iter().take(MAX_REGIONS) {
                 write!(f, " {} ", format_region(region, buffer.width))?;
             }
             if merged.len() > MAX_REGIONS {
-                write!(f, "+{} more ", merged.len() - MAX_REGIONS)?;
+                write!(f, "+{} more", merged.len() - MAX_REGIONS)?;
             }
-
-            if self.color {
-                Fmt::write_escape(f, SelectGraphicRendition::Diff(Style::None, *style))?;
-                write!(f, "{}{RESET}", style_summary(style))?;
-            } else {
-                write!(f, "{}", style_summary(style))?;
-            }
-            write!(f, "")?;
 
             writeln!(f)?;
         }
@@ -318,11 +321,11 @@ pub fn style_summary(style: &Style) -> String {
         }
         match (style.foreground.is_some(), style.background.is_some()) {
             (true, true) => {
-                let _ = write!(out, "{} @ {}", style.foreground, style.background);
+                let _ = write!(out, "{} on {}", style.foreground, style.background);
             }
             (true, false) => out.push_str(&style.foreground.to_string()),
             (false, true) => {
-                let _ = write!(out, "@ {}", style.background);
+                let _ = write!(out, "on {}", style.background);
             }
             (false, false) => unreachable!(),
         }

@@ -212,10 +212,10 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
 
             if x >= clip.left() {
                 let grapheme = Grapheme::new((grapheme, &mut *self.arena));
-                let index = y * self.buffer.width + x;
+                let index = y as usize * self.buffer.width as usize + x as usize;
 
                 written += Cells::write_grapheme(
-                    &mut self.buffer[index as usize..(index + width) as usize],
+                    &mut self.buffer[index..index + width as usize],
                     grapheme,
                     width as usize,
                     style,

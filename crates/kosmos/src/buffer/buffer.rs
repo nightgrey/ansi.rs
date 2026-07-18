@@ -85,7 +85,7 @@ impl Buffer {
     #[must_use]
     pub fn new(width: u16, height: u16) -> Self {
         Self {
-            inner: vec![Cell::EMPTY; (width * height) as usize],
+            inner: vec![Cell::EMPTY; width as usize * height as usize],
             width,
             height,
         }
@@ -143,7 +143,7 @@ impl Buffer {
     /// let buf = Buffer::from_fn(10, 5, |row, col| Cell::inline(char::from(b'A' + (row * 10 + col) as u8 % 26)));
     /// ```
     pub fn from_fn(width: u16, height: u16, f: impl Fn(u16, u16) -> Cell) -> Self {
-        let mut inner = Vec::with_capacity((width * height) as usize);
+        let mut inner = Vec::with_capacity(width as usize * height as usize);
         for row in 0..height {
             for col in 0..width {
                 inner.push(f(row, col));
@@ -158,7 +158,7 @@ impl Buffer {
 
     /// Create a buffer from an iterator of cells.
     pub fn from_iter(width: u16, height: u16, iter: impl IntoIterator<Item = Cell>) -> Self {
-        let mut inner = Vec::with_capacity((width * height) as usize);
+        let mut inner = Vec::with_capacity(width as usize * height as usize);
         inner.extend(iter);
         Self {
             inner,
@@ -409,9 +409,9 @@ impl Buffer {
             return None;
         }
 
-        let index = position.y * self.width + position.x;
+        let index = position.y as usize * self.width as usize + position.x as usize;
         Some(Cells::write_grapheme(
-            &mut self.inner[index as usize..(index + width as u16) as usize],
+            &mut self.inner[index..index + width],
             grapheme,
             width,
             style,
@@ -636,10 +636,10 @@ impl Display for Buffer {
                 f.write_char('\n')?;
             }
 
-            let start = y * self.width;
-            let end = start + self.width;
+            let start = y as usize * self.width as usize;
+            let end = start + self.width as usize;
 
-            for cell in &self.inner[(start as usize)..(end as usize)] {
+            for cell in &self.inner[start..end] {
                 write!(f, "{cell:?}")?;
             }
         }

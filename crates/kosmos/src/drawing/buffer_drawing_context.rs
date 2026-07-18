@@ -80,6 +80,22 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
         SliceVec::from(&mut self.stacks)
     }
 
+    // The trait defaults push through `stacks_mut`, a `SliceVec` over the
+    // SmallVec's *length* — zero spare capacity, so the first `save` panics.
+    // Push/pop the SmallVec directly.
+    fn save(&mut self) -> &mut Self {
+        let state = self.state;
+        self.stacks.push(state);
+        self
+    }
+
+    fn restore(&mut self) -> &mut Self {
+        if let Some(previous) = self.stacks.pop() {
+            self.state = previous;
+        }
+        self
+    }
+
     fn intersect(&mut self, rect: impl Into<Rect>) -> &mut Self {
         let rect = rect.into();
         let origin = self.state().origin;

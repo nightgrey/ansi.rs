@@ -261,6 +261,7 @@ fn bench_paint(c: &mut Criterion) {
     g.bench_function("paint_5x4_120x40", |b| {
         b.iter(|| {
             buf.clear();
+            document.prepare_paint();
             document
                 .paint(&mut BufferDrawingContext::new(&mut buf, &mut arena))
                 .unwrap();
@@ -275,6 +276,7 @@ fn bench_paint(c: &mut Criterion) {
     g.bench_function("paint_10x8_240x80", |b| {
         b.iter(|| {
             buf.clear();
+            document.prepare_paint();
             document
                 .paint(&mut BufferDrawingContext::new(&mut buf, &mut arena))
                 .unwrap();

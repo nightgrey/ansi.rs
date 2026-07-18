@@ -1,3 +1,4 @@
+use crate::computation::TextLayout;
 use geometry::{Bounded, Edges, Rect};
 use utils::bitflags;
 
@@ -7,6 +8,11 @@ pub struct LayoutComputation {
     pub(crate) unrounded: taffy::Layout,
     pub(crate) finalized: taffy::Layout,
     pub(crate) dirty: Dirty,
+    /// Paint-side line-layout cache: the shared text engine's output at the
+    /// node's final content width. Filled by [`Document::prepare_paint`],
+    /// keyed by that width (a relayout that moves the node without changing
+    /// its width keeps it), cleared by `mark_dirty`/`invalidate`.
+    pub(crate) text_layout: Option<(u16, TextLayout)>,
 }
 
 impl LayoutComputation {
@@ -101,6 +107,7 @@ impl Default for LayoutComputation {
             unrounded: taffy::Layout::default(),
             finalized: taffy::Layout::default(),
             dirty: Dirty::All,
+            text_layout: None,
         }
     }
 }

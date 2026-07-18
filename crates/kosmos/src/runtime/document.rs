@@ -123,6 +123,7 @@ impl<'a> Document<'a> {
         while let Some(id) = next {
             if let Some(computed) = self.layouts.get_mut(id) {
                 computed.cache.clear();
+                computed.text_layout = None;
                 computed.mark(Dirty::All);
             }
             next = self.elements.parent(id);
@@ -251,6 +252,51 @@ impl<'a> Document<'a> {
         context.compute_layout(self.root_id, space.into());
     }
 
+    /// Fills the paint-side text-layout cache: every span/paragraph whose
+    /// cache is missing (content changed) or was computed at a different
+    /// content width (relayout) runs the shared text engine once at its
+    /// final width. [`paint`](Self::paint) then reads the cache instead of
+    /// re-running the engine per node per frame; calling `paint` without
+    /// this pass stays correct (it computes uncached).
+    pub fn prepare_paint(&mut self) {
+        let ids: SmallVec<ElementId, 32> = self.elements.keys().collect();
+        for id in ids {
+            let Some(computed) = self.layouts.get(id) else {
+                continue;
+            };
+            let width = computed.content_bounds().width();
+            if matches!(computed.text_layout, Some((w, _)) if w == width) {
+                continue;
+            }
+
+            let layout = match &self.elements[id].kind {
+                ElementKind::Span(text) => {
+                    // A span under a paragraph is one of the paragraph's
+                    // runs, not an independent text.
+                    if let Some(parent) = self.elements.parent(id)
+                        && matches!(self.elements[parent].kind, ElementKind::Paragraph)
+                    {
+                        continue;
+                    }
+                    TextLayout::new(&[text.as_ref()], TextWrap::Width(width), DEFAULT_TAB_WIDTH)
+                }
+                ElementKind::Paragraph => {
+                    let texts: SmallVec<&str, 8> = self
+                        .children(id)
+                        .filter_map(|child| match &self[child].kind {
+                            ElementKind::Span(text) => Some(text.as_ref()),
+                            _ => None,
+                        })
+                        .collect();
+                    TextLayout::new(&texts, TextWrap::Width(width), DEFAULT_TAB_WIDTH)
+                }
+                ElementKind::Div => continue,
+            };
+
+            self.layouts[id].text_layout = Some((width, layout));
+        }
+    }
+
     /// Paints the laid-out document into the drawing context. The context's
     /// size is the caller's business — content outside its clip is dropped.
     pub fn paint<C: DrawingContext>(&self, ctx: &mut C) -> Result<(), C::Error> {
@@ -265,6 +311,7 @@ impl<'a> Document<'a> {
         for id in self.elements.keys() {
             let computed = &mut self.layouts[id];
             computed.cache.clear();
+            computed.text_layout = None;
             computed.mark(Dirty::All);
         }
     }
@@ -323,11 +370,11 @@ impl<'a> Document<'a> {
                             })
                             .collect();
 
-                        self.paint_runs(ctx, &runs, layout, content_clip)
+                        self.paint_runs(ctx, id, &runs, layout, content_clip)
                     }
                     // A bare span is a single-run paragraph.
                     ElementKind::Span(text) => {
-                        self.paint_runs(ctx, &[(text.as_ref(), layout)], layout, content_clip)?;
+                        self.paint_runs(ctx, id, &[(text.as_ref(), layout)], layout, content_clip)?;
 
                         for child in self.children(id) {
                             self.paint_node(ctx, child, layout)?;
@@ -354,12 +401,28 @@ impl<'a> Document<'a> {
     fn paint_runs<C: DrawingContext>(
         &self,
         ctx: &mut C,
+        id: ElementId,
         runs: &[(&str, Layout)],
         style: Layout,
         content: Rect,
     ) -> Result<(), C::Error> {
-        let texts: SmallVec<&str, 8> = runs.iter().map(|(text, _)| *text).collect();
-        let layout = TextLayout::new(&texts, TextWrap::Width(content.width()), DEFAULT_TAB_WIDTH);
+        // Cache hit ([`prepare_paint`]) skips the text engine entirely; the
+        // fallback keeps direct `paint` callers correct without the pass.
+        let computed;
+        let layout = match self
+            .layouts
+            .get(id)
+            .and_then(|c| c.text_layout.as_ref())
+            .filter(|(width, _)| *width == content.width())
+        {
+            Some((_, cached)) => cached,
+            None => {
+                let texts: SmallVec<&str, 8> = runs.iter().map(|(text, _)| *text).collect();
+                computed =
+                    TextLayout::new(&texts, TextWrap::Width(content.width()), DEFAULT_TAB_WIDTH);
+                &computed
+            }
+        };
         let align = style.text_align.unwrap_or_default();
 
         for (row, line) in layout.lines.iter().enumerate() {

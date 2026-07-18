@@ -260,6 +260,7 @@ impl<'a, W: io::Write> Runtime<Document<'a>, W> {
         // document covers fewer cells than it did then (caught by an
         // inline PTY run: a shrinking span left its old tail on screen).
         self.buffer.back.clear();
+        self.context.prepare_paint();
         self.context
             .paint(&mut BufferDrawingContext::new(
                 &mut self.buffer.back,

@@ -22,9 +22,8 @@ mod sim;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Buffer, Cell, Grapheme, GraphemeSource};
-    use ansi::styled::Styled;
-    use ansi::{Attribute, Color, SelectGraphicRendition, Style};
+    use crate::{Buffer, Cell, Grapheme};
+    use ansi::{Attribute, Style, Color, SelectGraphicRendition, Styled};
 
     /// "ab cd" → row of single-width cells; '世' as a marker for
     /// wide-head + continuation would need a custom builder — done

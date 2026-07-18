@@ -415,8 +415,7 @@ fn clear_bottom(prev: &Buffer, next: &Buffer) -> Option<u16> {
 mod tests {
     use super::*;
     use crate::{Cell, Graphemes};
-    use ansi::styled::Styled;
-    use ansi::{Attribute, Color, SelectGraphicRendition, Style};
+    use ansi::{Attribute, Color, SelectGraphicRendition, Style, Styled};
     use std::cell::RefCell;
     use std::rc::Rc;
 

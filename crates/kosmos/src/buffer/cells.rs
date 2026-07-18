@@ -15,8 +15,8 @@
 //! building rows.
 
 use crate::{Cell, Grapheme, Graphemes};
-use ansi::Style;
-use ansi::styled::Styled;
+use ansi::{Style, Styled};
+
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 

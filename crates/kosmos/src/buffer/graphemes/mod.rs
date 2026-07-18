@@ -30,8 +30,8 @@ pub use grapheme::*;
 mod graphemes;
 pub use graphemes::*;
 
-pub mod internals;
-pub use internals::*;
+pub mod entry;
+pub use entry::*;
 
-pub mod sources;
-pub use sources::*;
+pub mod source;
+pub use source::*;

@@ -27,9 +27,8 @@
 //! [`Cell::EMPTY`].
 
 use super::{BufferIndex, BufferIndexExt, BufferIndexMany, Cell, Cells, Graphemes};
-use crate::{Grapheme, MeasurableSource};
-use ansi::Style;
-use ansi::styled::Styled;
+use crate::{Grapheme};
+use ansi::{Style, Styled};
 use derive_more::{Deref, DerefMut, IntoIterator};
 use geometry::{Bounded, Point, Row};
 use std::borrow::{Borrow, BorrowMut};

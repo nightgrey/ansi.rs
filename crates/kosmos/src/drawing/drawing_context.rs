@@ -1,4 +1,4 @@
-use crate::{Border, FontStyle, FontWeight, Layout, Source, MeasurableSource, TextDecoration};
+use crate::{Border, FontStyle, FontWeight, Layout, Source, SourceWidth, TextDecoration};
 use ansi::{Attribute, Color, Style};
 use bon::Builder;
 use geometry::{Bounded, Intersect, Outer, Point, Rect, Size, Translate};
@@ -80,7 +80,7 @@ pub trait DrawingContextState: Clone + Default {
 ///     Ok(())
 /// }
 /// ```
-pub trait DrawingContext {
+pub trait DrawingContext<const N: usize = 16> {
     /// The error type returned by fallible drawing operations.
     type Error;
 
@@ -96,10 +96,10 @@ pub trait DrawingContext {
     /// Returns a slice of all saved states (the stack).
     fn stacks(&self) -> &[Self::State];
 
-    /// Returns a mutable reference to a `SliceVec` of saved states.
+    /// Returns a mutable reference to a `SmallVec` of saved states.
     ///
     /// This is used internally by `save`/`restore` to push and pop states.
-    fn stacks_mut(&mut self) -> SliceVec<'_, Self::State>;
+    fn stacks_mut(&mut self) -> &mut SmallVec<Self::State, N>;
 
     /// Intersect the current clipping rectangle with the given rectangle.
     ///
@@ -259,7 +259,7 @@ pub trait DrawingContext {
     /// # Errors
     ///
     /// Returns an error if the operation fails.
-    fn grapheme(&mut self, position: impl Into<Point>, grapheme: impl MeasurableSource) -> Result<(), Self::Error>;
+    fn grapheme(&mut self, position: impl Into<Point>, grapheme: impl SourceWidth) -> Result<(), Self::Error>;
 
     /// Save the current drawing state onto the state stack.
     ///

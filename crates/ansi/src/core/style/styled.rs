@@ -7,12 +7,22 @@ pub const trait Styled: Sized {
     /// Returns a mutable reference to the style.
     fn style_mut(&mut self) -> &mut Style;
 
-    fn replaced(mut self, style: Style) -> Self {
-        *self.style_mut() = style;
+    fn set(&mut self, attribute: Attribute) -> &mut Self {
+        self.style_mut().insert(attribute);
+        self
+    }
+
+    fn unset(&mut self, attribute: Attribute) -> &mut Self {
+        self.style_mut().remove(attribute);
         self
     }
 
     fn replace(&mut self, style: Style) -> &mut Self {
+        *self.style_mut() = style;
+        self
+    }
+
+    fn replaced(mut self, style: Style) -> Self {
         *self.style_mut() = style;
         self
     }
@@ -23,16 +33,6 @@ pub const trait Styled: Sized {
     }
 
     fn without(mut self, attribute: Attribute) -> Self {
-        self.style_mut().remove(attribute);
-        self
-    }
-
-    fn set(&mut self, attribute: Attribute) -> &mut Self {
-        self.style_mut().insert(attribute);
-        self
-    }
-
-    fn unset(&mut self, attribute: Attribute) -> &mut Self {
         self.style_mut().remove(attribute);
         self
     }

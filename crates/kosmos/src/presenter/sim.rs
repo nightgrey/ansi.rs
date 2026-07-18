@@ -25,8 +25,7 @@
 
 use crate::presenter::{EncoderOptions, Presenter};
 use crate::{Buffer, Cell, Graphemes};
-use ansi::styled::Styled;
-use ansi::{Attribute, Capabilities, Color, Style};
+use ansi::{Attribute, Capabilities, Color, Style, Styled};
 use std::cell::RefCell;
 use std::io;
 use std::io::Write;

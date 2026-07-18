@@ -27,9 +27,7 @@
 //! resolve extended graphemes.
 
 use super::{Buffer, Cell, Grapheme, Graphemes};
-use crate::GraphemeSource;
-use ansi::styled::Styled;
-use ansi::{Fmt, SelectGraphicRendition, Style};
+use ansi::{Fmt, SelectGraphicRendition, Style, Styled};
 use maybe::Maybe;
 use std::fmt::{self, Debug, Display, Formatter, Write as _};
 use std::ops::Range;

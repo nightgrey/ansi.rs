@@ -1,7 +1,6 @@
 use super::{Grapheme, Graphemes};
-use crate::{Extended, Source};
-use ansi::Style;
-use ansi::styled::Styled;
+use crate::{Extended, Source, SourceWidth};
+use ansi::{Style, Styled};
 use maybe::Maybe;
 use std::fmt::{Debug, from_fn};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -61,8 +60,8 @@ impl Cell {
     }
 
     /// Create a new cell from a grapheme source with measured width.
-    pub fn new(grapheme: impl GraphemeSource) -> Self {
-        let width = grapheme.width();
+    pub fn new(grapheme: impl Source + SourceWidth) -> Self {
+        let width = grapheme.measure().unwrap_or(1) as u8;
         Self {
             grapheme: Grapheme::new(grapheme),
             width,
@@ -256,29 +255,6 @@ const impl Styled for Cell {
 
     fn style_mut(&mut self) -> &mut Style {
         &mut self.style
-    }
-}
-
-pub trait GraphemeSource: Source {
-    fn width(&self) -> u8;
-}
-
-impl GraphemeSource for char {
-    fn width(&self) -> u8 {
-        UnicodeWidthChar::width(*self).unwrap_or(1) as u8
-    }
-}
-
-impl GraphemeSource for &str {
-    fn width(&self) -> u8 {
-        UnicodeWidthStr::width(*self) as u8
-    }
-}
-
-impl<'a> GraphemeSource for Extended<'a> {
-    fn width(&self) -> u8 {
-        let (str, _) = self;
-        UnicodeWidthStr::width(*str) as u8
     }
 }
 

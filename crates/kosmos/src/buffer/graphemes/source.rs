@@ -1,6 +1,14 @@
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use crate::{Grapheme, Graphemes, GraphemesError};
 
+/// A grapheme cluster kind.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum GraphemeKind {
+    Empty,
+    Inline,
+    Extended,
+}
+
 /// A source value that can be converted into an [`Grapheme`].
 ///
 /// See [`ExtendedSource`] and [`InlineSource`] for more details.
@@ -24,11 +32,26 @@ pub const trait Source {
             Err(_err) => panic!("failed to convert into grapheme"),
         }
     }
+
+    fn kind(&self) -> GraphemeKind;
+}
+
+pub trait SourceWidth: Source {
+    fn measure(&self) -> Option<usize>;
 }
 
 const impl Source for Grapheme {
     fn try_into(self) -> Result<Grapheme, GraphemesError> {
         Ok(self)
+    }
+    fn kind(&self) -> GraphemeKind {
+        Grapheme::kind(self)
+    }
+}
+
+impl SourceWidth for Grapheme {
+    fn measure(&self) -> Option<usize> {
+        Grapheme::width(self)
     }
 }
 
@@ -41,6 +64,16 @@ const impl Source for char {
         let mut bytes = [0; Grapheme::MAX_LEN];
         self.encode_utf8(&mut bytes);
         Grapheme::from_bytes_unchecked(bytes)
+    }
+    
+    fn kind(&self) -> GraphemeKind {
+        GraphemeKind::Inline
+    }
+}
+
+impl SourceWidth for char {
+    fn measure(&self) -> Option<usize> {
+        UnicodeWidthChar::width(*self)
     }
 }
 
@@ -55,6 +88,19 @@ const impl Source for &str {
             }
             len => Err(GraphemesError::RequiresArena { len }),
         }
+    }
+    fn kind(&self) -> GraphemeKind {
+        match self.len() {
+            0 => GraphemeKind::Empty,
+            1..=Grapheme::MAX_LEN => GraphemeKind::Inline,
+            _ => GraphemeKind::Extended,
+        }
+    }
+}
+
+impl SourceWidth for &str {
+    fn measure(&self) -> Option<usize> {
+        Some(UnicodeWidthStr::width(*self))
     }
 }
 
@@ -71,7 +117,22 @@ impl Source for Extended<'_> {
             _ => arena.try_insert(str),
         }
     }
+    fn kind(&self) -> GraphemeKind {
+        match self.0.len() {
+            0 => GraphemeKind::Empty,
+            1..=Grapheme::MAX_LEN => GraphemeKind::Inline,
+            _ => GraphemeKind::Extended,
+        }
+    }
 }
+
+impl SourceWidth for Extended<'_> {
+    fn measure(&self) -> Option<usize> {
+        let (str, _) = self;
+        Some(UnicodeWidthStr::width(*str))
+    }
+}
+
 /// A source value that can be converted into an inline [`Grapheme`].
 ///
 /// # Examples
@@ -106,49 +167,3 @@ const impl ExtendedSource for Grapheme {}
 
 /// A pair of a value and a mutable reference to an arena.
 pub type Extended<'a> = (&'a str, &'a mut Graphemes);
-
-pub const trait ExtendedBy<'a>: Sized {
-    fn extended(&'a self, graphemes: &'a mut Graphemes) -> Extended<'a>;
-}
-
-const impl<'a> ExtendedBy<'a> for &'a str {
-    fn extended(&'a self, graphemes: &'a mut Graphemes) -> Extended<'a> {
-        (self, graphemes)
-    }
-}
-
-pub trait MeasurableSource: Source {
-    fn measure(&self) -> Option<usize>;
-}
-
-impl MeasurableSource for &str {
-    fn measure(&self) -> Option<usize> {
-        Some(UnicodeWidthStr::width(*self))
-    }
-}
-
-impl MeasurableSource for char {
-    fn measure(&self) -> Option<usize> {
-        UnicodeWidthChar::width(*self)
-    }
-}
-impl MeasurableSource for Grapheme {
-    fn measure(&self) -> Option<usize> {
-        if self.is_extended() {
-            return None;
-        } else if self.is_empty() {
-            return Some(0);
-        } else if self.is_inline() {
-            return Some(UnicodeWidthStr::width(self.as_inline_str()));
-        } else {
-            None
-        }
-    }
-}   
-
-impl MeasurableSource for Extended<'_> {
-    fn measure(&self) -> Option<usize> {
-        let (str, _) = self;
-        Some(UnicodeWidthStr::width(*str))
-    }
-}

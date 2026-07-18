@@ -1,7 +1,6 @@
 //! Eyeball the `Buffer::debug()` view: `cargo run -p ui --example debug_view`
 
-use ansi::styled::Styled;
-use ansi::{Attribute, Color, Style};
+use ansi::{Attribute, Color, Style, Styled};
 use kosmos::{Buffer, Cell};
 
 fn main() {

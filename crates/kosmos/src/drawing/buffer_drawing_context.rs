@@ -1,11 +1,10 @@
 use itertools::Itertools;
 use crate::drawing::DrawingContext;
-use crate::{Border, Buffer, Cells, DrawingContextError, DrawingContextExt, DrawingContextState, FontStyle, FontWeight, Grapheme, Graphemes, Layout, Source, MeasurableSource, TextDecoration};
+use crate::{Border, Buffer, Cells, DrawingContextError, DrawingContextExt, DrawingContextState, FontStyle, FontWeight, Grapheme, Graphemes, Layout, Source, SourceWidth, TextDecoration};
 use ansi::{Attribute, Color, Style};
 use geometry::{Bounded, Intersect, Outer, Point, Rect, Size, Translate};
 use maybe::Maybe;
 use smallvec::SmallVec;
-use tinyvec::SliceVec;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -76,55 +75,39 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
         &self.stacks
     }
 
-    fn stacks_mut(&mut self) -> SliceVec<'_, Self::State> {
-        SliceVec::from(&mut self.stacks)
-    }
-
-    // The trait defaults push through `stacks_mut`, a `SliceVec` over the
-    // SmallVec's *length* — zero spare capacity, so the first `save` panics.
-    // Push/pop the SmallVec directly.
-    fn save(&mut self) -> &mut Self {
-        let state = self.state;
-        self.stacks.push(state);
-        self
-    }
-
-    fn restore(&mut self) -> &mut Self {
-        if let Some(previous) = self.stacks.pop() {
-            self.state = previous;
-        }
-        self
+    fn stacks_mut(&mut self) -> &mut SmallVec<Self::State, 16> {
+        &mut self.stacks
     }
 
     fn intersect(&mut self, rect: impl Into<Rect>) -> &mut Self {
         let rect = rect.into();
-        let origin = self.state().origin;
-        self.state_mut().clip = self.state().clip.intersect(&rect.translate(&origin));
+        let origin = self.state.origin;
+        self.state.clip = self.state.clip.intersect(&rect.translate(&origin));
         self
     }
 
     fn translate(&mut self, point: impl Into<Point>) -> &mut Self {
-        self.state_mut().origin += point.into();
+        self.state.origin += point.into();
         self
     }
 
     fn border_style(&mut self, border: impl Into<Option<Border>>) -> &mut Self {
-        self.state_mut().border_style = border.into();
+        self.state.border_style = border.into();
         self
     }
 
     fn color(&mut self, color: impl Into<Option<Color>>) -> &mut Self {
-        self.state_mut().color = color.into();
+        self.state.color = color.into();
         self
     }
 
     fn background(&mut self, background: impl Into<Option<Color>>) -> &mut Self {
-        self.state_mut().background = background.into();
+        self.state.background = background.into();
         self
     }
 
     fn text_decoration(&mut self, decoration: impl Into<Option<TextDecoration>>) -> &mut Self {
-        let attributes = self.state_mut().attributes.get_or_insert_default();
+        let attributes = self.state.attributes.get_or_insert_default();
 
         match decoration.into() {
             Some(decoration) => match decoration {
@@ -138,7 +121,7 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
         self
     }
 
-    fn font_style(&mut self, style: impl Into<Option<FontStyle>>) -> &mut Self {        let attributes = self.state_mut().attributes.get_or_insert_default();
+    fn font_style(&mut self, style: impl Into<Option<FontStyle>>) -> &mut Self {        let attributes = self.state.attributes.get_or_insert_default();
         match style.into() {
             Some(style) => match style {
                 FontStyle::Normal => attributes.remove(Attribute::Italic),
@@ -150,7 +133,7 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
     }
 
     fn font_weight(&mut self, weight: impl Into<Option<FontWeight>>) -> &mut Self {
-        let attributes = self.state_mut().attributes.get_or_insert_default();
+        let attributes = self.state.attributes.get_or_insert_default();
         match weight.into() {
             Some(weight) => match weight {
                 FontWeight::Normal => attributes.remove(Attribute::Bold),
@@ -237,13 +220,28 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
             .ok_or(DrawingContextError::Text)
     }
 
-    fn grapheme(&mut self, position: impl Into<Point>, grapheme: impl MeasurableSource) -> Result<(), Self::Error> {
+    fn grapheme(&mut self, position: impl Into<Point>, grapheme: impl SourceWidth) -> Result<(), Self::Error> {
         let width = grapheme.measure().unwrap_or(0);
 
         self.buffer
             .set_grapheme(self.to_local(position), Grapheme::new(grapheme), width, self.style())
             .map(|_| ())
             .ok_or(DrawingContextError::Text)
+    }
+
+    // The trait defaults push through `stacks_mut`, a `SliceVec` over the
+    // SmallVec's *length* — zero spare capacity, so the first `save` panics.
+    // Push/pop the SmallVec directly.
+    fn save(&mut self) -> &mut Self {
+        self.stacks.push(self.state);
+        self
+    }
+
+    fn restore(&mut self) -> &mut Self {
+        if let Some(previous) = self.stacks.pop() {
+            self.state = previous;
+        }
+        self
     }
 
 

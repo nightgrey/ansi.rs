@@ -3,7 +3,7 @@
 // ═══════════════════════════════════════════════════════════════════════
 
 use crate::{Buffer, Cell};
-use ansi::styled::Styled;
+use ansi::{Styled};
 use std::collections::HashMap;
 use std::hash::Hasher;
 use std::iter;

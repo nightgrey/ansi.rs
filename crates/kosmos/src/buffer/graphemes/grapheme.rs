@@ -1,6 +1,8 @@
 use super::Slot;
 use super::{ExtendedSource, Graphemes, GraphemesError, InlineSource, Source};
 use std::fmt;
+use unicode_width::UnicodeWidthStr;
+use crate::GraphemeKind;
 
 /// A compact grapheme-cluster handle stored in 4 bytes.
 ///
@@ -85,6 +87,26 @@ impl Grapheme {
         Self { inner: bytes }
     }
 
+    #[inline]
+    pub fn width(&self) -> Option<usize> {
+        match self.kind() {
+            GraphemeKind::Empty => Some(0),
+            GraphemeKind::Inline => Some(UnicodeWidthStr::width(self.as_inline_str())),
+            GraphemeKind::Extended => None,
+        }
+    }
+
+    #[inline]
+    pub const fn kind(&self) -> GraphemeKind {
+        if self.is_empty() {
+            GraphemeKind::Empty
+        } else if self.is_extended() {
+            GraphemeKind::Extended
+        } else {
+            GraphemeKind::Inline
+        }
+    }
+
     /// `true` if stored inline (≤4 UTF-8 bytes). [`EMPTY`](Self::EMPTY) counts
     /// as inline; the extended tag does not.
     #[inline]
@@ -96,22 +118,15 @@ impl Grapheme {
     /// `true` if stored in an [`Graphemes`].
     #[inline]
     #[must_use]
-    pub const fn is_extended(self) -> bool {
+    pub const fn is_extended(&self) -> bool {
         self.inner[3] == Self::EXTENDED_TAG
     }
 
     /// `true` if empty (no character).
     #[inline]
     #[must_use]
-    pub const fn is_empty(self) -> bool {
-        self == Self::EMPTY
-    }
-
-    /// Returns `true` if this grapheme is a space character.
-    #[inline]
-    #[must_use]
-    pub const fn is_space(self) -> bool {
-        self == Self::inline(' ')
+    pub const fn is_empty(&self) -> bool {
+        self == &Self::EMPTY
     }
 
     #[must_use]
@@ -197,7 +212,6 @@ impl fmt::Debug for Grapheme {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ExtendedBy;
 
     const FAMILY: &str = "👨\u{200D}👩\u{200D}👧\u{200D}👦"; // 25 bytes, extended
 
@@ -268,7 +282,7 @@ mod tests {
     #[test]
     fn extended_round_trip() {
         let mut arena = Graphemes::new();
-        let g = Grapheme::new(FAMILY.extended(&mut arena));
+        let g = Grapheme::new((FAMILY, &mut arena));
         assert!(g.is_extended() && !g.is_empty());
         assert_eq!(g.as_str(&arena), FAMILY);
     }

@@ -1,6 +1,7 @@
 mod attribute;
 mod style;
-pub mod styled;
+mod styled;
 
 pub use attribute::*;
 pub use style::*;
+pub use styled::*;

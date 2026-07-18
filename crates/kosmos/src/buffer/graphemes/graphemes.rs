@@ -3,6 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hasher;
 use std::fmt;
 use thiserror::Error;
+use unicode_segmentation::GraphemeCursor;
+use crate::{GraphemeKind, Source};
 
 /// An arena for extended grapheme clusters.
 ///
@@ -119,16 +121,15 @@ impl Graphemes {
     #[inline]
     #[must_use]
     pub fn get<'a>(&'a self, grapheme: &'a Grapheme) -> Option<&'a str> {
-        if grapheme.is_empty() {
-            None
-        } else if grapheme.is_extended() {
-            self.try_resolve(Slot::try_from(grapheme).ok()?)
-                .map(|meta| unsafe {
+        match grapheme.kind() {
+            GraphemeKind::Empty => None,
+            GraphemeKind::Extended => match Slot::try_from(grapheme) {
+                Ok(slot) => self.try_resolve(slot).map(|meta| unsafe {
                     std::str::from_utf8_unchecked(self.inner.get_unchecked(meta.start..meta.end))
-                })
-                .ok()
-        } else {
-            Some(grapheme.as_inline_str())
+                }).ok(),
+                Err(_) => None,
+            },
+            GraphemeKind::Inline => Some(grapheme.as_inline_str()),
         }
     }
 
@@ -153,13 +154,6 @@ impl Graphemes {
         }
     }
 
-    /// Content hash for the intern index.
-    fn content_hash(bytes: &[u8]) -> u64 {
-        let mut hasher = rapidhash::fast::RapidHasher::default();
-        hasher.write(bytes);
-        hasher.finish()
-    }
-
     /// Insert a UTF-8 grapheme cluster, returning a [`Grapheme`].
     ///
     /// Interning: if the same cluster is already stored, its existing slot is
@@ -167,44 +161,46 @@ impl Graphemes {
     /// equal handles and repeated re-insertion (a repaint) cannot grow the
     /// arena.
     pub fn try_insert(&mut self, s: &str) -> Result<Grapheme, GraphemesError> {
-        let len = s.len();
-        // An empty payload would write a 0 length-prefix, which is the freed
-        // sentinel — the handle would be unresolvable. Empty has no cell, so
-        // map it to the inline empty grapheme without touching the arena.
-        if len == 0 {
-            return Ok(Grapheme::EMPTY);
-        }
-        if len > Self::MAX_LEN {
-            return Err(GraphemesError::TooLong {
-                len,
-                max: Self::MAX_LEN,
-            });
-        }
-
-        let hash = Self::content_hash(s.as_bytes());
-        if let Some(candidates) = self.index.get(&hash) {
-            for &slot in candidates {
-                let slot = Slot::new(slot as u32);
-                if let Ok(meta) = self.try_resolve(slot)
-                    && &self.inner[meta.start..meta.end] == s.as_bytes()
-                {
-                    return Ok(slot.into());
+        match s.kind() {
+            GraphemeKind::Empty => Ok(Grapheme::EMPTY),
+            GraphemeKind::Inline => Ok(Grapheme::inline(s)),
+            GraphemeKind::Extended => {
+                let len = s.len();
+                
+                if len > Self::MAX_LEN {
+                    return Err(GraphemesError::TooLong {
+                        len,
+                        max: Self::MAX_LEN,
+                    });
                 }
+
+                let hash = Self::hash(s.as_bytes());
+                
+                if let Some(candidates) = self.index.get(&hash) {
+                    for &slot in candidates {
+                        let slot = Slot::new(slot as u32);
+                        if let Ok(meta) = self.try_resolve(slot)
+                            && &self.inner[meta.start..meta.end] == s.as_bytes()
+                        {
+                            return Ok(slot.into());
+                        }
+                    }
+                }
+
+                let needed = Self::PREFIX + len;
+                let slot = self.allocate(needed)?;
+                let index = slot.as_usize();
+
+                let prefix = (len as u16).to_le_bytes();
+                self.inner[index] = prefix[0];
+                self.inner[index + 1] = prefix[1];
+                self.inner[index + Self::PREFIX..index + needed].copy_from_slice(s.as_bytes());
+
+                self.len += needed;
+                self.index.entry(hash).or_default().push(index);
+                Ok(slot.into())
             }
         }
-
-        let needed = Self::PREFIX + len;
-        let slot = self.allocate(needed)?;
-        let index = slot.as_usize();
-
-        let prefix = (len as u16).to_le_bytes();
-        self.inner[index] = prefix[0];
-        self.inner[index + 1] = prefix[1];
-        self.inner[index + Self::PREFIX..index + needed].copy_from_slice(s.as_bytes());
-
-        self.len += needed;
-        self.index.entry(hash).or_default().push(index);
-        Ok(slot.into())
     }
 
     /// Infallible [`try_insert`](Self::try_insert).
@@ -230,7 +226,7 @@ impl Graphemes {
         // Unregister from the intern index before the bytes are poisoned, so
         // the freed region can never be returned for a future insert of the
         // same content.
-        let hash = Self::content_hash(&self.inner[meta.start..meta.end]);
+        let hash = Self::hash(&self.inner[meta.start..meta.end]);
         if let Some(candidates) = self.index.get_mut(&hash) {
             candidates.retain(|&s| s != index);
             if candidates.is_empty() {
@@ -446,6 +442,14 @@ impl Graphemes {
         }
         Ok(Slot::new(offset as u32))
     }
+
+    /// Content hash for the intern index.
+    fn hash(bytes: &[u8]) -> u64 {
+        let mut hasher = rapidhash::fast::RapidHasher::default();
+        hasher.write(bytes);
+        hasher.finish()
+    }
+
 }
 
 impl fmt::Debug for Graphemes {

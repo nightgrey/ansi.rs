@@ -1,7 +1,8 @@
 use super::{Coalesce, DirtySpans, RangedCursor, Span};
 use crate::{Buffer, Cell, Grapheme};
-use ansi::styled::Styled;
-use ansi::{Attribute, Color, Style};
+use ansi::{Style, Styled};
+
+use ansi::{Attribute, Color};
 use maybe::Maybe;
 use std::fmt;
 

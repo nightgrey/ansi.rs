@@ -146,6 +146,11 @@ impl<W: Write> Presenter<W> {
         let width = prev.width as usize;
         for y in 0..next.height() {
             let start = y as usize * width;
+            // Untouched rows need no realignment; equality is memcmp-speed
+            // while detect_shift's anchor walk is not.
+            if prev.get_row(y) == next.get_row(y) {
+                continue;
+            }
             if let Some(n) = clear_leading(prev.get_row(y), next.get_row(y)) {
                 self.encoder
                     .encode(Command::Move { x: n - 1, y }, arena, &mut self.writer)?;

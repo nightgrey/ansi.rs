@@ -3,8 +3,9 @@
 // ═══════════════════════════════════════════════════════════════════════
 
 use crate::{Buffer, Cell};
+use ansi::styled::Styled;
 use std::collections::HashMap;
-use std::hash::{Hash, Hasher};
+use std::hash::Hasher;
 use std::iter;
 use std::ops::Range;
 
@@ -21,6 +22,28 @@ impl ScrollDetection<'_> {
     pub fn is_some(&self) -> Option<Scroll> {
         let prev = self.0;
         let next = self.1;
+
+        // Cheap gate before any hashing: fewer than MIN_VOTES rows changed
+        // in place can't be a scroll worth taking — a beneficial scroll
+        // (run ≥ 3, run > 2|k|) changes at least that many rows, and in the
+        // k-periodic corner case where it wouldn't, repainting the few
+        // changed rows through the ordinary diff is cheaper than the scroll
+        // anyway. Row equality is a memcmp-speed scan, so quiet frames now
+        // skip detection entirely instead of hashing every cell of both
+        // buffers (which dominated the no-change present at ~77%).
+        let mut changed = 0;
+        for y in 0..next.height {
+            if prev.get_row(y) != next.get_row(y) {
+                changed += 1;
+                if changed >= ScrollDetection::MIN_VOTES {
+                    break;
+                }
+            }
+        }
+        if changed < ScrollDetection::MIN_VOTES {
+            return None;
+        }
+
         let (ph, nh) = (
             ScrollDetection::hash_buffer(prev),
             ScrollDetection::hash_buffer(next),
@@ -71,10 +94,36 @@ impl ScrollDetection<'_> {
         })
     }
 
+    /// A [`Color`](ansi::Color) packed into 32 bits for hashing. `Red` and
+    /// `Index(1)` intentionally collide — hash matches are only ever *votes*;
+    /// the verify step compares real cells before anything is emitted.
+    #[inline]
+    fn color_bits(color: ansi::Color) -> u32 {
+        match color {
+            ansi::Color::Rgb(r, g, b) => {
+                0x0100_0000 | u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)
+            }
+            other => match other.index() {
+                Some(i) => 0x0200_0000 | u32::from(i),
+                None => 0x0300_0000,
+            },
+        }
+    }
+
+    /// Row hash with two fixed-width hasher writes per cell. The derived
+    /// per-field `Hash` fed the hasher a stream of tiny writes (enum
+    /// discriminants, single bytes) and was the presenter's hottest path.
     fn hash<'a>(cells: impl IntoIterator<Item = &'a Cell>) -> u64 {
         let mut hasher = rapidhash::fast::RapidHasher::default();
         for c in cells {
-            c.hash(&mut hasher);
+            let style = c.style();
+            let glyph = u64::from(u32::from_ne_bytes(*c.grapheme().as_inner()))
+                | (c.display_width() as u64) << 32
+                | u64::from(style.attributes.into_inner()) << 40;
+            let colors = u64::from(ScrollDetection::color_bits(style.foreground))
+                | u64::from(ScrollDetection::color_bits(style.background)) << 32;
+            hasher.write_u64(glyph);
+            hasher.write_u64(colors);
         }
         hasher.finish()
     }

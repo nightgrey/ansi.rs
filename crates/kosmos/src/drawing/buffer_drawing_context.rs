@@ -179,7 +179,7 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
         let style = self.style();
         let text = text.as_ref();
 
-        match self.buffer.set_string(position..=clip.max, text, style, &mut *self.arena) {
+        match self.buffer.set_string(position..clip.max, text, style, &mut *self.arena) {
             Some(n) => Ok(n),
             None => Ok(0)
         }

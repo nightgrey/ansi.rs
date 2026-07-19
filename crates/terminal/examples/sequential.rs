@@ -2,10 +2,10 @@
 //! the second session's setup isn't clobbered by a delayed/duplicate
 //! cleanup of the first (the bug this file exists to catch).
 
-use std::io::{self, Write};
+use std::io::{self, stdout, LineWriter, Write};
 use std::thread::sleep;
 use std::time::Duration;
-use terminal::{tty, Session, SessionOptions};
+use terminal::{tty, Session, SessionOptions, TtyRaw};
 
 fn main() -> io::Result<()> {
     let mut tty = tty().lock();
@@ -17,14 +17,11 @@ fn main() -> io::Result<()> {
 
         write!(tty, "session 1 end\n")?;
         sleep(Duration::from_millis(1000));
-        tty.flush()?;
     }
 
     let mut s2 = Session::try_new(SessionOptions::default().mouse_tracking(true))?;
     write!(tty, "session 2 start\r\n")?;
-    tty.flush()?;
     write!(tty, "session 2 end\r\n")?;
     sleep(Duration::from_millis(1000));
-    tty.flush()?;
     Ok(())
 }

@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::fmt;
 use std::fs::File;
-use std::io::{self, BorrowedCursor, BufWriter, IoSlice, IoSliceMut, Read, Write};
+use std::io::{self, BorrowedCursor, BufWriter, IoSlice, IoSliceMut, LineWriter, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
 use std::sync::{Mutex, MutexGuard, OnceLock, ReentrantLock, ReentrantLockGuard};
 use derive_more::{Deref};
@@ -15,7 +15,7 @@ use rustix::io::ioctl_fionbio;
 use rustix::termios::{isatty, tcgetattr, tcgetwinsize, tcsetattr, ControlModes, InputModes, LocalModes, OptionalActions, OutputModes, SpecialCodeIndex, Termios};
 use geometry::Size;
 
-type W = BufWriter<TtyRaw>;
+type W = TtyRaw;
 type R = TtyRaw;
 
 /// A lockable handle to the process's controlling terminal.
@@ -28,7 +28,7 @@ pub fn tty() -> Tty {
     static WRITE: OnceLock<ReentrantLock<RefCell<W>>> = OnceLock::new();
     Tty {
         read: READ.get_or_init(|| Mutex::new(TtyRaw::new())),
-        write: WRITE.get_or_init(|| ReentrantLock::new(RefCell::new(BufWriter::new(TtyRaw::new())))),
+        write: WRITE.get_or_init(|| ReentrantLock::new(RefCell::new(TtyRaw::new()))),
     }
 }
 

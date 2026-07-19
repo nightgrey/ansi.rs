@@ -179,26 +179,41 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
         let style = self.style();
         let text = text.as_ref();
 
-        match self.buffer.set_string(position..clip.max, text, style, &mut *self.arena) {
+        // From `position` to the clip's right edge *on this row*. The end's y
+        // must stay `position.y`: `position..clip.max` is a flat span whose
+        // end sits on the clip's last row, so long text ran past the clip's
+        // right edge and wrapped to column 0 of the next buffer row.
+        let end = Point::new(clip.right(), position.y);
+        match self.buffer.set_string(position..end, text, style, &mut *self.arena) {
             Some(n) => Ok(n),
             None => Ok(0)
         }
     }
 
     fn char(&mut self, position: impl Into<Point>, char: char) -> Result<(), Self::Error> {
+        let position = self.to_local(position);
+        // Clipped-out draws are silently dropped (like `rect` and `string`),
+        // not errors — a partially visible element must still draw its rest.
+        if !self.state.clip.contains(&position) {
+            return Ok(());
+        }
         let width = char.width().unwrap_or(0);
 
         self.buffer
-            .set_char(self.to_local(position), char, width, self.style())
+            .set_char(position, char, width, self.style())
             .map(|_| ())
-            .ok_or(DrawingContextError::Text)
+            .ok_or(DrawingContextError::Char)
     }
 
     fn grapheme(&mut self, position: impl Into<Point>, grapheme: impl SourceWidth) -> Result<(), Self::Error> {
+        let position = self.to_local(position);
+        if !self.state.clip.contains(&position) {
+            return Ok(());
+        }
         let width = grapheme.measure().unwrap_or(0);
 
         self.buffer
-            .set_grapheme(self.to_local(position), Grapheme::new(grapheme), width, self.style())
+            .set_grapheme(position, Grapheme::new(grapheme), width, self.style())
             .map(|_| ())
             .ok_or(DrawingContextError::Text)
     }

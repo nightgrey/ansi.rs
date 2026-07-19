@@ -126,7 +126,10 @@ impl Cells {
             .map(|g| (g, g.width()))
             .filter(|&(_, width)| width > 0)
         {
-            if i + width > rest.len() {
+            // `rest` already excludes the written prefix — compare against it
+            // alone. Adding `i` double-counted written cells and stopped the
+            // write halfway ("aaa" into 3 cells wrote only "aa").
+            if width > rest.len() {
                 break;
             }
             // Inline graphemes (≤ 4 UTF-8 bytes — all ASCII, most scripts)

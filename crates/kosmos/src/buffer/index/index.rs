@@ -523,14 +523,14 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "out of bounds for a 200×100 buffer")]
+    #[should_panic(expected = "index out of bounds: the buffer is 200x100")]
     fn inclusive_range_to_the_grid_size_panics_via_index() {
         let buf = buffer();
         let _ = &buf[Point::new(0, 0)..=Point::new(200, 100)];
     }
 
     #[test]
-    #[should_panic(expected = "out of bounds for a 200×100 buffer")]
+    #[should_panic(expected = "index out of bounds: the buffer is 200x100")]
     fn aliasing_point_panics_via_index() {
         let buf = buffer();
         let _ = &buf[Point::new(200, 0)];

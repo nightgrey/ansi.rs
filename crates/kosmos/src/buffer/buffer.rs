@@ -338,6 +338,27 @@ impl Buffer {
         index.within(self)
     }
 
+    /// Returns `true` if `index` is valid for this buffer.
+    ///
+    ///  Point-like indices require `x < width` and `y < height` so a point past the row edge is
+    /// rejected rather than aliased into the next row.
+    ///
+    /// # Example
+    ///
+    /// ```ignore
+    /// # use kosmos::{Buffer, BufferIndex, BufferIndexExt};
+    /// let buf = Buffer::new(10, 5);
+    /// assert!(buf.validate(&(5, 3)));          // valid point
+    /// assert!(!buf.validate(&(15, 3)));         // x out of bounds
+    /// assert!(buf.validate(&(0usize..50usize)));  // valid range
+    ///
+    /// buf[(10, 5)] // index out of bounds: the buffer is 10x5 but the index is (10, 5)
+    /// ```
+    #[inline]
+    pub fn validate(&self, index: &impl BufferIndexExt) -> bool {
+        index.validate(self)
+    }
+
     /// Print the given string until the end of the given index.
     pub fn set_string(
         &mut self,

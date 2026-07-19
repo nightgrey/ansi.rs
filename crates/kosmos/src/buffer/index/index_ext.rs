@@ -10,6 +10,7 @@
 //! Implementations for `usize`, `Point`, `PointLike`, `Row`, and all
 //! `Range` types are provided below.
 
+use std::num::{IntErrorKind, TryFromIntError};
 use crate::{Buffer, BufferIndex, BufferIndexIter, BufferIndexMany};
 use geometry::{Point, PointLike, Resolve, Row};
 use std::ops;
@@ -188,15 +189,16 @@ impl BufferIndexExt for PointLike {
         self.into()
     }
 }
+
 impl BufferIndexExt for PointLike<usize> {
     #[inline]
     fn x(&self, _context: &Buffer) -> u16 {
-        self.0 as u16
+        self.0.try_into().unwrap_or(u16::MAX)
     }
 
     #[inline]
     fn y(&self, _context: &Buffer) -> u16 {
-        self.1 as u16
+        self.1.try_into().unwrap_or(u16::MAX)
     }
     #[inline]
     fn len(&self, _context: &Buffer) -> usize {
@@ -204,19 +206,60 @@ impl BufferIndexExt for PointLike<usize> {
     }
     #[inline]
     fn start(&self, context: &Buffer) -> usize {
-        context.resolve(*self)
+        BufferIndexExt::start(&(self.0.try_into().unwrap_or(u16::MAX), self.1.try_into().unwrap_or(u16::MAX)), context)
+    }
+    
+    #[inline]
+    fn end(&self, context: &Buffer) -> usize {
+        BufferIndexExt::end(&(self.0.try_into().unwrap_or(u16::MAX), self.1.try_into().unwrap_or(u16::MAX)), context)
+    }
+    
+    #[inline]
+    fn within(&self, context: &Buffer) -> bool {
+        BufferIndexExt::within(&(self.0.try_into().unwrap_or(u16::MAX), self.1.try_into().unwrap_or(u16::MAX)), context)
+    }
+    
+    #[inline]
+    fn into_point(self, _context: &Buffer) -> Point {
+        Point {
+            x: self.0.try_into().unwrap_or(u16::MAX),
+            y: self.1.try_into().unwrap_or(u16::MAX),
+        }
+    }
+}
+
+impl BufferIndexExt for PointLike<i32> {
+    #[inline]
+    fn x(&self, _context: &Buffer) -> u16 {
+        self.0.try_into().unwrap_or(u16::MAX)
+    }
+
+    #[inline]
+    fn y(&self, _context: &Buffer) -> u16 {
+        self.1.try_into().unwrap_or(u16::MAX)
+    }
+    #[inline]
+    fn len(&self, _context: &Buffer) -> usize {
+        1
+    }
+    #[inline]
+    fn start(&self, context: &Buffer) -> usize {
+        BufferIndexExt::start(&(self.0.try_into().unwrap_or(u16::MAX), self.1.try_into().unwrap_or(u16::MAX)), context)
     }
     #[inline]
     fn end(&self, context: &Buffer) -> usize {
-        self.start(context) + 1
+        BufferIndexExt::end(&(self.0.try_into().unwrap_or(u16::MAX), self.1.try_into().unwrap_or(u16::MAX)), context)
     }
     #[inline]
     fn within(&self, context: &Buffer) -> bool {
-        self.0 < context.width() as usize && self.1 < context.height() as usize
+        BufferIndexExt::within(&(self.0.try_into().unwrap_or(u16::MAX), self.1.try_into().unwrap_or(u16::MAX)), context)
     }
     #[inline]
     fn into_point(self, _context: &Buffer) -> Point {
-        Point::new(self.0 as u16, self.1 as u16)
+        Point {
+            x: self.0.try_into().unwrap_or(u16::MAX),
+            y: self.1.try_into().unwrap_or(u16::MAX),
+        }
     }
 }
 

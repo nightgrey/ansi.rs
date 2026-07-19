@@ -193,7 +193,24 @@ IL dance on insert_above, final `\r\n`).
 `render()` picks it up — no separate "did you remember to relayout"
 bookkeeping needed at call sites.
 
-### `layout::text` (`layout_text`, `TextWrap`, `TextAlign`, `Paragraph`)
+### `buffer::index` (`BufferIndex` + `Ext`/`Many`/`Iter`)
+
+One trait family maps every index shape (`usize`, `Point`, `(x, y)` tuples,
+`Row`, all `Range` kinds) onto the flat `Vec<Cell>`. Bounds rule (enforced by
+`BufferIndex::in_bounds`, a grid-level pre-check run by `get`/`get_mut`/
+`index`/`index_mut` and the `get_many*` tier before the flat slice lookup):
+**points and inclusive-range endpoints name cells** (`x < width && y <
+height` — a point past the row edge is rejected, since its flat `y*width+x`
+would otherwise silently alias into the next row); **half-open ranges are
+flat spans** whose endpoints are linear positions and may sit on the
+one-past-the-end boundary — `Point { x: width, y }` is the exclusive row end
+`set_line` builds, so `Range` endpoints must *not* be grid-checked. So
+`Point{0,0}..=Point{200,100}` on a 200×100 buffer is out of bounds (last cell
+is `(199, 99)`); `Point{0,0}..Point{200,0}` is row 0. `PointLike<i32>`/
+`PointLike<usize>` coordinates convert with *saturation* to `u16::MAX`
+(always out of bounds since bounds are exclusive) — they used to truncate
+with `as u16`, so `(65_536, 0)` wrapped to `(0, 0)` and read a real cell.
+Tests live inline in `index.rs`.
 
 The shared text engine (`layout/text/mod.rs`): *both* measurement
 (`measure_runs`, called under taffy) and paint (`Document::paint_runs`)

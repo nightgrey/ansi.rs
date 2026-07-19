@@ -8,7 +8,7 @@
 //!
 //! The trait mirrors [`BufferIndex`]'s access pattern — checked, unchecked,
 //! and panicking — but returns `&[Cell]` instead of `&Self::Output`.
-use crate::{Buffer, BufferIndex, Cell};
+use crate::{Buffer, BufferIndex, BufferIndexExt, Cell};
 use geometry::{Point, PointLike, Resolve, Row};
 use std::ops;
 use std::slice::SliceIndex;
@@ -37,15 +37,27 @@ pub trait BufferIndexMany: BufferIndex {
 
     /// Returns a shared reference to the output at this location, if in
     /// bounds.
+    ///
+    /// Applies the same grid-level [`in_bounds`](BufferIndex::validate)
+    /// pre-check as [`BufferIndex::get`].
     #[inline]
     fn get_many(self, context: &Buffer) -> Option<&[Cell]> {
+        if !self.validate(context) {
+            return None;
+        }
         SliceIndex::get(self.into_slice_index_many(context), context)
     }
 
     /// Returns a mutable reference to the output at this location, if in
     /// bounds.
+    ///
+    /// Applies the same grid-level [`in_bounds`](BufferIndex::validate)
+    /// pre-check as [`BufferIndex::get_mut`].
     #[inline]
     fn get_many_mut(self, context: &mut Buffer) -> Option<&mut [Cell]> {
+        if !self.validate(context) {
+            return None;
+        }
         let index = self.into_slice_index_many(context);
         SliceIndex::get_mut(index, context)
     }
@@ -80,6 +92,13 @@ pub trait BufferIndexMany: BufferIndex {
     #[track_caller]
     #[inline]
     fn index_many(self, context: &Buffer) -> &[Cell] {
+        assert!(
+            self.validate(context),
+            "index {:?} out of bounds for a {}×{} buffer",
+            self,
+            context.width(),
+            context.height(),
+        );
         SliceIndex::index(self.into_slice_index_many(context), context)
     }
 
@@ -88,6 +107,13 @@ pub trait BufferIndexMany: BufferIndex {
     #[track_caller]
     #[inline]
     fn index_many_mut(self, context: &mut Buffer) -> &mut [Cell] {
+        assert!(
+            self.validate(context),
+            "index {:?} out of bounds for a {}×{} buffer",
+            self,
+            context.width(),
+            context.height(),
+        );
         SliceIndex::index_mut(self.into_slice_index_many(context), context)
     }
 }
@@ -135,6 +161,21 @@ impl BufferIndexMany for PointLike {
 }
 
 impl BufferIndexMany for PointLike<usize> {
+    type SliceIndexMany = ops::Range<usize>;
+
+    #[inline]
+    fn into_slice_index_many(self, context: &Buffer) -> ops::Range<usize> {
+        let index = self.into_slice_index(context);
+        index..index + 1
+    }
+
+    #[inline]
+    fn as_slice_index_many(&self, context: &Buffer) -> Self::SliceIndexMany {
+        BufferIndexMany::into_slice_index_many(*self, context)
+    }
+}
+
+impl BufferIndexMany for PointLike<i32> {
     type SliceIndexMany = ops::Range<usize>;
 
     #[inline]

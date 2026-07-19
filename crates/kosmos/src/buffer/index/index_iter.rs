@@ -87,7 +87,7 @@ macro_rules! impl_slice_generic {
     )*};
 }
 
-impl_single!(usize, Point, PointLike, PointLike<usize>);
+impl_single!(usize, Point, PointLike, PointLike<usize>, PointLike<i32>);
 impl_slice!(Row, ops::RangeFull);
 impl_slice_generic!(
     ops::Range<T>,

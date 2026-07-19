@@ -12,7 +12,7 @@ fn buffers_larger_than_u16_cells() {
     let mut arena = Graphemes::new();
     // Writes in the region beyond cell index 65,535 must land correctly.
     buffer.set_line((0u16, 199u16), "bottom row", None, &mut arena);
-    buffer.set_grapheme((490u16, 150u16), Grapheme::new('中'), 2, None);
+    buffer.set_grapheme((490u16, 150u16), Grapheme::new('中'), None);
     assert_eq!(buffer[(0u16, 199u16)].as_str(&arena), "b");
     assert_eq!(buffer[(490u16, 150u16)].as_str(&arena), "中");
 

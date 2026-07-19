@@ -156,7 +156,7 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
 
                 while x.saturating_add(width) <= clipped.right() {
                     self.buffer
-                        .set_grapheme((x, y), grapheme, width as usize, self.style());
+                        .set_grapheme((x, y), grapheme, self.style());
                     x = x.saturating_add(width);
                 }
             }
@@ -186,21 +186,15 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
     }
 
     fn char(&mut self, position: impl Into<Point>, char: char) -> Result<(), Self::Error> {
-        let width = char.width().unwrap_or(0);
-
         self.buffer
-            .set_char(self.to_local(position), char, width, self.style())
+            .set_grapheme(self.to_local(position), char, self.style())
             .map(|_| ())
             .ok_or(DrawingContextError::Text)
     }
 
     fn grapheme(&mut self, position: impl Into<Point>, grapheme: impl SourceWidth) -> Result<(), Self::Error> {
-        let width = grapheme.measure().unwrap_or(0);
-
         self.buffer
-            .set_grapheme(self.to_local(position), Grapheme::new(grapheme), width, self.style())
-            .map(|_| ())
-            .ok_or(DrawingContextError::Text)
+            .set_grapheme(self.to_local(position), grapheme, self.style()).map(|_| ()).ok_or(DrawingContextError::Text)
     }
 
     // The trait defaults push through `stacks_mut`, a `SliceVec` over the

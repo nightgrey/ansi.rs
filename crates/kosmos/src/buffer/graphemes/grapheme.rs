@@ -129,19 +129,41 @@ impl Grapheme {
         self == &Self::EMPTY
     }
 
-    #[must_use]
+    #[inline]
     pub fn try_as_str<'a>(&'a self, arena: &'a Graphemes) -> Option<&'a str> {
         arena.get(self)
     }
 
-    #[must_use]
+    #[inline]
     pub fn as_str<'a>(&'a self, arena: &'a Graphemes) -> &'a str {
         arena.get(self).unwrap_or("")
     }
 
-    #[must_use]
+    #[inline]
     pub fn as_str_or<'a>(&'a self, arena: &'a Graphemes, default: &'a str) -> &'a str {
         arena.get_or(self, default)
+    }
+
+    /// Attempt to decode as a single character.
+    #[inline]
+    pub fn try_as_char(&self) -> Option<char> {
+        if self.is_inline() {
+            Some(unsafe { std::mem::transmute::<[u8; Grapheme::MAX_LEN], char>(self.inner) })
+        } else {
+            None
+        }
+    }
+
+    /// Decode as a single character, or a replacement character if not inline.
+    #[inline]
+    pub fn as_char_or(&self, default: char) -> char {
+        self.try_as_char().unwrap_or(default)
+    }
+
+    /// Decode as a single character, or a replacement character if not inline.
+    #[inline]
+    pub fn as_char(&self) -> char {
+        self.try_as_char().unwrap_or(char::REPLACEMENT_CHARACTER)
     }
 
     #[inline]

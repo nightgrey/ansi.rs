@@ -437,7 +437,6 @@ impl<I: BufferIndex> ops::IndexMut<I> for Buffer {
         BufferIndex::index_mut(index, self)
     }
 }
-
 #[track_caller]
 fn buffer_index_fail<B: BufferIndex>(index: B, width: u16, height: u16) -> ! {
     panic!(

@@ -5,23 +5,21 @@
 use std::io::{self, stdout, LineWriter, Write};
 use std::thread::sleep;
 use std::time::Duration;
-use terminal::{tty, Session, SessionOptions, TtyRaw};
+use terminal::{tty, Session, SessionOptions};
 
 fn main() -> io::Result<()> {
-    let mut tty = tty().lock();
 
     {
         let mut s1 = Session::try_new(SessionOptions::default().mouse_tracking(true))?;
-        write!(tty, "session 1 start\n")?;
-        write!(tty, "...\n")?;
-
-        write!(tty, "session 1 end\n")?;
+        writeln!(s1, "session 1 start")?;
+        writeln!(s1, "...")?;
+        writeln!(s1, "session 1 end")?;
         sleep(Duration::from_millis(1000));
     }
 
     let mut s2 = Session::try_new(SessionOptions::default().mouse_tracking(true))?;
-    write!(tty, "session 2 start\r\n")?;
-    write!(tty, "session 2 end\r\n")?;
+    writeln!(s2, "session 2 start")?;
+    writeln!(s2, "session 2 end")?;
     sleep(Duration::from_millis(1000));
     Ok(())
 }

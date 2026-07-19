@@ -1,9 +1,9 @@
-use filedescriptor::FileDescriptor;
 use polling::{Event as PollingEvent, Events as PollingEvents, Poller};
 use signal_hook::low_level::pipe;
+use signal_hook::SigId;
 use std::collections::VecDeque;
-use std::io::{self, stdout, Read};
-use std::os::fd::{AsFd, AsRawFd};
+use std::io::{self, Read};
+use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -41,22 +41,24 @@ impl Waker {
 /// # Examples
 ///
 /// ```rust ignore
+/// use ansi::{Event, Key, KeyEventKind, Meta};
+///
 /// fn main() -> io::Result<()> {
-///     let mut listener = Events::new()?;
+///     let mut events = Events::new()?;
 ///     println!("listening — press q or Ctrl+C to quit\r");
 ///
 ///     loop {
-///         let event = listener.read()?;
-///         println!("{event:?}");
+///         let event = events.read()?;
+///         println!("{event:?}\r");
 ///
 ///         if let Event::Key(k) = &event
 ///             && k.kind == KeyEventKind::Down
-///             && matches!(
-///                 (&k.code, k.meta),
-///                 (Key::Char('q'), Meta::None) | (Key::Char('c'), Meta::Ctrl)
-///             )
 ///         {
-///             return Ok(());
+///             match k.key {
+///                 Key::Char('q') if k.meta.is_empty() => return Ok(()),
+///                 Key::Char('c') if k.meta.contains(Meta::Ctrl) => return Ok(()),
+///                 _ => {}
+///             }
 ///         }
 ///     }
 /// }
@@ -66,25 +68,32 @@ pub struct Events {
     polling_events: PollingEvents,
     tty: TtyRaw,
     signals: UnixStream,
+    /// Undone on drop — the handler and its write-end otherwise outlive
+    /// this listener, one leaked registration per instance.
+    sig_id: SigId,
     queue: VecDeque<Event>,
     decoder: Decoder,
     /// When a held-back tail becomes final ([`ESCAPE_GRACE`] after the
     /// read that produced it) and is decoded eagerly.
     flush_at: Option<Instant>,
+    /// The TTY hit EOF (hangup): once the queue drains, reads fail
+    /// instead of blocking forever. The fd is never re-armed, so a
+    /// hung-up TTY can't busy-loop the poller either.
+    closed: bool,
 }
 
 impl Events {
     pub fn new() -> io::Result<Self> {
         let poller = Poller::new()?;
 
-        let mut tty = TtyRaw::try_new()?;
+        let tty = TtyRaw::try_new()?;
         tty.set_non_blocking(true)?;
 
         // SIGWINCH
         let (signals, signals_tx) = UnixStream::pair()?;
         signals.set_nonblocking(true)?;
 
-        pipe::register_raw(
+        let sig_id = pipe::register_raw(
             signal_hook::consts::signal::SIGWINCH,
             signals_tx.as_fd().try_clone_to_owned()?,
         )?;
@@ -99,10 +108,12 @@ impl Events {
             poller: Arc::new(poller),
             tty,
             signals,
+            sig_id,
             decoder: Decoder::new(),
             polling_events: PollingEvents::new(),
             queue: Default::default(),
             flush_at: None,
+            closed: false,
         })
     }
 
@@ -114,11 +125,15 @@ impl Events {
 
     /// Wait for events up to `timeout` (`None` blocks indefinitely).
     /// Returns `Ok(true)` if events are ready; `Ok(false)` on timeout or
-    /// a [`Waker`] wake-up.
+    /// a [`Waker`] wake-up. Once the TTY has hung up and every decoded
+    /// event has been drained, returns [`io::ErrorKind::UnexpectedEof`].
     pub fn poll(&mut self, timeout: Option<Duration>) -> io::Result<bool> {
         // Drain already-parsed events first.
         if !self.queue.is_empty() {
             return Ok(true);
+        }
+        if self.closed {
+            return Err(io::ErrorKind::UnexpectedEof.into());
         }
 
         let deadline = timeout.map(|t| Instant::now() + t);
@@ -139,11 +154,14 @@ impl Events {
             }
             // The poller is one-shot: delivering an event drops the fd's
             // interest, so re-arm after handling or the next wait blocks
-            // forever.
+            // forever. A hung-up TTY stays disarmed — readable-at-EOF
+            // would otherwise wake the poller in a busy loop.
             if tty {
                 self.read_events()?;
-                self.poller
-                    .modify(&self.tty, PollingEvent::readable(TTY))?;
+                if !self.closed {
+                    self.poller
+                        .modify(&self.tty, PollingEvent::readable(TTY))?;
+                }
             }
             if winch {
                 self.read_resize()?;
@@ -153,6 +171,9 @@ impl Events {
 
             if !self.queue.is_empty() {
                 return Ok(true);
+            }
+            if self.closed {
+                return Err(io::ErrorKind::UnexpectedEof.into());
             }
 
             // The grace period expired without a continuation: the
@@ -189,13 +210,20 @@ impl Events {
         }
     }
 
-    /// Block until an event is available, or until `timeout` elapses.
+    /// Block until an event is available, or until `timeout` elapses
+    /// (`None` blocks indefinitely). Only the timeout returns `None`:
+    /// spurious wake-ups ([`Waker`], a grace flush that decoded nothing)
+    /// re-enter the wait with the remaining time, so a wake can't be
+    /// mistaken for a timeout.
     pub fn read_until(&mut self, timeout: Option<Duration>) -> io::Result<Option<Event>> {
+        let deadline = timeout.map(|t| Instant::now() + t);
         loop {
             if let Some(e) = self.queue.pop_front() {
                 return Ok(Some(e));
             }
-            if !self.poll(timeout)? {
+            if !self.poll(until(deadline))?
+                && deadline.is_some_and(|d| Instant::now() >= d)
+            {
                 return Ok(None);
             }
         }
@@ -206,22 +234,40 @@ impl Events {
     /// deadline armed.
     fn read_events(&mut self) -> io::Result<()> {
         let mut buf = [0u8; 1024];
+        let mut received = false;
         loop {
             match self.tty.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => self.decoder.feed(&buf[..n]),
+                // A non-blocking read returning 0 is EOF, not "no data"
+                // (that's `WouldBlock`): the TTY hung up.
+                Ok(0) => {
+                    self.closed = true;
+                    break;
+                }
+                Ok(n) => {
+                    received = true;
+                    self.decoder.feed(&buf[..n]);
+                }
                 Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => break,
                 Err(e) => return Err(e),
             }
         }
 
-        while let Some(event) = self.decoder.decode(true) {
+        // After EOF no continuation can ever arrive, so a held-back tail
+        // is final input right now — no grace period.
+        let more = !self.closed;
+        while let Some(event) = self.decoder.decode(more) {
             self.queue.push_back(event);
         }
-        self.flush_at = self
-            .decoder
-            .has_pending()
-            .then(|| Instant::now() + ESCAPE_GRACE);
+        if self.closed {
+            self.flush_at = None;
+        } else if received {
+            // Only a read that actually delivered bytes re-arms the grace
+            // deadline; a spurious wake must not extend a pending hold.
+            self.flush_at = self
+                .decoder
+                .has_pending()
+                .then(|| Instant::now() + ESCAPE_GRACE);
+        }
         Ok(())
     }
 
@@ -243,16 +289,20 @@ impl Events {
     }
 }
 
+impl Drop for Events {
+    fn drop(&mut self) {
+        // The handler holds its own clone of the pipe's write end; without
+        // this, every `Events` ever constructed keeps a registration (and
+        // an fd) alive for the rest of the process.
+        signal_hook::low_level::unregister(self.sig_id);
+    }
+}
+
 /// Time remaining until `at`, saturating at zero; `None` if unbounded.
 fn until(at: Option<Instant>) -> Option<Duration> {
     at.map(|at| at.saturating_duration_since(Instant::now()))
 }
 
-/// A borrowed fd for [`Poller::modify`] — [`FileDescriptor`] exposes only
-/// the raw fd. The fd is owned by the listener and outlives the borrow.
-fn fd(tty: &FileDescriptor) -> std::os::fd::BorrowedFd<'_> {
-    unsafe { std::os::fd::BorrowedFd::borrow_raw(tty.as_raw_fd()) }
-}
 
 // Iterator ergonomics: non-blocking, "give me an event if you have one now"
 impl Iterator for Events {

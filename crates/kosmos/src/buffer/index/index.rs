@@ -136,13 +136,27 @@ impl BufferIndex for u16 {
     type SliceIndex = usize;
 
     #[inline]
-    fn into_slice_index(self, _context: &Buffer) -> usize {
-        self as usize
+    fn into_slice_index(self, context: &Buffer) -> usize {
+        BufferIndex::into_slice_index(self as usize, context)
     }
 
     #[inline]
     fn as_slice_index(&self, context: &Buffer) -> usize {
-        BufferIndex::into_slice_index(*self, context)
+        BufferIndex::as_slice_index(&(*self as usize), context)
+    }
+}
+impl BufferIndex for i32 {
+    type Output = Cell;
+    type SliceIndex = usize;
+
+    #[inline]
+    fn into_slice_index(self, context: &Buffer) -> usize {
+        BufferIndex::into_slice_index(self as usize, context)
+    }
+
+    #[inline]
+    fn as_slice_index(&self, context: &Buffer) -> usize {
+        BufferIndex::as_slice_index(&(*self as usize), context)
     }
 }
 

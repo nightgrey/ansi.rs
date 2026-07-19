@@ -1,6 +1,6 @@
-use itertools::Itertools;
+use geometry::Contains;
 use crate::drawing::DrawingContext;
-use crate::{Border, Buffer, Cells, DrawingContextError, DrawingContextExt, DrawingContextState, FontStyle, FontWeight, Grapheme, Graphemes, Layout, Source, SourceWidth, TextDecoration};
+use crate::{Border, Buffer, BufferIndexMany, Cells, DrawingContextError, DrawingContextExt, DrawingContextState, FontStyle, FontWeight, Grapheme, Graphemes, Layout, Source, SourceWidth, TextDecoration};
 use ansi::{Attribute, Color, Style};
 use geometry::{Bounded, Intersect, Outer, Point, Rect, Size, Translate};
 use maybe::Maybe;
@@ -165,50 +165,24 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
         Ok(self)
     }
 
-    fn text(
+    fn string(
         &mut self,
         position: impl Into<Point>,
         text: impl AsRef<str>,
     ) -> Result<usize, Self::Error> {
         let position = self.to_local(position);
-        let clip = &self.state.clip;
-
-        if position.y < clip.min.y || position.y >= clip.max.y {
+        let clip = self.state.clip;
+        if !clip.contains(&position) {
             return Ok(0);
         }
 
-        let y = position.y;
-        let mut x = position.x;
-        let mut written = 0;
         let style = self.style();
+        let text = text.as_ref();
 
-        for (grapheme, width) in text.as_ref().graphemes(true)
-            .filter(|g| !g.contains(char::is_control))
-            .map(|g| (g, g.width() as u16))
-            .filter(|(_, width)| *width != 0)
-        {
-            let next_x = x.saturating_add(width);
-
-            if next_x > clip.right() {
-                break;
-            }
-
-            if x >= clip.left() {
-                let grapheme = Grapheme::new((grapheme, &mut *self.arena));
-                let index = y as usize * self.buffer.width as usize + x as usize;
-
-                written += Cells::write_grapheme(
-                    &mut self.buffer[index..index + width as usize],
-                    grapheme,
-                    width as usize,
-                    style,
-                );
-            }
-
-            x = next_x;
+        match self.buffer.set_string(position..=clip.max, text, style, &mut *self.arena) {
+            Some(n) => Ok(n),
+            None => Ok(0)
         }
-
-        Ok(written)
     }
 
     fn char(&mut self, position: impl Into<Point>, char: char) -> Result<(), Self::Error> {

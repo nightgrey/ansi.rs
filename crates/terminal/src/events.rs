@@ -8,7 +8,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use ansi::{Event, Decoder};
-use crate::TtyRaw;
+use crate::{tty, Tty, TtyRaw};
 
 const TTY: usize = 1;
 const SIGWINCH: usize = 2;
@@ -64,7 +64,7 @@ impl Waker {
 pub struct Events {
     poller: Arc<Poller>,
     polling_events: PollingEvents,
-    tty: TtyRaw,
+    tty: Tty,
     signals: UnixStream,
     queue: VecDeque<Event>,
     decoder: Decoder,
@@ -77,7 +77,7 @@ impl Events {
     pub fn new() -> io::Result<Self> {
         let poller = Poller::new()?;
 
-        let mut tty = TtyRaw::try_new()?;
+        let tty = tty();
         tty.set_non_blocking(true)?;
 
         // SIGWINCH

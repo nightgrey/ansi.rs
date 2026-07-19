@@ -32,6 +32,7 @@ pub fn tty() -> Tty {
     }
 }
 
+#[derive(Debug)]
 pub struct Tty {
     read: &'static Mutex<R>,
     write: &'static ReentrantLock<RefCell<W>>,
@@ -59,28 +60,40 @@ impl Tty {
         }
     }
 
-    /// Makes the TTY raw and returns the previously set attributes.
-    pub fn raw(&self) -> io::Result<Termios> {
-        self.lock().make_raw()
+    /// Returns the size of the TTY in columns and rows.
+    #[inline]
+    pub fn size(&self) -> io::Result<Size> {
+       self.lock().size()
     }
 
     /// Sets TTY attributes.
+    #[inline]
     pub fn set(&self, termios: &Termios) -> io::Result<()> {
         self.lock().set(termios)
     }
 
-    /// Sets TTY attributes.
+    #[inline]
     pub fn get(&self) -> io::Result<Termios> {
         self.lock().get()
     }
 
-    /// Returns the size of the TTY in columns and rows.
-    pub fn size(&self) -> io::Result<Size> {
-        self.lock().size()
+    /// Makes the TTY raw and returns the previously set attributes.
+    ///
+    /// You can restore the original attributes with [`TtyRaw::set`].
+    #[inline]
+    pub fn make_raw(&self) -> io::Result<Termios> {
+       self.lock().make_raw()
     }
 
-    /// Sets the TTY to non-blocking mode.
-    pub fn set_non_blocking(&mut self, non_blocking: bool) -> io::Result<()> {
+    /// Runs a function with the terminal in raw mode, restoring the original
+    /// attributes on exit.
+    #[inline]
+    pub fn with_raw(&self, f: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        self.lock().with_raw(f)
+    }
+
+    #[inline]
+    pub fn set_non_blocking(&self, non_blocking: bool) -> io::Result<()> {
         self.lock().set_non_blocking(non_blocking)
     }
 
@@ -194,6 +207,24 @@ impl Write for &Tty {
     }
 }
 
+impl AsFd for Tty {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        unsafe { BorrowedFd::borrow_raw(self.as_raw_fd()) }
+    }
+}
+
+impl AsRawFd for Tty {
+    fn as_raw_fd(&self) -> RawFd {
+        self.lock().as_raw_fd()
+    }
+}
+
+impl IntoRawFd for Tty {
+    fn into_raw_fd(self) -> RawFd {
+        self.lock().into_raw_fd()
+    }
+}
+
 #[derive(Debug, Deref)]
 pub struct TtyLock<'a> {
     #[deref]
@@ -221,10 +252,7 @@ impl IntoRawFd for TtyLock<'_> {
     /// Panics if the process is out of fds (`EMFILE`/`ENFILE`). Prefer
     /// [`AsFd::as_fd`] and dup explicitly when you want fallible behaviour.
     fn into_raw_fd(self) -> RawFd {
-        self.read
-            .try_clone()
-            .expect("dup of tty fd failed")
-            .into_raw_fd()
+        TtyRaw::try_new().expect("failed to open tty").into_raw_fd()
     }
 }
 
@@ -287,7 +315,6 @@ impl TtyRaw {
     pub fn new() -> Self {
         Self::try_new().expect("failed to open tty")
     }
-
     /// Returns the size of the TTY in columns and rows.
     #[inline]
     pub fn size(&self) -> io::Result<Size> {

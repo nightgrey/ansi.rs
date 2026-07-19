@@ -16,7 +16,7 @@
 //! # Text writing
 //!
 //! [`set_string`](Self::set_string) and [`set_line`](Self::set_line) accept any
-//! index type, delegate grapheme measurement and writing to [`Cells::write`],
+//! index type, delegate grapheme measurement and writing to [`Cells::write_string`],
 //! and handle clipped strings gracefully.
 //!
 //! # Resize
@@ -346,7 +346,7 @@ impl Buffer {
         style: impl Into<Option<Style>>,
         arena: &mut Graphemes,
     ) -> Option<usize> {
-        Some(Cells::write(
+        Some(Cells::write_string(
             self.get_many_mut(index)?,
             text.as_ref(),
             style.into(),
@@ -362,7 +362,7 @@ impl Buffer {
     /// from `index`'s `(x, y)` to `(width, y)`.
     ///
     /// Returns `None` if `index` is out of bounds; otherwise the number of
-    /// columns written (see [`Cells::write`]).
+    /// columns written (see [`Cells::write_string`]).
     pub fn set_line(
         &mut self,
         index: impl BufferIndexExt<Output = Cell>,

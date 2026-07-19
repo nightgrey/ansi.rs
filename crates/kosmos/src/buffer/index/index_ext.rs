@@ -123,6 +123,70 @@ impl BufferIndexExt for usize {
     }
 }
 
+impl BufferIndexExt for u16 {
+    #[inline]
+    fn x(&self, context: &Buffer) -> u16 {
+        BufferIndexExt::x(&(*self as usize), context)
+    }
+
+    #[inline]
+    fn y(&self, context: &Buffer) -> u16 {
+        BufferIndexExt::y(&(*self as usize), context)
+    }
+
+    #[inline]
+    fn len(&self, context: &Buffer) -> usize {
+        BufferIndexExt::len(&(*self as usize), context)
+    }
+
+    #[inline]
+    fn start(&self, context: &Buffer) -> usize {
+        BufferIndexExt::start(&(*self as usize), context)
+    }
+
+    #[inline]
+    fn end(&self, context: &Buffer) -> usize {
+        BufferIndexExt::end(&(*self as usize), context)
+    }
+
+    #[inline]
+    fn within(&self, context: &Buffer) -> bool {
+        BufferIndexExt::within(&(*self as usize), context)
+    }
+}
+
+impl BufferIndexExt for i32 {
+    #[inline]
+    fn x(&self, context: &Buffer) -> u16 {
+        BufferIndexExt::x(&(*self as usize), context)
+    }
+
+    #[inline]
+    fn y(&self, context: &Buffer) -> u16 {
+        BufferIndexExt::y(&(*self as usize), context)
+    }
+
+    #[inline]
+    fn len(&self, context: &Buffer) -> usize {
+        BufferIndexExt::len(&(*self as usize), context)
+    }
+
+    #[inline]
+    fn start(&self, context: &Buffer) -> usize {
+        BufferIndexExt::start(&(*self as usize), context)
+    }
+
+    #[inline]
+    fn end(&self, context: &Buffer) -> usize {
+        BufferIndexExt::end(&(*self as usize), context)
+    }
+
+    #[inline]
+    fn within(&self, context: &Buffer) -> bool {
+        BufferIndexExt::within(&(*self as usize), context)
+    }
+}
+
 impl BufferIndexExt for Point {
     #[inline]
     fn x(&self, _context: &Buffer) -> u16 {

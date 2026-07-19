@@ -12,7 +12,6 @@ use crate::runtime::{Canvas, Runtime, RuntimeContext};
 use ansi::events::Event;
 use terminal::{Events, TtyRaw, Waker};
 use std::io::{self, BufWriter};
-use std::os::fd::AsRawFd;
 use std::time::Duration;
 use terminal::{SessionOptions, Session};
 

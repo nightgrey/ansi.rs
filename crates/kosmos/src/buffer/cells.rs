@@ -111,13 +111,13 @@ impl Cells {
     ///
     /// All graphemes share `style`; pass `None` to leave existing styles
     /// untouched, matching `write_grapheme`'s contract.
-    pub fn write(
+    pub fn write_string(
         cells: &mut [Cell],
         str: &str,
         style: Option<Style>,
         graphemes: &mut Graphemes,
     ) -> usize {
-        let mut written = 0;
+        let mut i = 0;
         let mut rest = cells;
 
         for (grapheme, width) in str
@@ -126,24 +126,22 @@ impl Cells {
             .map(|g| (g, g.width()))
             .filter(|&(_, width)| width > 0)
         {
-            let span = width.max(1);
-
-            if span > rest.len() {
+            if i + width > rest.len() {
                 break;
             }
             // Inline graphemes (≤ 4 UTF-8 bytes — all ASCII, most scripts)
             // never touch the arena; only oversized clusters are stored.
-            let advance = Cells::write_grapheme(
+            let n = Cells::write_grapheme(
                 rest,
                 Grapheme::new((grapheme, &mut *graphemes)),
                 width,
                 style,
             );
-            written += advance;
-            rest = &mut rest[advance..];
+            rest = &mut rest[n..];
+            i += n;
         }
 
-        written
+        i
     }
 }
 

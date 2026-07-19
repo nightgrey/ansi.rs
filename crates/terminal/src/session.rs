@@ -4,16 +4,15 @@
 //! restored to its original state.
 
 use std::io;
-use std::io::{Read, Write};
+use std::io::{BufWriter, Read, Write};
 use std::os::fd::*;
 use std::sync::atomic::AtomicBool;
 use derive_more::{Deref, DerefMut};
-use rustix::io::ioctl_fionbio;
-use rustix::termios::{tcgetattr, tcgetwinsize, tcsetattr, ControlModes, InputModes, LocalModes, OptionalActions, OutputModes, Termios};
+use rustix::termios::{Termios};
 use smallvec::SmallVec;
 use ansi::{Mode};
 use geometry::Size;
-use crate::{tty, Latch, Teardown, TtyLock, TtyRaw};
+use crate::{tty, Latch, Teardown, Tty, TtyLock, TtyRaw};
 
 static SESSION_LOCKED: AtomicBool = AtomicBool::new(false);
 
@@ -58,7 +57,6 @@ impl Session {
         Ok(Session { tty, teardown, latch })
     }
 
-
     /// Returns the size of the TTY in columns and rows.
     #[inline]
     pub fn size(&self) -> io::Result<Size> {
@@ -101,6 +99,7 @@ impl Session {
         self.teardown.try_run()
     }
 }
+
 impl AsFd for Session {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.tty.as_fd()

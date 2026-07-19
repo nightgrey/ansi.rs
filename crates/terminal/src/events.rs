@@ -66,7 +66,7 @@ impl Waker {
 pub struct Events {
     poller: Arc<Poller>,
     polling_events: PollingEvents,
-    tty: Tty,
+    tty: TtyRaw,
     signals: UnixStream,
     /// Undone on drop — the handler and its write-end otherwise outlive
     /// this listener, one leaked registration per instance.

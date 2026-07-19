@@ -128,6 +128,10 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
         self.size
     }
 
+    pub fn buffer(&self) -> &DoubleBuffer {
+        &self.buffer
+    }
+
     /// Diffs the back buffer against the front, writes the frame to the
     /// terminal, and swaps — afterwards the front holds what is on screen.
     pub fn present(&mut self) -> io::Result<()> {

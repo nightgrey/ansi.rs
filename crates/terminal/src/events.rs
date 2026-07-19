@@ -8,7 +8,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use ansi::{Event, Decoder};
-use crate::TtyRaw;
+use crate::{tty, Tty, TtyRaw};
 
 const TTY: usize = 1;
 const SIGWINCH: usize = 2;
@@ -66,7 +66,7 @@ impl Waker {
 pub struct Events {
     poller: Arc<Poller>,
     polling_events: PollingEvents,
-    tty: TtyRaw,
+    tty: Tty,
     signals: UnixStream,
     /// Undone on drop — the handler and its write-end otherwise outlive
     /// this listener, one leaked registration per instance.

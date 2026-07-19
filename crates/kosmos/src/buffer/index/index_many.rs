@@ -131,6 +131,32 @@ impl BufferIndexMany for usize {
     }
 }
 
+impl BufferIndexMany for u16 {
+    type SliceIndexMany = ops::Range<usize>;
+    #[inline]
+    fn into_slice_index_many(self, context: &Buffer) -> Self::SliceIndexMany {
+        BufferIndexMany::into_slice_index_many(self as usize, context)
+    }
+
+    #[inline]
+    fn as_slice_index_many(&self, context: &Buffer) -> Self::SliceIndexMany {
+        BufferIndexMany::as_slice_index_many(&(*self as usize), context)
+    }
+}
+
+impl BufferIndexMany for i32 {
+    type SliceIndexMany = ops::Range<usize>;
+    #[inline]
+    fn into_slice_index_many(self, context: &Buffer) -> Self::SliceIndexMany {
+        BufferIndexMany::into_slice_index_many(self as usize, context)
+    }
+
+    #[inline]
+    fn as_slice_index_many(&self, context: &Buffer) -> Self::SliceIndexMany {
+        BufferIndexMany::as_slice_index_many(&(*self as usize), context)
+    }
+}
+
 impl BufferIndexMany for Point {
     type SliceIndexMany = ops::Range<usize>;
     #[inline]

@@ -5,9 +5,7 @@ use geometry::{Bounded, Intersect, Outer, Point, Rect, Size, Translate};
 use maybe::Maybe;
 use smallvec::SmallVec;
 use std::io;
-use std::ops::Deref;
 use thiserror::Error;
-use tinyvec::SliceVec;
 use utils::NestedInfallibleMut;
 
 #[derive(Debug, Error)]
@@ -231,7 +229,7 @@ pub trait DrawingContext<const N: usize = 16> {
     ///
     /// On success, returns the number of characters actually drawn (may be less than
     /// `text.len()` if the text overflows the clip region).
-    fn text(
+    fn string(
         &mut self,
         position: impl Into<Point>,
         text: impl AsRef<str>,

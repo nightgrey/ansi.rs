@@ -139,13 +139,13 @@ const impl<T: [const] Ord + [const] Destruct> Ord for Point<T> {
 
 impl<T: Display> Display for Point<T> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(f, "[{}, {}]", self.x, self.y)
+        write!(f, "[{},{}]", self.x, self.y)
     }
 }
 
 impl<T: Debug> Debug for Point<T> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(f, "[{:?}, {:?}]", self.x, self.y)
+        write!(f, "[{:?},{:?}]", self.x, self.y)
     }
 }
 

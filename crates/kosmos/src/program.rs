@@ -10,15 +10,15 @@
 use crate::Document;
 use crate::runtime::{Canvas, Runtime, RuntimeContext};
 use ansi::events::Event;
-use ansi::{EventListener, Waker};
-use std::fs::File;
+use terminal::{Events, TtyRaw, Waker};
 use std::io::{self, BufWriter};
+use std::os::fd::AsRawFd;
 use std::time::Duration;
-use terminal::{SessionOptions, TerminalSession};
+use terminal::{SessionOptions, Session};
 
 /// The runtime a [`Program`] drives: frames go through a buffered writer
 /// onto the session's TTY.
-pub type ProgramRuntime<Context> = Runtime<Context, BufWriter<File>>;
+pub type ProgramRuntime<Context> = Runtime<Context, BufWriter<TtyRaw>>;
 
 pub type CanvasProgram = Program<Canvas>;
 pub type DocumentProgram<'a> = Program<Document<'a>>;
@@ -84,8 +84,8 @@ pub struct Program<Context: RuntimeContext> {
     // must flush before `terminal` leaves the alternate screen, or a
     // buffered frame would splatter onto the primary screen.
     runtime: ProgramRuntime<Context>,
-    listener: EventListener,
-    terminal: TerminalSession,
+    listener: Events,
+    session: Session,
 }
 
 impl<Context: RuntimeContext> Program<Context>
@@ -123,10 +123,10 @@ where
             ..crate::EncoderOptions::default()
         };
 
-        let terminal = TerminalSession::new(options)?;
-        let size = terminal.size()?;
-        let listener = EventListener::new()?;
-        let writer = BufWriter::new(terminal.as_inner()?);
+        let session = Session::try_new(options)?;
+        let size = session.size()?;
+        let listener = Events::new()?;
+        let writer = BufWriter::new(TtyRaw::try_new()?);
         let runtime = if inline {
             Runtime::inline(size.width, size.height, writer)
         } else {
@@ -136,7 +136,7 @@ where
         Ok(Self {
             runtime,
             listener,
-            terminal,
+            session,
         })
     }
 
@@ -144,8 +144,8 @@ where
         &mut self.runtime
     }
 
-    pub fn terminal(&self) -> &TerminalSession {
-        &self.terminal
+    pub fn terminal(&self) -> &Session {
+        &self.session
     }
 
     /// Wakes [`wait`](Self::wait)/[`run`](Self::run) from another thread
@@ -175,7 +175,7 @@ where
     /// for events, drains each burst through `update`, and renders once
     /// if any of them asked to draw. Returns when `update` says
     /// [`Tick::Quit`].
-    pub fn run<F>(&mut self, mut update: F) -> io::Result<()>
+    pub fn run<F>(&mut self, mut f: F) -> io::Result<()>
     where
         F: FnMut(&mut ProgramRuntime<Context>, Event) -> Tick,
     {
@@ -184,13 +184,13 @@ where
             let Some(event) = self.wait(None)? else {
                 continue;
             };
-            let mut flow = self.dispatch(event, &mut update);
+            let mut flow = self.dispatch(event, &mut f);
 
             // Drain the whole burst before drawing, so a paste or a
             // flood of key repeats becomes one frame, not hundreds.
             while flow != Tick::Quit {
                 match self.wait(Some(Duration::ZERO))? {
-                    Some(event) => flow = flow.merge(self.dispatch(event, &mut update)),
+                    Some(event) => flow = flow.merge(self.dispatch(event, &mut f)),
                     None => break,
                 }
             }

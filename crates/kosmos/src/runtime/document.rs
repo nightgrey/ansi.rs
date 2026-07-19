@@ -14,7 +14,7 @@ use tree::{
 
 #[derive(Debug, Clone)]
 pub struct Document<'a> {
-    root_id: ElementId,
+    root: ElementId,
     elements: Tree<ElementId, Element<'a>>,
     layouts: Secondary<ElementId, LayoutComputation>,
 }
@@ -29,22 +29,22 @@ impl<'a> Document<'a> {
         layouts.insert(root_id, LayoutComputation::default());
 
         Self {
-            root_id,
+            root: root_id,
             elements,
             layouts,
         }
     }
 
     pub fn root(&self) -> ElementId {
-        self.root_id
+        self.root
     }
 
     pub fn get_root(&self) -> &Element<'a> {
-        &self.elements[self.root_id]
+        &self.elements[self.root]
     }
 
     pub fn get_root_mut(&mut self) -> &mut Element<'a> {
-        &mut self.elements[self.root_id]
+        &mut self.elements[self.root]
     }
 
     pub fn get_layout_computation(&self, id: ElementId) -> Option<&LayoutComputation> {
@@ -69,6 +69,7 @@ impl<'a> Document<'a> {
         self.elements.set(id, node);
         self.mark_dirty(id);
     }
+    
     /// Applies a function to the element with the given id.
     pub fn map_layout(
         &mut self,
@@ -94,7 +95,7 @@ impl<'a> Document<'a> {
 
     /// Inserts a node as the last child of the root.
     pub fn insert(&mut self, node: Element<'a>) -> ElementId {
-        self.insert_at(node, At::Child(self.root_id))
+        self.insert_at(node, At::Child(self.root))
     }
 
     /// Inserts a node at the given position.
@@ -249,7 +250,7 @@ impl<'a> Document<'a> {
             |known, available, _id, style| Document::measure(known, available, style),
         );
 
-        context.compute_layout(self.root_id, space.into());
+        context.compute_layout(self.root, space.into());
     }
 
     /// Fills the paint-side text-layout cache: every span/paragraph whose
@@ -300,7 +301,7 @@ impl<'a> Document<'a> {
     /// Paints the laid-out document into the drawing context. The context's
     /// size is the caller's business — content outside its clip is dropped.
     pub fn paint<C: DrawingContext>(&self, ctx: &mut C) -> Result<(), C::Error> {
-        self.paint_node(ctx, self.root_id, Layout::DEFAULT)?;
+        self.paint_node(ctx, self.root, Layout::DEFAULT)?;
         ctx.finish()?;
         Ok(())
     }
@@ -320,9 +321,9 @@ impl<'a> Document<'a> {
         self.elements.clear();
         self.layouts.clear();
 
-        self.root_id = self.elements.insert(Element::Div());
+        self.root = self.elements.insert(Element::Div());
         self.layouts
-            .insert(self.root_id, LayoutComputation::default());
+            .insert(self.root, LayoutComputation::default());
     }
 
     fn paint_node<C: DrawingContext>(

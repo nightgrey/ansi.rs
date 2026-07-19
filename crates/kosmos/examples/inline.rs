@@ -11,10 +11,11 @@ use ansi::events::{Event, KeyEventKind};
 use ansi::{Color, Key, Meta, escape};
 use kosmos::*;
 use std::io;
+use terminal::tty;
 
 fn main() -> io::Result<()> {
-    let mut stdout = io::stdout();
-    escape!(&mut stdout, ansi::EraseDisplayToEnd, ansi::Home)?;
+    let mut tty = tty().lock();
+    escape!(&mut tty, ansi::EraseDisplayToEnd, ansi::Home)?;
     let mut program = DocumentProgram::inline()?;
 
     let document = program.runtime().document_mut();
@@ -27,7 +28,7 @@ fn main() -> io::Result<()> {
 
     let mut line = String::new();
     program.run(|runtime, event| {
-        escape!(&mut stdout, ansi::EraseLineToStart).unwrap();
+        escape!(&mut tty, ansi::EraseLineToStart).unwrap();
 
         let Event::Key(k) = &event else {
             return Tick::Continue;

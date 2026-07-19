@@ -3,16 +3,28 @@
 //! cleanup of the first (the bug this file exists to catch).
 
 use std::io::{self, Write};
-use terminal::{SessionOptions, TerminalSession};
+use std::thread::sleep;
+use std::time::Duration;
+use terminal::{tty, Session, SessionOptions};
 
 fn main() -> io::Result<()> {
+    let mut tty = tty().lock();
+
     {
-        let mut t = TerminalSession::new(SessionOptions::default().mouse_tracking(true))?;
-        write!(t, "one\r\n")?;
-        t.flush()?;
+        let mut s1 = Session::try_new(SessionOptions::default().mouse_tracking(true))?;
+        write!(tty, "session 1 start\n")?;
+        write!(tty, "...\n")?;
+
+        write!(tty, "session 1 end\n")?;
+        sleep(Duration::from_millis(1000));
+        tty.flush()?;
     }
-    let mut t = TerminalSession::new(SessionOptions::default().focus_tracking(true))?;
-    write!(t, "two\r\n")?;
-    t.flush()?;
+
+    let mut s2 = Session::try_new(SessionOptions::default().mouse_tracking(true))?;
+    write!(tty, "session 2 start\r\n")?;
+    tty.flush()?;
+    write!(tty, "session 2 end\r\n")?;
+    sleep(Duration::from_millis(1000));
+    tty.flush()?;
     Ok(())
 }

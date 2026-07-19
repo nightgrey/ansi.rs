@@ -56,18 +56,18 @@ impl WithButton for KeyEvent {
 }
 impl Display for KeyEvent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let kind = fmt::from_fn(|f| {
-            if self.repeat {
-                write!(f, "{}⟲", self.kind)
-            } else {
-                write!(f, "{}", self.kind)
-            }
-        });
+        // let kind = fmt::from_fn(|f| {
+        //     if self.repeat {
+        //         write!(f, "{}⟲", self.kind)
+        //     } else {
+        //         write!(f, "{}", self.kind)
+        //     }
+        // });
 
-        if !self.meta.is_empty() {
-            write!(f, "{} {}+{}", kind, self.meta, self.key)?;
+        if self.meta.is_empty() {
+            write!(f, "{}", self.key)?;
         } else {
-            write!(f, "{} {}", kind, self.key)?;
+            write!(f, "{}+{}", self.meta, self.key)?;
         }
 
         Ok(())
@@ -75,9 +75,10 @@ impl Display for KeyEvent {
 }
 impl Debug for KeyEvent {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("KeyEvent")
-            .field(&fmt::from_fn(|f| Display::fmt(self, f)))
-            .finish()
+        if self.kind == KeyEventKind::Up {
+            return f.debug_tuple("KeyEvent::Up").field(&fmt::from_fn(|f| Display::fmt(self, f))).finish();
+        }
+        f.debug_tuple("KeyEvent::Down").field(&fmt::from_fn(|f| Display::fmt(self, f))).finish()
     }
 }
 #[derive(Debug, Copy)]

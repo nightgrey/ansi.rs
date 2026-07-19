@@ -21,12 +21,14 @@ fn main() -> io::Result<()> {
 
     let document = program.runtime().document_mut();
 
+    document.map(document.root(), |e| e.background(Color::Rgb(0, 0, 255)).flex_direction(FlexDirection::Column));
     let text = document.insert(Element::Span("Waiting for input..."));
 
     program.run(|runtime, event| {
         if is_exit(&event) {
             return Tick::Quit;
         }
+
         runtime.document_mut().set(
             text,
             Element::Span(format!("{event:?}")).background(Color::Rgb(0, 0, 255)),

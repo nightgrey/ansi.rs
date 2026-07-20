@@ -1,11 +1,9 @@
 use geometry::Contains;
-use crate::drawing::DrawingContext;
-use crate::{Border, Buffer, BufferIndexMany, Cells, DrawingContextError, DrawingContextExt, DrawingContextState, FontStyle, FontWeight, Grapheme, Graphemes, Layout, Source, SourceWidth, TextDecoration};
+use crate::{Border, Buffer, BufferIndexMany, Cells, DrawingContext, DrawingContextError, DrawingContextExt, DrawingContextState, FontStyle, FontWeight, Grapheme, Graphemes, Source, SourceWidth, TextDecoration};
 use ansi::{Attribute, Color, Style};
 use geometry::{Bounded, Intersect, Outer, Point, Rect, Size, Translate};
 use maybe::Maybe;
 use smallvec::SmallVec;
-use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// 2D drawing context for terminal buffers.
@@ -217,36 +215,21 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
         Ok(self)
     }
 
-    fn clone_from_layout(&mut self, other: &Layout) -> &mut Self {
-        self.state.border_style = other.border.into();
-        self.state.color = other.color;
-        self.state.background = other.background;
+    fn clone_from(&mut self, style: &crate::Style) -> &mut Self {
+        self.state.border_style = style.border.into();
+        self.state.color = style.color;
+        self.state.background = style.background;
 
-        if let Some(decoration) = other.text_decoration {
+        if let Some(decoration) = style.text_decoration {
             self.state.attributes.get_or_insert_default().insert(decoration.into());
         }
-        if let Some(weight) = other.font_weight {
+        if let Some(weight) = style.font_weight {
             self.state.attributes.get_or_insert_default().insert(weight.into());
         }
-        if let Some(style) = other.font_style {
-            self.state.attributes.get_or_insert_default().insert(style.into());
+        if let Some(slant) = style.font_style {
+            self.state.attributes.get_or_insert_default().insert(slant.into());
         }
         self
-    }
-
-    fn clone_from_style(&mut self, style: Style) -> &mut Self {
-        if !style.attributes.is_empty() {
-            let attributes = self.state.attributes.get_or_insert_default();
-            attributes.insert(style.attributes);
-        }
-        if style.foreground.is_some() {
-            self.state.color = Some(style.foreground);
-        }
-        if style.background.is_some() {
-            self.state.background = Some(style.background);
-        }
-        self
-
     }
 }
 
@@ -278,12 +261,38 @@ impl DrawingContextState for BufferDrawingContextState {
         self.background
     }
     fn text_decoration(&self) -> Option<TextDecoration> {
+        if let Some(attributes) = self.attributes {
+            return if attributes.contains(Attribute::Underline | Attribute::Strikethrough) {
+                Some(TextDecoration::Underline)
+            } else if attributes.contains(Attribute::Underline) {
+                Some(TextDecoration::Underline)
+            } else if attributes.contains(Attribute::Strikethrough) {
+                Some(TextDecoration::Strikethrough)
+            } else {
+                Some(TextDecoration::None)
+            }
+        }
         None
+
     }
     fn font_style(&self) -> Option<FontStyle> {
-        None
+        if let Some(attributes) = self.attributes {
+            return if attributes.contains(Attribute::Italic) {
+                Some(FontStyle::Italic)
+            } else {
+                Some(FontStyle::Normal)
+            }
+        }
+        Some(FontStyle::Normal)
     }
     fn font_weight(&self) -> Option<FontWeight> {
-        None
+        if let Some(attributes) = self.attributes {
+            return if attributes.contains(Attribute::Bold) {
+                Some(FontWeight::Bold)
+            } else {
+                Some(FontWeight::Normal)
+            }
+        }
+        Some(FontWeight::Normal)
     }
 }

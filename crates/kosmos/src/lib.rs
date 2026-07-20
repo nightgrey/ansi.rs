@@ -34,14 +34,16 @@ pub use runtime::*;
 mod elements;
 pub use elements::*;
 
-mod layout;
-pub use layout::*;
+mod style;
+pub use style::*;
 
-mod presenter;
-pub use presenter::*;
-mod drawing;
-pub use drawing::*;
-mod computation;
+mod rendering;
+pub use rendering::*;
+
+mod layout;
 mod program;
-pub use computation::*;
+pub mod symbols;
+pub use symbols::*;
+
+pub use layout::*;
 pub use program::*;

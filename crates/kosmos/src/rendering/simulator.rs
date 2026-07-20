@@ -23,7 +23,7 @@
 //!   "23" to *set* UnderlineCurly, so the random alphabet below excludes
 //!   UnderlineCurly (and its cousins with ambiguous codes).
 
-use crate::presenter::{EncoderOptions, Presenter};
+use crate::rendering::{EncoderOptions, Presenter, Screen};
 use crate::{Buffer, Cell, Graphemes};
 use ansi::{Attribute, Capabilities, Color, Style, Styled};
 use std::cell::RefCell;
@@ -863,7 +863,7 @@ fn random_frames_relative_inline() {
         8,
         400,
         EncoderOptions {
-            relative_cursor: true,
+            screen: Screen::Inline,
             ..EncoderOptions::default()
         },
     );

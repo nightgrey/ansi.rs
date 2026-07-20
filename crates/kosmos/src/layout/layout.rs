@@ -1,1056 +1,461 @@
-use crate::layout::{
-    AlignContent, AlignItems, AlignSelf, Border, Display, Edges, FlexDirection, FlexWrap,
-    FontStyle, FontWeight, Gap, JustifyContent, JustifyItems, JustifySelf, Length, Size, TextAlign,
-    TextDecoration,
-};
-use ansi::Color;
 use compact_str::CompactString;
+use slotmap::Key;
+use taffy::{BlockContext, LayoutInput, LayoutOutput};
+use crate::layout::TextLayout;
+use geometry::{Bounded, Edges, Rect};
+use tree::{Id, Secondary, Tree};
+use utils::bitflags;
+use crate::{Display, Element, ElementId, ElementKind, Space, Style};
+use super::measure_block;
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+
+#[derive(Debug, Clone)]
 pub struct Layout {
-    // Block
-    pub display: Display,
-    pub size: Size,
-    pub min_size: Size,
-    pub max_size: Size,
-    // Inline
-
-    // This
-    pub padding: Edges,
-    pub margin: Edges,
-    pub border: Border,
-
-    // Flex
-    pub flex_direction: FlexDirection,
-    pub flex_wrap: FlexWrap,
-    pub flex_basis: Length,
-    pub flex_grow: f32,
-    pub flex_shrink: f32,
-    pub gap: Gap,
-    pub align_items: Option<AlignItems>,
-    pub align_self: Option<AlignSelf>,
-    pub align_content: Option<AlignContent>,
-    pub justify_items: Option<JustifyItems>,
-    pub justify_self: Option<JustifySelf>,
-    pub justify_content: Option<JustifyContent>,
-
-    // Inline (inheritable)
-    pub color: Option<Color>,
-    pub background: Option<Color>,
-    pub text_decoration: Option<TextDecoration>,
-    pub font_weight: Option<FontWeight>,
-    pub font_style: Option<FontStyle>,
-    pub text_align: Option<TextAlign>,
+    pub(crate) cache: taffy::Cache,
+    pub(crate) unrounded: taffy::Layout,
+    pub(crate) finalized: taffy::Layout,
+    pub(crate) dirty: Dirty,
+    /// Paint-side line-layout cache: the shared text engine's output at the
+    /// node's final content width. Filled by [`Document::prepare_paint`],
+    /// keyed by that width (a relayout that moves the node without changing
+    /// its width keeps it), cleared by `mark_dirty`/`invalidate`.
+    pub(crate) text: Option<(u16, TextLayout)>,
 }
 
-#[allow(non_upper_case_globals)]
 impl Layout {
-    pub const DEFAULT: Layout = Layout {
-        display: Display::Block,
-        margin: Edges::ZERO,
-        padding: Edges::ZERO,
-        border: Border::None,
-        color: None,
-        background: None,
-        text_decoration: None,
-        font_weight: None,
-        size: Size::AUTO,
-        min_size: Size::AUTO,
-        max_size: Size::AUTO,
-        gap: Gap::ZERO,
-        // Alignment
-        align_items: None,
-        align_self: None,
-        justify_items: None,
-        justify_self: None,
-        align_content: None,
-        justify_content: None,
-        flex_direction: FlexDirection::Row,
-        flex_wrap: FlexWrap::NoWrap,
-        flex_grow: 0.0,
-        flex_shrink: 1.0,
-        flex_basis: Length::Auto,
-        font_style: None,
-        text_align: None,
-    };
-
     #[must_use]
-    pub const fn new() -> Self {
-        Self::DEFAULT
+    pub fn border(&self) -> Edges {
+        Edges::new(
+            self.finalized.border.left.max(0.0) as u16,
+            self.finalized.border.top.max(0.0) as u16,
+            self.finalized.border.right.max(0.0) as u16,
+            self.finalized.border.bottom.max(0.0) as u16,
+        )
     }
 
     #[must_use]
-    pub fn inherit(self, parent: Self) -> Self {
-        let mut next = self;
-
-        fn inherit<T>(parent: Option<T>, current: Option<T>) -> Option<T> {
-            match (parent, current) {
-                (Some(_), Some(x)) => Some(x),
-                (Some(x), None) => Some(x),
-                (None, Some(x)) => Some(x),
-                (None, None) => None,
-            }
-        }
-
-        next.color = inherit(parent.color, self.color);
-        next.background = inherit(parent.background, self.background);
-        next.text_decoration = inherit(parent.text_decoration, self.text_decoration);
-        next.font_weight = inherit(parent.font_weight, self.font_weight);
-        next.font_style = inherit(parent.font_style, self.font_style);
-        next.text_align = inherit(parent.text_align, self.text_align);
-
-        next
+    pub fn padding(&self) -> Edges {
+        Edges::new(
+            self.finalized.padding.left.max(0.0) as u16,
+            self.finalized.padding.top.max(0.0) as u16,
+            self.finalized.padding.right.max(0.0) as u16,
+            self.finalized.padding.bottom.max(0.0) as u16,
+        )
     }
 
     #[must_use]
-    pub fn is_default(&self) -> bool {
-        self == &Self::DEFAULT
+    pub fn margin(&self) -> Edges {
+        Edges::new(
+            self.finalized.margin.left.max(0.0) as u16,
+            self.finalized.margin.top.max(0.0) as u16,
+            self.finalized.margin.right.max(0.0) as u16,
+            self.finalized.margin.bottom.max(0.0) as u16,
+        )
+    }
+
+    /// Returns the outer bounds of the node, the "border box".
+    #[must_use]
+    pub fn border_bounds(&self) -> Rect {
+        self.bounds()
+    }
+
+    /// Returns the inner bounds of the node, the "content box".
+    #[must_use]
+    pub fn content_bounds(&self) -> Rect {
+        let layout = &self.finalized;
+
+        Rect::new(
+            layout.content_box_x() as u16,
+            layout.content_box_y() as u16,
+            layout.content_box_width() as u16,
+            layout.content_box_height() as u16,
+        )
+    }
+
+    pub(crate) fn mark(&mut self, dirty: Dirty) {
+        self.dirty.insert(dirty);
+    }
+
+    pub(crate) fn unmark(&mut self, dirty: Dirty) {
+        self.dirty.remove(dirty);
+    }
+
+    pub(crate) fn is_dirty(&self) -> bool {
+        !self.dirty.is_empty()
+    }
+
+    pub(crate) fn clean(&mut self) {
+        self.dirty = Dirty::empty();
     }
 }
 
-impl From<ansi::Style> for Layout {
-    fn from(style: ansi::Style) -> Self {
-        let mut result = Self::DEFAULT;
-
-        if style.attributes.contains(ansi::Attribute::Bold) {
-            result.font_weight = Some(FontWeight::Bold);
-        }
-        if style.attributes.contains(ansi::Attribute::Italic) {
-            result.font_style = Some(FontStyle::Italic);
-        }
-        if style.attributes.contains(ansi::Attribute::Underline) {
-            result.text_decoration = Some(TextDecoration::Underline);
-        }
-        if style.attributes.contains(ansi::Attribute::Strikethrough) {
-            result.text_decoration = Some(TextDecoration::Strikethrough);
-        }
-
-        result.color = Some(style.foreground);
-        result.background = Some(style.background);
-
-        result
+impl Bounded for Layout {
+    fn min_x(&self) -> u16 {
+        self.finalized.location.x.max(0.0) as u16
     }
-}
 
-impl From<Layout> for ansi::Style {
-    fn from(style: Layout) -> Self {
-        if style.is_default() {
-            return ansi::Style::default();
-        }
-        let mut attributes = ansi::Attribute::empty();
+    fn min_y(&self) -> u16 {
+        self.finalized.location.y.max(0.0) as u16
+    }
 
-        if let Some(FontWeight::Bold) = style.font_weight {
-            attributes.insert(ansi::Attribute::Bold);
-        }
+    fn max_x(&self) -> u16 {
+        (self.finalized.location.x + self.finalized.size.width).max(0.0) as u16
+    }
 
-        match style.text_decoration {
-            Some(TextDecoration::Underline) => attributes.insert(ansi::Attribute::Underline),
-            Some(TextDecoration::Strikethrough) => {
-                attributes.insert(ansi::Attribute::Strikethrough);
-            }
-            _ => (),
-        }
-
-        if let Some(FontStyle::Italic) = style.font_style {
-            attributes.insert(ansi::Attribute::Italic);
-        }
-
-        ansi::Style {
-            attributes,
-            foreground: style.color.unwrap_or_default(),
-            background: style.background.unwrap_or_default(),
-        }
+    fn max_y(&self) -> u16 {
+        (self.finalized.location.y + self.finalized.size.height).max(0.0) as u16
     }
 }
 
 impl Default for Layout {
     fn default() -> Self {
-        Self::DEFAULT
-    }
-}
-
-impl Layouted for Layout {
-    fn layout(&self) -> &Layout {
-        self
-    }
-    fn layout_mut(&mut self) -> &mut Layout {
-        self
-    }
-}
-
-impl taffy::CoreStyle for Layout {
-    type CustomIdent = CompactString;
-
-    #[inline(always)]
-    fn is_block(&self) -> bool {
-        matches!(self.display, Display::Block)
-    }
-
-    fn box_sizing(&self) -> taffy::BoxSizing {
-        taffy::BoxSizing::BorderBox
-    }
-
-    #[inline(always)]
-    fn size(&self) -> taffy::Size<taffy::Dimension> {
-        self.size.into()
-    }
-    #[inline(always)]
-    fn min_size(&self) -> taffy::Size<taffy::Dimension> {
-        self.min_size.into()
-    }
-    #[inline(always)]
-    fn max_size(&self) -> taffy::Size<taffy::Dimension> {
-        self.max_size.into()
-    }
-
-    #[inline(always)]
-    fn margin(&self) -> taffy::Rect<taffy::LengthPercentageAuto> {
-        self.margin.into()
-    }
-    #[inline(always)]
-    fn padding(&self) -> taffy::Rect<taffy::LengthPercentage> {
-        self.padding.into()
-    }
-    #[inline(always)]
-    fn border(&self) -> taffy::Rect<taffy::LengthPercentage> {
-        let edges = self.border.into_edges();
-
-        taffy::Rect {
-            left: taffy::LengthPercentage::length(edges.left as f32),
-            right: taffy::LengthPercentage::length(edges.right as f32),
-            top: taffy::LengthPercentage::length(edges.top as f32),
-            bottom: taffy::LengthPercentage::length(edges.bottom as f32),
+        Self {
+            cache: taffy::Cache::default(),
+            unrounded: taffy::Layout::default(),
+            finalized: taffy::Layout::default(),
+            dirty: Dirty::All,
+            text: None,
         }
     }
 }
 
-impl taffy::BlockContainerStyle for Layout {}
-
-impl taffy::BlockItemStyle for Layout {}
-
-impl taffy::FlexboxContainerStyle for Layout {
-    #[inline(always)]
-    fn flex_direction(&self) -> FlexDirection {
-        self.flex_direction
-    }
-    #[inline(always)]
-    fn flex_wrap(&self) -> taffy::FlexWrap {
-        self.flex_wrap
-    }
-    #[inline(always)]
-    fn gap(&self) -> taffy::Size<taffy::LengthPercentage> {
-        self.gap.into()
-    }
-    #[inline(always)]
-    fn align_content(&self) -> Option<taffy::AlignContent> {
-        self.align_content.map(std::convert::Into::into)
-    }
-    #[inline(always)]
-    fn align_items(&self) -> Option<taffy::AlignItems> {
-        self.align_items.map(std::convert::Into::into)
-    }
-    #[inline(always)]
-    fn justify_content(&self) -> Option<taffy::JustifyContent> {
-        self.justify_content.map(std::convert::Into::into)
+bitflags! {
+    pub struct Dirty(u16) {
+        Style = 0,
+        Measure = 1,
+        Computation = 2,
     }
 }
 
-impl taffy::FlexboxItemStyle for Layout {
-    #[inline(always)]
-    fn flex_basis(&self) -> taffy::Dimension {
-        self.flex_basis.into()
+
+
+/// Style context that holds the tree itself along with a reference to the context.
+/// It implements taffy's layout traits and allows for layout computation.
+#[derive(Debug)]
+pub struct LayoutContext<'d, 'n, M: MeasureFunction<'n> = fn(taffy::Size<Option<f32>>, taffy::Size<taffy::AvailableSpace>, ElementId, &Element) -> taffy::Size<f32>> {
+    pub tree: &'d mut Tree<ElementId, Element<'n>>,
+    pub layouts: &'d mut Secondary<ElementId, Layout>,
+    pub measure_function: M,
+}
+
+impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
+    pub fn new(
+        tree: &'d mut Tree<ElementId, Element<'n>>,
+        layouts: &'d mut Secondary<ElementId, Layout>,
+        measure_function: M,
+    ) -> Self {
+        Self {
+            tree,
+            layouts,
+            measure_function,
+        }
     }
-    #[inline(always)]
-    fn flex_grow(&self) -> f32 {
-        self.flex_grow
+
+    pub fn compute_layout(&mut self, id: ElementId, available_space: Space) {
+        let taffy_id = from_tree(id);
+        taffy::compute_root_layout(self, taffy_id, available_space.into());
+        taffy::round_layout(self, taffy_id);
     }
-    #[inline(always)]
-    fn flex_shrink(&self) -> f32 {
-        self.flex_shrink
+
+    pub(crate) fn print_tree(&mut self, root: ElementId) {
+        taffy::util::print_tree(self, from_tree(root));
     }
-    #[inline(always)]
-    fn align_self(&self) -> Option<taffy::AlignSelf> {
-        self.align_self.map(std::convert::Into::into)
+
+    fn style(&self, id: taffy::NodeId) -> &Style {
+        &self.node(id).style
+    }
+
+    #[inline]
+    fn node(&self, node_id: taffy::NodeId) -> &tree::Node<ElementId, Element<'n>> {
+        self.tree
+            .get_node(from_taffy(node_id))
+            .expect("node must exist")
+    }
+
+    #[inline]
+    fn node_mut(&mut self, node_id: taffy::NodeId) -> &mut tree::Node<ElementId, Element<'n>> {
+        self.tree
+            .get_node_mut(from_taffy(node_id))
+            .expect("node must exist")
+    }
+
+    #[inline]
+    fn layout(&self, node_id: taffy::NodeId) -> &Layout {
+        &self.layouts[from_taffy(node_id)]
+    }
+
+    #[inline]
+    fn layout_mut(&mut self, node_id: taffy::NodeId) -> &mut Layout {
+        &mut self.layouts[from_taffy(node_id)]
     }
 }
 
-pub trait Layouted: Sized {
-    /// Returns a reference to the layout.
-    fn layout(&self) -> &Layout;
-    /// Returns a mutable reference to the layout.
-    fn layout_mut(&mut self) -> &mut Layout;
-
-    fn padding(mut self, padding: impl Into<Edges>) -> Self {
-        self.layout_mut().padding = padding.into();
-        self
-    }
-
-    fn padding_left(mut self, padding: impl Into<Length>) -> Self {
-        self.layout_mut().padding.left = padding.into();
-        self
-    }
-
-    fn padding_right(mut self, padding: impl Into<Length>) -> Self {
-        self.layout_mut().padding.right = padding.into();
-        self
-    }
-
-    fn padding_top(mut self, padding: impl Into<Length>) -> Self {
-        self.layout_mut().padding.top = padding.into();
-        self
-    }
-
-    fn padding_bottom(mut self, padding: impl Into<Length>) -> Self {
-        self.layout_mut().padding.bottom = padding.into();
-        self
-    }
-
-    fn padding_horizontal(mut self, padding: impl Into<Length> + Copy) -> Self {
-        self.layout_mut().padding.left = padding.into();
-        self.layout_mut().padding.right = padding.into();
-        self
-    }
-
-    fn padding_vertical(mut self, padding: impl Into<Length> + Copy) -> Self {
-        self.layout_mut().padding.top = padding.into();
-        self.layout_mut().padding.bottom = padding.into();
-        self
-    }
-
-    fn pl(mut self, padding: impl Into<Length>) -> Self {
-        self.layout_mut().padding.left = padding.into();
-        self
-    }
-
-    fn pr(mut self, padding: impl Into<Length>) -> Self {
-        self.layout_mut().padding.right = padding.into();
-        self
-    }
-
-    fn pt(mut self, padding: impl Into<Length>) -> Self {
-        self.layout_mut().padding.top = padding.into();
-        self
-    }
-
-    fn pb(mut self, padding: impl Into<Length>) -> Self {
-        self.layout_mut().padding.bottom = padding.into();
-        self
-    }
-
-    fn px(mut self, padding: impl Into<Length> + Copy) -> Self {
-        self.layout_mut().padding.left = padding.into();
-        self.layout_mut().padding.right = padding.into();
-        self
-    }
-
-    fn py(mut self, padding: impl Into<Length> + Copy) -> Self {
-        self.layout_mut().padding.top = padding.into();
-        self.layout_mut().padding.bottom = padding.into();
-        self
-    }
-
-    fn margin(mut self, margin: impl Into<Edges>) -> Self {
-        self.layout_mut().margin = margin.into();
-        self
-    }
-
-    fn margin_left(mut self, margin: impl Into<Length>) -> Self {
-        self.layout_mut().margin.left = margin.into();
-        self
-    }
-
-    fn margin_right(mut self, margin: impl Into<Length>) -> Self {
-        self.layout_mut().margin.right = margin.into();
-        self
-    }
-
-    fn margin_top(mut self, margin: impl Into<Length>) -> Self {
-        self.layout_mut().margin.top = margin.into();
-        self
-    }
-
-    fn margin_bottom(mut self, margin: impl Into<Length>) -> Self {
-        self.layout_mut().margin.bottom = margin.into();
-        self
-    }
-
-    fn margin_horizontal(mut self, margin: impl Into<Length> + Copy) -> Self {
-        self.layout_mut().margin.left = margin.into();
-        self.layout_mut().margin.right = margin.into();
-        self
-    }
-
-    fn margin_vertical(mut self, margin: impl Into<Length> + Copy) -> Self {
-        self.layout_mut().margin.top = margin.into();
-        self.layout_mut().margin.bottom = margin.into();
-        self
-    }
-
-    fn ml(mut self, margin: impl Into<Length>) -> Self {
-        self.layout_mut().margin.left = margin.into();
-        self
-    }
-
-    fn mr(mut self, margin: impl Into<Length>) -> Self {
-        self.layout_mut().margin.right = margin.into();
-        self
-    }
-
-    fn mt(mut self, margin: impl Into<Length>) -> Self {
-        self.layout_mut().margin.top = margin.into();
-        self
-    }
-
-    fn mb(mut self, margin: impl Into<Length>) -> Self {
-        self.layout_mut().margin.bottom = margin.into();
-        self
-    }
-
-    fn mx(mut self, margin: impl Into<Length> + Copy) -> Self {
-        self.layout_mut().margin.left = margin.into();
-        self.layout_mut().margin.right = margin.into();
-        self
-    }
-
-    fn my(mut self, margin: impl Into<Length> + Copy) -> Self {
-        self.layout_mut().margin.top = margin.into();
-        self.layout_mut().margin.bottom = margin.into();
-        self
-    }
-
-    fn display(mut self, display: Display) -> Self {
-        self.layout_mut().display = display;
-        self
-    }
-
-    /// Sets the width of the element.
-    /// [Docs](https://tailwindcss.com/docs/width)
-    fn width(mut self, width: impl Into<Length>) -> Self {
-        self.layout_mut().size.width = width.into();
-        self
-    }
-
-    /// Sets the height of the element.
-    /// [Docs](https://tailwindcss.com/docs/height)
-    fn height(mut self, height: impl Into<Length>) -> Self {
-        self.layout_mut().size.height = height.into();
-        self
-    }
-
-    /// Sets the width of the element.
-    /// [Docs](https://tailwindcss.com/docs/width)
-    fn w(mut self, width: impl Into<Length>) -> Self {
-        self.layout_mut().size.width = width.into();
-        self
-    }
-
-    /// Sets the height of the element.
-    /// [Docs](https://tailwindcss.com/docs/height)
-    fn h(mut self, height: impl Into<Length>) -> Self {
-        self.layout_mut().size.height = height.into();
-        self
-    }
-
-    /// Sets the width and height of the element.
-    /// [Docs](https://tailwindcss.com/docs/width)
-    fn size(mut self, width: impl Into<Length>, height: impl Into<Length>) -> Self {
-        self.layout_mut().size = Size::new(width.into(), height.into());
-        self
-    }
-
-    /// Sets the minimum width of the element.
-    /// [Docs](https://tailwindcss.com/docs/min-width)
-    fn min_w(mut self, width: impl Into<Length>) -> Self {
-        self.layout_mut().min_size.width = width.into();
-        self
-    }
-
-    /// Sets the minimum height of the element.
-    /// [Docs](https://tailwindcss.com/docs/min-height)
-    fn min_h(mut self, height: impl Into<Length>) -> Self {
-        self.layout_mut().min_size.height = height.into();
-        self
-    }
-
-    /// Sets the minimum width and height of the element.
-    /// [Docs](https://tailwindcss.com/docs/min-width)
-    fn min_size(mut self, width: impl Into<Length>, height: impl Into<Length>) -> Self {
-        self.layout_mut().min_size = Size::new(width.into(), height.into());
-        self
-    }
-
-    /// Sets the maximum width of the element.
-    /// [Docs](https://tailwindcss.com/docs/max-width)
-    fn max_w(mut self, width: impl Into<Length>) -> Self {
-        self.layout_mut().max_size.width = width.into();
-        self
-    }
-
-    /// Sets the maximum height of the element.
-    /// [Docs](https://tailwindcss.com/docs/max-height)
-    fn max_h(mut self, height: impl Into<Length>) -> Self {
-        self.layout_mut().max_size.height = height.into();
-        self
-    }
-
-    /// Sets the maximum width and height of the element.
-    /// [Docs](https://tailwindcss.com/docs/max-width)
-    fn max_size(mut self, width: impl Into<Length>, height: impl Into<Length>) -> Self {
-        self.layout_mut().max_size = Size::new(width.into(), height.into());
-        self
-    }
-
-    /// Sets the display type of the element to `block`.
-    /// [Docs](https://tailwindcss.com/docs/display)
-    fn block(mut self) -> Self {
-        self.layout_mut().display = Display::Block;
-        self
-    }
-
-    /// Sets the display type of the element to `flex`.
-    /// [Docs](https://tailwindcss.com/docs/display)
-    fn flex(mut self) -> Self {
-        self.layout_mut().display = Display::Flex;
-        self
-    }
-
-    /// Sets the display type of the element to `none`.
-    /// [Docs](https://tailwindcss.com/docs/display)
-    fn hidden(mut self) -> Self {
-        self.layout_mut().display = Display::None;
-        self
-    }
-
-    fn flex_direction(mut self, direction: FlexDirection) -> Self {
-        self.layout_mut().flex_direction = direction;
-        self
-    }
-
-    /// Sets the flex direction of the element to `column`.
-    /// [Docs](https://tailwindcss.com/docs/flex-direction#column)
-    fn flex_col(mut self) -> Self {
-        self.layout_mut().flex_direction = FlexDirection::Column;
-        self
-    }
-
-    /// Sets the flex direction of the element to `column-reverse`.
-    /// [Docs](https://tailwindcss.com/docs/flex-direction#column-reverse)
-    fn flex_col_reverse(mut self) -> Self {
-        self.layout_mut().flex_direction = FlexDirection::ColumnReverse;
-        self
-    }
-
-    /// Sets the flex direction of the element to `row`.
-    /// [Docs](https://tailwindcss.com/docs/flex-direction#row)
-    fn flex_row(mut self) -> Self {
-        self.layout_mut().flex_direction = FlexDirection::Row;
-        self
-    }
-
-    /// Sets the flex direction of the element to `row-reverse`.
-    /// [Docs](https://tailwindcss.com/docs/flex-direction#row-reverse)
-    fn flex_row_reverse(mut self) -> Self {
-        self.layout_mut().flex_direction = FlexDirection::RowReverse;
-        self
-    }
-
-    /// Sets the element to allow a flex item to grow and shrink as needed, ignoring its initial size.
-    /// [Docs](https://tailwindcss.com/docs/flex#flex-1)
-    fn flex_1(mut self) -> Self {
-        self.layout_mut().flex_grow = 1.;
-        self.layout_mut().flex_shrink = 1.;
-        self.layout_mut().flex_basis = Length::Percent(0.);
-        self
-    }
-
-    /// Sets the element to allow a flex item to grow and shrink, taking into account its initial size.
-    /// [Docs](https://tailwindcss.com/docs/flex#auto)
-    fn flex_auto(mut self) -> Self {
-        self.layout_mut().flex_grow = 1.;
-        self.layout_mut().flex_shrink = 1.;
-        self.layout_mut().flex_basis = Length::Auto;
-        self
-    }
-
-    /// Sets the element to allow a flex item to shrink but not grow, taking into account its initial size.
-    /// [Docs](https://tailwindcss.com/docs/flex#initial)
-    fn flex_initial(mut self) -> Self {
-        self.layout_mut().flex_grow = 0.;
-        self.layout_mut().flex_shrink = 1.;
-        self.layout_mut().flex_basis = Length::Auto;
-        self
-    }
-
-    /// Sets the element to prevent a flex item from growing or shrinking.
-    /// [Docs](https://tailwindcss.com/docs/flex#none)
-    fn flex_none(mut self) -> Self {
-        self.layout_mut().flex_grow = 0.;
-        self.layout_mut().flex_shrink = 0.;
-        self
-    }
-
-    /// Sets the initial size of flex items for this element.
-    /// [Docs](https://tailwindcss.com/docs/flex-basis)
-    fn flex_basis(mut self, basis: impl Into<Length>) -> Self {
-        self.layout_mut().flex_basis = basis.into();
-        self
-    }
-
-    /// Sets the element to allow a flex item to grow to fill any available space.
-    /// [Docs](https://tailwindcss.com/docs/flex-grow)
-    fn flex_grow(mut self) -> Self {
-        self.layout_mut().flex_grow = 1.;
-        self
-    }
-
-    /// Sets the element to prevent a flex item from growing.
-    /// [Docs](https://tailwindcss.com/docs/flex-grow#dont-grow)
-    fn flex_grow_0(mut self) -> Self {
-        self.layout_mut().flex_grow = 0.;
-        self
-    }
-
-    /// Sets the element to allow a flex item to shrink if needed.
-    /// [Docs](https://tailwindcss.com/docs/flex-shrink)
-    fn flex_shrink(mut self) -> Self {
-        self.layout_mut().flex_shrink = 1.;
-        self
-    }
-
-    /// Sets the element to prevent a flex item from shrinking.
-    /// [Docs](https://tailwindcss.com/docs/flex-shrink#dont-shrink)
-    fn flex_shrink_0(mut self) -> Self {
-        self.layout_mut().flex_shrink = 0.;
-        self
-    }
-
-    /// Sets the element to allow flex items to wrap.
-    /// [Docs](https://tailwindcss.com/docs/flex-wrap#wrap-normally)
-    fn flex_wrap(mut self) -> Self {
-        self.layout_mut().flex_wrap = FlexWrap::Wrap;
-        self
-    }
-
-    /// Sets the element wrap flex items in the reverse direction.
-    /// [Docs](https://tailwindcss.com/docs/flex-wrap#wrap-reversed)
-    fn flex_wrap_reverse(mut self) -> Self {
-        self.layout_mut().flex_wrap = FlexWrap::WrapReverse;
-        self
-    }
-
-    /// Sets the element to prevent flex items from wrapping, causing inflexible items to overflow the container if necessary.
-    /// [Docs](https://tailwindcss.com/docs/flex-wrap#dont-wrap)
-    fn flex_nowrap(mut self) -> Self {
-        self.layout_mut().flex_wrap = FlexWrap::NoWrap;
-        self
-    }
-
-    /// Sets the gap between rows and columns of items.
-    /// [Docs](https://tailwindcss.com/docs/gap)
-    fn gap(mut self, gap: impl Into<Length>) -> Self {
-        self.layout_mut().gap = Gap::both(gap.into());
-        self
-    }
-
-    /// Sets the gap between columns of items.
-    /// [Docs](https://tailwindcss.com/docs/gap#columns)
-    fn gap_x(mut self, gap: impl Into<Length>) -> Self {
-        self.layout_mut().gap.horizontal = gap.into();
-        self
-    }
-
-    /// Sets the gap between rows of items.
-    /// [Docs](https://tailwindcss.com/docs/gap#rows)
-    fn gap_y(mut self, gap: impl Into<Length>) -> Self {
-        self.layout_mut().gap.vertical = gap.into();
-        self
-    }
-
-    /// Sets the element to align flex items to the start of the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-items#start)
-    fn items_start(mut self) -> Self {
-        self.layout_mut().align_items = Some(AlignItems::Start);
-        self
-    }
-
-    /// Sets the element to align flex items to the end of the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-items#end)
-    fn items_end(mut self) -> Self {
-        self.layout_mut().align_items = Some(AlignItems::End);
-        self
-    }
-
-    /// Sets the element to align flex items along the center of the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-items#center)
-    fn items_center(mut self) -> Self {
-        self.layout_mut().align_items = Some(AlignItems::Center);
-        self
-    }
-
-    /// Sets the element to align flex items along the baseline of the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-items#baseline)
-    fn items_baseline(mut self) -> Self {
-        self.layout_mut().align_items = Some(AlignItems::Baseline);
-        self
-    }
-
-    /// Sets the element to stretch flex items to fill the available space along the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-items#stretch)
-    fn items_stretch(mut self) -> Self {
-        self.layout_mut().align_items = Some(AlignItems::Stretch);
-        self
-    }
-
-    /// Sets how this specific element is aligned along the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-self#start)
-    fn self_start(mut self) -> Self {
-        self.layout_mut().align_self = Some(AlignSelf::Start);
-        self
-    }
-
-    /// Sets this element to align against the end of the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-self#end)
-    fn self_end(mut self) -> Self {
-        self.layout_mut().align_self = Some(AlignSelf::End);
-        self
-    }
-
-    /// Sets this element to align against the start of the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-self#start)
-    fn self_flex_start(mut self) -> Self {
-        self.layout_mut().align_self = Some(AlignSelf::Start);
-        self
-    }
-
-    /// Sets this element to align against the end of the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-self#end)
-    fn self_flex_end(mut self) -> Self {
-        self.layout_mut().align_self = Some(AlignSelf::End);
-        self
-    }
-
-    /// Sets this element to align along the center of the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-self#center)
-    fn self_center(mut self) -> Self {
-        self.layout_mut().align_self = Some(AlignSelf::Center);
-        self
-    }
-
-    /// Sets this element to align along the baseline of the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-self#baseline)
-    fn self_baseline(mut self) -> Self {
-        self.layout_mut().align_self = Some(AlignSelf::Baseline);
-        self
-    }
-
-    /// Sets this element to stretch to fill the available space along the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-self#stretch)
-    fn self_stretch(mut self) -> Self {
-        self.layout_mut().align_self = Some(AlignSelf::Stretch);
-        self
-    }
-
-    /// Sets the element to align grid items against the start of the container's inline axis.
-    /// [Docs](https://tailwindcss.com/docs/justify-items#start)
-    fn justify_items_start(mut self) -> Self {
-        self.layout_mut().justify_items = Some(JustifyItems::Start);
-        self
-    }
-
-    /// Sets the element to align grid items against the end of the container's inline axis.
-    /// [Docs](https://tailwindcss.com/docs/justify-items#end)
-    fn justify_items_end(mut self) -> Self {
-        self.layout_mut().justify_items = Some(JustifyItems::End);
-        self
-    }
-
-    /// Sets the element to align grid items along the center of the container's inline axis.
-    /// [Docs](https://tailwindcss.com/docs/justify-items#center)
-    fn justify_items_center(mut self) -> Self {
-        self.layout_mut().justify_items = Some(JustifyItems::Center);
-        self
-    }
-
-    /// Sets the element to stretch grid items to fill their container along the inline axis.
-    /// [Docs](https://tailwindcss.com/docs/justify-items#stretch)
-    fn justify_items_stretch(mut self) -> Self {
-        self.layout_mut().justify_items = Some(JustifyItems::Stretch);
-        self
-    }
-
-    /// Resets this item to use the parent's `justify-items` value.
-    /// [Docs](https://tailwindcss.com/docs/justify-self#auto)
-    fn justify_self_auto(mut self) -> Self {
-        self.layout_mut().justify_self = None;
-        self
-    }
-
-    /// Sets this item to align against the start of the container's inline axis.
-    /// [Docs](https://tailwindcss.com/docs/justify-self#start)
-    fn justify_self_start(mut self) -> Self {
-        self.layout_mut().justify_self = Some(JustifySelf::Start);
-        self
-    }
-
-    /// Sets this item to align against the end of the container's inline axis.
-    /// [Docs](https://tailwindcss.com/docs/justify-self#end)
-    fn justify_self_end(mut self) -> Self {
-        self.layout_mut().justify_self = Some(JustifySelf::End);
-        self
-    }
-
-    /// Sets this item to align along the center of the container's inline axis.
-    /// [Docs](https://tailwindcss.com/docs/justify-self#center)
-    fn justify_self_center(mut self) -> Self {
-        self.layout_mut().justify_self = Some(JustifySelf::Center);
-        self
-    }
-
-    /// Sets this item to stretch to fill the available space along the container's inline axis.
-    /// [Docs](https://tailwindcss.com/docs/justify-self#stretch)
-    fn justify_self_stretch(mut self) -> Self {
-        self.layout_mut().justify_self = Some(JustifySelf::Stretch);
-        self
-    }
-
-    /// Sets the element to justify flex items against the start of the container's main axis.
-    /// [Docs](https://tailwindcss.com/docs/justify-content#start)
-    fn justify_start(mut self) -> Self {
-        self.layout_mut().justify_content = Some(JustifyContent::Start);
-        self
-    }
-
-    /// Sets the element to justify flex items against the end of the container's main axis.
-    /// [Docs](https://tailwindcss.com/docs/justify-content#end)
-    fn justify_end(mut self) -> Self {
-        self.layout_mut().justify_content = Some(JustifyContent::End);
-        self
-    }
-
-    /// Sets the element to justify flex items along the center of the container's main axis.
-    /// [Docs](https://tailwindcss.com/docs/justify-content#center)
-    fn justify_center(mut self) -> Self {
-        self.layout_mut().justify_content = Some(JustifyContent::Center);
-        self
-    }
-
-    /// Sets the element to justify flex items along the container's main axis
-    /// such that there is an equal amount of space between each item.
-    /// [Docs](https://tailwindcss.com/docs/justify-content#space-between)
-    fn justify_between(mut self) -> Self {
-        self.layout_mut().justify_content = Some(JustifyContent::SpaceBetween);
-        self
-    }
-
-    /// Sets the element to justify items along the container's main axis such
-    /// that there is an equal amount of space on each side of each item.
-    /// [Docs](https://tailwindcss.com/docs/justify-content#space-around)
-    fn justify_around(mut self) -> Self {
-        self.layout_mut().justify_content = Some(JustifyContent::SpaceAround);
-        self
-    }
-
-    /// Sets the element to justify items along the container's main axis such
-    /// that there is an equal amount of space around each item, but also
-    /// accounting for the doubling of space you would normally see between
-    /// each item when using justify-around.
-    /// [Docs](https://tailwindcss.com/docs/justify-content#space-evenly)
-    fn justify_evenly(mut self) -> Self {
-        self.layout_mut().justify_content = Some(JustifyContent::SpaceEvenly);
-        self
-    }
-
-    /// Sets the element to pack content items in their default position as if no align-content value was set.
-    /// [Docs](https://tailwindcss.com/docs/align-content#normal)
-    fn content_none(mut self) -> Self {
-        self.layout_mut().align_content = None;
-        self
-    }
-
-    /// Sets the element to pack content items in the center of the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-content#center)
-    fn content_center(mut self) -> Self {
-        self.layout_mut().align_content = Some(AlignContent::Center);
-        self
-    }
-
-    /// Sets the element to pack content items against the start of the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-content#start)
-    fn content_start(mut self) -> Self {
-        self.layout_mut().align_content = Some(AlignContent::Start);
-        self
-    }
-
-    /// Sets the element to pack content items against the end of the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-content#end)
-    fn content_end(mut self) -> Self {
-        self.layout_mut().align_content = Some(AlignContent::End);
-        self
-    }
-
-    /// Sets the element to pack content items along the container's cross axis
-    /// such that there is an equal amount of space between each item.
-    /// [Docs](https://tailwindcss.com/docs/align-content#space-between)
-    fn content_between(mut self) -> Self {
-        self.layout_mut().align_content = Some(AlignContent::SpaceBetween);
-        self
-    }
-
-    /// Sets the element to pack content items along the container's cross axis
-    /// such that there is an equal amount of space on each side of each item.
-    /// [Docs](https://tailwindcss.com/docs/align-content#space-around)
-    fn content_around(mut self) -> Self {
-        self.layout_mut().align_content = Some(AlignContent::SpaceAround);
-        self
-    }
-
-    /// Sets the element to pack content items along the container's cross axis
-    /// such that there is an equal amount of space between each item.
-    /// [Docs](https://tailwindcss.com/docs/align-content#space-evenly)
-    fn content_evenly(mut self) -> Self {
-        self.layout_mut().align_content = Some(AlignContent::SpaceEvenly);
-        self
-    }
-
-    /// Sets the element to allow content items to fill the available space along the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-content#stretch)
-    fn content_stretch(mut self) -> Self {
-        self.layout_mut().align_content = Some(AlignContent::Stretch);
-        self
-    }
-
-    /// Sets the background color of the element.
-    fn bg<F>(mut self, color: F) -> Self
+impl<'n, M: MeasureFunction<'n>> taffy::TraversePartialTree for LayoutContext<'_, 'n, M> {
+    type ChildIter<'a>
+    = LayoutChildren<'a>
     where
-        F: Into<Color>,
-        Self: Sized,
-    {
-        self.layout_mut().background = Some(color.into());
-        self
+        Self: 'a;
+
+    fn child_ids(&self, parent_node_id: taffy::NodeId) -> Self::ChildIter<'_> {
+        LayoutChildren(self.tree.children(from_taffy(parent_node_id)))
     }
 
-    /// Sets the border style of the element.
-    fn border(mut self, border: Border) -> Self {
-        self.layout_mut().border = border;
-        self
+    fn child_count(&self, parent_node_id: taffy::NodeId) -> usize {
+        self.tree.children(from_taffy(parent_node_id)).count()
     }
 
-    fn no_border(mut self) -> Self {
-        self.layout_mut().border = Border::None;
-        self
+    fn get_child_id(&self, parent_node_id: taffy::NodeId, child_index: usize) -> taffy::NodeId {
+        from_tree(
+            self.tree
+                .children(from_taffy(parent_node_id))
+                .nth(child_index)
+                .unwrap(),
+        )
     }
-
-    /// Sets the background color of this element.
-    ///
-    /// This value cascades to its child elements.
-    fn background(mut self, bg: impl Into<Color>) -> Self {
-        self.layout_mut().background = Some(bg.into());
-        self
-    }
-
-    /// Sets the text color of this element.
-    ///
-    /// This value cascades to its child elements.
-    fn color(mut self, color: impl Into<Color>) -> Self {
-        self.layout_mut().color = Some(color.into());
-        self
-    }
-
-    /// Sets the font weight of this element
-    ///
-    /// This value cascades to its child elements.
-    fn font_weight(mut self, weight: FontWeight) -> Self {
-        self.layout_mut().font_weight = Some(weight);
-        self
-    }
-
-    fn bold(mut self) -> Self {
-        self.layout_mut().font_weight = Some(FontWeight::Bold);
-        self
-    }
-
-    /// Sets the font style of the element to italic.
-    /// [Docs](https://tailwindcss.com/docs/font-style#italicizing-text)
-    fn italic(mut self) -> Self {
-        self.layout_mut().font_style = Some(FontStyle::Italic);
-        self
-    }
-
-    /// Sets the font style of the element to normal (not italic).
-    /// [Docs](https://tailwindcss.com/docs/font-style#displaying-text-normally)
-    fn normal(mut self) -> Self {
-        self.layout_mut().font_style = Some(FontStyle::Normal);
-        self
-    }
-
-    /// Sets the text decoration to underline.
-    /// [Docs](https://tailwindcss.com/docs/text-decoration-line#underling-text)
-    fn underline(mut self) -> Self {
-        self.layout_mut().text_decoration = Some(TextDecoration::Underline);
-        self
-    }
-
-    /// Sets the decoration of the text to have a line through it.
-    /// [Docs](https://tailwindcss.com/docs/text-decoration-line#adding-a-line-through-text)
-    fn strikethrough(mut self) -> Self {
-        self.layout_mut().text_decoration = Some(TextDecoration::Strikethrough);
-        self
-    }
-
-    /// Removes the text decoration on this element.
-    ///
-    /// This value cascades to its child elements.
-    fn text_decoration_none(mut self) -> Self {
-        self.layout_mut().text_decoration = None;
-        self
-    }
-
-    /// Sets the horizontal alignment of the element's text content.
-    ///
-    /// This value cascades to its child elements.
-    fn text_align(mut self, align: TextAlign) -> Self {
-        self.layout_mut().text_align = Some(align);
-        self
-    }
-
-    /// Aligns text to the start of the line.
-    /// [Docs](https://tailwindcss.com/docs/text-align#left-aligning-text)
-    fn text_left(self) -> Self {
-        self.text_align(TextAlign::Start)
-    }
-
-    /// Centers text within each line.
-    /// [Docs](https://tailwindcss.com/docs/text-align#centering-text)
-    fn text_center(self) -> Self {
-        self.text_align(TextAlign::Center)
-    }
-
-    /// Aligns text to the end of the line.
-    /// [Docs](https://tailwindcss.com/docs/text-align#right-aligning-text)
-    fn text_right(self) -> Self {
-        self.text_align(TextAlign::End)
-    }
-
-    // /// Draws a debug border around this element.
-    // #[cfg(debug_assertions)]
-    // fn debug(mut self) -> Self {
-    //     self.layout().debug = Some(true);
-    //     self
-    // }
-
-    // /// Draws a debug border on all conforming elements below this element.
-    // #[cfg(debug_assertions)]
-    // fn debug_below(mut self) -> Self {
-    //     self.layout().debug_below = Some(true);
-    //     self
-    // }
 }
 
-impl Layouted for &mut Layout {
-    fn layout(&self) -> &Layout {
-        self
+impl<'n, M: MeasureFunction<'n>> taffy::TraverseTree for LayoutContext<'_, 'n, M> {}
+
+impl<'n, M: MeasureFunction<'n>> taffy::LayoutPartialTree for LayoutContext<'_, 'n, M> {
+    type CoreContainerStyle<'a>
+    = &'a Style
+    where
+        Self: 'a;
+    type CustomIdent = CompactString;
+
+    #[inline(always)]
+    fn get_core_container_style(&self, node_id: taffy::NodeId) -> Self::CoreContainerStyle<'_> {
+        self.style(node_id)
     }
-    fn layout_mut(&mut self) -> &mut Layout {
-        self
+
+    #[inline(always)]
+    fn resolve_calc_value(&self, _val: *const (), _basis: f32) -> f32 {
+        0.0
     }
+
+    #[inline(always)]
+    fn set_unrounded_layout(&mut self, node_id: taffy::NodeId, layout: &taffy::Layout) {
+        self.layout_mut(node_id).unrounded = *layout;
+    }
+
+    fn compute_child_layout(
+        &mut self,
+        node_id: taffy::NodeId,
+        inputs: taffy::LayoutInput,
+    ) -> taffy::LayoutOutput {
+        self.dispatch_layout(node_id, inputs, None)
+    }
+}
+
+impl<'n, M: MeasureFunction<'n>> LayoutContext<'_, 'n, M> {
+    /// The single display dispatch behind both `compute_child_layout` and
+    /// `compute_block_child_layout` — mirroring taffy's own `TaffyView`,
+    /// where the block algorithm's per-child hook re-enters the same
+    /// dispatch (with `block_ctx` threaded to the block arm only) so every
+    /// child gets the algorithm its display asks for, plus caching and
+    /// hidden handling.
+    fn dispatch_layout(
+        &mut self,
+        node_id: taffy::NodeId,
+        inputs: taffy::LayoutInput,
+        block_ctx: Option<&mut BlockContext<'_>>,
+    ) -> taffy::LayoutOutput {
+        if inputs.run_mode == taffy::RunMode::PerformHiddenLayout {
+            return taffy::compute_hidden_layout(self, node_id);
+        }
+
+        taffy::compute_cached_layout(self, node_id, inputs, |ctx, node_id, inputs| {
+            measure_block(block_ctx, ctx, node_id, inputs)
+        })
+    }
+}
+
+impl<'n, M: MeasureFunction<'n>> taffy::CacheTree for LayoutContext<'_, 'n, M> {
+    fn cache_get(
+        &self,
+        node_id: taffy::NodeId,
+        input: &taffy::LayoutInput,
+    ) -> Option<taffy::LayoutOutput> {
+        self.layout(node_id).cache.get(input)
+    }
+
+    fn cache_store(
+        &mut self,
+        node_id: taffy::NodeId,
+        input: &taffy::LayoutInput,
+        layout_output: taffy::LayoutOutput,
+    ) {
+        self.layout_mut(node_id)
+            .cache
+            .store(input, layout_output);
+    }
+
+    fn cache_clear(&mut self, node_id: taffy::NodeId) {
+        self.layout_mut(node_id).cache.clear();
+    }
+}
+
+impl<'n, M: MeasureFunction<'n>> taffy::LayoutFlexboxContainer for LayoutContext<'_, 'n, M> {
+    type FlexboxContainerStyle<'a>
+    = &'a Style
+    where
+        Self: 'a;
+    type FlexboxItemStyle<'a>
+    = &'a Style
+    where
+        Self: 'a;
+
+    fn get_flexbox_container_style(
+        &self,
+        node_id: taffy::NodeId,
+    ) -> Self::FlexboxContainerStyle<'_> {
+        self.style(node_id)
+    }
+
+    fn get_flexbox_child_style(&self, child_node_id: taffy::NodeId) -> Self::FlexboxItemStyle<'_> {
+        self.style(child_node_id)
+    }
+}
+// impl<'d, 'n, MeasureFunction> taffy::LayoutGridContainer for LayoutContext<'d, 'n, MeasureFunction>
+// {
+//     type GridContainerStyle<'a>
+//     = &'a Style
+//     where
+//         Self: 'a;
+//     type GridItemStyle<'a>
+//     = &'a Style
+//     where
+//         Self: 'a;
+//
+//     fn get_grid_container_style(&self, node_id: taffy::NodeId) -> Self::GridContainerStyle<'_> {
+//         taffy::LayoutPartialTree::get_core_container_style(self, node_id)
+//     }
+//
+//     fn get_grid_child_style(&self, child_node_id: taffy::NodeId) -> Self::GridItemStyle<'_> {
+//         taffy::LayoutPartialTree::get_core_container_style(self, child_node_id)
+//     }
+// }
+
+impl<'n, M: MeasureFunction<'n>> taffy::LayoutBlockContainer for LayoutContext<'_, 'n, M> {
+    type BlockContainerStyle<'a>
+    = &'a Style
+    where
+        Self: 'a;
+    type BlockItemStyle<'a>
+    = &'a Style
+    where
+        Self: 'a;
+
+    fn get_block_container_style(&self, node_id: taffy::NodeId) -> Self::BlockContainerStyle<'_> {
+        self.style(node_id)
+    }
+
+    fn get_block_child_style(&self, child_node_id: taffy::NodeId) -> Self::BlockItemStyle<'_> {
+        self.style(child_node_id)
+    }
+
+    fn compute_block_child_layout(
+        &mut self,
+        node_id: taffy::NodeId,
+        inputs: LayoutInput,
+        block_ctx: Option<&mut BlockContext<'_>>,
+    ) -> LayoutOutput {
+        // NOT `compute_block_layout` directly: that would force the block
+        // algorithm onto every child of a block container regardless of its
+        // display (flex containers, paragraphs, leaves), skipping the cache
+        // and the hidden pass along the way.
+        self.dispatch_layout(node_id, inputs, block_ctx)
+    }
+}
+
+impl<'n, M: MeasureFunction<'n>> taffy::RoundTree for LayoutContext<'_, 'n, M> {
+    fn get_unrounded_layout(&self, node_id: taffy::NodeId) -> taffy::Layout {
+        self.layout(node_id).unrounded
+    }
+
+    fn set_final_layout(&mut self, node_id: taffy::NodeId, layout: &taffy::Layout) {
+        self.layout_mut(node_id).finalized = *layout;
+    }
+}
+
+impl<'n, M: MeasureFunction<'n>> taffy::PrintTree for LayoutContext<'_, 'n, M> {
+    fn get_debug_label(&self, node_id: taffy::NodeId) -> &'static str {
+        let style = self.style(node_id);
+
+        match style.display {
+            Display::Inline => match &self.node(node_id).kind {
+                ElementKind::Span(_) => "Span (Inline)",
+                ElementKind::Paragraph => "Paragraph (Inline)",
+                ElementKind::Div => "Div (Inline)",
+            },
+            Display::Block => match &self.node(node_id).kind {
+                ElementKind::Span(_) => "Span (Block)",
+                ElementKind::Paragraph => "Paragraph (Block)",
+                ElementKind::Div => "Div (Block)",
+            },
+            Display::Flex => match &self.node(node_id).kind {
+                ElementKind::Span(_) => "Span (Flex)",
+                ElementKind::Paragraph => "Paragraph (Flex)",
+                ElementKind::Div => "Div (Flex)",
+            },
+            Display::None => match &self.node(node_id).kind {
+                ElementKind::Span(_) => "Span (None)",
+                ElementKind::Paragraph => "Paragraph (None)",
+                ElementKind::Div => "Div (None)",
+            },
+        }
+    }
+
+    fn get_final_layout(&self, node_id: taffy::NodeId) -> taffy::Layout {
+        self.layout(node_id).finalized
+    }
+}
+
+/// Iterates over the children of a node, returning the [`taffy::NodeId`] of each.
+pub struct LayoutChildren<'a>(tree::iter::Children<'a, ElementId, Element<'a>>);
+
+impl Iterator for LayoutChildren<'_> {
+    type Item = taffy::NodeId;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0
+            .next()
+            .map(|id| from_tree(id))
+    }
+}
+
+/// Measures the intrinsic size of a leaf (inline / no-children) node.
+///
+/// Blanket-implemented for any `FnMut` with the matching signature — this trait
+/// exists solely to collapse an otherwise 7-fold-repeated where-clause on
+/// [`LayoutContext`] and its taffy trait impls.
+pub trait MeasureFunction<'n>:
+FnMut(
+    taffy::Size<Option<f32>>,
+    taffy::Size<taffy::AvailableSpace>,
+    ElementId,
+    &Element<'n>,
+) -> taffy::Size<f32>
+{
+}
+
+impl<'n, F> MeasureFunction<'n> for F where
+    F: FnMut(
+        taffy::Size<Option<f32>>,
+        taffy::Size<taffy::AvailableSpace>,
+        ElementId,
+        &Element<'n>,
+    ) -> taffy::Size<f32>
+{
+}
+
+
+#[inline]
+pub fn from_tree<K: Id>(id: K) -> taffy::NodeId {
+    taffy::NodeId::new(id.data().as_ffi())
+}
+
+#[inline]
+pub fn from_taffy<K: Id>(id: taffy::NodeId) -> K {
+    slotmap::KeyData::from_ffi(u64::from(id)).into()
 }

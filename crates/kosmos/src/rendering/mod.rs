@@ -16,8 +16,12 @@ pub use pen::*;
 
 pub use scroll_detection::*;
 
+mod drawing_context;
+pub use drawing_context::*;
+
+
 #[cfg(test)]
-mod sim;
+mod simulator;
 
 #[cfg(test)]
 mod tests {
@@ -263,7 +267,7 @@ mod tests {
         let next = Buffer::from_grid(next_rows);
 
         let scroll = ScrollDetection(&prev, &next)
-            .is_some()
+            .detect()
             .expect("scroll detected");
         assert_eq!(scroll.by, 2);
         assert_eq!((scroll.top, scroll.bottom), (0, 7));
@@ -289,7 +293,7 @@ mod tests {
             blank(),
             blank(),
         ]);
-        assert_eq!(ScrollDetection(&prev, &next).is_some(), None);
+        assert_eq!(ScrollDetection(&prev, &next).detect(), None);
     }
 
     // The end-to-end SimTerm oracle — the one test that catches encoder

@@ -1,6 +1,8 @@
-use crate::{Border, FontStyle, FontWeight, Layout, Source, SourceWidth, TextDecoration};
-use ansi::{Attribute, Color, Style};
-use bon::Builder;
+mod buffer_drawing_context;
+pub use buffer_drawing_context::*;
+
+use crate::{Border, FontStyle, FontWeight, Style, Source, SourceWidth, TextDecoration};
+use ansi::Color;
 use geometry::{Bounded, Intersect, Outer, Point, Rect, Size, Translate};
 use maybe::Maybe;
 use smallvec::SmallVec;
@@ -308,33 +310,17 @@ pub trait DrawingContext<const N: usize = 16> {
         Ok(self)
     }
 
-    /// Clone the layout (position, size, clip) from another `Layout` object.
-    ///
-    /// This is a convenience method for initialising the context state from an external
-    /// layout definition.
+    /// Apply an element [`Style`] to the context state: border, colors, and
+    /// the inheritable text attributes (decoration, weight, slant).
     ///
     /// # Arguments
     ///
-    /// * `other` – A reference to a `Layout` whose geometry is to be copied.
+    /// * `style` – The element style to apply.
     ///
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn clone_from_layout(&mut self, other: &Layout) -> &mut Self;
-
-    /// Clone the visual style (colors, borders, fonts) from a `Style` object.
-    ///
-    /// This sets all style‑related fields in the current state to the values
-    /// specified by `style`.
-    ///
-    /// # Arguments
-    ///
-    /// * `style` – The style to apply.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to `self` for chaining.
-    fn clone_from_style(&mut self, style: Style) -> &mut Self;
+    fn clone_from(&mut self, style: &Style) -> &mut Self;
 }
 
 /// Extension trait providing higher‑level drawing helpers built on top of `DrawingContext`.

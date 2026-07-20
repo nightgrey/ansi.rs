@@ -1,9 +1,9 @@
-use crate::computation::{DEFAULT_TAB_WIDTH, TextLayout, TextWrap};
+use crate::layout::{DEFAULT_TAB_WIDTH, TextLayout, TextWrap};
 use crate::{
-    Border, Dirty, DrawingContext, Element, ElementId, ElementKind, Layout, LayoutComputation,
-    LayoutContext, Layouted, Length, Space,
+    Border, Dirty, DrawingContext, Element, ElementId, ElementKind, Style, Layout,
+    LayoutContext, Styled, Length, Space,
 };
-use crate::{DrawingContextExt, measure_text};
+use crate::{DrawingContextExt, measure_inline};
 use geometry::{Bounded, Point, Rect};
 use smallvec::SmallVec;
 use std::ops::{Index, IndexMut};
@@ -16,7 +16,7 @@ use tree::{
 pub struct Document<'a> {
     root: ElementId,
     elements: Tree<ElementId, Element<'a>>,
-    layouts: Secondary<ElementId, LayoutComputation>,
+    layouts: Secondary<ElementId, Layout>,
 }
 
 impl<'a> Document<'a> {
@@ -26,7 +26,7 @@ impl<'a> Document<'a> {
         let mut layouts = Secondary::default();
 
         let root_id = elements.insert(Element::Div().size(Length::MAX, Length::MAX));
-        layouts.insert(root_id, LayoutComputation::default());
+        layouts.insert(root_id, Layout::default());
 
         Self {
             root: root_id,
@@ -47,11 +47,11 @@ impl<'a> Document<'a> {
         &mut self.elements[self.root]
     }
 
-    pub fn get_layout_computation(&self, id: ElementId) -> Option<&LayoutComputation> {
+    pub fn layout(&self, id: ElementId) -> Option<&Layout> {
         self.layouts.get(id)
     }
 
-    pub fn get_layout_computation_mut(&mut self, id: ElementId) -> Option<&mut LayoutComputation> {
+    pub fn layout_mut(&mut self, id: ElementId) -> Option<&mut Layout> {
         self.layouts.get_mut(id)
     }
 
@@ -71,14 +71,14 @@ impl<'a> Document<'a> {
     }
     
     /// Applies a function to the element with the given id.
-    pub fn map_layout(
+    pub fn map_style(
         &mut self,
         id: ElementId,
-        f: impl FnOnce(Layout) -> Layout,
-    ) -> Option<&mut Layout> {
+        f: impl FnOnce(Style) -> Style,
+    ) -> Option<&mut Style> {
         self.elements.get_mut(id).map(|node| {
-            node.layout = f(node.layout);
-            &mut node.layout
+            node.style = f(node.style);
+            &mut node.style
         })
     }
     /// Applies a function to the element with the given id.
@@ -101,7 +101,7 @@ impl<'a> Document<'a> {
     /// Inserts a node at the given position.
     pub fn insert_at(&mut self, node: Element<'a>, at: At<ElementId>) -> ElementId {
         let id = self.elements.insert_at(node, at);
-        self.layouts.insert(id, LayoutComputation::default());
+        self.layouts.insert(id, Layout::default());
         self.mark_dirty(id);
         id
     }
@@ -124,7 +124,7 @@ impl<'a> Document<'a> {
         while let Some(id) = next {
             if let Some(computed) = self.layouts.get_mut(id) {
                 computed.cache.clear();
-                computed.text_layout = None;
+                computed.text = None;
                 computed.mark(Dirty::All);
             }
             next = self.elements.parent(id);
@@ -132,13 +132,13 @@ impl<'a> Document<'a> {
     }
 
     pub fn mark_computed(&mut self, id: ElementId, flags: Dirty) {
-        if let Some(c) = self.get_layout_computation_mut(id) {
+        if let Some(c) = self.layout_mut(id) {
             c.mark(flags);
         }
     }
 
     pub fn unmark_computed(&mut self, id: ElementId, flags: Dirty) {
-        if let Some(c) = self.get_layout_computation_mut(id) {
+        if let Some(c) = self.layout_mut(id) {
             c.unmark(flags);
         }
     }
@@ -235,7 +235,7 @@ impl<'a> Document<'a> {
     ) -> taffy::Size<f32> {
         match &node.kind {
             // A bare span is a single-run paragraph.
-            ElementKind::Span(text) => measure_text(&[text.as_ref()], known, available),
+            ElementKind::Span(text) => measure_inline(&[text.as_ref()], known, available),
 
             // Containers are sized by taffy from their children; a paragraph's
             // runs are measured in `compute_child_layout`, which can see them.
@@ -266,7 +266,7 @@ impl<'a> Document<'a> {
                 continue;
             };
             let width = computed.content_bounds().width();
-            if matches!(computed.text_layout, Some((w, _)) if w == width) {
+            if matches!(computed.text, Some((w, _)) if w == width) {
                 continue;
             }
 
@@ -294,14 +294,14 @@ impl<'a> Document<'a> {
                 ElementKind::Div => continue,
             };
 
-            self.layouts[id].text_layout = Some((width, layout));
+            self.layouts[id].text = Some((width, layout));
         }
     }
 
     /// Paints the laid-out document into the drawing context. The context's
     /// size is the caller's business — content outside its clip is dropped.
     pub fn paint<C: DrawingContext>(&self, ctx: &mut C) -> Result<(), C::Error> {
-        self.paint_node(ctx, self.root, Layout::DEFAULT)?;
+        self.paint_node(ctx, self.root, Style::DEFAULT)?;
         ctx.finish()?;
         Ok(())
     }
@@ -312,7 +312,7 @@ impl<'a> Document<'a> {
         for id in self.elements.keys() {
             let computed = &mut self.layouts[id];
             computed.cache.clear();
-            computed.text_layout = None;
+            computed.text = None;
             computed.mark(Dirty::All);
         }
     }
@@ -323,30 +323,30 @@ impl<'a> Document<'a> {
 
         self.root = self.elements.insert(Element::Div());
         self.layouts
-            .insert(self.root, LayoutComputation::default());
+            .insert(self.root, Layout::default());
     }
 
     fn paint_node<C: DrawingContext>(
         &self,
         ctx: &mut C,
         id: ElementId,
-        parent_layout: Layout,
+        parent_style: Style,
     ) -> Result<(), C::Error> {
         let node = &self[id];
         let computed = &self.layouts[id];
         let border_bounds = computed.border_bounds();
         let content_bounds = computed.content_bounds();
-        let layout = node.layout.inherit(parent_layout);
+        let style = node.style.inherit(parent_style);
 
         ctx.try_with(|ctx| {
             ctx.translate(border_bounds.min)
                 .intersect(Rect::from(border_bounds.size()))
-                .clone_from_layout(&layout);
+                .clone_from(&style);
 
             let local_bounds = Rect::from(border_bounds.size());
             let content_clip = content_bounds - border_bounds.min;
 
-            if matches!(layout.background, Some(background) if background != ansi::Color::None) {
+            if matches!(style.background, Some(background) if background != ansi::Color::None) {
                 ctx.rect(local_bounds)?;
             }
 
@@ -359,33 +359,33 @@ impl<'a> Document<'a> {
 
                 match &node.kind {
                     // A paragraph draws its span children itself, as runs of
-                    // one text layout; they are not painted as boxes.
+                    // one text style; they are not painted as boxes.
                     ElementKind::Paragraph => {
-                        let runs: SmallVec<(&str, Layout), 8> = self
+                        let runs: SmallVec<(&str, Style), 8> = self
                             .children(id)
                             .filter_map(|child| match &self[child].kind {
                                 ElementKind::Span(text) => {
-                                    Some((text.as_ref(), self[child].layout.inherit(layout)))
+                                    Some((text.as_ref(), self[child].style.inherit(style)))
                                 }
                                 _ => None,
                             })
                             .collect();
 
-                        self.paint_runs(ctx, id, &runs, layout, content_clip)
+                        self.paint_runs(ctx, id, &runs, style, content_clip)
                     }
                     // A bare span is a single-run paragraph.
                     ElementKind::Span(text) => {
-                        self.paint_runs(ctx, id, &[(text.as_ref(), layout)], layout, content_clip)?;
+                        self.paint_runs(ctx, id, &[(text.as_ref(), style)], style, content_clip)?;
 
                         for child in self.children(id) {
-                            self.paint_node(ctx, child, layout)?;
+                            self.paint_node(ctx, child, style)?;
                         }
 
                         Ok(())
                     }
                     ElementKind::Div => {
                         for child in self.children(id) {
-                            self.paint_node(ctx, child, layout)?;
+                            self.paint_node(ctx, child, style)?;
                         }
 
                         Ok(())
@@ -403,8 +403,8 @@ impl<'a> Document<'a> {
         &self,
         ctx: &mut C,
         id: ElementId,
-        runs: &[(&str, Layout)],
-        style: Layout,
+        runs: &[(&str, Style)],
+        style: Style,
         content: Rect,
     ) -> Result<(), C::Error> {
         // Cache hit ([`prepare_paint`]) skips the text engine entirely; the
@@ -413,7 +413,7 @@ impl<'a> Document<'a> {
         let layout = match self
             .layouts
             .get(id)
-            .and_then(|c| c.text_layout.as_ref())
+            .and_then(|c| c.text.as_ref())
             .filter(|(width, _)| *width == content.width())
         {
             Some((_, cached)) => cached,
@@ -436,7 +436,7 @@ impl<'a> Document<'a> {
             for fragment in &layout.fragments[line.fragments.clone()] {
                 let (text, run_style) = &runs[fragment.run];
                 ctx.try_with(|ctx| {
-                    ctx.clone_from_layout(run_style);
+                    ctx.clone_from(run_style);
                     ctx.line(
                         Point::new(
                             content.min.x + offset + fragment.x,
@@ -564,22 +564,22 @@ impl<'a> AsRef<Element<'a>> for DocumentNode<'a> {
     }
 }
 
-impl<'a> Layouted for DocumentNode<'a> {
-    fn layout(&self) -> &Layout {
-        &self.document.elements[self.id].layout
+impl<'a> Styled for DocumentNode<'a> {
+    fn style(&self) -> &Style {
+        &self.document.elements[self.id].style
     }
 
-    fn layout_mut(&mut self) -> &mut Layout {
-        &mut self.document.elements[self.id].layout
+    fn style_mut(&mut self) -> &mut Style {
+        &mut self.document.elements[self.id].style
     }
 }
 
-impl<'a> Layouted for &'a mut DocumentNode<'a> {
-    fn layout(&self) -> &Layout {
-        &self.document.elements[self.id].layout
+impl<'a> Styled for &'a mut DocumentNode<'a> {
+    fn style(&self) -> &Style {
+        &self.document.elements[self.id].style
     }
 
-    fn layout_mut(&mut self) -> &mut Layout {
-        &mut self.document.elements[self.id].layout
+    fn style_mut(&mut self) -> &mut Style {
+        &mut self.document.elements[self.id].style
     }
 }

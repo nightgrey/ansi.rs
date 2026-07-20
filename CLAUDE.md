@@ -1,6 +1,7 @@
 # CLAUDE.md
 
 A living document that documents the project's modules as they get worked on.
+Deferred ideas and their rationale live in `NEXT.md`.
 
 ## `ansi`
 
@@ -68,7 +69,7 @@ consumes-and-drops under `@RESTORE`).
 `make_raw()` — fixed; if raw mode "suddenly" changes behavior somewhere,
 that's why.
 
-## `program` (`Program<Context>`, `Flow`, `Render`)
+## `program` (`Program<Context>`, `Tick`, `Render`)
 
 The composition layer above `kosmos::Runtime`: `Program` owns `TerminalSession`
 (session) + `Listener` (events) + `ProgramRuntime<Context>`
@@ -82,15 +83,15 @@ the session hasn't restored its modes yet.
 Two front doors: `Program::fullscreen()` (default `SessionOptions`) and
 `Program::inline()` (`alternate_screen(false)`). `new(options)` derives
 everything from `alternate_screen`: `false` ⇒ an inline session —
-`Runtime::inline` + `EncoderOptions { relative_cursor: true, alt_screen:
-false }` (inline rows have no absolute addresses; see the runtime and
-presenter sections for the machinery).
+`Runtime::inline` + `EncoderOptions { screen: Screen::Inline, .. }`
+(inline rows have no absolute addresses; see the runtime and presenter
+sections for the machinery).
 
 `run(update)` is the damage-driven loop: block on events, drain the whole
 burst through `update` (a paste is one frame, not hundreds), render once
-if any event returned `Flow::Draw`, exit on `Flow::Quit`. `Resize` is
+if any event returned `Tick::Draw`, exit on `Tick::Quit`. `Resize` is
 applied to the runtime *before* the app sees the event and always redraws
-(`dispatch` merges an implicit `Draw`). The `Render` trait exists only
+(`dispatch` merges an implicit `Tick::Draw`). The `Render` trait exists only
 because each mode's `render()` is an inherent method on a concrete
 `Runtime` impl — a program-local trait keeps `Program` generic over
 `RuntimeContext`. `wait()` + `waker()` are the manual-loop/injection seam
@@ -104,9 +105,21 @@ the prompt resuming below the UI.
 
 ## `kosmos`
 
+**Naming (post style/layout straightening)**: `kosmos::Style` is the
+element *property* set (display/flex/padding + the inheritable inline
+group) — formerly `Layout`; `kosmos::Layout` is the *computed* geometry
+(taffy cache + finalized boxes + the paint-side text-layout cache,
+`computation/layout.rs`) — formerly `LayoutComputation`; `Stylize` is the
+builder trait (`style()`/`style_mut()` + the tailwind-ish sugar) —
+formerly `Layouted`. `Element.style` is the field; `Document::layout(id)`/
+`layout_mut(id)` read computed geometry; `Document::map_style` maps the
+property set. `ansi::Style` (the SGR cell style) stays distinct and is
+spelled "sgr" in kosmos API names where both appear:
+`DrawingContext::apply_style(&kosmos::Style)` vs `apply_sgr(ansi::Style)`.
+
 ### `runtime` (`Runtime`, `Document`)
 
-`Document` mutations that can change geometry (`set`, `map`, `map_root`,
+`Document` mutations that can change geometry (`set`, `map`,
 `insert_at`, `move_to`) must call `mark_dirty(id)`, which clears the taffy
 cache and marks `Dirty::All` for the node *and its ancestors* (taffy
 caches by subtree, so parents embed a child's old measurements — `set`
@@ -154,9 +167,9 @@ it fills whatever `Space` it's laid out against by default) — **not**
 auto/shrink-wrap against a definite axis; against an *indefinite* one
 (`Available::Max`, the inline vertical constraint) the percentage falls
 back to auto, which is what makes inline shrink-wrap for free. Layout size vs. layout constraint are two different knobs:
-`Length` (`Element::size`/`width`/`height`, in `layout/core/values.rs`) is a
+`Length` (`Element::size`/`width`/`height`, in `layout/layout_values.rs`) is a
 style property resolved against the parent; `Space`/`Available`
-(`Runtime::size`, in `layout/core/values.rs`) is the constraint the layout
+(`Runtime::size`, in `layout/layout_values.rs`) is the constraint the layout
 pass is run under (`Available::Pixel(n)` / `Min` / `Max`, mirroring taffy's
 `AvailableSpace`). Fullscreen mode uses `Space::from(runtime.size)`
 (definite on both axes); inline mode uses
@@ -171,12 +184,23 @@ core: the default root is `Length::MAX = Percent(1.0)`, and a percentage
 resolved against `Available::Max` (indefinite) falls back to auto — so
 the stock document *shrink-wraps* in inline mode with zero configuration.
 Each document `render()` re-derives the height from layout and calls
-`fit_content`: `Presenter::resize_height` (gentle, unlike `resize` — pen and
+`fit_height`: `Presenter::fit_height` (gentle, unlike `resize` — pen and
 `scroll_height` survive since the *terminal* didn't change; shrinking
 first emits Move + ED below the new bottom, the reference's
 `partialClear`) plus a content-preserving `Buffer::resize` (grown rows
 are blank, exactly what the terminal's freshly created rows will be).
 Canvas runtimes declare their height via `set_content_height`.
+
+**Inline overflow** (content taller than the terminal): the region pins to
+the terminal height and shows the content's *bottom* rows — `Runtime::
+scroll` (read via `scroll_offset()`) is how many content rows sit above
+the visible window. The paint path handles it: the full content paints
+into the `overflow` scratch buffer (allocated only once content first
+overflows) and the visible window `scroll..` is copied into the back
+buffer, so presenter/encoder never learn the content was taller. The
+offset is re-derived every `render()` (bottom-anchored policy lives in
+`render`, not in paint — user-controlled scrolling is a NEXT.md item).
+Canvas runtimes still clamp (also NEXT.md).
 `Runtime::finish` (inline only; `Program` calls it unconditionally on
 drop) parks the cursor on a fresh line below the content — Move to the
 bottom row, SGR reset, `\r\n` — so the shell resumes *under* the UI and
@@ -242,7 +266,7 @@ means "never wrap"). In `compute_child_layout` the paragraph branch first
 runs `taffy::compute_hidden_layout` over the children (zeroed bounds, no
 stale layouts on re-parent), then `compute_leaf_layout` over the
 collected runs — so `Document::computed(span_under_paragraph)` is
-zero, like `Display::None`. `text_align` lives in `Layout`'s inheritable
+zero, like `Display::None`. `text_align` lives in `Style`’s inheritable
 inline group (builders `text_align`/`text_left`/`text_center`/
 `text_right`); alignment is applied at paint, per line, via
 `align_offset`. Element text draws clipped to the *content* box (it used
@@ -259,7 +283,7 @@ and any display-based dispatch. Symptom: a child element "mysteriously"
 laid out as if its display were Block (caught because paragraph children
 kept getting real boxes despite the paragraph branch never running).
 
-## `kosmos::presenter` (`Presenter`, `Encoder`, `Commands`, `ScrollOp`)
+## `kosmos::presenter` (`Presenter`, `Encoder`, `Commands`, `Scroll`, `Screen`)
 
 Frame pipeline: `DirtySpans` (cell-level diff) → `Coalesce` (merge small
 gaps) → `Commands` (buffer diff → semantic `Command`s: `MoveTo`, `Style`,
@@ -268,16 +292,30 @@ sequence, using `CostModel` to pick between e.g. CUP vs CUF/CUB/BS).
 
 `Presenter::present(prev, next, arena)` is the whole contract in one call:
 brackets the frame in synchronized-output, detects+encodes a scroll (which
-also mutates `prev` via `ScrollOp::apply_to` so the ordinary cell diff
+also mutates `prev` via `Scroll::apply` so the ordinary cell diff
 produces the exposed-row residue for free), encodes the coalesced diff, and
 **flushes**. It does not swap — the caller (`Runtime`) owns front/back and
 swaps after `present` returns. `prev` is genuinely the caller's screen
 model; `next` is read-only.
 
-`Command::Scroll(ScrollOp)` wraps `ScrollOp` (`scroll_detection.rs`) rather
-than duplicating its fields — `detect_scroll` produces a `ScrollOp` as a
-plain fact (top/bottom/by) before it becomes a wire command, since the
-presenter also needs it as a model operation (`apply_to`).
+`Command::Scroll(Scroll)` wraps `Scroll` (`scroll_detection.rs`) rather
+than duplicating its fields — `ScrollDetection::detect` produces a `Scroll`
+as a plain fact (top/bottom/by) before it becomes a wire command, since the
+presenter also needs it as a model operation (`Scroll::apply`, which
+delegates to `Buffer::scroll_region`; `Buffer` also has whole-buffer
+`scroll_up(n)`/`scroll_down(n)` built on the same helper).
+
+**`Screen`** (`encoder.rs`) is the one mode switch the pipeline consults:
+`Alternate` (alt screen — absolute addressing, every row exists),
+`Primary` (absolute addressing, but rows below `scroll_height` must be
+created by `\n`), `Inline` (relative-only — no CUP/VPA/HPA at all).
+`EncoderOptions { screen, onlcr, capabilities }` replaced the old
+`relative_cursor`/`alt_screen` bool pair; gates read as
+`screen.is_alternate()` (insert-above queue, `\n`-forcing arm),
+`screen.is_inline()` (origin park, first-move CR), `screen.is_absolute()`
+(scroll detection, CUP recovery). `Program` maps `SessionOptions.
+alternate_screen` → `Screen::Alternate`/`Screen::Inline`; `Screen::Primary`
+is the default (both old flags false).
 
 `Encoder` is the terminal-state model: `pen: Pen` (`Option<Point>` +
 current `Style`), plus `width`/`height` it needs for two things — `\n` must
@@ -291,7 +329,7 @@ formerly we forgot the cursor and ate a CUP per full-width row). It is
 category as cursor position and SGR. `resize()` forgets the cursor — a
 resize can reflow/move content in terminal-specific ways the tracked
 position can't be trusted through. An *unknown* pen resolves via CUP,
-except under `relative_cursor`, where there is no absolute addressing:
+except under `Screen::Inline`, where there is no absolute addressing:
 the first move CRs to column 0 and *defines* the current row as the
 region origin (screen.go `moveCursor`'s first-move branch). That branch
 is why inline terminal resizes go through `Encoder::resize_inline` (via
@@ -346,14 +384,14 @@ relative — self-healing if the position model drifts). RI is guarded off row
 without the alt screen is *forced* whenever the target row is beyond
 `scroll_height` (rows that don't exist yet must be created by LF —
 `scroll_height` inits/resets to 0, the reference's semantics; under
-`alt_screen` the forcing arm is gated off entirely, so the init value is
-moot there). Under ONLCR (`EncoderOptions.onlcr`) a chosen `\n` also
+`Screen::Alternate` the forcing arm is gated off entirely, so the init
+value is moot there). Under ONLCR (`EncoderOptions.onlcr`) a chosen `\n` also
 resets the planned column to 0, so the x-axis step re-reaches the target.
 Deliberately not translated: hard tabs (needs a TabStops model +
 capability gating) and the reference's `overwrite` mode (print-through is
 upstream Coalesce's call — two cost models would fight). `EncoderOptions
-{relative_cursor, alt_screen, onlcr}` is pub; `Program` sets `alt_screen`
-from `SessionOptions` and leaves `onlcr` false (raw mode disables ONLCR). While
+{screen, onlcr, capabilities}` is pub; `Program` sets `screen` from
+`SessionOptions` and leaves `onlcr` false (raw mode disables ONLCR). While
 wiring this up: `relative_cursor_cost` in `ansi` counted digits of `n + 1`
 (CUU/CUD/CUF/CUB write `n` verbatim) — costs were off by one byte at every
 digit boundary (9, 99, …), caught by the crate's own `assert_cost!` tests,
@@ -415,7 +453,7 @@ ICH/SD/SU/DCH) + `from_term($TERM)`, the reference's `xtermCaps` table
 (alacritty lacks CHT, GNU screen lacks REP, linux console keeps only
 VPA/HPA/ECH/ICH/DCH, unknown terminals get none). `EncoderOptions.caps`
 defaults to `All`; `Presenter::with_options` → `Runtime::with_options` →
-`Program::new` wires the real thing: `caps` from `$TERM`, `alt_screen`
+`Program::new` wires the real thing: `caps` from `$TERM`, `screen`
 from `SessionOptions.alternate_screen`. The encoder gates VPA/HPA in
 `relative_move` and REP/ECH below; CUP/CUU/CUD/CUF/CUB/EL/ED/RI/SGR are
 core and never gated. The oracle runs profiles `All`, `None`, and `linux`
@@ -480,18 +518,18 @@ exercise the pass across all capability profiles.
 **Inline groundwork** (phantom, scroll_height, ONLCR, InsertAbove): the
 delayed-wrap state lives in the pen coordinate (`x == width`; `Move` CRs
 out of it — see the `Encoder` paragraph above), which keeps the pen known
-through full-width rows *and* is what makes `relative_cursor` viable (a
+through full-width rows *and* is what makes `Screen::Inline` viable (a
 CUP fallback doesn't exist there; an unknown pen instead CRs and defines
 the current row as the region origin). `scroll_height` inits/resets to 0;
-the `\n`-forcing arm only runs without `alt_screen`, and with absolute
+the `\n`-forcing arm only runs off the alt screen, and with absolute
 moves available 8+ newlines tie CUP and lose the tie — the forcing only
-*matters* under `relative_cursor`, which is fine (that's inline's
+*matters* under `Screen::Inline`, which is fine (that's inline's
 configuration; the encoder unit tests pin it). Scroll detection is gated
-off under `relative_cursor` in `Presenter::present` — DECSTBM regions are
+on `screen.is_absolute()` in `Presenter::present` — DECSTBM regions are
 absolute rows. `InsertAbove` (scrollback history above an inline session):
 `Presenter::insert_above(text)` queues `\n`-split lines truncated to the
 width (grapheme-cell measure; escapes *not* skipped yet — styled history
-truncates early), no-op under `alt_screen`; the flush
+truncates early), no-op under `Screen::Alternate`; the flush
 (`Encoder::insert_above`, start of the next `present`) is the reference's
 `queueAbove` dance — `Move(0, height-1)`, `\n`×k (screen scrolls up, top
 rows leave into history), CUU(height−1+k) to where the content top landed,
@@ -513,7 +551,7 @@ column (REP × delayed-wrap is terminal-specific), and it's strictly
 cheaper; otherwise it prints the run plain. The SimTerm models REP
 strictly: anything but a print immediately before invalidates it.
 
-#### Layout: `Space` / `Available` (`layout/core/values.rs`)
+#### Layout: `Space` / `Available` (`layout/layout_values.rs`)
 
 `Available` is a 1:1 mirror of `taffy::AvailableSpace`: `Pixel(u32)`
 (definite), `Min` (min-content), `Max` (max-content). `Space` is

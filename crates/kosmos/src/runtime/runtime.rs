@@ -1,6 +1,6 @@
 use crate::{
-    Available, BufferDrawingContext, Document, DoubleBuffer, EncoderOptions,
-    Graphemes, Presenter, Space,
+    Available, Buffer, BufferDrawingContext, Document, DoubleBuffer, EncoderOptions, Graphemes,
+    Presenter, Space,
 };
 use geometry::{Bounded, Size};
 use std::io;
@@ -62,6 +62,15 @@ pub struct Runtime<Context: RuntimeContext, W: io::Write> {
     /// *terminal* viewport — the layout width and the height cap — while
     /// the buffers and the presenter track the content height.
     inline: Option<u16>,
+    /// Inline overflow: how many content rows sit *above* the visible
+    /// region. Content taller than the terminal renders bottom-anchored —
+    /// the region shows content rows `scroll..` — so the newest rows stay
+    /// at the prompt, like a shell. Always 0 fullscreen.
+    scroll: u16,
+    /// Scratch for the overflow paint: the full-height content is painted
+    /// here, then the visible window is copied into the back buffer.
+    /// Empty (no allocation) until content first overflows.
+    overflow: Buffer,
 }
 
 impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
@@ -74,6 +83,8 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
             invalidated: true,
             context: Context::new(),
             inline: None,
+            scroll: 0,
+            overflow: Buffer::EMPTY,
         }
     }
 
@@ -81,13 +92,14 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
     /// screen and the region's height follows the content (a document
     /// derives it from layout each frame; immediate mode sets it via
     /// [`set_content_height`](Runtime::<Canvas, W>::set_content_height)),
-    /// capped by the terminal height. `width`/`height` are the terminal's;
-    /// the region starts one row tall — the row the cursor is on.
+    /// capped by the terminal height — taller content scrolls, showing its
+    /// bottom rows ([`scroll_offset`](Self::scroll_offset)). `width`/
+    /// `height` are the terminal's; the region starts one row tall — the
+    /// row the cursor is on.
     ///
-    /// Pair with `EncoderOptions { relative_cursor: true, alt_screen:
-    /// false }` (see [`with_options`](Self::with_options)): inline rows
-    /// have no absolute addresses. `Program` wires all of this from
-    /// `SessionOptions`.
+    /// Pair with `EncoderOptions { screen: Screen::Inline, .. }` (see
+    /// [`with_options`](Self::with_options)): inline rows have no absolute
+    /// addresses. `Program` wires all of this from `SessionOptions`.
     pub fn inline(width: u16, height: u16, writer: W) -> Self {
         Self {
             size: Size::new(width, height),
@@ -97,6 +109,8 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
             invalidated: true,
             context: Context::new(),
             inline: Some(1),
+            scroll: 0,
+            overflow: Buffer::EMPTY,
         }
     }
 
@@ -106,14 +120,24 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
     }
 
     /// The size frames are actually rendered at: the viewport for a
-    /// fullscreen runtime, `terminal width × content height` for an
-    /// inline one.
+    /// fullscreen runtime, `terminal width × region height` for an inline
+    /// one (the region caps at the terminal height; taller content scrolls
+    /// — see [`scroll_offset`](Self::scroll_offset)).
     #[must_use]
     pub fn content_size(&self) -> Size {
         match self.inline {
             Some(rows) => Size::new(self.size.width, rows),
             None => self.size,
         }
+    }
+
+    /// How many content rows have scrolled out above the visible region.
+    /// Non-zero only inline, when the content is taller than the terminal:
+    /// the region then shows content rows `scroll_offset()..`,
+    /// bottom-anchored like a shell. Fullscreen it is always 0.
+    #[must_use]
+    pub fn scroll_offset(&self) -> u16 {
+        self.scroll
     }
 
     /// Presenter/encoder tuning — terminal capabilities, alt-screen and
@@ -164,14 +188,14 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
 
     /// Fits the inline region to `rows` of content: the presenter erases
     /// abandoned rows when shrinking and keeps its pen/created-rows state
-    /// (see [`Presenter::set_content_height`]); the buffers resize
+    /// (see [`Presenter::fit_height`]); the buffers resize
     /// content-preserving — rows gained are blank, which is exactly what
     /// the terminal's freshly created rows will be.
-    fn fit_content(&mut self, rows: u16) -> io::Result<()> {
+    fn fit_height(&mut self, rows: u16) -> io::Result<()> {
         if self.inline == Some(rows) {
             return Ok(());
         }
-        self.presenter.set_content_height(rows, &self.arena)?;
+        self.presenter.fit_height(rows, &self.arena)?;
         self.buffer.resize(self.size.width, rows);
         self.inline = Some(rows);
         Ok(())
@@ -217,7 +241,7 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
                     // copy of the region per event. It also schedules the
                     // origin-anchored ED that gives the repaint a blank
                     // slate.
-                    self.presenter.fit_content(width, rows);
+                    self.presenter.resize_inline(width, rows);
                     self.invalidate();
                 }
             }
@@ -234,6 +258,8 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
     pub fn clear(&mut self) {
         self.context.clear();
         self.buffer.clear();
+        self.scroll = 0;
+        self.overflow = Buffer::EMPTY;
         // Both buffers are blank now — no cell references the arena, so its
         // interned clusters can be reclaimed too.
         self.arena.clear();
@@ -257,6 +283,11 @@ impl<'a, W: io::Write> Runtime<Document<'a>, W> {
     }
 
     /// Paints the laid-out document into the back buffer, from blank.
+    ///
+    /// When inline content has scrolled ([`scroll_offset`](Self::scroll_offset)
+    /// > 0), the full content is painted into the `overflow` scratch and
+    /// the visible bottom window is copied into the back buffer — the rest
+    /// of the pipeline never learns the content was taller.
     pub fn paint(&mut self) -> io::Result<()> {
         // The document is the frame's single source of truth — start from
         // blank cells. After the swap the back buffer holds the frame from
@@ -265,34 +296,58 @@ impl<'a, W: io::Write> Runtime<Document<'a>, W> {
         // inline PTY run: a shrinking span left its old tail on screen).
         self.buffer.back.clear();
         self.context.prepare_paint();
+        if self.scroll == 0 {
+            return self
+                .context
+                .paint(&mut BufferDrawingContext::new(
+                    &mut self.buffer.back,
+                    &mut self.arena,
+                ))
+                .map_err(Into::into);
+        }
+
+        let rows = self.buffer.back.height();
+        self.overflow
+            .resize(self.size.width, rows + self.scroll);
+        self.overflow.clear();
         self.context
             .paint(&mut BufferDrawingContext::new(
-                &mut self.buffer.back,
+                &mut self.overflow,
                 &mut self.arena,
             ))
-            .map_err(Into::into)
+            .map_err(io::Error::from)?;
+        let width = usize::from(self.size.width);
+        let start = usize::from(self.scroll) * width;
+        self.buffer.back[0usize..]
+            .clone_from_slice(&self.overflow[start..start + usize::from(rows) * width]);
+        Ok(())
     }
 
     /// One full frame: layout → paint → present. Inline runtimes let the
     /// content decide the height: the document is laid out against an
     /// indefinite vertical constraint — where the default 100% root
-    /// resolves to auto, i.e. shrink-wrap — the root's computed height is
-    /// read back (capped by the terminal), and the region grows or
-    /// shrinks to fit before painting.
+    /// resolves to auto, i.e. shrink-wrap — and the root's computed height
+    /// is read back. The region grows or shrinks to fit before painting;
+    /// content taller than the terminal is shown bottom-anchored (the
+    /// region becomes the terminal height and shows the *last* rows — see
+    /// [`scroll_offset`](Self::scroll_offset)).
     pub fn render(&mut self) -> io::Result<()> {
         self.validation();
         if self.is_inline() {
             self.context
                 .compute_layout(Space::new(u32::from(self.size.width), Available::Max));
-            let rows = self
+            let content = self
                 .context
-                .get_layout_computation(self.context.root())
+                .layout(self.context.root())
                 .unwrap()
                 .max_y()
-                .clamp(1, self.size.height);
-            self.fit_content(rows)?;
+                .max(1);
+            let rows = content.min(self.size.height);
+            self.scroll = content - rows;
+            self.fit_height(rows)?;
         } else {
             self.compute_layout();
+            self.scroll = 0;
         }
         self.paint()?;
         self.present()
@@ -305,7 +360,7 @@ impl<W: io::Write> Runtime<Canvas, W> {
     /// Clamped to the terminal height; ignored by fullscreen runtimes.
     pub fn set_content_height(&mut self, rows: u16) -> io::Result<()> {
         if self.is_inline() {
-            self.fit_content(rows.clamp(1, self.size.height))?;
+            self.fit_height(rows.clamp(1, self.size.height))?;
         }
         Ok(())
     }
@@ -328,6 +383,7 @@ impl<W: io::Write> Runtime<Canvas, W> {
 mod tests {
     use super::*;
     use crate::Element;
+    use crate::rendering::Screen;
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -354,7 +410,7 @@ mod tests {
     fn inline_runtime(width: u16, height: u16) -> (Runtime<Document<'static>, Sink>, Sink) {
         let sink = Sink::default();
         let runtime = Runtime::inline(width, height, sink.clone()).with_options(EncoderOptions {
-            relative_cursor: true,
+            screen: Screen::Inline,
             ..EncoderOptions::default()
         });
         (runtime, sink)
@@ -402,6 +458,39 @@ mod tests {
             .insert(Element::Span("a\nb\nc\nd\ne"));
         runtime.render().unwrap();
         assert_eq!(runtime.content_size(), Size::new(10, 3));
+        assert_eq!(runtime.scroll_offset(), 2);
+    }
+
+    #[test]
+    fn inline_overflow_scrolls_bottom_anchored() {
+        // Five hard lines into a 3-row terminal: the region pins to the
+        // terminal height and shows the content's *last* rows — the two
+        // rows above have scrolled out, like a shell.
+        let (mut runtime, sink) = inline_runtime(10, 3);
+        let body = runtime
+            .document_mut()
+            .insert(Element::Span("one\ntwo\nthree\nfour\nfive"));
+        runtime.render().unwrap();
+        assert_eq!(runtime.content_size(), Size::new(10, 3));
+        assert_eq!(runtime.scroll_offset(), 2);
+        let frame = sink.take();
+        assert!(
+            frame.contains("three") && frame.contains("four") && frame.contains("five"),
+            "visible window must be the bottom rows: {frame:?}"
+        );
+        assert!(
+            !frame.contains("one") && !frame.contains("two\r") && !frame.contains("two\n"),
+            "scrolled-out rows must not paint: {frame:?}"
+        );
+
+        // Shrinking back under the cap ends the overflow: the region
+        // follows the content again and the offset returns to 0.
+        runtime.document_mut().set(body, Element::Span("one\ntwo"));
+        runtime.render().unwrap();
+        assert_eq!(runtime.content_size(), Size::new(10, 2));
+        assert_eq!(runtime.scroll_offset(), 0);
+        let frame = sink.take();
+        assert!(frame.contains("one") && frame.contains("two"), "{frame:?}");
     }
 
     #[test]
@@ -419,7 +508,7 @@ mod tests {
         let sink = Sink::default();
         let mut runtime: Runtime<Canvas, Sink> =
             Runtime::inline(6, 8, sink.clone()).with_options(EncoderOptions {
-                relative_cursor: true,
+                screen: Screen::Inline,
                 ..EncoderOptions::default()
             });
         runtime.set_content_height(3).unwrap();

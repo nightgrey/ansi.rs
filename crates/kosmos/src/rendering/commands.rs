@@ -68,11 +68,11 @@ pub enum Command {
     /// `Capabilities::DCH`. BCE: the encoder resets the background so the
     /// filled-in blanks are default (Go's `updatePen(blank)`).
     DeleteCharacter(u16),
-    Scroll {
-        top: u16,
-        bottom: u16,
-        by: i16,
-    },
+    /// Scroll rows `top..=bottom` by `by` (positive = up) — a detected
+    /// [`Scroll`](crate::Scroll) as a wire command. The presenter also
+    /// applies the same value to `prev` ([`Scroll::apply`]), so the
+    /// ordinary diff paints only the exposed rows.
+    Scroll(crate::Scroll),
 }
 
 impl fmt::Display for Command {
@@ -127,8 +127,12 @@ impl fmt::Display for Command {
             Self::EraseLineToStart => write!(f, "EraseToStart"),
             Self::InsertCharacter(n) => write!(f, "InsertBlanks({n})"),
             Self::DeleteCharacter(n) => write!(f, "DeleteCells({n})"),
-            Self::Scroll { top, bottom, by } => {
-                write!(f, "Scroll({top}..={bottom} by {by})")
+            Self::Scroll(scroll) => {
+                write!(
+                    f,
+                    "Scroll({}..={} by {})",
+                    scroll.top, scroll.bottom, scroll.by
+                )
             }
         }
     }
@@ -319,11 +323,11 @@ mod tests {
             "\"世\" (w2)"
         );
         assert_eq!(
-            Command::Scroll {
+            Command::Scroll(crate::Scroll {
                 top: 0,
                 bottom: 7,
                 by: 2
-            }
+            })
             .to_string(),
             "Scroll(0..=7 by 2)"
         );

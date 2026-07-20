@@ -1,9 +1,9 @@
-use crate::computation::{TextLayout, TextWrap};
+use crate::layout::{TextLayout, TextWrap};
 
 /// Adapts [`TextLayout::new`] to taffy's measure contract: a known or definite
 /// width wraps to it, min-/max-content map to [`TextWrap::MinContent`] /
 /// [`TextWrap::None`].
-pub fn measure_text(
+pub fn measure_inline(
     runs: &[&str],
     known: taffy::Size<Option<f32>>,
     available: taffy::Size<taffy::AvailableSpace>,
@@ -38,7 +38,7 @@ mod tests {
             height: None,
         };
 
-        let max = measure_text(
+        let max = measure_inline(
             &["Hello wonderful world"],
             known,
             taffy::Size {
@@ -48,7 +48,7 @@ mod tests {
         );
         assert_eq!((max.width, max.height), (21.0, 1.0));
 
-        let min = measure_text(
+        let min = measure_inline(
             &["Hello wonderful world"],
             known,
             taffy::Size {
@@ -58,7 +58,7 @@ mod tests {
         );
         assert_eq!((min.width, min.height), (9.0, 3.0));
 
-        let definite = measure_text(
+        let definite = measure_inline(
             &["Hello wonderful world"],
             known,
             taffy::Size {

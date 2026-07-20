@@ -19,7 +19,7 @@ impl ScrollDetection<'_> {
     const MIN_VOTES: u32 = 3;
 
     #[must_use]
-    pub fn is_some(&self) -> Option<Scroll> {
+    pub fn detect(&self) -> Option<Scroll> {
         let prev = self.0;
         let next = self.1;
 
@@ -190,6 +190,10 @@ impl ScrollDetection<'_> {
     }
 }
 
+/// A detected scroll as a plain fact — rows `top..=bottom` moved by `by`
+/// (positive = up, toward the top). It becomes two things downstream: a
+/// wire command ([`Command::Scroll`](crate::Command::Scroll)) and a model
+/// operation on the caller's screen buffer ([`apply`](Scroll::apply)).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scroll {
     pub top: u16,
@@ -197,18 +201,10 @@ pub struct Scroll {
     pub by: i16,
 }
 impl Scroll {
+    /// Applies this scroll to `buffer` the way the terminal applies SU/SD
+    /// within a DECSTBM region: rows rotate out of the region's moving
+    /// edge and the exposed rows are blank. See [`Buffer::scroll_region`].
     pub fn apply(self, buffer: &mut Buffer) {
-        let w = buffer.width as usize;
-        let (top, bottom) = (self.top as usize, self.bottom as usize);
-        let region = &mut buffer[top * w..(bottom + 1) * w];
-        let k = self.by.unsigned_abs() as usize * w;
-        if self.by > 0 {
-            region.rotate_left(k);
-            let n = region.len();
-            region[n - k..].fill(Cell::default());
-        } else {
-            region.rotate_right(k);
-            region[..k].fill(Cell::default());
-        }
+        buffer.scroll_region(self.top, self.bottom, self.by);
     }
 }

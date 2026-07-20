@@ -1,5 +1,5 @@
-use crate::presenter::encoder::{Encoder, EncoderOptions};
-use crate::presenter::{Command, Commands};
+use crate::rendering::encoder::{Encoder, EncoderOptions, Screen};
+use crate::rendering::{Command, Commands};
 use crate::{Buffer, Cell, Graphemes, Scroll, ScrollDetection};
 use ansi::{
     Capabilities, CostModel, DeleteCharacter, EraseLineToEnd, EraseLineToStart, InsertCharacter,
@@ -57,7 +57,7 @@ impl<W: Write> Presenter<W> {
     /// *not* yet skipped, so styled history will truncate early for now).
     /// A no-op under the alt screen, which has no above.
     pub fn insert_above(&mut self, text: &str) {
-        if self.encoder.options().alt_screen {
+        if self.encoder.options().screen.is_alternate() {
             return;
         }
         let width = usize::from(self.encoder.width());
@@ -109,20 +109,15 @@ impl<W: Write> Presenter<W> {
         // DECSTBM addresses absolute screen rows — meaningless when the
         // session's rows are relative (inline); those frames repaint
         // through the ordinary diff instead.
-        if !self.encoder.options().relative_cursor
-            && let Some(scroll) = ScrollDetection(prev, next).is_some()
+        if self.encoder.options().screen.is_absolute()
+            && let Some(scroll) = ScrollDetection(prev, next).detect()
         {
-            self.encoder.encode(
-                Command::Scroll {
-                    top: scroll.top,
-                    bottom: scroll.bottom,
-                    by: scroll.by,
-                },
-                arena,
-                &mut self.writer,
-            )?;
+            self.encoder
+                .encode(Command::Scroll(scroll), arena, &mut self.writer)?;
 
-            Self::scroll(scroll, prev);
+            // Model the terminal: with `prev` scrolled the same way, the
+            // ordinary diff paints only the exposed rows.
+            scroll.apply(prev);
         }
 
         if let Some(top) = clear_bottom(prev, next) {
@@ -198,7 +193,7 @@ impl<W: Write> Presenter<W> {
         // fragment above the re-anchor on every shrink step (caught by the
         // reflow-terminal harness). Costs a few bytes per frame; the real
         // cursor is expected hidden while a session renders.
-        if self.encoder.options().relative_cursor {
+        if self.encoder.options().screen.is_inline() {
             self.encoder
                 .encode(Command::Move { x: 0, y: 0 }, arena, &mut self.writer)?;
         }
@@ -208,36 +203,21 @@ impl<W: Write> Presenter<W> {
         self.writer.flush()
     }
 
-    pub fn scroll(by: Scroll, buffer: &mut Buffer) {
-        let w = buffer.width as usize;
-        let (top, bottom) = (by.top as usize, by.bottom as usize);
-        let region = &mut buffer[top * w..(bottom + 1) * w];
-        let k = by.by.unsigned_abs() as usize * w;
-        if by.by > 0 {
-            region.rotate_left(k);
-            let n = region.len();
-            region[n - k..].fill(Cell::default());
-        } else {
-            region.rotate_right(k);
-            region[..k].fill(Cell::default());
-        }
-    }
-
     pub fn resize(&mut self, width: u16, height: u16) {
         self.encoder.resize(width, height);
     }
 
     /// Terminal resize for a relative-cursor (inline) presenter: the pen is
     /// the only anchor to the region origin, so it survives — see
-    /// [`Encoder::fit`]. Also schedules the reference's
+    /// [`Encoder::resize_inline`]. Also schedules the reference's
     /// `clearUpdate` for the next frame: move to the region origin and
     /// erase below it, so the repaint starts from a blank slate. Without
     /// it, cells the new frame leaves blank keep showing whatever the
     /// resize reflowed into them — the diff never touches a blank-to-blank
     /// cell, and after a width change the screen under us is anything but
     /// blank.
-    pub fn fit_content(&mut self, width: u16, height: u16) {
-        self.encoder.fit(width, height);
+    pub fn resize_inline(&mut self, width: u16, height: u16) {
+        self.encoder.resize_inline(width, height);
         self.pending_clear = true;
     }
 
@@ -248,7 +228,7 @@ impl<W: Write> Presenter<W> {
     /// `partialClear`): everything below an inline session's content is
     /// its own, and blank is what the model assumes. The bytes ride the
     /// buffered writer into the next frame's flush.
-    pub fn set_content_height(&mut self, height: u16, arena: &Graphemes) -> io::Result<()> {
+    pub fn fit_height(&mut self, height: u16, arena: &Graphemes) -> io::Result<()> {
         if height < self.encoder.height() {
             // Park on the first abandoned row (legal under the old
             // height) and erase to the end of the display.
@@ -695,7 +675,7 @@ mod tests {
         p.present(&mut prev, &tall, &arena).unwrap();
         sink.take();
 
-        p.set_content_height(1, &arena).unwrap();
+        p.fit_height(1, &arena).unwrap();
         let mut prev = Buffer::from_grid([row("abcde")]);
         let short = Buffer::from_grid([row("abcde")]);
         p.present(&mut prev, &short, &arena).unwrap();
@@ -714,7 +694,7 @@ mod tests {
         // `prev`, so the repaint never diffs against rewrapped junk.
         let sink = Sink::default();
         let mut p = Presenter::new(8, 2, sink.clone()).with_options(EncoderOptions {
-            relative_cursor: true,
+            screen: Screen::Inline,
             ..EncoderOptions::default()
         });
         let arena = Graphemes::new();
@@ -723,7 +703,7 @@ mod tests {
         p.present(&mut prev, &first, &arena).unwrap();
         sink.take();
 
-        p.fit_content(6, 2);
+        p.resize_inline(6, 2);
         // `next` equal to the screen model: without the pending clear
         // blanking `prev`, this frame would be empty.
         let mut prev = Buffer::from_grid([row("abcdef"), row("ijkl  ")]);
@@ -753,7 +733,7 @@ mod tests {
         p.present(&mut prev, &short, &arena).unwrap();
         sink.take();
 
-        p.set_content_height(5, &arena).unwrap();
+        p.fit_height(5, &arena).unwrap();
         let mut prev = Buffer::from_grid([
             row("abcde"),
             row("fghij"),
@@ -835,7 +815,7 @@ mod tests {
         // identical frame stays a no-op.
         let mut rig = Rig::new(5, 1);
         rig.presenter = Presenter::new(5, 1, rig.sink.clone()).with_options(EncoderOptions {
-            alt_screen: true,
+            screen: Screen::Alternate,
             ..EncoderOptions::default()
         });
         rig.frame(Buffer::from_grid([row("hello")]));
@@ -852,7 +832,7 @@ mod tests {
         // the region is one row).
         let mut rig = Rig::new(5, 1);
         rig.presenter = Presenter::new(5, 1, rig.sink.clone()).with_options(EncoderOptions {
-            relative_cursor: true,
+            screen: Screen::Inline,
             ..EncoderOptions::default()
         });
         let frame = rig.frame(Buffer::from_grid([row("hi   ")]));

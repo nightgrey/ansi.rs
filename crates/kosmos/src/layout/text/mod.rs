@@ -1,7 +1,7 @@
 //! The shared text layout engine: the single source of truth for how element
 //! text is segmented into graphemes, measured, line-broken, and positioned.
 //!
-//! Both layout measurement ([`measure::measure_text`], called under taffy) and paint
+//! Both layout measurement ([`measure::measure_inline`], called under taffy) and paint
 //! ([`Document::paint`](crate::Document::paint)) run this same engine — that,
 //! rather than any cache coherence protocol, is what guarantees measure and
 //! paint can never disagree about where a line breaks.
@@ -20,7 +20,5 @@ pub use text_layout::*;
 mod cell_width;
 pub use cell_width::*;
 
-mod line_builder;
-pub use line_builder::*;
 mod measure;
 pub use measure::*;

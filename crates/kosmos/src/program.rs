@@ -116,8 +116,11 @@ where
         // relative-only. Raw mode disables ONLCR, so that stays false.
         let inline = !options.alternate_screen;
         let encoder = crate::EncoderOptions {
-            alt_screen: options.alternate_screen,
-            relative_cursor: inline,
+            screen: if inline {
+                crate::Screen::Inline
+            } else {
+                crate::Screen::Alternate
+            },
             capabilities: ansi::Capabilities::from_term(&std::env::var("TERM").unwrap_or_default()),
             ..crate::EncoderOptions::default()
         };

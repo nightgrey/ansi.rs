@@ -1,6 +1,6 @@
 use crate::Graphemes;
-use crate::presenter::pen::Pen;
-use crate::presenter::Command;
+use crate::rendering::pen::Pen;
+use crate::rendering::Command;
 use ansi::{
     Capabilities, Color, Control, CostModel, CursorBackward, CursorDown, CursorForward,
     CursorPosition, CursorUp, DECSTBM, DeleteCharacter, EraseCharacter, EraseDisplayToEnd,
@@ -13,13 +13,51 @@ use maybe::Maybe;
 use std::io;
 use std::io::Write;
 
+/// Which screen — and therefore which addressing model — frames are
+/// presented onto. One value answers the two questions the pipeline keeps
+/// asking: *may rows scroll into history?* and *do absolute row addresses
+/// mean anything?*
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Screen {
+    /// The alternate screen: a fullscreen surface where every row always
+    /// exists, absolute addressing (CUP/VPA/HPA) is exact, and nothing
+    /// scrolls into history.
+    Alternate,
+    /// The primary screen, addressed absolutely. Rows below the deepest
+    /// one reached so far don't exist yet and must be created by `\n`
+    /// (which may scroll the screen — see `Encoder::scroll_height`).
+    #[default]
+    Primary,
+    /// An inline region on the primary screen: no absolute addressing at
+    /// all. The region origin is wherever the first move anchored, and
+    /// every movement is planned relative to the tracked pen.
+    Inline,
+}
+
+impl Screen {
+    #[must_use]
+    pub fn is_alternate(self) -> bool {
+        matches!(self, Screen::Alternate)
+    }
+
+    #[must_use]
+    pub fn is_inline(self) -> bool {
+        matches!(self, Screen::Inline)
+    }
+
+    /// Whether absolute addressing (CUP/VPA/HPA) is meaningful here.
+    #[must_use]
+    pub fn is_absolute(self) -> bool {
+        !self.is_inline()
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct EncoderOptions {
-    /// Whether to use relative cursor movements only (no CUP/VPA/HPA). This is
-    /// useful when alt-screen is not used or when using inline mode, where
-    /// absolute rows don't mean anything.
-    pub relative_cursor: bool,
-    pub alt_screen: bool,
+    /// The screen frames are presented onto — decides the addressing model
+    /// (inline plans relative-only; no CUP/VPA/HPA) and whether `\n` must
+    /// create rows (anywhere but the alternate screen).
+    pub screen: Screen,
     /// Whether we have ONLCR mapping enabled: the terminal maps any
     /// newline/linefeed (`\n`) to carriage return + line feed (`\r\n`).
     /// Setting the terminal to raw mode disables ONLCR.
@@ -34,8 +72,7 @@ pub struct EncoderOptions {
 impl Default for EncoderOptions {
     fn default() -> Self {
         Self {
-            relative_cursor: false,
-            alt_screen: false,
+            screen: Screen::Primary,
             onlcr: false,
             capabilities: Capabilities::All,
         }
@@ -152,7 +189,7 @@ impl Encoder {
                 let to = Point { x, y };
 
                 let Some(mut from) = self.pen.point() else {
-                    if self.options.relative_cursor {
+                    if self.options.screen.is_inline() {
                         // Relative/inline mode has no absolute addressing
                         // to recover with. The reference's first-move
                         // branch (`moveCursor`): CR resolves the column,
@@ -294,7 +331,7 @@ impl Encoder {
                 // ED leaves the cursor in place.
                 w.write_escape(EraseDisplayToEnd)?;
             }
-            Command::Scroll { top, bottom, by } => {
+            Command::Scroll(crate::Scroll { top, bottom, by }) => {
                 // Invariant (BCE): terminal bg must be default when this
                 // executes — exposed lines are erased with the *current*
                 // background color, and our rewritten prev assumes
@@ -348,10 +385,10 @@ impl Encoder {
         // Method #0: absolute CUP. For long hops relative planning can't
         // realistically win — don't bother.
         let cup = CursorPosition(to.y, to.x);
-        if !self.options.relative_cursor && not_local(self.width, from, to) {
+        if self.options.screen.is_absolute() && not_local(self.width, from, to) {
             return w.write_escape(cup);
         }
-        let cup_cost = if self.options.relative_cursor {
+        let cup_cost = if self.options.screen.is_inline() {
             usize::MAX
         } else {
             cup.cost()
@@ -364,7 +401,7 @@ impl Encoder {
         let cr = self.move_to_relative(Point { x: 0, y: from.y }, to);
 
         // Method #3: Home, then relative movement from the origin.
-        let home = (!self.options.relative_cursor)
+        let home = self.options.screen.is_absolute()
             .then(|| self.move_to_relative(Point { x: 0, y: 0 }, to));
 
         let rel_cost = rel.0.cost() + rel.1.cost();
@@ -412,7 +449,7 @@ impl Encoder {
         let mut y_step = Plan::None;
         if to.y != from.y {
             if self.options.capabilities.contains(Capabilities::VPA)
-                && !self.options.relative_cursor
+                && self.options.screen.is_absolute()
             {
                 y_step = Plan::Vpa(VerticalPositionAbsolute(to.y));
             }
@@ -425,7 +462,7 @@ impl Encoder {
                 }
                 // `\n` is one byte per line — and in inline mode the only way
                 // to *create* rows below everything drawn so far.
-                let should_scroll = !self.options.alt_screen && to.y >= self.scroll_height;
+                let should_scroll = !self.options.screen.is_alternate() && to.y >= self.scroll_height;
                 if should_scroll || (to.y < self.height && usize::from(n) < y_step.cost()) {
                     // TODO: Ensure we're not unintentionally scrolling the screen down.
                     y_step = Plan::Newlines(n);
@@ -452,7 +489,7 @@ impl Encoder {
         let mut x_step = Plan::None;
         if to.x != from.x {
             if self.options.capabilities.contains(Capabilities::HPA)
-                && !self.options.relative_cursor
+                && self.options.screen.is_absolute()
             {
                 x_step = Plan::Hpa(HorizontalPositionAbsolute(to.x));
             }
@@ -553,7 +590,7 @@ impl Encoder {
         self.pen.home();
     }
 
-    /// Terminal resize under `relative_cursor` — unlike [`resize`](Self::resize)
+    /// Terminal resize under [`Screen::Inline`] — unlike [`resize`](Self::resize)
     /// the pen survives: with no absolute addressing, the tracked position is
     /// the *only* anchor tying logical row 0 to a screen row. Forgetting it
     /// would make the next frame's first move re-define the origin at whatever
@@ -571,7 +608,7 @@ impl Encoder {
     /// with exactly that CR — same mechanism, same guarantee. The row
     /// remains best-effort on terminals that reflow (artifacts accepted,
     /// as everywhere inline).
-    pub(crate) fn fit(&mut self, width: u16, height: u16) {
+    pub(crate) fn resize_inline(&mut self, width: u16, height: u16) {
         self.width = width;
         self.height = height;
         self.scroll_height = 0;
@@ -685,7 +722,7 @@ mod tests {
     /// creates rows) is tested separately.
     fn encoder(from: (u16, u16)) -> Encoder {
         let mut e = Encoder::new(80, 24).with_options(EncoderOptions {
-            alt_screen: true,
+            screen: Screen::Alternate,
             ..EncoderOptions::default()
         });
         e.pen.point = Some(Point {
@@ -772,7 +809,7 @@ mod tests {
     /// known cursor at `from`.
     fn inline_encoder(from: (u16, u16)) -> Encoder {
         let mut e = Encoder::new(80, 24).with_options(EncoderOptions {
-            relative_cursor: true,
+            screen: Screen::Inline,
             ..EncoderOptions::default()
         });
         e.pen.point = Some(Point {
@@ -837,7 +874,7 @@ mod tests {
         // CRs to column 0 and *defines* the current row as the origin
         // (the reference's first-move branch), then plans relatively.
         let mut e = Encoder::new(80, 24).with_options(EncoderOptions {
-            relative_cursor: true,
+            screen: Screen::Inline,
             ..EncoderOptions::default()
         });
         let s = moved(&mut e, (3, 2));

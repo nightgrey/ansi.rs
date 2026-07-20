@@ -610,8 +610,11 @@ impl Buffer {
                     // Fill the new columns
                     self.inner[dst + copy_w..dst + width].fill(Cell::EMPTY);
                 }
-                // Row 0: just fill the tail
-                self.inner[copy_w..width].fill(Cell::EMPTY);
+                // Row 0: just fill the tail (a zero-height buffer has no
+                // row 0 — nothing to fill, the height pass allocates).
+                if current_height > 0 {
+                    self.inner[copy_w..width].fill(Cell::EMPTY);
+                }
             } else {
                 // Shrinking: shift rows front-to-back, then truncate
                 for y in 1..current_height {
@@ -711,6 +714,50 @@ impl Buffer {
     #[inline]
     pub fn end_of(&self, index: &impl BufferIndexExt) -> usize {
         index.end(self)
+    }
+
+    /// Scroll the whole buffer up by `n` rows: rows `n..` move to the top
+    /// and the bottom `n` rows become blank — what SU does to a
+    /// full-screen scroll region. `n >= height` clears the buffer.
+    pub fn scroll_up(&mut self, n: u16) {
+        if self.height > 0 {
+            self.scroll_region(0, self.height - 1, n.min(self.height) as i16);
+        }
+    }
+
+    /// Scroll the whole buffer down by `n` rows: rows `..height - n` move
+    /// to the bottom and the top `n` rows become blank — what SD does to a
+    /// full-screen scroll region. `n >= height` clears the buffer.
+    pub fn scroll_down(&mut self, n: u16) {
+        if self.height > 0 {
+            self.scroll_region(0, self.height - 1, -(n.min(self.height) as i16));
+        }
+    }
+
+    /// Scroll rows `top..=bottom` by `by` rows (positive = up, toward the
+    /// top; negative = down), the way a terminal scrolls a DECSTBM region:
+    /// rows leave through the moving edge and the exposed rows are blank
+    /// ([`Cell::EMPTY`]). Rows outside the region are untouched.
+    ///
+    /// A no-op when the region is empty or inverted; a shift of at least
+    /// the region height blanks the whole region.
+    pub fn scroll_region(&mut self, top: u16, bottom: u16, by: i16) {
+        let bottom = bottom.min(self.height.saturating_sub(1));
+        if by == 0 || top > bottom {
+            return;
+        }
+        let w = self.width as usize;
+        let rows = usize::from(bottom - top + 1);
+        let region = &mut self.inner[usize::from(top) * w..usize::from(bottom + 1) * w];
+        let k = (by.unsigned_abs() as usize).min(rows) * w;
+        if by > 0 {
+            region.rotate_left(k);
+            let n = region.len();
+            region[n - k..].fill(Cell::EMPTY);
+        } else {
+            region.rotate_right(k);
+            region[..k].fill(Cell::EMPTY);
+        }
     }
 
     /// Reset every cell in the buffer to [`Cell::EMPTY`].
@@ -829,5 +876,43 @@ impl Bounded for Buffer {
 
     fn max(&self) -> Point {
         Point::new(self.max_x(), self.max_y())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn buf(rows: [&str; 4]) -> Buffer {
+        let mut arena = Graphemes::new();
+        Buffer::from_lines(rows, &mut arena)
+    }
+
+    #[test]
+    fn scroll_up_moves_rows_toward_the_top_and_blanks_the_bottom() {
+        let mut b = buf(["aaa", "bbb", "ccc", "ddd"]);
+        b.scroll_up(2);
+        assert_eq!(b, buf(["ccc", "ddd", "   ", "   "]));
+    }
+
+    #[test]
+    fn scroll_down_moves_rows_toward_the_bottom_and_blanks_the_top() {
+        let mut b = buf(["aaa", "bbb", "ccc", "ddd"]);
+        b.scroll_down(1);
+        assert_eq!(b, buf(["   ", "aaa", "bbb", "ccc"]));
+    }
+
+    #[test]
+    fn scroll_past_the_height_clears() {
+        let mut b = buf(["aaa", "bbb", "ccc", "ddd"]);
+        b.scroll_up(9);
+        assert!(b.iter().all(|c| *c == Cell::EMPTY));
+    }
+
+    #[test]
+    fn scroll_region_leaves_outside_rows_untouched() {
+        let mut b = buf(["aaa", "bbb", "ccc", "ddd"]);
+        b.scroll_region(1, 2, 1);
+        assert_eq!(b, buf(["aaa", "ccc", "   ", "ddd"]));
     }
 }

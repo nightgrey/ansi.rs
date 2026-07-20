@@ -1,5 +1,5 @@
-use crate::Layouted;
-use crate::layout::{Display, Layout};
+use crate::Styled;
+use crate::style::{Display, Style};
 use derive_more::{Deref, DerefMut};
 use std::borrow::Cow;
 use tree::id;
@@ -18,7 +18,7 @@ pub struct Element<'a> {
     pub kind: ElementKind<'a>,
     #[deref]
     #[deref_mut]
-    pub layout: Layout,
+    pub style: Style,
 }
 
 #[allow(non_snake_case)]
@@ -26,7 +26,7 @@ impl<'a> Element<'a> {
     /// A block-level element that lays its direct [`Span`](Self::Span)
     /// children out as one flowing text: runs concatenate in tree order,
     /// wrap at UAX #14 break opportunities, and align per
-    /// [`text_align`](crate::Layouted::text_align).
+    /// [`text_align`](crate::Styled::text_align).
     ///
     /// This is the only element that establishes an inline formatting
     /// context — spans elsewhere are independent boxes, and non-span
@@ -35,7 +35,7 @@ impl<'a> Element<'a> {
     pub fn Paragraph() -> Self {
         Self {
             kind: ElementKind::Paragraph,
-            layout: Layout {
+            style: Style {
                 display: Display::Block,
                 ..Default::default()
             },
@@ -46,7 +46,7 @@ impl<'a> Element<'a> {
     pub fn Div() -> Self {
         Self {
             kind: ElementKind::Div,
-            layout: Layout {
+            style: Style {
                 display: Display::Block,
                 ..Default::default()
             },
@@ -56,7 +56,7 @@ impl<'a> Element<'a> {
     pub fn Span(text: impl Into<Cow<'a, str>>) -> Self {
         Self {
             kind: ElementKind::Span(text.into()),
-            layout: Layout {
+            style: Style {
                 display: Display::Inline,
                 ..Default::default()
             },
@@ -72,20 +72,20 @@ impl<'a> Element<'a> {
     }
 }
 
-impl Layouted for Element<'_> {
-    fn layout(&self) -> &Layout {
-        &self.layout
+impl Styled for Element<'_> {
+    fn style(&self) -> &Style {
+        &self.style
     }
-    fn layout_mut(&mut self) -> &mut Layout {
-        &mut self.layout
+    fn style_mut(&mut self) -> &mut Style {
+        &mut self.style
     }
 }
 
-impl Layouted for &mut Element<'_> {
-    fn layout(&self) -> &Layout {
-        &self.layout
+impl Styled for &mut Element<'_> {
+    fn style(&self) -> &Style {
+        &self.style
     }
-    fn layout_mut(&mut self) -> &mut Layout {
-        &mut self.layout
+    fn style_mut(&mut self) -> &mut Style {
+        &mut self.style
     }
 }

@@ -571,7 +571,7 @@ impl Encoder {
     /// with exactly that CR — same mechanism, same guarantee. The row
     /// remains best-effort on terminals that reflow (artifacts accepted,
     /// as everywhere inline).
-    pub(crate) fn resize_inline(&mut self, width: u16, height: u16) {
+    pub(crate) fn fit(&mut self, width: u16, height: u16) {
         self.width = width;
         self.height = height;
         self.scroll_height = 0;
@@ -585,7 +585,7 @@ impl Encoder {
     /// so does `scroll_height` (rows created on the terminal don't stop
     /// existing when the content shrinks past them; re-entering them later
     /// needs no `\n`).
-    pub(crate) fn resize_height(&mut self, height: u16) {
+    pub(crate) fn fit_height(&mut self, height: u16) {
         self.height = height;
     }
 

@@ -229,15 +229,15 @@ impl<W: Write> Presenter<W> {
 
     /// Terminal resize for a relative-cursor (inline) presenter: the pen is
     /// the only anchor to the region origin, so it survives — see
-    /// [`Encoder::resize_inline`]. Also schedules the reference's
+    /// [`Encoder::fit`]. Also schedules the reference's
     /// `clearUpdate` for the next frame: move to the region origin and
     /// erase below it, so the repaint starts from a blank slate. Without
     /// it, cells the new frame leaves blank keep showing whatever the
     /// resize reflowed into them — the diff never touches a blank-to-blank
     /// cell, and after a width change the screen under us is anything but
     /// blank.
-    pub fn resize_inline(&mut self, width: u16, height: u16) {
-        self.encoder.resize_inline(width, height);
+    pub fn fit_content(&mut self, width: u16, height: u16) {
+        self.encoder.fit(width, height);
         self.pending_clear = true;
     }
 
@@ -248,7 +248,7 @@ impl<W: Write> Presenter<W> {
     /// `partialClear`): everything below an inline session's content is
     /// its own, and blank is what the model assumes. The bytes ride the
     /// buffered writer into the next frame's flush.
-    pub fn resize_height(&mut self, height: u16, arena: &Graphemes) -> io::Result<()> {
+    pub fn set_content_height(&mut self, height: u16, arena: &Graphemes) -> io::Result<()> {
         if height < self.encoder.height() {
             // Park on the first abandoned row (legal under the old
             // height) and erase to the end of the display.
@@ -257,7 +257,7 @@ impl<W: Write> Presenter<W> {
             self.encoder
                 .encode(Command::EraseDisplayToEnd, arena, &mut self.writer)?;
         }
-        self.encoder.resize_height(height);
+        self.encoder.fit_height(height);
         Ok(())
     }
     /// Forgets all tracked terminal state (cursor, SGR); the next frame
@@ -695,7 +695,7 @@ mod tests {
         p.present(&mut prev, &tall, &arena).unwrap();
         sink.take();
 
-        p.resize_height(1, &arena).unwrap();
+        p.set_content_height(1, &arena).unwrap();
         let mut prev = Buffer::from_grid([row("abcde")]);
         let short = Buffer::from_grid([row("abcde")]);
         p.present(&mut prev, &short, &arena).unwrap();
@@ -723,7 +723,7 @@ mod tests {
         p.present(&mut prev, &first, &arena).unwrap();
         sink.take();
 
-        p.resize_inline(6, 2);
+        p.fit_content(6, 2);
         // `next` equal to the screen model: without the pending clear
         // blanking `prev`, this frame would be empty.
         let mut prev = Buffer::from_grid([row("abcdef"), row("ijkl  ")]);
@@ -753,7 +753,7 @@ mod tests {
         p.present(&mut prev, &short, &arena).unwrap();
         sink.take();
 
-        p.resize_height(5, &arena).unwrap();
+        p.set_content_height(5, &arena).unwrap();
         let mut prev = Buffer::from_grid([
             row("abcde"),
             row("fghij"),

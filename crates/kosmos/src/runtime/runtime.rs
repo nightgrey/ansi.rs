@@ -164,14 +164,14 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
 
     /// Fits the inline region to `rows` of content: the presenter erases
     /// abandoned rows when shrinking and keeps its pen/created-rows state
-    /// (see [`Presenter::resize_height`]); the buffers resize
+    /// (see [`Presenter::set_content_height`]); the buffers resize
     /// content-preserving — rows gained are blank, which is exactly what
     /// the terminal's freshly created rows will be.
     fn fit_content(&mut self, rows: u16) -> io::Result<()> {
         if self.inline == Some(rows) {
             return Ok(());
         }
-        self.presenter.resize_height(rows, &self.arena)?;
+        self.presenter.set_content_height(rows, &self.arena)?;
         self.buffer.resize(self.size.width, rows);
         self.inline = Some(rows);
         Ok(())
@@ -217,7 +217,7 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
                     // copy of the region per event. It also schedules the
                     // origin-anchored ED that gives the repaint a blank
                     // slate.
-                    self.presenter.resize_inline(width, rows);
+                    self.presenter.fit_content(width, rows);
                     self.invalidate();
                 }
             }

@@ -210,15 +210,10 @@ mod tests {
     }
 
     #[test]
-    fn debug_empty() {
-        let attrs = Attribute::None;
-        assert_eq!(format!("{:?}", attrs), "Attribute::None");
-    }
-
-    #[test]
-    fn debug_single() {
-        let attrs = Attribute::Bold;
-        assert_eq!(format!("{:?}", attrs), "Attribute(Bold)");
+    fn debug() {
+        assert_eq!(format!("{:?}", Attribute::None), "Attribute::None");
+        assert_eq!(format!("{:?}", Attribute::Bold), "Attribute(Bold)");
+        assert_eq!(format!("{:?}", Attribute::Italic | Attribute::Bold), "Attribute(Bold | Italic)");
     }
 
     #[test]

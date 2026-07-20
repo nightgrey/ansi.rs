@@ -181,10 +181,7 @@ impl<T: AsRef<[u8]>> DecodeExt for T {
 mod tests {
     use super::*;
     use crate::decoder::Decoding;
-    use crate::{
-        ColorScheme, Decoder, WithMeta, Key, KeyEvent, KeyEventKind, Meta, ModifierKey, NumpadKey,
-        PoinerEventKind, PointerButton, PointerEvent, Sequence, SequenceLike,
-    };
+    use crate::{ColorScheme, Decoder, WithMeta, Key, KeyEvent, KeyEventKind, Meta, ModifierKey, NumpadKey, PoinerEventKind, PointerButton, PointerEvent, Sequence, SequenceLike, CsiSequence, Parameters, Intermediates, Final, Prefix};
     use crate::{ScrollButton, ScrollEvent, ScrollEventKind};
     use geometry::{Point, Size};
 
@@ -465,9 +462,16 @@ mod tests {
         assert!(decode_one(b"\x1b]11;rgb:1e1e/2e2e/3e3e\x1b\\").is_other()); // OSC 11
         assert!(decode_one(b"\x1bP>|kitty(0.32.2)\x1b\\").is_other()); // XTVersion
         // ... and decoding resumes cleanly right after them.
+
+        let more = decode_all(b"\x1b[201~x");
+
         assert_eq!(
-            decode_all(b"\x1b[201~x"),
-            vec![Event::Unknown, Event::Keydown('x')]
+            more[0],
+            Event::Other(Sequence::Csi(CsiSequence { prefix: Prefix::None, params: Parameters::from_iter([201]), intermediates: Intermediates::empty(), final_char: Final::new('~') }))
+        );
+        assert_eq!(
+            more[1],
+            Event::Keydown('x')
         );
     }
 

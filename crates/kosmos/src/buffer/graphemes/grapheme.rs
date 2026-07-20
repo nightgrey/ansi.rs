@@ -312,11 +312,11 @@ mod tests {
     #[test]
     fn remove_frees_arena_space() {
         let mut arena = Graphemes::new();
-        let before = arena.count_occupied();
+        let before = arena.count();
         let g = arena.insert(FAMILY);
-        assert!(arena.count_occupied() > before);
+        assert!(arena.count() > before);
         arena.remove(g);
-        assert_eq!(arena.count_occupied(), before);
+        assert_eq!(arena.count(), before);
     }
 
     #[test]

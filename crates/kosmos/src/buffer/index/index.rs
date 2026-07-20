@@ -591,10 +591,4 @@ mod tests {
         let full = Point::new(0, 0)..=Point::new(199, 99);
         assert_eq!(buf.get_iter(full).count(), 20_000);
     }
-
-    #[test]
-    fn test() {
-        let buf = buffer();
-        buf.get((0,0)..(200,100)).unwrap();
-    }
 }

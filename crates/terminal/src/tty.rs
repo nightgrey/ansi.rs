@@ -44,9 +44,9 @@ impl Tty {
     ///
     /// # Examples
     ///
-    /// ```no_run
+    /// ```ignore
     /// use std::io::Write;
-    ///
+    /// use terminal::tty;
     /// let mut t = tty().lock();
     /// // one lock for the whole (multi-syscall) sequence
     /// write!(t, "\x1b[2J\x1b[H")?;

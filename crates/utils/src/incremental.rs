@@ -9,14 +9,12 @@ use std::ops::{Deref, DerefMut};
 /// # Examples
 ///
 /// ````
-/// use utils::Incremental;
-///
 /// struct Value;
 ///
+/// type Incremental = utils::Incremental<Value, usize>;
 /// let ok = Incremental::Ok(Value, 10);
-/// let advance = Incremental::Advance(10);
 ///
-/// assert_eq!(ok.progress(), advance.progress());
+/// assert_eq!(ok.progress(), Incremental::Advance(10).progress());
 ///
 #[derive(Copy, Debug, Hash)]
 #[derive_const(PartialEq, PartialOrd, Eq, Ord)]

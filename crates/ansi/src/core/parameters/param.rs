@@ -146,7 +146,7 @@ impl fmt::Debug for Param {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.get() {
             Some(v) => write!(f, "{v}"),
-            None => write!(f, "_"),
+            None => write!(f, "None"),
         }
     }
 }

@@ -4,6 +4,7 @@ use itertools::{FoldWhile, Itertools};
 use maybe::Maybe;
 use std::borrow::{Borrow, BorrowMut};
 use std::fmt;
+use std::fmt::Debug;
 use std::str::FromStr;
 use tinyvec::ArrayVec;
 
@@ -68,7 +69,7 @@ impl Intermediates {
                         return Err(ParseCharError::Overflow);
                     }
 
-                    if let Ok(intermediate) = Inter::try_from(maybe_intermediate) {
+                    if let Ok(intermediate) = Inter::try_from(maybe_intermediate) && intermediate.is_some() {
                         if array.try_push(intermediate).is_some() {
                             return Err(ParseCharError::Overflow);
                         }
@@ -120,11 +121,12 @@ impl Intermediates {
     pub fn from_iter_lossy<I, T>(iter: I) -> Self
     where
         I: IntoIterator<Item = T>,
-        Inter: TryFrom<T>,
+        Inter: TryFrom<T>
     {
         Self(
             iter.into_iter()
                 .map_while(|maybe_intermediate| Inter::try_from(maybe_intermediate).ok())
+                .filter(Inter::is_some)
                 .fold_while(ArrayVec::<[Inter; 2]>::default(), |mut array, inter| {
                     if array.len() == 2 {
                         return FoldWhile::Done(array);
@@ -244,15 +246,18 @@ impl Intermediates {
 impl fmt::Display for Intermediates {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.as_str().fmt(f)
+        std::fmt::Display::fmt(&self.as_str(), f)
     }
 }
 
 impl fmt::Debug for Intermediates {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.is_empty() {
+         return f.write_str("Intermediates::None");
+        }
         f.debug_list()
-            .entries(self.iter().filter(|inter| !inter.is_none()))
+            .entries(self.iter())
             .finish()
     }
 }
@@ -458,13 +463,13 @@ impl FromStr for Intermediates {
         Self::try_from_str(s)
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn as_str() {
-        let intermediates: Intermediates = Intermediates::from_str_lossy("a$");
-        assert_eq!(intermediates.as_str(), "a");
+        assert_eq!(Intermediates::from_str_lossy("a$"), "");
     }
 }

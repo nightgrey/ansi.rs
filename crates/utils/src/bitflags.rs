@@ -411,7 +411,7 @@ macro_rules! bitflags {
                 }
 
                 f.debug_tuple(stringify!($Name))
-                    .field(&self.to_string())
+                    .field(&::std::fmt::from_fn(|f2| f2.write_str(self.to_string().as_ref())))
                     .finish()
             }
         }

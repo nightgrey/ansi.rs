@@ -44,7 +44,7 @@ pub use bitflags::*;
 pub mod byte_string;
 
 pub use byte_string::*;
-pub mod counting_writer;
+mod counting_writer;
 pub mod escape_ansi;
 pub mod incremental;
 pub mod itoa;

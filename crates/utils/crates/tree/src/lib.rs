@@ -33,7 +33,7 @@
 //! assert_eq!(tree.next_sibling(hello), Some(world));
 //!
 //! for child in tree.children(root) {
-//!     println!("{}", *tree[child]);
+//!     println!("{}", tree[child]);
 //! }
 //! ```
 

@@ -5,9 +5,7 @@ use crate::decoder::{
     parse_x10_mouse, parse_xterm_modify_other_keys, sequence, unknown_csi,
 };
 use crate::events::{ColorScheme, Event, WithMeta, Key, KeyEvent, Meta};
-use crate::{
-    Accumulating, CsiSequence, Intermediates, Parameterized, ParametersArray, Sequence,
-};
+use crate::{Accumulating, CsiSequence, Inter, Intermediates, Parameterized, ParametersArray, Sequence};
 use geometry::Size;
 use utils::Incremental;
 
@@ -299,14 +297,13 @@ pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Eve
         }
         _ => None,
     };
-
     match event {
         Some(event) => Incremental::Ok(event, i),
         None => Incremental::Ok(
             Event::Other(Sequence::Csi(CsiSequence {
                 params: params.into_parameters(),
                 prefix: sequence.prefix,
-                intermediates: Intermediates::from([sequence.intermediate]),
+                intermediates: Intermediates::new([sequence.intermediate]),
                 final_char: sequence.final_char,
             })),
             i,

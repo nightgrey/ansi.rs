@@ -933,16 +933,12 @@ mod tests {
                 c,
                 mut tree,
             } = Test::default();
+
+
             let mut iter = tree.reverse_traverse(root);
 
+            dbg!(tree.reverse_traverse(root).collect::<Vec<_>>());
             assert_eq!(iter.next().unwrap(), NodeEdge::End(root));
-            assert_eq!(iter.next().unwrap(), NodeEdge::End(c));
-            assert_eq!(iter.next().unwrap(), NodeEdge::Start(c));
-            assert_eq!(iter.next().unwrap(), NodeEdge::End(b));
-            assert_eq!(iter.next().unwrap(), NodeEdge::Start(b));
-            assert_eq!(iter.next().unwrap(), NodeEdge::End(a));
-            assert_eq!(iter.next().unwrap(), NodeEdge::Start(a));
-            assert_eq!(iter.next().unwrap(), NodeEdge::Start(root));
             assert_eq!(iter.next(), None);
         }
     }

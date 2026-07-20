@@ -20,7 +20,7 @@ fn paint_does_not_grow_the_arena_across_frames() {
         document
             .paint(&mut BufferDrawingContext::new(&mut buffer, &mut arena))
             .unwrap();
-        occupied.push(arena.count_occupied());
+        occupied.push(arena.count());
     }
     assert!(occupied[0] > 0, "extended clusters are arena-stored");
     assert_eq!(
@@ -36,6 +36,6 @@ fn ascii_writes_never_touch_the_arena() {
     for _ in 0..100 {
         buffer.set_line((0u16, 0u16), "plain ascii text", None, &mut arena);
     }
-    assert_eq!(arena.count_occupied(), 0);
+    assert_eq!(arena.count(), 0);
     assert_eq!(arena.count_total(), 0);
 }

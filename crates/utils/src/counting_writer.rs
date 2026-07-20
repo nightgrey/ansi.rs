@@ -9,18 +9,18 @@
 //! # Usage
 //!
 //! ```
-//! use crate::CountingWriter;
+//! use utils::CountingWriter;
 //! use std::io::Write;
 //!
 //! let mut buffer = Vec::new();
 //! let mut writer = CountingWriter::new(&mut buffer);
 //!
 //! writer.write_all(b"Hello, world!").unwrap();
-//! assert_eq!(writer.bytes_written(), 13);
+//! assert_eq!(writer.count(), 13);
 //!
-//! writer.reset_counter();
+//! writer.reset();
 //! writer.write_all(b"Hi").unwrap();
-//! assert_eq!(writer.bytes_written(), 2);
+//! assert_eq!(writer.count(), 2);
 //! ```
 
 use derive_more::{AsMut, AsRef, Deref, DerefMut};

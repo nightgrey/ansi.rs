@@ -1,3 +1,5 @@
+use std::fmt::Debug;
+
 /// Creates a new node-identifier type that implements [`Id`].
 ///
 /// The generated struct is a thin wrapper around a [`slotmap`] key, inheriting
@@ -184,6 +186,5 @@ pub trait Id: slotmap::Key {
         }
     }
 }
-
 /// A general-purpose default id type for trees that don't need a custom key.
 id!(pub struct DefaultId);

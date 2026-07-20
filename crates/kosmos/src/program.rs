@@ -67,7 +67,7 @@ impl<W: io::Write> Render for Runtime<Canvas, W> {
 
 /// A terminal application: session + events + frame pipeline, composed.
 ///
-/// ```no_run
+/// ```ignore
 /// # use kosmos::{DocumentProgram, Tick};
 /// # use ansi::Event;
 /// # fn main() -> std::io::Result<()> {

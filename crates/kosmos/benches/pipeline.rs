@@ -111,14 +111,14 @@ fn bench_drawing(c: &mut Criterion) {
     let mut arena = Graphemes::new();
     g.bench_function("text_ascii_row_120", |b| {
         let mut ctx = BufferDrawingContext::new(&mut buf, &mut arena);
-        b.iter(|| ctx.string(Point::new(0, 0), black_box(row.as_str())))
+        b.iter(|| ctx.line(Point::new(0, 0), black_box(row.as_str())))
     });
 
     let mut buf = Buffer::new(120, 40);
     let mut arena = Graphemes::new();
     g.bench_function("text_unicode_row", |b| {
         let mut ctx = BufferDrawingContext::new(&mut buf, &mut arena);
-        b.iter(|| ctx.string(Point::new(0, 0), black_box(UNICODE)))
+        b.iter(|| ctx.line(Point::new(0, 0), black_box(UNICODE)))
     });
 
     let mut buf = Buffer::new(120, 40);
@@ -135,7 +135,7 @@ fn bench_drawing(c: &mut Criterion) {
         let mut ctx = BufferDrawingContext::new(&mut buf, &mut arena);
         b.iter(|| {
             for y in 0..40u16 {
-                ctx.string(Point::new(0, y), black_box(row.as_str())).unwrap();
+                ctx.line(Point::new(0, y), black_box(row.as_str())).unwrap();
             }
         })
     });

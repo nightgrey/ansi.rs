@@ -211,10 +211,10 @@ pub trait DrawingContext<const N: usize = 16> {
     /// A mutable reference to `self` for chaining.
     fn rect(&mut self, rect: impl Into<Rect>) -> Result<&mut Self, Self::Error>;
 
-    /// Draw a string of text starting at the given position.
+    /// Draw a string of text starting at the given position until the end of the row.
     ///
     /// The text is drawn using the current font style, weight, colors, and decoration.
-    /// The operation is clipped to the current clipping region.
+    /// The operation is clipped to the current clipping region and respects the row.
     ///
     /// # Arguments
     ///
@@ -229,35 +229,23 @@ pub trait DrawingContext<const N: usize = 16> {
     ///
     /// On success, returns the number of characters actually drawn (may be less than
     /// `text.len()` if the text overflows the clip region).
-    fn string(
+    fn line(
         &mut self,
         position: impl Into<Point>,
         text: impl AsRef<str>,
     ) -> Result<usize, Self::Error>;
 
-    /// Draw a single character at the given position.
+    /// Draw a character (or grapheme) at the given position.
     ///
     /// # Arguments
     ///
     /// * `position` – The character position.
-    /// * `ch` – The character to draw.
+    /// * `source` – The character or grapheme to draw.
     ///
     /// # Errors
     ///
     /// Returns an error if the operation fails.
-    fn char(&mut self, position: impl Into<Point>, char: char) -> Result<(), Self::Error>;
-
-    /// Draw a grapheme at the given position.
-    ///
-    /// # Arguments
-    ///
-    /// * `position` – The grapheme position.
-    /// * `grapheme` – The grapheme to draw.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the operation fails.
-    fn grapheme(&mut self, position: impl Into<Point>, grapheme: impl SourceWidth) -> Result<(), Self::Error>;
+    fn char(&mut self, position: impl Into<Point>, source: impl SourceWidth) -> Result<(), Self::Error>;
 
     /// Save the current drawing state onto the state stack.
     ///

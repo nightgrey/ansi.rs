@@ -36,7 +36,7 @@ pub const trait Source {
     fn kind(&self) -> GraphemeKind;
 }
 
-pub trait SourceWidth: Source {
+pub const trait SourceWidth: [const] Source {
     fn measure(&self) -> Option<usize>;
 }
 
@@ -147,6 +147,18 @@ const impl InlineSource for Grapheme {}
 const impl InlineSource for char {}
 const impl InlineSource for &str {}
 
+pub trait InlineSourceWidth: InlineSource + SourceWidth {
+}
+impl InlineSourceWidth for Grapheme {
+   
+}
+impl InlineSourceWidth for char {
+    
+}
+impl InlineSourceWidth for &str {
+    
+}
+
 /// A source value that can be converted into an extended [`Grapheme`].
 ///
 /// Extended graphemes are stored in an [`Arena`](Graphemes). Use
@@ -164,6 +176,7 @@ pub const trait ExtendedSource: Source {}
 const impl<'a> ExtendedSource for Extended<'a> {}
 
 const impl ExtendedSource for Grapheme {}
-
+pub const trait ExtendedSourceWidth: ExtendedSource + SourceWidth {}
+const impl ExtendedSourceWidth for Extended<'_> {}
 /// A pair of a value and a mutable reference to an arena.
 pub type Extended<'a> = (&'a str, &'a mut Graphemes);

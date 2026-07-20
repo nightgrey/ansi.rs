@@ -92,8 +92,8 @@ where
     ProgramRuntime<Context>: Render,
 {
     /// A fullscreen session: alternate screen, raw mode, hidden cursor.
-    pub fn fullscreen() -> io::Result<Self> {
-        Self::new(SessionOptions::default())
+    pub fn fullscreen(options: SessionOptions) -> io::Result<Self> {
+        Self::new(options)
     }
 
     /// An *inline* session: the UI renders at the prompt on the primary
@@ -101,8 +101,8 @@ where
     /// scrollback on exit (with the cursor parked on a fresh line below,
     /// so the shell resumes under it). [`Runtime::insert_above`] writes
     /// history above the live region.
-    pub fn inline() -> io::Result<Self> {
-        Self::new(SessionOptions::default().alternate_screen(false))
+    pub fn inline(options: SessionOptions) -> io::Result<Self> {
+        Self::new(options.alternate_screen(false))
     }
 
     /// Enters a session with the given [`SessionOptions`].

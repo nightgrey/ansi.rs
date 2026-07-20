@@ -100,161 +100,59 @@ impl_slice_generic!(
 impl BufferIndexIter for Rect {
     #[inline]
     fn iter(self, context: &Buffer) -> impl ExactSizeIterator<Item = &Cell> {
-        BufferIndexRectIter { context: self, front: self.min, back: self.max }.map(|p| &context[p])
+        BufferIndexRectIter::new(self).map(|p| &context[p])
     }
 
     #[inline]
     fn iter_mut(self, context: &mut Buffer) -> impl ExactSizeIterator<Item = &mut Cell> {
-        BufferIndexRectIter { context: self, front: self.min, back: self.max }.map(|p| todo!())
+        BufferIndexRectIter::new(self).map(|p| panic!("TODO"))
     }
 }
 
 pub struct BufferIndexRectIter {
     context: Rect,
-    front: Point,
-    back: Point,
+    front: usize,
+    back: usize,
+}
+impl BufferIndexRectIter {
+    pub fn new(rect: Rect) -> Self {
+        BufferIndexRectIter { context: rect, front: 0, back: rect.len() }
+    }
+    pub fn point(&mut self, i: usize) -> Point {
+        Point::new((i % self.context.width() as usize) as u16, (i / self.context.width() as usize) as u16)
+    }
 }
 impl Iterator for BufferIndexRectIter {
     type Item = Point;
 
     fn next(&mut self) -> Option<Self::Item> {
-        match self.context.forward_checked(self.front, 1) {
-            Some(next) => {
-                self.front = next;
-                Some(next)
-            }
-            None => None,
+        if self.front == self.back {
+            return None;
         }
+        let i = self.front;
+        self.front += 1;
+        Some(self.point(i)) 
     }
 
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
-        if self.front >= self.back {
-            return (0, Some(0));
-        }
-
-        let current: usize = self.context.resolve(self.front);
-        let remaining = self.context.len();
-        let count = remaining - current;
-
-        (count, Some(count))
+        (self.back - self.front, Some(self.back - self.front))
     }
 
     #[inline]
     fn count(self) -> usize {
-        if self.front >= self.back {
-            return 0;
-        }
-        let current: usize = self.context.resolve(self.front);
-        let remaining = self.context.len();
-        remaining - current
-    }
-
-    #[inline]
-    fn nth(&mut self, n: usize) -> Option<Self::Item> {
-        if self.front >= self.back {
-            return None;
-        }
-
-        if let Some(plus_n) = self.context.forward_checked(self.front, n)
-            && plus_n < self.context.max()
-        {
-            self.front = self
-                .context
-                .forward_checked(plus_n, 1)
-                .expect("`Step` invariants not upheld");
-            return Some(self.front);
-        }
-
-        None
-    }
-
-    fn for_each<F>(self, mut f: F)
-    where
-        Self: Sized,
-        F: FnMut(Self::Item),
-    {
-        if self.front >= self.back {
-            return;
-        }
-        let mut point = self.front;
-        while point.y < self.context.max_y() {
-            while point.x < self.context.max_x() {
-                f(point);
-                point.x += 1;
-            }
-            point.x = self.context.min_x();
-            point.y += 1;
-        }
-    }
-
-    fn fold<Acc, F>(self, init: Acc, mut f: F) -> Acc
-    where
-        F: FnMut(Acc, Self::Item) -> Acc,
-    {
-        if self.front >= self.back {
-            return init;
-        }
-        let mut acc = init;
-        let mut pos = self.front;
-        while pos.y < self.context.max_y() {
-            while pos.x < self.context.max_x() {
-                acc = f(acc, pos);
-                pos.x += 1;
-            }
-            pos.x = self.context.min_x();
-            pos.y += 1;
-        }
-        acc
-    }
-
-    fn max(mut self) -> Option<Self::Item> {
-        self.next_back()
-    }
-
-    #[inline]
-    fn min(mut self) -> Option<Self::Item> {
-        self.next()
-    }
-
-    #[inline]
-    fn is_sorted(self) -> bool {
-        true
+        self.back - self.front
     }
 }
 impl DoubleEndedIterator for BufferIndexRectIter {
     #[inline]
     fn next_back(&mut self) -> Option<Self::Item> {
-        if self.front >= self.back {
+        if self.front == self.back {
             return None;
         }
-        if let Some(prev) = self.context.backward_checked(self.back, 1) {
-            self.back = prev;
-            Some(self.back)
-        } else {
-            let prev = self.front;
-            self.front = self.back;
-            Some(prev)
-        }
-    }
-
-    #[inline]
-    fn nth_back(&mut self, n: usize) -> Option<Self::Item> {
-        if self.front >= self.back {
-            return None;
-        }
-
-        if let Some(minus_n) = self.context.backward_checked(self.back, n)
-            && minus_n < self.context.max()
-        {
-            self.back = self
-                .context
-                .backward_checked(minus_n, 1)
-                .expect("underflow in `backward_checked`");
-            return Some(self.back);
-        }
-
-        None
+        let i = self.back;
+        self.back -= 1;
+        Some(self.point(i))
     }
 }
 impl ExactSizeIterator for BufferIndexRectIter {}

@@ -596,6 +596,5 @@ mod tests {
     fn test() {
         let buf = buffer();
         buf.get((0,0)..(200,100)).unwrap();
-
     }
 }

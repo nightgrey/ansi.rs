@@ -1,5 +1,5 @@
 use super::{Grapheme, Graphemes};
-use crate::{Extended, Source, SourceWidth};
+use crate::{Extended, ExtendedSource, ExtendedSourceWidth, GraphemesError, InlineSource, InlineSourceWidth, Source, SourceWidth};
 use ansi::{Style, Styled};
 use maybe::Maybe;
 use std::fmt::{Debug, from_fn};
@@ -58,32 +58,77 @@ impl Cell {
     pub const fn empty() -> Self {
         Self::EMPTY
     }
-
-    /// Create a new cell from a grapheme source with measured width.
-    pub fn new(grapheme: impl Source + SourceWidth) -> Self {
-        let width = grapheme.measure().unwrap_or(1) as u8;
-        Self {
-            grapheme: Grapheme::new(grapheme),
-            width,
-            style: Style::None,
-        }
+    #[inline]
+    pub fn try_new<T: SourceWidth>(value: T) -> Result<Self, GraphemesError> {
+        let width = value.measure().unwrap_or(1);
+        Self::try_new_measured(value, width)
     }
 
-    pub const fn new_measured(grapheme: impl [const] Source, width: usize) -> Self {
+    #[inline]
+    pub const fn try_new_measured<T: [const] Source>(value: T, width: usize) -> Result<Self, GraphemesError> {
+        Ok(Self {
+            grapheme: Grapheme::try_new(value)?,
+            width: width as u8,
+            style: Style::None,
+        })
+    }
+
+    #[inline]
+    pub fn new<T: SourceWidth>(value: T) -> Self {
+        Self::try_new(value).unwrap()
+    }
+
+    #[inline]
+    pub const fn new_measured<T: [const] Source>(value: T, width: usize) -> Self {
         Self {
-            grapheme: Grapheme::new(grapheme),
+            grapheme: Grapheme::new(value),
             width: width as u8,
             style: Style::None,
         }
     }
 
-    #[must_use]
-    pub const fn from_grapheme(grapheme: Grapheme, width: usize) -> Self {
-        Self {
-            grapheme,
+    #[inline]
+    pub fn try_inline<T: InlineSourceWidth>(value: T) -> Result<Self, GraphemesError> {
+        Self::try_new(value)
+    }
+
+    #[inline]
+    pub const fn try_inline_measured<T: [const] InlineSource>(value: T, width: usize) -> Result<Self, GraphemesError> {
+        Ok(Self {
+            grapheme:Grapheme::try_inline(value)?,
             width: width as u8,
             style: Style::None,
-        }
+        })
+    }
+
+    #[inline]
+    pub fn inline<T: InlineSourceWidth>(value: T) -> Self {
+        Self::new(value)
+    }
+
+    #[inline]
+    pub fn inline_measured<T: InlineSourceWidth>(value: T, width: usize) -> Self {
+        Self::try_inline_measured(value, width).unwrap()
+    }
+
+    #[inline]
+    pub fn try_extended<T: ExtendedSourceWidth>(value: T) -> Result<Self, GraphemesError> {
+        Self::try_new(value)
+    }
+
+    #[inline]
+    pub fn try_extended_measured<T: ExtendedSource>(value: T, width: usize) -> Result<Self, GraphemesError> {
+        Self::try_new_measured(value, width)
+    }
+
+    #[inline]
+    pub fn extended<T: ExtendedSourceWidth>(value: T) -> Self {
+        Self::try_extended(value).unwrap()
+    }
+
+    #[inline]
+    pub fn extended_measured<T: ExtendedSourceWidth>(value: T, width: usize) -> Self {
+        Self::try_extended_measured(value, width).unwrap()
     }
 
     /// The cell's grapheme cluster handle.
@@ -112,6 +157,19 @@ impl Cell {
     #[must_use]
     pub const fn column_width(&self) -> usize {
         self.width.max(1) as usize
+    }
+
+
+    /// Returns `true` if this cell's grapheme is stored inline.
+    #[inline]
+    pub const fn is_extended(&self) -> bool {
+        self.grapheme.is_extended()
+    }
+
+    /// Returns `true` if this cell's grapheme is stored inline.
+    #[inline]
+    pub const fn is_inline(&self) -> bool {
+        self.grapheme.is_inline()
     }
 
     /// Returns `true` if this is a continuation cell (width 0, empty grapheme).

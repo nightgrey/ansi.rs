@@ -18,7 +18,7 @@ fn buffers_larger_than_u16_cells() {
 
     // The drawing context takes the same index path.
     let mut ctx = BufferDrawingContext::new(&mut buffer, &mut arena);
-    ctx.string(geometry::Point::new(3, 180), "deep write").unwrap();
+    ctx.line(geometry::Point::new(3, 180), "deep write").unwrap();
     drop(ctx);
     assert_eq!(buffer[(3u16, 180u16)].as_str(&arena), "d");
 

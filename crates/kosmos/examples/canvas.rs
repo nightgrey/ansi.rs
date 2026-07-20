@@ -12,7 +12,7 @@ fn main() -> io::Result<()> {
         .background(Color::BrightBlack)
         .rect(Rect::new(0, 0, 20, 20))?
         .bold()
-        .string((10, 10), "Hello World!")?;
+        .line((10, 10), "Hello World!")?;
 
     runtime.render()?;
 

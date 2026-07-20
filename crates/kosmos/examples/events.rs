@@ -8,12 +8,12 @@ use ansi::events::{Event, KeyEventKind};
 use ansi::{Color, Key, Meta};
 use kosmos::*;
 use std::io;
+use itertools::Itertools;
 use terminal::SessionOptions;
 
 fn main() -> io::Result<()> {
-    let mut program = DocumentProgram::new(
+    let mut program = DocumentProgram::inline(
         SessionOptions::default()
-            .alternate_screen(true)
             .mouse_tracking(true)
             .focus_tracking(true)
             .bracketed_paste(true),
@@ -23,15 +23,17 @@ fn main() -> io::Result<()> {
 
     document.map(document.root(), |e| e.background(Color::Rgb(0, 0, 255)).flex_direction(FlexDirection::Column));
     let text = document.insert(Element::Span("Waiting for input..."));
-
+    let mut events = Vec::new();
     program.run(|runtime, event| {
         if is_exit(&event) {
             return Tick::Quit;
         }
 
+        events.push(event);
+
         runtime.document_mut().set(
             text,
-            Element::Span(format!("{event:?}")).background(Color::Rgb(0, 0, 255)),
+            Element::Span(events.iter().map(|e| format!("{e:?}")).intersperse("\n".to_string()).collect::<String>()).background(Color::Rgb(0, 0, 255)),
         );
         Tick::Draw
     })

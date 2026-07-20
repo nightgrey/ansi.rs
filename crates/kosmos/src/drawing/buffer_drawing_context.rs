@@ -165,13 +165,10 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
         Ok(self)
     }
 
-    fn string(
-        &mut self,
-        position: impl Into<Point>,
-        text: impl AsRef<str>,
-    ) -> Result<usize, Self::Error> {
+    fn line(&mut self, position: impl Into<Point>, text: impl AsRef<str>) -> Result<usize, Self::Error> {
         let position = self.to_local(position);
         let clip = self.state.clip;
+        
         if !clip.contains(&position) {
             return Ok(0);
         }
@@ -179,41 +176,19 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
         let style = self.style();
         let text = text.as_ref();
 
-        // From `position` to the clip's right edge *on this row*. The end's y
-        // must stay `position.y`: `position..clip.max` is a flat span whose
-        // end sits on the clip's last row, so long text ran past the clip's
-        // right edge and wrapped to column 0 of the next buffer row.
-        let end = Point::new(clip.right(), position.y);
-        match self.buffer.set_string(position..end, text, style, &mut *self.arena) {
-            Some(n) => Ok(n),
-            None => Ok(0)
-        }
+        Ok(self.buffer.set_line_unchecked(position, text, style, &mut self.arena))
     }
 
-    fn char(&mut self, position: impl Into<Point>, char: char) -> Result<(), Self::Error> {
-        let position = self.to_local(position);
-        // Clipped-out draws are silently dropped (like `rect` and `string`),
-        // not errors — a partially visible element must still draw its rest.
-        if !self.state.clip.contains(&position) {
-            return Ok(());
-        }
-
-        self.buffer
-            .set_grapheme_unchecked(position, char, self.style())
-            .map(|_| ())
-            .ok_or(DrawingContextError::Char)
-    }
-
-    fn grapheme(&mut self, position: impl Into<Point>, grapheme: impl SourceWidth) -> Result<(), Self::Error> {
+    fn char(&mut self, position: impl Into<Point>, source: impl SourceWidth) -> Result<(), Self::Error> {
         let position = self.to_local(position);
         if !self.state.clip.contains(&position) {
             return Ok(());
         }
 
         self.buffer
-            .set_grapheme_unchecked(position, Grapheme::new(grapheme), self.style())
-            .map(|_| ())
-            .ok_or(DrawingContextError::Text)
+            .set_grapheme_unchecked(position, source, self.style());
+
+        Ok(())
     }
 
     // The trait defaults push through `stacks_mut`, a `SliceVec` over the

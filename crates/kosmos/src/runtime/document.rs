@@ -437,7 +437,7 @@ impl<'a> Document<'a> {
                 let (text, run_style) = &runs[fragment.run];
                 ctx.try_with(|ctx| {
                     ctx.clone_from_layout(run_style);
-                    ctx.string(
+                    ctx.line(
                         Point::new(
                             content.min.x + offset + fragment.x,
                             content.min.y + row as u16,

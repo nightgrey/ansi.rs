@@ -11,10 +11,10 @@ use ansi::events::{Event, KeyEventKind};
 use ansi::{Color, Key, Meta, escape};
 use kosmos::*;
 use std::io;
-use terminal::tty;
+use terminal::{tty, SessionOptions};
 
 fn main() -> io::Result<()> {
-    let mut program = DocumentProgram::inline()?;
+    let mut program = DocumentProgram::inline(SessionOptions::default())?;
 
     let document = program.runtime().document_mut();
     document.map_layout(document.root(), |layout| layout.color(Color::White));

@@ -368,6 +368,23 @@ impl Buffer {
         index.validate(self)
     }
 
+    /// Write a grapheme at the given index
+    ///
+    /// Returns the number of cells written.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use geometry::Point;
+    /// # use kosmos::{Cell, SourceWidth, Graphemes, Source, Buffer, BufferIndexExt};
+    ///
+    /// let mut buf = Buffer::new(10, 5);
+    /// let mut arena = Graphemes::new();
+    /// let written = buf.set_grapheme((0, 0), ("👴🏿", &mut arena), None);
+    /// assert_eq!(written, Some(2));
+    /// assert_eq!(arena.get(&buf[Point::ZERO].grapheme()), Some("👴🏿"));
+    /// assert_eq!(buf[(1, 0)], Cell::CONTINUATION);
+    /// ```
     pub fn set_grapheme(
         &mut self,
         index: impl BufferIndexExt<Output = Cell>,
@@ -378,6 +395,23 @@ impl Buffer {
         self.set_grapheme_measured(index, grapheme, width, style)
     }
 
+    /// Write a grapheme at the given index
+    ///
+    /// Returns the number of cells written.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use geometry::Point;
+    /// # use kosmos::{Cell, SourceWidth, Graphemes, Source, Buffer, BufferIndexExt};
+    ///
+    /// let mut buf = Buffer::new(10, 5);
+    /// let mut arena = Graphemes::new();
+    /// let written = buf.set_grapheme_measured((0, 0), ("👴🏿", &mut arena), 2, None);
+    /// assert_eq!(written, Some(2));
+    /// assert_eq!(arena.get(&buf[Point::ZERO].grapheme()), Some("👴🏿"));
+    /// assert_eq!(buf[(1, 0)], Cell::CONTINUATION);
+    /// ```
     pub fn set_grapheme_measured(
         &mut self,
         index: impl BufferIndexExt<Output = Cell>,
@@ -389,7 +423,7 @@ impl Buffer {
             GraphemeKind::Empty => None,
             GraphemeKind::Extended | GraphemeKind::Inline => {
 
-                let grapheme = grapheme.try_into().ok()?;
+                let grapheme = grapheme.try_into().expect("invalid grapheme");
                 let index = self.index_of(&index);
 
                 if !self.contains(&(index..index + width)) {
@@ -401,6 +435,23 @@ impl Buffer {
         }
     }
 
+    /// Write a grapheme at the given index
+    ///
+    /// Returns the number of cells written.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use geometry::Point;
+    /// # use kosmos::{Cell, SourceWidth, Graphemes, Source, Buffer, BufferIndexExt};
+    ///
+    /// let mut buf = Buffer::new(10, 5);
+    /// let mut arena = Graphemes::new();
+    /// let written = buf.set_grapheme_unchecked((0, 0), ("👴🏿", &mut arena), None);
+    /// assert_eq!(written, 2);
+    /// assert_eq!(arena.get(&buf[Point::ZERO].grapheme()), Some("👴🏿"));
+    /// assert_eq!(buf[(1, 0)], Cell::CONTINUATION);
+    /// ```
     pub fn set_grapheme_unchecked(
         &mut self,
         index: impl BufferIndexExt<Output = Cell>,
@@ -410,7 +461,25 @@ impl Buffer {
         let width = grapheme.measure().unwrap_or(1);
         self.set_grapheme_measured_unchecked(index, grapheme, width, style)
     }
-    
+
+
+    /// Write a grapheme at the given index
+    ///
+    /// Returns the number of cells written.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use geometry::Point;
+    /// # use kosmos::{Cell, SourceWidth, Graphemes, Source, Buffer, BufferIndexExt};
+    ///
+    /// let mut buf = Buffer::new(10, 5);
+    /// let mut arena = Graphemes::new();
+    /// let written = buf.set_grapheme_measured_unchecked((0, 0), ("👴🏿", &mut arena), 2, None);
+    /// assert_eq!(written, 2);
+    /// assert_eq!(arena.get(&buf[Point::ZERO].grapheme()), Some("👴🏿"));
+    /// assert_eq!(buf[(1, 0)], Cell::CONTINUATION);
+    /// ```
     pub fn set_grapheme_measured_unchecked(
         &mut self,
         index: impl BufferIndexExt<Output = Cell>,
@@ -433,7 +502,24 @@ impl Buffer {
     }
 
 
+
     /// Set the given string until the end of the given index.
+    ///
+    /// Returns the number of cells written.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use geometry::Point;
+    /// # use kosmos::{Cell, SourceWidth, Graphemes, Source, Buffer, BufferIndex, BufferIndexExt};
+    ///
+    /// let mut buf = Buffer::new(20, 2);
+    /// let mut arena = Graphemes::new();
+    /// let written = buf.set_string(0.., "Hello World", None, &mut arena);
+    /// assert_eq!(written, Some(11))   ;
+    /// assert_eq!(buf[0], Cell::inline("H"));
+    /// assert_eq!(buf[1], Cell::inline("e"));
+    /// ```
     pub fn set_string(
         &mut self,
         index: impl BufferIndexExt,

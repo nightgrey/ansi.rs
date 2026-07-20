@@ -89,9 +89,7 @@ impl Cells {
 
         if let Some((cell, rest)) = cells.split_first_mut() {
             cell.set(grapheme, width);
-            if let Some(style) = style {
-                cell.replace(style);
-            }
+            if let Some(style) = style { cell.replace(style); }
             for cell in rest.iter_mut().take(span - 1) {
                 *cell = Cell::CONTINUATION;
             }

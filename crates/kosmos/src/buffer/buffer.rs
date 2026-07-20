@@ -27,10 +27,10 @@
 //! [`Cell::EMPTY`].
 
 use super::{BufferIndex, BufferIndexExt, BufferIndexMany, Cell, Cells, Graphemes};
-use crate::{Grapheme};
+use crate::{GraphemeKind, Source, SourceWidth};
 use ansi::{Style, Styled};
 use derive_more::{Deref, DerefMut, IntoIterator};
-use geometry::{Bounded, Point, Row};
+use geometry::{Bounded, Contains, Point, Row};
 use std::borrow::{Borrow, BorrowMut};
 use std::fmt::{Debug, Display, Formatter, Write};
 use std::ops;
@@ -338,6 +338,15 @@ impl Buffer {
         index.within(self)
     }
 
+    /// Returns `true` if `index` lies within the buffer's bounds and is valid.
+    ///
+    /// Point-like indices require `x < width` and `y < height` so a point past the row edge is
+    /// rejected rather than aliased into the next row.
+    #[inline]
+    pub fn contains_valid(&self, index: &impl BufferIndexExt) -> bool {
+        self.contains(index) && self.validate(index)
+    }
+
     /// Returns `true` if `index` is valid for this buffer.
     ///
     ///  Point-like indices require `x < width` and `y < height` so a point past the row edge is
@@ -359,89 +368,127 @@ impl Buffer {
         index.validate(self)
     }
 
-    /// Print the given string until the end of the given index.
+    pub fn set_grapheme(
+        &mut self,
+        index: impl BufferIndexExt<Output = Cell>,
+        grapheme: impl SourceWidth,
+        style: Option<Style>,
+    ) -> Option<usize> {
+        let width = grapheme.measure().unwrap_or(1);
+        self.set_grapheme_measured(index, grapheme, width, style)
+    }
+
+    pub fn set_grapheme_measured(
+        &mut self,
+        index: impl BufferIndexExt<Output = Cell>,
+        grapheme: impl Source,
+        width: usize,
+        style: Option<Style>,
+    ) -> Option<usize> {
+        match grapheme.kind() {
+            GraphemeKind::Empty => None,
+            GraphemeKind::Extended | GraphemeKind::Inline => {
+
+                let grapheme = grapheme.try_into().ok()?;
+                let index = self.index_of(&index);
+
+                if !self.contains(&(index..index + width)) {
+                    return None;
+                }
+
+                Some(self.set_grapheme_measured_unchecked(index, grapheme, width, style))
+            }
+        }
+    }
+
+    pub fn set_grapheme_unchecked(
+        &mut self,
+        index: impl BufferIndexExt<Output = Cell>,
+        grapheme: impl SourceWidth,
+        style: Option<Style>,
+    ) -> usize {
+        let width = grapheme.measure().unwrap_or(1);
+        self.set_grapheme_measured_unchecked(index, grapheme, width, style)
+    }
+    
+    pub fn set_grapheme_measured_unchecked(
+        &mut self,
+        index: impl BufferIndexExt<Output = Cell>,
+        grapheme: impl Source,
+        width: usize,
+        style: Option<Style>,
+    ) -> usize {
+        let width = width.max(1);
+
+        let index = self.index_of(&index);
+        if let Some((cell, rest)) = unsafe { self.get_many_unchecked_mut(index..index + width).as_mut_unchecked() }.split_first_mut() {
+            cell.set(grapheme, width);
+            if let Some(style) = style { cell.replace(style); }
+            for cell in rest.iter_mut().take(width - 1) {
+                *cell = Cell::CONTINUATION;
+            }
+        }
+
+        width
+    }
+
+
+    /// Set the given string until the end of the given index.
     pub fn set_string(
         &mut self,
         index: impl BufferIndexExt,
-        text: impl AsRef<str>,
-        style: impl Into<Option<Style>>,
+        str: &str,
+        style: Option<Style>,
         arena: &mut Graphemes,
     ) -> Option<usize> {
-        Some(Cells::write_string(
-            self.get_many_mut(index)?,
-            text.as_ref(),
-            style.into(),
-            arena,
-        ))
+        if !self.contains(&index) {
+            return None;
+        }
+
+        Some(self.set_string_unchecked(index, str, style, arena))
     }
 
-    /// Write `string` from `index` to the end of its row.
-    ///
-    /// Clamps the write to the row's right edge — the string never wraps to
-    /// the next line. This is a convenience wrapper around
-    /// [`set_string`](Self::set_string) that computes the row-extent range
-    /// from `index`'s `(x, y)` to `(width, y)`.
-    ///
-    /// Returns `None` if `index` is out of bounds; otherwise the number of
-    /// columns written (see [`Cells::write_string`]).
-    pub fn set_line(
+    pub fn set_string_unchecked(
         &mut self,
-        index: impl BufferIndexExt<Output = Cell>,
-        text: impl AsRef<str>,
-        style: impl Into<Option<Style>>,
+        index: impl BufferIndexExt,
+        str: &str,
+        style: Option<Style>,
         arena: &mut Graphemes,
-    ) -> Option<usize> {
-        let point = self.point_of(&index);
-
-        self.set_string(
-            point..Point::new(self.width(), point.y),
-            text,
-            style.into(),
+    ) -> usize {
+        Cells::write_string(
+            unsafe { self.get_many_unchecked_mut(index).as_mut_unchecked() },
+            str,
+            style,
             arena,
         )
     }
 
-    pub fn set_char(
+    /// Set the given string until the end of the row of the given index.
+    pub fn set_line(
         &mut self,
         index: impl BufferIndexExt<Output = Cell>,
-        char: char,
-        width: usize,
+        str: &str,
         style: Option<Style>,
+        arena: &mut Graphemes,
     ) -> Option<usize> {
-        let index = self.index_of(&index);
-        // `index + width` is one *past* the write — checking `contains` on it
-        // rejected the buffer's last cell (a full-viewport border always
-        // failed its bottom-right corner).
-        if index + width.max(1) > self.inner.len() {
-            return None;
-        }
 
-        self.inner[index].set(char, width);
-        if let Some(style) = style {
-            self.inner[index].replace(style);
-        }
-        Some(1)
+        Some(self.set_line_unchecked(index, str, style, arena))
     }
 
-    pub fn set_grapheme(
+    pub fn set_line_unchecked(
         &mut self,
         index: impl BufferIndexExt<Output = Cell>,
-        grapheme: Grapheme,
-        width: usize,
+        str: &str,
         style: Option<Style>,
-    ) -> Option<usize> {
-        let position = self.point_of(&index);
-        if width == 0 || position.x.checked_add(width as u16)? > self.width {
-            return None;
-        }
-
-        let index = position.y as usize * self.width as usize + position.x as usize;
-        Some(Cells::write_grapheme(
-            &mut self.inner[index..index + width],
-            grapheme,
-            width,
+        arena: &mut Graphemes,
+    ) -> usize {
+        let point = self.point_of(&index);
+        Cells::write_string(
+            unsafe { self.get_many_unchecked_mut(point..Point::new(self.width(), point.y)).as_mut_unchecked() },
+            str,
             style,
-        ))
+            arena,
+        )
     }
 
     /// Resize the buffer to new dimensions, preserving existing content.

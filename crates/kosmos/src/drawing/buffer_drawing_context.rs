@@ -156,7 +156,7 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
 
                 while x.saturating_add(width) <= clipped.right() {
                     self.buffer
-                        .set_grapheme((x, y), grapheme, width as usize, self.style());
+                        .set_grapheme((x, y), grapheme, self.style());
                     x = x.saturating_add(width);
                 }
             }
@@ -197,10 +197,9 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
         if !self.state.clip.contains(&position) {
             return Ok(());
         }
-        let width = char.width().unwrap_or(0);
 
         self.buffer
-            .set_char(position, char, width, self.style())
+            .set_grapheme_unchecked(position, char, self.style())
             .map(|_| ())
             .ok_or(DrawingContextError::Char)
     }
@@ -210,10 +209,9 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
         if !self.state.clip.contains(&position) {
             return Ok(());
         }
-        let width = grapheme.measure().unwrap_or(0);
 
         self.buffer
-            .set_grapheme(position, Grapheme::new(grapheme), width, self.style())
+            .set_grapheme_unchecked(position, Grapheme::new(grapheme), self.style())
             .map(|_| ())
             .ok_or(DrawingContextError::Text)
     }

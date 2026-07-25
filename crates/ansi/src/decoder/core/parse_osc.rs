@@ -1,4 +1,4 @@
-use crate::Control::{CAN, ESC, OSC, SUB};
+use crate::{control::*};
 use crate::decoder::{DecoderOptions, canceled_aborted, parse_alt, unknown};
 use crate::events::{Event, WithMeta, Key, KeyEvent, Meta};
 use crate::parser::skip::skip_osc_data;
@@ -84,7 +84,7 @@ pub fn parse_osc(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
 
     if end <= start {
         return Incremental::Ok(
-            Event::Other(Sequence::Osc(OscSequence {
+            Event::Sequence(Sequence::Osc(OscSequence {
                 data: DataString::new(&b[start..end]),
                 final_char: Final::from_u8(st),
             })),
@@ -133,7 +133,7 @@ pub fn parse_osc(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
     }
 
     Incremental::Ok(
-        Event::Other(Sequence::Osc(OscSequence {
+        Event::Sequence(Sequence::Osc(OscSequence {
             data: DataString::new(&b[start..i]),
             final_char: Final::from_u8(st),
         })),

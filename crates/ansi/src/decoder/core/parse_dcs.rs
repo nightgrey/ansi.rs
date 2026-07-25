@@ -1,11 +1,7 @@
-use crate::Control::{DCS, ESC};
 use crate::decoder::{DecoderOptions, parse_alt, sequence};
 use crate::events::{Event, WithMeta, Key, KeyEvent, Meta};
 use crate::skip::skip_osc_data;
-use crate::{
-    Accumulating, DataString, DcsSequence, Intermediates, Parameterized, Parameters,
-    ParametersArray, Sequence, St,
-};
+use crate::{Accumulating, control::*, DataString, DcsSequence, Intermediates, Parameterized, Parameters, ParametersArray, Sequence, St};
 use utils::Incremental;
 
 pub fn parse_dcs(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Event> {
@@ -56,7 +52,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
             return Incremental::Advance(0);
         }
         return Incremental::Ok(
-            Event::Other(Sequence::Dcs(DcsSequence {
+            Event::Sequence(Sequence::Dcs(DcsSequence {
                 params: Parameters::from_params(params.as_params()),
                 prefix: sequence.prefix,
                 intermediates: Intermediates::from([sequence.intermediate]),
@@ -119,7 +115,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
     }
 
     Incremental::Ok(
-        Event::Other(Sequence::Dcs(DcsSequence {
+        Event::Sequence(Sequence::Dcs(DcsSequence {
             params: Parameters::from_params(params.as_params()),
             prefix: sequence.prefix,
             intermediates: Intermediates::from([sequence.intermediate]),

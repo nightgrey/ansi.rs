@@ -1,4 +1,4 @@
-use crate::{Inter, ParseCharError};
+use crate::{Inter, ParseAnsiCharError};
 use derive_more::{AsMut, Deref, DerefMut, Index, IndexMut, IntoIterator};
 use itertools::{FoldWhile, Itertools};
 use maybe::Maybe;
@@ -47,16 +47,16 @@ impl Intermediates {
     /// # Examples
     ///
     /// ```
-    /// # use ansi::models::{Inter, Intermediates,ParseCharError};
+    /// # use ansi::models::{Inter, Intermediates,ParseAnsiCharError};
     ///
     /// assert_eq!(Intermediates::try_from_iter(b"$!").map(Intermediates::as_str), Ok("$!"));
     ///
     /// // Fails if the iterator contains more than two items or any character is invalid.
-    /// assert_eq!(Intermediates::try_from_iter(['a', 'b']), Err(ParseCharError::Invalid));
-    /// assert_eq!(Intermediates::try_from_iter(['$', '$', '$']), Err(ParseCharError::Overflow));
+    /// assert_eq!(Intermediates::try_from_iter(['a', 'b']), Err(ParseAnsiCharError::Invalid));
+    /// assert_eq!(Intermediates::try_from_iter(['$', '$', '$']), Err(ParseAnsiCharError::Overflow));
     /// ```
     #[inline]
-    pub fn try_from_iter<'a, I, T>(iter: I) -> Result<Self, ParseCharError>
+    pub fn try_from_iter<'a, I, T>(iter: I) -> Result<Self, ParseAnsiCharError>
     where
         I: IntoIterator<Item = T>,
         Inter: TryFrom<T>,
@@ -66,15 +66,15 @@ impl Intermediates {
                 ArrayVec::<[Inter; 2]>::default(),
                 |mut array, maybe_intermediate| {
                     if array.len() == 2 {
-                        return Err(ParseCharError::Overflow);
+                        return Err(ParseAnsiCharError::Overflow);
                     }
 
                     if let Ok(intermediate) = Inter::try_from(maybe_intermediate) && intermediate.is_some() {
                         if array.try_push(intermediate).is_some() {
-                            return Err(ParseCharError::Overflow);
+                            return Err(ParseAnsiCharError::Overflow);
                         }
                     } else {
-                        return Err(ParseCharError::Invalid);
+                        return Err(ParseAnsiCharError::Invalid);
                     }
                     Ok(array)
                 },
@@ -83,20 +83,20 @@ impl Intermediates {
     }
 
     #[inline]
-    pub fn try_from_bytes(bytes: &[u8]) -> Result<Self, ParseCharError> {
-        Self::try_from_iter(bytes)
+    pub fn try_from_bytes(bytes: &[u8]) -> Result<Self, ParseAnsiCharError> {
+        Self::try_from_iter(bytes.iter().copied())
     }
 
     #[inline]
-    pub fn try_from_str(string: &str) -> Result<Self, ParseCharError> {
+    pub fn try_from_str(string: &str) -> Result<Self, ParseAnsiCharError> {
         // NOTE: The original implementation used `filter_map`, which silently skips
         // non-Intermediate characters instead of returning an error.
         Self::try_from_iter(string.chars())
     }
 
     #[inline]
-    pub fn try_from_chars(chars: &[char]) -> Result<Self, ParseCharError> {
-        Self::try_from_iter(chars)
+    pub fn try_from_chars(chars: &[char]) -> Result<Self, ParseAnsiCharError> {
+        Self::try_from_iter(chars.iter().copied())
     }
 
     /// Creates a lossy `Intermediates` from an iterator of convertible values.
@@ -148,7 +148,7 @@ impl Intermediates {
     #[inline]
     #[must_use]
     pub fn from_bytes_lossy(bytes: &[u8]) -> Self {
-        Self::from_iter_lossy(bytes)
+        Self::from_iter_lossy(bytes.iter().copied())
     }
 
     /// Creates a lossy `Intermediates` from an iterator of convertible values.
@@ -166,7 +166,7 @@ impl Intermediates {
     #[inline]
     #[must_use]
     pub fn from_chars_lossy(chars: &[char]) -> Self {
-        Self::from_iter_lossy(chars)
+        Self::from_iter_lossy(chars.iter().copied())
     }
 
     /// Pushes an intermediate onto the end of the `Intermediates`.
@@ -177,20 +177,20 @@ impl Intermediates {
     #[inline]
     pub fn push<T>(&mut self, intermediate: T)
     where
-        Inter: TryFrom<T, Error = ParseCharError>,
+        Inter: TryFrom<T, Error = ParseAnsiCharError>,
     {
         self.0.push(Inter::try_from(intermediate).unwrap());
     }
 
     #[inline]
-    pub fn try_push<T>(&mut self, intermediate: T) -> Result<(), ParseCharError>
+    pub fn try_push<T>(&mut self, intermediate: T) -> Result<(), ParseAnsiCharError>
     where
-        Inter: TryFrom<T, Error = ParseCharError>,
+        Inter: TryFrom<T, Error = ParseAnsiCharError>,
     {
         match Inter::try_from(intermediate) {
             Ok(intermediate) => {
                 if self.0.try_push(intermediate).is_some() {
-                    Err(ParseCharError::Overflow)
+                    Err(ParseAnsiCharError::Overflow)
                 } else {
                     Ok(())
                 }
@@ -404,7 +404,7 @@ impl PartialEq<Intermediates> for Intermediates {
 }
 
 impl TryFrom<&str> for Intermediates {
-    type Error = ParseCharError;
+    type Error = ParseAnsiCharError;
 
     #[inline]
     fn try_from(string: &str) -> Result<Self, Self::Error> {
@@ -456,7 +456,7 @@ where
 }
 
 impl FromStr for Intermediates {
-    type Err = ParseCharError;
+    type Err = ParseAnsiCharError;
 
     #[inline]
     fn from_str(s: &str) -> Result<Self, Self::Err> {

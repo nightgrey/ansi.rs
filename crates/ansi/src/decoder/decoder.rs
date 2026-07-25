@@ -60,6 +60,10 @@ impl<const N: usize> Decoder<N> {
         !self.buf.is_empty()
     }
 
+    pub fn remaining(&self) -> &[u8] {
+        &self.buf
+    }
+
     /// Decodes the next event out of the buffered input. `more` says
     /// whether further input may still arrive; see [`decode`](self::decode).
     ///

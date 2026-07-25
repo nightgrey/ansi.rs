@@ -1,4 +1,4 @@
-use crate::{Control, Escape, Inter, SequenceKind};
+use crate::{control::*, Escape, Inter, SequenceKind};
 use crate::{Final, Params, Prefix};
 
 pub const trait SequenceLike: Escape {
@@ -27,10 +27,10 @@ pub const trait SequenceLike: Escape {
 
     fn control(&self) -> &[u8] {
         match self.kind() {
-            SequenceKind::Esc => &[Control::ESC],
-            SequenceKind::Csi => &[Control::ESC, Control::CSI],
-            SequenceKind::Dcs => &[Control::ESC, Control::DCS],
-            SequenceKind::Osc => &[Control::ESC, Control::OSC],
+            SequenceKind::Esc => &[ESC],
+            SequenceKind::Csi => &[ESC, CSI],
+            SequenceKind::Dcs => &[ESC, DCS],
+            SequenceKind::Osc => &[ESC, OSC],
         }
     }
 

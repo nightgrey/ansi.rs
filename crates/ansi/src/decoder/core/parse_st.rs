@@ -1,4 +1,4 @@
-use crate::Control::{APC, CAN, ESC, PM, SOS, ST, SUB};
+use crate::{control::*, DecoderOptions};
 use crate::decoder::{canceled_aborted, parse_alt, unknown};
 use crate::events::{Event, WithMeta, Key, KeyEvent, Meta};
 use utils::Incremental;

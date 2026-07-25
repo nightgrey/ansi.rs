@@ -5,11 +5,14 @@ use crate::style::{
 };
 use ansi::Color;
 use compact_str::CompactString;
+use crate::Position;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Style {
     // Block
     pub display: Display,
+    pub position: Position,
+    pub inset: Edges,
     pub size: Size,
     pub min_size: Size,
     pub max_size: Size,
@@ -47,6 +50,7 @@ pub struct Style {
 impl Style {
     pub const DEFAULT: Style = Style {
         display: Display::Block,
+        position: Position::Static,
         margin: Edges::ZERO,
         padding: Edges::ZERO,
         border: Border::None,
@@ -72,6 +76,7 @@ impl Style {
         flex_basis: Length::Auto,
         font_style: None,
         text_align: None,
+        inset: Edges::ZERO,
     };
 
     #[must_use]
@@ -202,6 +207,20 @@ impl taffy::CoreStyle for Style {
     fn max_size(&self) -> taffy::Size<taffy::Dimension> {
         self.max_size.into()
     }
+
+
+    #[inline(always)]
+    fn position(&self) -> taffy::Position {
+        match self.position {
+            Position::Static => taffy::Position::Relative,
+            Position::Absolute => taffy::Position::Absolute,
+        }
+    }
+    #[inline(always)]
+    fn inset(&self) -> taffy::Rect<taffy::LengthPercentageAuto> {
+        self.inset.into()
+    }
+    
 
     #[inline(always)]
     fn margin(&self) -> taffy::Rect<taffy::LengthPercentageAuto> {

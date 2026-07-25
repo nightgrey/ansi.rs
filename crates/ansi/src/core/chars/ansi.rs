@@ -5,12 +5,136 @@ use std::ascii;
 use std::fmt;
 use std::marker::Destruct;
 use thiserror::Error;
-pub const trait AnsiCharsExt {
+
+pub const trait AnsiChar {
+    /// Returns `true` if the value is in the ANSI ground range.
+    ///
+    /// `Ground` characters are the only ones that can appear outside of sequences.
+    fn is_ansi_ground(&self) -> bool;
+
+    /// Returns `true` if the value is in the ANSI OSC data range.
+    ///
+    /// OSC data characters are used in Operating System Command (OSC) sequences.
+    fn is_ansi_osc_data(&self) -> bool;
+
+    /// Returns `true` if the value is in the ANSI DCS data range.
+    ///
+    /// DCS data characters are used in Device Control String (DCS) sequences.
+    fn is_ansi_dcs_data(&self) -> bool;
+
+    /// Returns `true` if the value is in the ANSI prefix range.
+    ///
+    /// Prefix characters are used to introduce sequences.
+    fn is_ansi_prefix(&self) -> bool;
+
+    /// Returns `true` if the value is in the ANSI parameter range.
+    ///
+    /// Parameter characters are used to specify parameters for sequences.
+    fn is_ansi_params(&self) -> bool;
+
+    /// Returns `true` if the value is in the ANSI intermediate range.
+    ///
+    /// Intermediate characters are used to provide additional information for sequences.
+    fn is_ansi_intermediates(&self) -> bool;
+
+    /// Returns `true` if the value is in the ANSI final range.
+    ///
+    /// Final characters are used to terminate sequences.
+    fn is_ansi_final(&self) -> bool;
+
+    /// Returns `true` if the value is in the ANSI string terminator range.
+    ///
+    /// String terminator characters are used to terminate data sequences.
+    fn is_ansi_st(&self) -> bool;
+}
+
+pub const trait AnsiChars {
     fn as_bytes(&self) -> &[u8];
     fn as_str(&self) -> &str;
 }
 
-macro_rules! impl_char {
+
+impl AnsiChar for u8 {
+    #[inline]
+    fn is_ansi_ground(&self) -> bool {
+        (0x21..=0xFF).contains(self)
+    }
+
+    #[inline]
+    fn is_ansi_osc_data(&self) -> bool {
+        (0x20..=0xFF).contains(self)
+    }
+
+    #[inline]
+    fn is_ansi_dcs_data(&self) -> bool {
+        (0x20..=0x7E).contains(self) || (0x80..=0xFF).contains(self)
+    }
+
+    #[inline]
+    fn is_ansi_prefix(&self) -> bool {
+        (0x3C..=0x7E).contains(self)
+    }
+
+    #[inline]
+    fn is_ansi_params(&self) -> bool {
+        (0x30..=0x3F).contains(self)
+    }
+
+    #[inline]
+    fn is_ansi_intermediates(&self) -> bool {
+        (0x20..=0x2F).contains(self)
+    }
+
+    #[inline]
+    fn is_ansi_final(&self) -> bool {
+        (0x30..=0x7E).contains(self)
+    }
+
+    #[inline]
+    fn is_ansi_st(&self) -> bool {
+        (0x1B..=0x5C).contains(self)
+    }
+}
+
+impl AnsiChar for char {
+    #[inline]
+    fn is_ansi_ground(&self) -> bool {
+        self.to_digit(16).is_some()
+    }
+
+    #[inline]
+    fn is_ansi_osc_data(&self) -> bool {
+        (0x20..=0xFF).contains(&(*self as u8))
+    }
+
+    #[inline]
+    fn is_ansi_dcs_data(&self) -> bool {
+        (0x20..=0x7E).contains(&(*self as u8)) || (0x80..=0xFF).contains(&(*self as u8))
+    }
+
+    fn is_ansi_prefix(&self) -> bool {
+        (0x3C..=0x7E).contains(&(*self as u8))
+    }
+
+    fn is_ansi_params(&self) -> bool {
+        (0x30..=0x3F).contains(&(*self as u8))
+    }
+
+    fn is_ansi_intermediates(&self) -> bool {
+        (0x20..=0x2F).contains(&(*self as u8))
+    }
+
+    fn is_ansi_final(&self) -> bool {
+        (0x30..=0x7E).contains(&(*self as u8))
+    }
+
+    fn is_ansi_st(&self) -> bool {
+        (0x1B..=0x5C).contains(&(*self as u8))
+    }
+}
+
+#[macro_export]
+macro_rules! ansi_char {
     (
         $(#[$meta:meta])*
         $vis:vis enum $name:ident {
@@ -25,6 +149,7 @@ macro_rules! impl_char {
         #[derive_const(Clone, Eq, PartialEq, Ord, PartialOrd, MaybeConst)]
         #[repr(u8)]
         $vis enum $name {
+            None,
             $($body)*
         }
 
@@ -289,41 +414,19 @@ macro_rules! impl_char {
             }
         }
 
-        const impl From<&$name> for $name {
-            fn from(value: &$name) -> Self {
-                *value
-            }
-        }
-
         const impl TryFrom<char> for $name {
-            type Error = ParseCharError;
+            type Error = ParseAnsiCharError;
 
             fn try_from(value: char) -> Result<Self, Self::Error> {
-                Self::try_from_char(value).ok_or(ParseCharError::Invalid)
-            }
-        }
-
-        const impl TryFrom<&char> for $name {
-            type Error = ParseCharError;
-
-            fn try_from(value: &char) -> Result<Self, Self::Error> {
-                TryFrom::try_from(*value)
+                Self::try_from_char(value).ok_or(ParseAnsiCharError::Invalid)
             }
         }
 
         const impl TryFrom<u8> for $name {
-            type Error = ParseCharError;
+            type Error = ParseAnsiCharError;
 
             fn try_from(value: u8) -> Result<Self, Self::Error> {
-                Self::try_from_u8(value).ok_or(ParseCharError::Invalid)
-            }
-        }
-
-        const impl TryFrom<&u8> for $name {
-            type Error = ParseCharError;
-
-            fn try_from(value: &u8) -> Result<Self, Self::Error> {
-                Self::try_from_u8(*value).ok_or(ParseCharError::Invalid)
+                Self::try_from_u8(value).ok_or(ParseAnsiCharError::Invalid)
             }
         }
 
@@ -380,7 +483,7 @@ macro_rules! impl_char {
         }
 
 
-        const impl AnsiCharsExt for &[$name] {
+        const impl AnsiChars for &[$name] {
             #[inline]
             fn as_bytes(&self) -> &[u8] {
                 unsafe { std::mem::transmute(*self) }
@@ -391,12 +494,92 @@ macro_rules! impl_char {
                 unsafe { std::mem::transmute(*self) }
             }
         }
+
+        const impl AnsiChar for $name {
+            #[inline]
+            fn is_ansi_ground(&self) -> bool {
+                Self::matches(self.to_u8())
+            }
+
+            #[inline]
+            fn is_ansi_osc_data(&self) -> bool {
+                Self::matches(self.to_u8())
+            }
+
+            #[inline]
+            fn is_ansi_dcs_data(&self) -> bool {
+                Self::matches(self.to_u8())
+            }
+
+            #[inline]
+            fn is_ansi_prefix(&self) -> bool {
+                Self::matches(self.to_u8())
+            }
+
+            #[inline]
+            fn is_ansi_params(&self) -> bool {
+                Self::matches(self.to_u8())
+            }
+
+            #[inline]
+            fn is_ansi_intermediates(&self) -> bool {
+                Self::matches(self.to_u8())
+            }
+
+            #[inline]
+            fn is_ansi_final(&self) -> bool {
+                Self::matches(self.to_u8())
+            }
+
+            #[inline]
+            fn is_ansi_st(&self) -> bool {
+                Self::matches(self.to_u8())
+            }
+        }
     };
 }
 
-impl_char!(
+ansi_char!(
+    pub enum Inter {
+        /// U+0020
+        Space = 32,
+        /// U+0021
+        ExclamationMark = 33,
+        /// U+0022
+        QuotationMark = 34,
+        /// U+0023
+        NumberSign = 35,
+        /// U+0024
+        DollarSign = 36,
+        /// U+0025
+        PercentSign = 37,
+        /// U+0026
+        Ampersand = 38,
+        /// U+0027
+        Apostrophe = 39,
+        /// U+0028
+        LeftParenthesis = 40,
+        /// U+0029
+        RightParenthesis = 41,
+        /// U+002A
+        Asterisk = 42,
+        /// U+002B
+        PlusSign = 43,
+        /// U+002C
+        Comma = 44,
+        /// U+002D
+        HyphenMinus = 45,
+        /// U+002E
+        FullStop = 46,
+        /// U+002F
+        Solidus = 47,
+    },
+    const |b| (0x20..=0x2F).contains(&b),
+    0x20..=0x2F
+);
+
+ansi_char!(
     pub enum Prefix {
-        None,
         /// U+003C
         LessThanSign = 60,
         /// U+003D
@@ -410,15 +593,32 @@ impl_char!(
     0x3C..=0x3F
 );
 
-impl_char!(
+
+ansi_char!(
+    pub enum St {
+        /// U+001B
+        Escape = 27,
+        /// U+005C
+        ReverseSolidus = 92,
+    },
+    const |b| (0x1B..=0x5C).contains(&b),
+    0x1B..=0x5C
+);
+
+ansi_char!(
     ///
-    /// > Note: The range of final characters differs between ESC (`0x30..=0x7E`),
-    /// CSI (`0x40..=0x7E`) and OSC/DCS (`0x1B..=0x5C`) sequences. This type covers all.
-    /// >
-    /// > To differentiate, use [`Final::is_csi`], [`Final::is_escape`], [`Final::is_osc`] and [`Final::is_dcs`].
-    /// > To check if a byte is valid, use [`Final::matches_csi`], [`Final::matches_escape`], [`Final::matches_osc`] and [`Final::matches_dcs`].
+    /// The range of final characters differs between the different types of sequences:
+    ///
+    /// - ESC (`0x30..=0x7E`)
+    /// - CSI (`0x40..=0x7E`)
+    /// - OSC/DCS (`0x1B..=0x5C`)
+    ///
+    /// `Final` covers all.
+    ///
+    /// To differentiate, use [`Final::is_csi`], [`Final::is_esc`], [`Final::is_osc`] and [`Final::is_dcs`].
+    /// To match, use [`Final::matches_csi`], [`Final::matches_esc`], [`Final::matches_osc`] and [`Final::matches_dcs`].
     pub enum Final {
-        None,
+
         /// U+0030
         Zero = 48,
         /// U+0031
@@ -565,6 +765,9 @@ impl_char!(
         RightCurlyBracket = 125,
         /// U+007E
         Tilde = 126,
+
+        /// U+001B
+        Escape = 27,
     },
     const |b| (0x30..=0x7E).contains(&b),
     0x30..=0x7E
@@ -572,7 +775,7 @@ impl_char!(
 
 const impl Final {
     #[inline]
-    pub fn matches_escape(b: u8) -> bool {
+    pub fn matches_esc(b: u8) -> bool {
         (0x30..=0x7E).contains(&b)
     }
 
@@ -582,7 +785,17 @@ const impl Final {
     }
 
     #[inline]
-    pub fn is_escape(self) -> bool {
+    pub fn matches_osc(b: u8) -> bool {
+        (0x1B..=0x5C).contains(&b)
+    }
+
+    #[inline]
+    pub fn matches_dcs(b: u8) -> bool {
+        (0x1B..=0x5C).contains(&b)
+    }
+
+    #[inline]
+    pub fn is_esc(self) -> bool {
         (0x30..=0x7E).contains(&self.to_u8())
     }
 
@@ -590,108 +803,44 @@ const impl Final {
     pub fn is_csi(self) -> bool {
         (0x40..=0x7E).contains(&self.to_u8())
     }
-}
 
-impl_char!(
-    pub enum Inter {
-        None,
-        /// U+0020
-        Space = 32,
-        /// U+0021
-        ExclamationMark = 33,
-        /// U+0022
-        QuotationMark = 34,
-        /// U+0023
-        NumberSign = 35,
-        /// U+0024
-        DollarSign = 36,
-        /// U+0025
-        PercentSign = 37,
-        /// U+0026
-        Ampersand = 38,
-        /// U+0027
-        Apostrophe = 39,
-        /// U+0028
-        LeftParenthesis = 40,
-        /// U+0029
-        RightParenthesis = 41,
-        /// U+002A
-        Asterisk = 42,
-        /// U+002B
-        PlusSign = 43,
-        /// U+002C
-        Comma = 44,
-        /// U+002D
-        HyphenMinus = 45,
-        /// U+002E
-        FullStop = 46,
-        /// U+002F
-        Solidus = 47,
-    },
-    const |b| (0x20..=0x2F).contains(&b),
-    0x20..=0x2F
-);
-
-impl_char!(
-    pub enum St {
-        None,
-        /// U+001B
-        Escape = 27,
-        /// U+005C
-        ReverseSolidus = 92,
-    },
-    const |b| (0x1B..=0x5C).contains(&b),
-    0x1B..=0x5C
-);
-
-impl From<Prefix> for Final {
-    fn from(value: Prefix) -> Self {
-        Final::new(value.to_u8())
+    #[inline]
+    pub fn is_osc(self) -> bool {
+        (0x1B..=0x5C).contains(&self.to_u8())
     }
-}
 
-impl From<&Prefix> for Final {
-    fn from(value: &Prefix) -> Self {
-        From::from(*value)
+    #[inline]
+    pub fn is_dcs(self) -> bool {
+        (0x1B..=0x5C).contains(&self.to_u8())
     }
 }
 
 impl From<St> for Final {
+    #[inline]
     fn from(value: St) -> Self {
-        Final::new(value.to_u8())
+        match value {
+            St::Escape => Self::Escape,
+            St::ReverseSolidus => Self::ReverseSolidus,
+            St::None => Self::None,
+        }
     }
 }
 
-impl From<&St> for Final {
-    fn from(value: &St) -> Self {
-        From::from(*value)
-    }
-}
 
-impl From<Inter> for Final {
-    fn from(value: Inter) -> Self {
-        Final::new(value.to_u8())
-    }
-}
-
-impl From<&Inter> for Final {
-    fn from(value: &Inter) -> Self {
-        From::from(*value)
-    }
-}
 
 #[derive(Debug, Error)]
-pub enum ParseCharError {
+pub enum ParseAnsiCharError {
     #[error("Adding this character would overflow")]
     Overflow,
     #[error("Invalid character")]
     Invalid,
 }
-impl From<ParseCharError> for FromStrError {
-    fn from(value: ParseCharError) -> Self {
+
+impl From<ParseAnsiCharError> for FromStrError {
+    fn from(value: ParseAnsiCharError) -> Self {
         match value {
-            ParseCharError::Overflow => FromStrError::new("Adding this character would overflow"),
-            ParseCharError::Invalid => FromStrError::new("Invalid character"),
+            ParseAnsiCharError::Overflow => FromStrError::new("Adding this character would overflow"),
+            ParseAnsiCharError::Invalid => FromStrError::new("Invalid character"),
         }
     }
 }

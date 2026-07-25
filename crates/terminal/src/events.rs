@@ -7,7 +7,7 @@ use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use ansi::{Event, Decoder};
+use ansi::{Event, Decoder, Resize};
 use crate::{tty, Tty, TtyRaw};
 
 const TTY: usize = 1;
@@ -282,7 +282,7 @@ impl Events {
 
         if let Ok(size) = self.tty.size() {
             self.queue
-                .push_back(Event::Resize(size));
+                .push_back(Event::Resize(Resize::Cell { width: size.width, height: size.height }));
         }
 
         Ok(())

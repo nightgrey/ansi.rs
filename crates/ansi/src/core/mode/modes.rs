@@ -1,13 +1,14 @@
 use super::{Mode, ModeSetting};
-use derive_more::From;
-use std::collections::HashMap;
+use derive_more::{From, IntoIterator};
+use std::collections::{HashMap, HashSet};
 
 /// Modes
 ///
 /// Manages multiple terminal modes and their settings, providing a convenient
 /// interface to query, modify, and generate sequences for multiple modes at once.
-#[derive(Debug, Clone, Eq, PartialEq, Default, From)]
+#[derive(Debug, Clone, Eq, PartialEq, Default, From, IntoIterator)]
 #[repr(transparent)]
+#[into_iterator(owned, ref, ref_mut)]
 pub struct Modes(HashMap<Mode, ModeSetting>);
 
 impl Modes {
@@ -22,37 +23,29 @@ impl Modes {
     pub fn with_capacity(capacity: usize) -> Self {
         Self(HashMap::with_capacity(capacity))
     }
-
-    #[inline]
-    pub fn set(&mut self, mode: Mode) -> &'_ mut ModeSetting {
-        self.0
-            .entry(mode)
-            .and_modify(|setting| *setting = ModeSetting::Set)
-            .or_insert(ModeSetting::Set)
+    
+    pub fn insert(&mut self, mode: Mode, setting: ModeSetting) -> &mut ModeSetting {
+        self.0.entry(mode).and_modify(|s| *s = setting).or_insert(setting)
     }
 
     #[inline]
-    pub fn set_permanently(&mut self, mode: Mode) -> &'_ mut ModeSetting {
-        self.0
-            .entry(mode)
-            .and_modify(|setting| *setting = ModeSetting::PermanentlySet)
-            .or_insert(ModeSetting::PermanentlySet)
+    pub fn set(&mut self, mode: Mode) -> &mut ModeSetting {
+        self.insert(mode, ModeSetting::Set)
     }
 
     #[inline]
-    pub fn reset(&mut self, mode: Mode) -> &'_ mut ModeSetting {
-        self.0
-            .entry(mode)
-            .and_modify(|setting| *setting = ModeSetting::Reset)
-            .or_insert(ModeSetting::Reset)
+    pub fn set_permanently(&mut self, mode: Mode) -> &mut ModeSetting {
+        self.insert(mode, ModeSetting::PermanentlySet)
     }
 
     #[inline]
-    pub fn reset_permanently(&mut self, mode: Mode) -> &'_ mut ModeSetting {
-        self.0
-            .entry(mode)
-            .and_modify(|setting| *setting = ModeSetting::PermanentlyReset)
-            .or_insert(ModeSetting::PermanentlyReset)
+    pub fn reset(&mut self, mode: Mode) -> &mut ModeSetting {
+        self.insert(mode, ModeSetting::Reset)
+    }
+
+    #[inline]
+    pub fn reset_permanently(&mut self, mode: Mode) -> &mut ModeSetting {
+        self.insert(mode, ModeSetting::PermanentlyReset)
     }
 
     #[inline]

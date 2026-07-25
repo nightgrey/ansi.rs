@@ -1,6 +1,6 @@
 use crate::core::Parameterized;
 use crate::{
-    AnsiCharsExt, Control, Escape, Final, Inter, Intermediates, Param, Parameters, Params, Prefix,
+    AnsiChars, control::*, Escape, Final, Inter, Intermediates, Param, Parameters, Params, Prefix,
 };
 use crate::{SequenceKind, SequenceLike};
 use maybe::Maybe;
@@ -161,7 +161,7 @@ impl Escape for Csi<'_> {
     fn escape(&self, mut w: &mut dyn std::io::Write) -> std::io::Result<()> {
         use crate::Write;
 
-        w.write_all(&[Control::ESC, Control::CSI])?;
+        w.write_all(&[ESC, CSI])?;
 
         if self.prefix.is_some() {
             w.write_all(self.prefix.as_str().as_bytes())?;

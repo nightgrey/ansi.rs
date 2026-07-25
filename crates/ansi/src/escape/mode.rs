@@ -2,7 +2,39 @@ use crate::Escape;
 use crate::{Mode, ModeKind, ModeSetting};
 use derive_more::Deref;
 use std::io;
+use std::io::Write;
 
+#[derive(Copy, Debug)]
+#[derive_const(Clone, Eq, PartialEq)]
+pub enum ModeControl {
+    Set(Mode),
+    Reset(Mode),
+    Request(Mode),
+    Report(Mode, ModeSetting),
+}
+
+impl Escape for ModeControl {
+    fn escape(&self, w: &mut dyn Write) -> io::Result<()> {
+        match self {
+            ModeControl::Set(mode) => match mode.kind() {
+                ModeKind::Ansi => write!(w, "\x1B[{}h", mode),
+                ModeKind::Dec => write!(w, "\x1B[?{}h", mode),
+            },
+            ModeControl::Reset(mode) => match mode.kind() {
+                ModeKind::Ansi => write!(w, "\x1B[{}l", mode),
+                ModeKind::Dec => write!(w, "\x1B[?{}l", mode),
+            },
+            ModeControl::Request(mode) => match mode.kind() {
+                ModeKind::Ansi => write!(w, "\x1B[{}$p", mode),
+                ModeKind::Dec => write!(w, "\x1B[?{}$p", mode),
+            },
+            ModeControl::Report(mode, setting) => match mode.kind() {
+                ModeKind::Ansi => write!(w, "\x1B[{};{}$y", mode, setting),
+                ModeKind::Dec => write!(w, "\x1B[?{};{}$y", mode, setting),
+            },
+        }
+    }
+}
 /// [SM] - Set Mode
 ///
 /// Sets one or more terminal modes.

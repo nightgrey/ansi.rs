@@ -5,10 +5,10 @@ use crate::{
 use geometry::{Bounded, Size};
 use std::io;
 
-/// The state a [`Runtime`] retains for its content between frames — not the
+/// The state a [`Renderer`] retains for its content between frames — not the
 /// drawing context, which is a per-frame borrow of the runtime's own buffer
 /// and arena and therefore can never be stored inside it.
-pub trait RuntimeContext {
+pub trait RendererContext {
     fn new() -> Self;
     /// Resets to the post-construction state.
     fn clear(&mut self);
@@ -17,10 +17,10 @@ pub trait RuntimeContext {
 }
 
 /// Immediate mode: nothing is retained between frames. Callers draw
-/// straight into the back buffer via [`Runtime::context`].
+/// straight into the back buffer via [`Renderer::context`].
 pub struct Canvas;
 
-impl RuntimeContext for Canvas {
+impl RendererContext for Canvas {
     fn new() -> Self {
         Canvas
     }
@@ -28,7 +28,7 @@ impl RuntimeContext for Canvas {
     fn invalidate(&mut self) {}
 }
 
-impl RuntimeContext for Document<'_> {
+impl RendererContext for Document<'_> {
     fn new() -> Self {
         Document::new()
     }
@@ -40,8 +40,8 @@ impl RuntimeContext for Document<'_> {
     }
 }
 
-pub type CanvasRuntime<W> = Runtime<Canvas, W>;
-pub type DocumentRuntime<'a, W> = Runtime<Document<'a>, W>;
+pub type CanvasRuntime<W> = Renderer<Canvas, W>;
+pub type DocumentRuntime<'a, W> = Renderer<Document<'a>, W>;
 
 /// Owns the frame pipeline: content (a retained [`Document`] or an
 /// immediate-mode [`Canvas`]) → `Buffer` (painted cells) → `Presenter`
@@ -50,7 +50,7 @@ pub type DocumentRuntime<'a, W> = Runtime<Document<'a>, W>;
 /// The Runtime is the single owner of the viewport size. The document may
 /// lay out smaller than the viewport (it shrink-wraps unless the root is
 /// sized); the buffers and the presenter always stay viewport-sized.
-pub struct Runtime<Context: RuntimeContext, W: io::Write> {
+pub struct Renderer<Context: RendererContext, W: io::Write> {
     context: Context,
     presenter: Presenter<W>,
     size: Size,
@@ -73,7 +73,7 @@ pub struct Runtime<Context: RuntimeContext, W: io::Write> {
     overflow: Buffer,
 }
 
-impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
+impl<Context: RendererContext, W: io::Write> Renderer<Context, W> {
     pub fn new(width: u16, height: u16, writer: W) -> Self {
         Self {
             size: Size::new(width, height),
@@ -268,7 +268,7 @@ impl<Context: RuntimeContext, W: io::Write> Runtime<Context, W> {
     }
 }
 
-impl<'a, W: io::Write> Runtime<Document<'a>, W> {
+impl<'a, W: io::Write> Renderer<Document<'a>, W> {
     pub fn document(&self) -> &Document<'a> {
         &self.context
     }
@@ -354,7 +354,7 @@ impl<'a, W: io::Write> Runtime<Document<'a>, W> {
     }
 }
 
-impl<W: io::Write> Runtime<Canvas, W> {
+impl<W: io::Write> Renderer<Canvas, W> {
     /// Sets an inline region's height in rows — immediate mode has no
     /// layout to derive it from, so the app declares it before drawing.
     /// Clamped to the terminal height; ignored by fullscreen runtimes.
@@ -407,9 +407,9 @@ mod tests {
     }
 
     /// The configuration `Program` wires for an inline session.
-    fn inline_runtime(width: u16, height: u16) -> (Runtime<Document<'static>, Sink>, Sink) {
+    fn inline_runtime(width: u16, height: u16) -> (Renderer<Document<'static>, Sink>, Sink) {
         let sink = Sink::default();
-        let runtime = Runtime::inline(width, height, sink.clone()).with_options(EncoderOptions {
+        let runtime = Renderer::inline(width, height, sink.clone()).with_options(EncoderOptions {
             screen: Screen::Inline,
             ..EncoderOptions::default()
         });
@@ -496,7 +496,7 @@ mod tests {
     #[test]
     fn fullscreen_finish_is_a_noop() {
         let sink = Sink::default();
-        let mut runtime: Runtime<Canvas, Sink> = Runtime::new(4, 2, sink.clone());
+        let mut runtime: Renderer<Canvas, Sink> = Renderer::new(4, 2, sink.clone());
         runtime.render().unwrap();
         sink.take();
         runtime.finish().unwrap();
@@ -506,8 +506,8 @@ mod tests {
     #[test]
     fn canvas_inline_sets_its_own_height() {
         let sink = Sink::default();
-        let mut runtime: Runtime<Canvas, Sink> =
-            Runtime::inline(6, 8, sink.clone()).with_options(EncoderOptions {
+        let mut runtime: Renderer<Canvas, Sink> =
+            Renderer::inline(6, 8, sink.clone()).with_options(EncoderOptions {
                 screen: Screen::Inline,
                 ..EncoderOptions::default()
             });

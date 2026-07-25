@@ -1,9 +1,9 @@
-use crate::Control::{APC, CSI, DCS, DEL, ESC, OSC, PM, SOS, SS3, US};
+use crate::control::*;
 use crate::decoder::core::{
     parse_apc, parse_control, parse_csi, parse_dcs, parse_osc, parse_ss3, parse_st_terminated,
     parse_utf8,
 };
-use crate::{Event, WithMeta, Key, KeyEvent, KeyEventKind, Meta};
+use crate::{Event, Key, KeyEvent, KeyEventKind, Meta, WithMeta};
 use utils::{Incremental, bitflags};
 
 /// Decodes one event from the front of `buf`.
@@ -15,61 +15,57 @@ use utils::{Incremental, bitflags};
 /// (a lone ESC is the Escape key, `ESC [` is alt+[), matching
 /// [`events_with`].
 #[must_use]
-pub fn decode(buf: &[u8], options: DecoderOptions, more: bool) -> Incremental<Event> {
-    if buf.is_empty() {
+pub fn decode(bytes: &[u8], options: DecoderOptions, more: bool) -> Incremental<Event> {
+    if bytes.is_empty() {
         return Incremental::Advance(0);
     }
 
-    match buf[0] {
-        ESC => {
-            if buf.len() == 1 {
-                if more {
-                    // More input may turn this into an escape sequence
-                    // or an alt-chord.
-                    return Incremental::Advance(0);
-                }
+    match bytes[0] {
+        ESC if bytes.len() == 1 => {
+            if more {
+                // More input may turn this into an escape sequence
+                // or an alt-chord.
+                Incremental::Advance(0)
+            } else {
                 // Escape key
-                return Incremental::Ok(Event::Key(KeyEvent::Down(Key::Escape)), 1);
+                Incremental::Ok(Event::Key(KeyEvent::Down(Key::Escape)), 1)
             }
+        }
+        ESC => match bytes[1] {
+            b'O' => parse_ss3(bytes, options, more), // Esc-prefixed SS3
+            b'P' => parse_dcs(bytes, options, more), // Esc-prefixed DCS
+            b'[' => parse_csi(bytes, options, more), // Esc-prefixed CSI
+            b']' => parse_osc(bytes, options, more), // Esc-prefixed OSC
+            b'_' => parse_apc(bytes, options, more), // Esc-prefixed APC
+            b'^' => parse_st_terminated(bytes, PM, b'^', None, more),
+            b'X' => parse_st_terminated(bytes, SOS, b'X', None, more),
+            _ => {
+                let decoded = decode(&bytes[1..], options, more);
 
-            match buf[1] {
-                b'O' => parse_ss3(buf, options, more), // Esc-prefixed SS3
-                b'P' => parse_dcs(buf, options, more), // Esc-prefixed DCS
-                b'[' => parse_csi(buf, options, more), // Esc-prefixed CSI
-                b']' => parse_osc(buf, options, more), // Esc-prefixed OSC
-                b'_' => parse_apc(buf, options, more), // Esc-prefixed APC
-                b'^' => parse_st_terminated(buf, PM, b'^', None, more),
-                b'X' => parse_st_terminated(buf, SOS, b'X', None, more),
-                _ => {
-                    let decoded = decode(&buf[1..], options, more);
+                let progress = decoded.progress();
 
-                    let progress = decoded.progress();
-
-                    if let Some(Event::Key(mut key_event)) = decoded.ok()
-                        && key_event.kind == KeyEventKind::Down
-                    {
-                        key_event.meta |= Meta::Alt;
-                        return Incremental::Ok(Event::Key(key_event), progress + 1);
-                    }
-
-                    if progress == 0 {
-                        return Incremental::Advance(0);
-                    }
-
+                if let Some(Event::Key(mut key_event)) = decoded.ok()
+                    && key_event.kind == KeyEventKind::Down
+                {
+                    key_event.meta |= Meta::Alt;
+                    Incremental::Ok(Event::Key(key_event), progress + 1)
+                } else if progress == 0 {
+                    Incremental::Advance(0)
+                } else {
                     // Not a key sequence, nor an alt modified key
                     // sequence. In that case, just report a single escape
                     // key.
                     Incremental::Ok(Event::Key(KeyEvent::Down(Key::Escape)), 1)
                 }
             }
-        }
-        SS3 => parse_ss3(buf, options, more),
-        DCS => parse_dcs(buf, options, more),
-        CSI => parse_csi(buf, options, more),
-        OSC => parse_osc(buf, options, more),
-        APC => parse_apc(buf, options, more),
-        PM => parse_st_terminated(buf, crate::Control::PM, b'^', None, more),
-        SOS => parse_st_terminated(buf, crate::Control::SOS, b'X', None, more),
+        },
+        SS3 => parse_ss3(bytes, options, more),
+        DCS => parse_dcs(bytes, options, more),
+        CSI => parse_csi(bytes, options, more),
+        OSC => parse_osc(bytes, options, more),
+        APC => parse_apc(bytes, options, more),
+        PM => parse_st_terminated(bytes, PM, b'^', None, more),
+        SOS => parse_st_terminated(bytes, SOS, b'X', None, more),
         b => {
             if b <= US || b == DEL || b == b' ' {
                 Incremental::Ok(parse_control(b, options), 1)
@@ -93,7 +89,7 @@ pub fn decode(buf: &[u8], options: DecoderOptions, more: bool) -> Incremental<Ev
                     1,
                 )
             } else {
-                parse_utf8(buf, options, more)
+                parse_utf8(bytes, options, more)
             }
         }
     }
@@ -181,7 +177,11 @@ impl<T: AsRef<[u8]>> DecodeExt for T {
 mod tests {
     use super::*;
     use crate::decoder::Decoding;
-    use crate::{ColorScheme, Decoder, WithMeta, Key, KeyEvent, KeyEventKind, Meta, ModifierKey, NumpadKey, PoinerEventKind, PointerButton, PointerEvent, Sequence, SequenceLike, CsiSequence, Parameters, Intermediates, Final, Prefix};
+    use crate::{
+        ColorScheme, CsiSequence, Decoder, Key, KeyEvent, KeyEventKind, Meta, ModifierKey,
+        NumpadKey, Params, PointerEventKind, PointerButton, PointerEvent, Resize, Sequence,
+        SequenceLike, WithMeta,
+    };
     use crate::{ScrollButton, ScrollEvent, ScrollEventKind};
     use geometry::{Point, Size};
 
@@ -374,7 +374,7 @@ mod tests {
             decode_one(b"\x1b[<0;10;5M"),
             Event::Pointer(PointerEvent {
                 button: PointerButton::Left,
-                kind: PoinerEventKind::Down,
+                kind: PointerEventKind::Down,
                 meta: Meta::empty(),
                 position: Point::new(9, 4),
             })
@@ -383,7 +383,7 @@ mod tests {
             decode_one(b"\x1b[<0;10;5m"),
             Event::Pointer(PointerEvent {
                 button: PointerButton::Left,
-                kind: PoinerEventKind::Up,
+                kind: PointerEventKind::Up,
                 meta: Meta::empty(),
                 position: Point::new(9, 4),
             })
@@ -392,7 +392,7 @@ mod tests {
             decode_one(b"\x1b[<35;2;3M"),
             Event::Pointer(PointerEvent {
                 button: PointerButton::None,
-                kind: PoinerEventKind::Move,
+                kind: PointerEventKind::Move,
                 meta: Meta::empty(),
                 position: Point::new(1, 2),
             })
@@ -412,7 +412,7 @@ mod tests {
             decode_one(b"\x1b[M\x20\x21\x21"),
             Event::Pointer(PointerEvent {
                 button: PointerButton::Left,
-                kind: PoinerEventKind::Down,
+                kind: PointerEventKind::Down,
                 meta: Meta::empty(),
                 position: Point::new(0, 0),
             })
@@ -421,7 +421,7 @@ mod tests {
             decode_one(b"\x1b[M\x23\x21\x21"),
             Event::Pointer(PointerEvent {
                 button: PointerButton::None,
-                kind: PoinerEventKind::Up,
+                kind: PointerEventKind::Up,
                 meta: Meta::empty(),
                 position: Point::new(0, 0),
             })
@@ -443,12 +443,18 @@ mod tests {
         // Window size in cells.
         assert_eq!(
             decode_one(b"\x1b[8;24;80t"),
-            Event::Resize(Size::new(80, 24))
+            Event::Resize(Resize::Cell {
+                width: 80,
+                height: 24
+            })
         );
         // In-band size report (pixel part dropped).
         assert_eq!(
             decode_one(b"\x1b[48;24;80;480;1600t"),
-            Event::Resize(Size::new(80, 24))
+            Event::Resize(Resize::Pixel {
+                width: 80,
+                height: 24
+            })
         );
     }
 
@@ -466,12 +472,13 @@ mod tests {
         let more = decode_all(b"\x1b[201~x");
 
         assert_eq!(
-            more[0],
-            Event::Other(Sequence::Csi(CsiSequence { prefix: Prefix::None, params: Parameters::from_iter([201]), intermediates: Intermediates::empty(), final_char: Final::new('~') }))
-        );
-        assert_eq!(
-            more[1],
-            Event::Keydown('x')
+            decode_all(b"\x1b[201~x"),
+            vec![
+                Event::Sequence(Sequence::Csi(
+                    CsiSequence::new().with_params([[201]]).with_final_char('~')
+                )),
+                Event::Keydown('x')
+            ]
         );
     }
 

@@ -389,7 +389,7 @@ fn bench_e2e(c: &mut Criterion) {
 
     // Steady-state frame with no content change: warm layout + full paint +
     // empty diff. This is the floor for "app is idle but redraws".
-    let mut runtime: DocumentRuntime<'static, _> = Runtime::new(120, 40, io::sink());
+    let mut runtime: DocumentRuntime<'static, _> = Renderer::new(120, 40, io::sink());
     build_document(runtime.document_mut(), 5, 4);
     runtime.render().unwrap();
     g.bench_function("render_unchanged_5x4_120x40", |b| {
@@ -397,7 +397,7 @@ fn bench_e2e(c: &mut Criterion) {
     });
 
     // Typical interactive frame: one span's text changes, then render.
-    let mut runtime: DocumentRuntime<'static, _> = Runtime::new(120, 40, io::sink());
+    let mut runtime: DocumentRuntime<'static, _> = Renderer::new(120, 40, io::sink());
     let spans = build_document(runtime.document_mut(), 5, 4);
     runtime.render().unwrap();
     let target = spans[spans.len() / 2];
@@ -415,7 +415,7 @@ fn bench_e2e(c: &mut Criterion) {
     });
 
     // Bigger screen + tree.
-    let mut runtime: DocumentRuntime<'static, _> = Runtime::new(240, 80, io::sink());
+    let mut runtime: DocumentRuntime<'static, _> = Renderer::new(240, 80, io::sink());
     let spans = build_document(runtime.document_mut(), 10, 8);
     runtime.render().unwrap();
     let target = spans[spans.len() / 2];

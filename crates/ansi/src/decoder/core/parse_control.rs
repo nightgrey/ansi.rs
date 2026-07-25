@@ -1,4 +1,4 @@
-use crate::Control::{BS, CR, DEL, ESC, FS, NUL, SOH, SP, SUB, TAB, US};
+use crate::control::*;
 use crate::decoder::decode::DecoderOptions;
 use crate::events::{Event, WithMeta, Key, KeyEvent, Meta};
 

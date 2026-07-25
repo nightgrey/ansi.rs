@@ -15,7 +15,7 @@ use rustix::io::ioctl_fionbio;
 use rustix::termios::{isatty, tcgetattr, tcgetwinsize, tcsetattr, ControlModes, InputModes, LocalModes, OptionalActions, OutputModes, SpecialCodeIndex, Termios};
 use geometry::Size;
 
-type W = TtyRaw;
+type W = BufWriter<TtyRaw>;
 type R = TtyRaw;
 
 /// A lockable handle to the process's controlling terminal.
@@ -28,7 +28,7 @@ pub fn tty() -> Tty {
     static WRITE: OnceLock<ReentrantLock<RefCell<W>>> = OnceLock::new();
     Tty {
         read: READ.get_or_init(|| Mutex::new(TtyRaw::new())),
-        write: WRITE.get_or_init(|| ReentrantLock::new(RefCell::new(TtyRaw::new()))),
+        write: WRITE.get_or_init(|| ReentrantLock::new(RefCell::new(W::new(TtyRaw::new())))),
     }
 }
 
@@ -39,6 +39,9 @@ pub struct Tty {
 }
 
 impl Tty {
+    pub fn new() -> Self {
+        tty()
+    }
     /// Locks the terminal, returning a guard implementing [`Read`] and
     /// [`Write`].
     ///
@@ -98,7 +101,7 @@ impl Tty {
     }
 
     /// Returns a cloned, owned [`TtyRaw`].
-    pub fn try_clone_to_owned(&self) -> io::Result<TtyRaw> {
+    pub fn try_clone(&self) -> io::Result<TtyRaw> {
         Ok(self.read.lock().map(|t| t.try_clone()).unwrap_or_else(|_| TtyRaw::try_new())?)
     }
 }
@@ -315,6 +318,11 @@ impl TtyRaw {
     pub fn new() -> Self {
         Self::try_new().expect("failed to open tty")
     }
+    
+    pub fn fd() -> RawFd {
+        Self::try_new().expect("failed to open tty").into_raw_fd()
+    }
+    
     /// Returns the size of the TTY in columns and rows.
     #[inline]
     pub fn size(&self) -> io::Result<Size> {

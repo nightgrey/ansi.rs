@@ -1,5 +1,5 @@
 use crate::{
-    AnsiCharsExt, Control, DataString, Escape, Final, Params, SequenceKind, SequenceLike,
+    AnsiChars, control::*, DataString, Escape, Final, Params, SequenceKind, SequenceLike,
 };
 use maybe::Maybe;
 
@@ -122,7 +122,7 @@ impl SequenceLike for Osc<'_> {
 
 impl Escape for Osc<'_> {
     fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
-        w.write_all(&[Control::ESC, Control::OSC])?;
+        w.write_all(&[ESC, OSC])?;
         w.write_all(self.data)?;
         if self.final_char.is_some() {
             w.write_all(self.final_char.as_str().as_bytes())?;

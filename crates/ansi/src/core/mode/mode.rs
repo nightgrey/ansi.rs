@@ -2,6 +2,9 @@ use crate::{Escape, ModeSetting, ReportMode, ResetMode, SetMode};
 use std::fmt;
 use std::fmt::Display;
 
+
+pub type ModeAndSetting = (Mode, ModeSetting);
+
 /// Mode type
 ///
 /// Indicates the mode for [`Mode`].
@@ -30,7 +33,7 @@ pub enum ModeKind {
 /// [RM]: <https://vt100.net/docs/vt510-rm/RM.html>
 #[derive(Copy, Debug, Hash)]
 #[derive_const(Clone, Eq, PartialEq)]
-#[repr(u8)]
+#[repr(u16)]
 pub enum Mode {
     /// \[ANSI\] \[1\] Guarded Area Transfer Mode (GATM)
     GuardedAreaTransfer,
@@ -101,7 +104,7 @@ pub enum Mode {
     /// See <https://vt100.net/docs/vt510-rm/DECCKM.html>
     ApplicationCursorKeys,
     /// \[DEC\] \[2\] ANSI Mode (DECANM)
-    Ansi,
+    AnsiMode,
     /// \[DEC\] \[3\] Column Mode (DECCOLM)
     Column132,
     /// \[DEC\] \[4\] Scrolling Mode (DECSCLM)
@@ -315,7 +318,7 @@ pub enum Mode {
     /// cleared.
     ///
     /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-The-Alternate-Screen-Buffer>
-    AlternateScreen,
+    AlternateScreenOnly,
     /// \[DEC\] \[1048\] Save Cursor Mode is a mode that saves the cursor position.
     /// This is equivalent to `SaveCursor` and `RestoreCursor`.
     ///
@@ -326,7 +329,7 @@ pub enum Mode {
     /// and clears the screen on switch.
     ///
     /// See <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-The-Alternate-Screen-Buffer>
-    AlternateScreenSaveCursor,
+    AlternateScreen,
     /// \[DEC\] \[1050\] Terminfo Function Keys Mode
     TerminfoFunctionKeys,
     /// \[DEC\] \[1051\] Sun Function Keys Mode
@@ -365,11 +368,123 @@ pub enum Mode {
 }
 
 const impl Mode {
-    #[must_use]
+    #[allow(non_snake_case)]
+    pub fn Ansi(value: u16) -> Option<Self> {
+        match value {
+            1 => Some(Self::ApplicationCursorKeys),
+            2 => Some(Self::AnsiMode),
+            3 => Some(Self::Column132),
+            4 => Some(Self::Scrolling),
+            5 => Some(Self::ReverseVideo),
+            6 => Some(Self::Origin),
+            7 => Some(Self::AutoWrap),
+            8 => Some(Self::AutoRepeatKeys),
+            9 => Some(Self::MouseX10),
+            10 => Some(Self::ShowToolbar),
+            13 => Some(Self::BlinkingCursorResource),
+            14 => Some(Self::BlinkingCursorXOR),
+            18 => Some(Self::PrintFormFeed),
+            19 => Some(Self::PrintExtentFull),
+            20 => Some(Self::AutomaticNewline),
+            _ => None,
+        }
+    }
+    
+    #[allow(non_snake_case)]
+    pub fn Dec(value: u16) -> Option<Self> {
+        match value {
+            1 => Some(Self::ApplicationCursorKeys),
+            2 => Some(Self::AnsiMode),
+            3 => Some(Self::Column132),
+            4 => Some(Self::Scrolling),
+            5 => Some(Self::ReverseVideo),
+            6 => Some(Self::Origin),
+            7 => Some(Self::AutoWrap),
+            8 => Some(Self::AutoRepeatKeys),
+            9 => Some(Self::MouseX10),
+            10 => Some(Self::ShowToolbar),
+            13 => Some(Self::BlinkingCursorResource),
+            14 => Some(Self::BlinkingCursorXOR),
+            18 => Some(Self::PrintFormFeed),
+            19 => Some(Self::PrintExtentFull),
+            25 => Some(Self::TextCursor),
+            30 => Some(Self::ShowScrollbar),
+            34 => Some(Self::CursorDirectionRtl),
+            35 => Some(Self::HebrewKeyboardMapping),
+            36 => Some(Self::HebrewEncoding),
+            42 => Some(Self::NationalReplacementCharsets),
+            57 => Some(Self::GreekKeyboardMapping),
+            60 => Some(Self::HorizontalCursorCoupling),
+            61 => Some(Self::VerticalCursorCoupling),
+            64 => Some(Self::PageCursorCoupling),
+            66 => Some(Self::ApplicationKeypad),
+            67 => Some(Self::BackarrowSendsBackspace),
+            68 => Some(Self::KeyboardUsage),
+            69 => Some(Self::LeftRightMargin),
+            73 => Some(Self::TransmitRateLimiting),
+            80 => Some(Self::SixelDisplay),
+            81 => Some(Self::KeyPosition),
+            95 => Some(Self::NoClearOnDECCOLM),
+            96 => Some(Self::CursorRightToLeft),
+            97 => Some(Self::CrtSave),
+            98 => Some(Self::AutoResize),
+            99 => Some(Self::ModemControl),
+            100 => Some(Self::AutoAnswerback),
+            101 => Some(Self::ConcealAnswerbackMessage),
+            102 => Some(Self::IgnoringNull),
+            103 => Some(Self::HalfDuplex),
+            104 => Some(Self::SecondaryKeyboardLanguage),
+            106 => Some(Self::Overscan),
+            1000 => Some(Self::MouseTracking),
+            1001 => Some(Self::HighlightMouseTracking),
+            1002 => Some(Self::ButtonEventMouseTracking),
+            1003 => Some(Self::AnyEventMouseTracking),
+            1004 => Some(Self::FocusTracking),
+            1005 => Some(Self::UTF8ExtendedMouse),
+            1006 => Some(Self::SGRMouse),
+            1007 => Some(Self::AlternateScroll),
+            1010 => Some(Self::ScrollTtyOutput),
+            1011 => Some(Self::ScrollKey),
+            1014 => Some(Self::FastScroll),
+            1015 => Some(Self::URXVTMouse),
+            1016 => Some(Self::SGRPixelMouse),
+            1034 => Some(Self::MetaKey),
+            1035 => Some(Self::AltNumLockModifiers),
+            1036 => Some(Self::MetaSendsEscape),
+            1037 => Some(Self::EditingKeypadDelete),
+            1039 => Some(Self::AltSendsEscape),
+            1040 => Some(Self::KeepSelection),
+            1041 => Some(Self::SelectToClipboard),
+            1042 => Some(Self::BellIsUrgent),
+            1043 => Some(Self::PopOnBell),
+            1044 => Some(Self::KeepClipboard),
+            1045 => Some(Self::ExtendedReverseWrap),
+            1046 => Some(Self::AlternateScreenTite),
+            1047 => Some(Self::AlternateScreenOnly),
+            1048 => Some(Self::SaveCursor),
+            1049 => Some(Self::AlternateScreen),
+            1050 => Some(Self::TerminfoFunctionKeys),
+            1051 => Some(Self::SunFunctionKeys),
+            1052 => Some(Self::HPFunctionKeys),
+            1053 => Some(Self::SCOFunctionKeys),
+            1060 => Some(Self::LegacyKeyboard),
+            1061 => Some(Self::VT220Keyboard),
+            2001 => Some(Self::ReadlineMouse1),
+            2002 => Some(Self::ReadlineMouse2),
+            2003 => Some(Self::ReadlineMouse3),
+            2004 => Some(Self::BracketedPaste),
+            2005 => Some(Self::ReadlineCharQuoting),
+            2006 => Some(Self::ReadlineNewlinePaste),
+            2026 => Some(Self::SynchronizedOutput),
+            _ => None,
+        }
+    }
+
     pub fn kind(self) -> ModeKind {
-        match self as u8 {
-            ..=17 => ModeKind::Ansi,
-            _ => ModeKind::Dec,
+        match self as u16 {
+            1..=20 => ModeKind::Ansi,
+            21..=2026 => ModeKind::Dec,
+            _ => unreachable!(),
         }
     }
 
@@ -420,7 +535,7 @@ impl Display for Mode {
                 Mode::EditingBoundary => 19,
                 Mode::AutomaticNewline => 20,
                 Mode::ApplicationCursorKeys => 1,
-                Mode::Ansi => 2,
+                Mode::AnsiMode => 2,
                 Mode::Column132 => 3,
                 Mode::Scrolling => 4,
                 Mode::ReverseVideo => 5,
@@ -486,9 +601,9 @@ impl Display for Mode {
                 Mode::KeepClipboard => 1044,
                 Mode::ExtendedReverseWrap => 1045,
                 Mode::AlternateScreenTite => 1046,
-                Mode::AlternateScreen => 1047,
+                Mode::AlternateScreenOnly => 1047,
                 Mode::SaveCursor => 1048,
-                Mode::AlternateScreenSaveCursor => 1049,
+                Mode::AlternateScreen => 1049,
                 Mode::TerminfoFunctionKeys => 1050,
                 Mode::SunFunctionKeys => 1051,
                 Mode::HPFunctionKeys => 1052,
@@ -531,7 +646,7 @@ impl Escape for Mode {
                 Mode::EditingBoundary => 19,
                 Mode::AutomaticNewline => 20,
                 Mode::ApplicationCursorKeys => 1,
-                Mode::Ansi => 2,
+                Mode::AnsiMode => 2,
                 Mode::Column132 => 3,
                 Mode::Scrolling => 4,
                 Mode::ReverseVideo => 5,
@@ -597,9 +712,9 @@ impl Escape for Mode {
                 Mode::KeepClipboard => 1044,
                 Mode::ExtendedReverseWrap => 1045,
                 Mode::AlternateScreenTite => 1046,
-                Mode::AlternateScreen => 1047,
+                Mode::AlternateScreenOnly => 1047,
                 Mode::SaveCursor => 1048,
-                Mode::AlternateScreenSaveCursor => 1049,
+                Mode::AlternateScreen => 1049,
                 Mode::TerminfoFunctionKeys => 1050,
                 Mode::SunFunctionKeys => 1051,
                 Mode::HPFunctionKeys => 1052,

@@ -1,5 +1,4 @@
-use crate::Control::ESC;
-use crate::Parameterized;
+use crate::{control::*, Param, Parameterized};
 use crate::Params;
 use crate::events::{
     Event, WithMeta, Key, KeyEvent, KeyEventKind, MediaKey, Meta, ModifierKey, NumpadKey,
@@ -33,17 +32,17 @@ pub fn parse_legacy_key(final_byte: u8, params: Params) -> Option<Event> {
         _ => return None,
     };
 
-    let id = params.main_or(0, 1);
     // More than two `;`-separated main parameters is malformed (the Kitty
     // keyboard extension's event type rides as a `:`-subparameter of the
     // second, so it never grows the group count).
-    if params.count() > 2 || id != 1 {
+    if params.count() > 2 || params.main_or(0, 1) != 1 {
         return None;
     }
     if params.count() > 1 {
         // CSI 1 ; <modifiers> <cmd>
         k.meta |= parse_xterm_meta(params.main_or(1, 1) - 1);
     }
+
 
     // Don't forget to handle Kitty keyboard protocol.
     Some(parse_kitty_key_ext(params, k))
@@ -174,7 +173,7 @@ pub fn parse_kitty_key(pa: Params) -> Event {
                     }
                     None => {
                         event.key =
-                            Key::Char(char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER));
+                            Key::from_u32(code);
                     }
                 }
 
@@ -196,12 +195,14 @@ pub fn parse_kitty_key(pa: Params) -> Event {
                 }
             }
             1 => {
-                let m = group.first().map_or(1, |p| p.get_or(1));
-                if m > 1 {
-                    event.meta = parse_kitty_meta(m - 1);
+                let meta = group.get(0).map_or(1, |p| p.get_or(1));
+                let kind = group.get(1).map(|p| p.get_or(1));
+                if meta > 1 {
+                    event.meta = parse_kitty_meta(meta - 1);
                 }
+
                 // The event type (defaults to a press).
-                match group.get(1).map(|p| p.get_or(1)) {
+                match kind {
                     Some(2) => event.repeat = true,
                     Some(3) => event.kind = KeyEventKind::Up,
                     _ => {}
@@ -212,7 +213,6 @@ pub fn parse_kitty_key(pa: Params) -> Event {
             _ => {}
         }
     }
-
     Event::Key(event)
 }
 

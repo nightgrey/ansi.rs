@@ -1,6 +1,7 @@
 mod mode;
-mod mode_setting;
+mod setting;
 mod modes;
+
 pub use mode::*;
-pub use mode_setting::*;
+pub use setting::*;
 pub use modes::*;

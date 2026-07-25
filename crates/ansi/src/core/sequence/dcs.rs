@@ -1,6 +1,6 @@
 use crate::core::Parameterized;
-use crate::{AnsiCharsExt, DataString, Inter, Intermediates, Prefix, St};
-use crate::{Control, Escape};
+use crate::{AnsiChars, DataString, Inter, Intermediates, Prefix, St};
+use crate::{control::*, Escape};
 use crate::{SequenceKind, SequenceLike};
 use crate::{Final, Param, Parameters, Params};
 use maybe::Maybe;
@@ -86,7 +86,7 @@ impl SequenceLike for DcsSequence {
         self.intermediates.as_slice()
     }
     fn final_char(&self) -> Final {
-        self.final_char.into()
+        self.final_char.try_into().unwrap_or_default()
     }
     fn params(&self) -> Option<Params<'_>> {
         Some(self.params.as_params())
@@ -154,7 +154,7 @@ impl SequenceLike for Dcs<'_> {
         self.intermediates
     }
     fn final_char(&self) -> Final {
-        self.final_char.into()
+        (*self.final_char).try_into().unwrap_or_default()
     }
     fn params(&self) -> Option<Params<'_>> {
         Some(self.params)
@@ -181,7 +181,7 @@ impl Escape for Dcs<'_> {
     fn escape(&self, mut w: &mut dyn std::io::Write) -> std::io::Result<()> {
         use crate::Write;
 
-        w.write_all(&[Control::ESC, Control::OSC])?;
+        w.write_all(&[ESC, OSC])?;
         w.write_escape(self.params)?;
         if !self.intermediates.is_empty() {
             w.write_all(self.intermediates.as_bytes())?;

@@ -3,7 +3,7 @@
 use crate::Params;
 use crate::core::Parameterized;
 use crate::events::{
-    Event, Meta, PoinerEventKind, PointerButton, PointerEvent, ScrollButton, ScrollEvent,
+    Event, Meta, PointerEventKind, PointerButton, PointerEvent, ScrollButton, ScrollEvent,
     ScrollEventKind,
 };
 use geometry::Point;
@@ -22,7 +22,7 @@ use utils::Incremental;
 /// absurd values, malformed input — so the caller falls back to the full CSI
 /// parser, which handles those exactly as before.
 #[inline]
-pub fn sgr_mouse_fast(b: &[u8], start: usize, more: bool) -> Option<Incremental<Event>> {
+pub fn parse_sgr_mouse_fast(b: &[u8], start: usize, more: bool) -> Option<Incremental<Event>> {
     let mut i = start + 1; // skip `<`
     let mut nums = [0u16; 3];
     for (idx, slot) in nums.iter_mut().enumerate() {
@@ -140,11 +140,11 @@ pub fn parse_x10_sgr_mouse_event(param: u16, x: u16, y: u16, sgr_release: bool) 
         // Motion can be reported as a release event in some terminals
         // (Windows Terminal), so motion takes precedence.
         kind: if is_motion {
-            PoinerEventKind::Move
+            PointerEventKind::Move
         } else if is_release {
-            PoinerEventKind::Up
+            PointerEventKind::Up
         } else {
-            PoinerEventKind::Down
+            PointerEventKind::Down
         },
         meta,
         position,

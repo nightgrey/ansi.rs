@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use crate::Meta;
 
 pub trait EventLike {}

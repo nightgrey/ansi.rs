@@ -28,8 +28,8 @@ extern crate core;
 mod buffer;
 pub use buffer::*;
 
-mod runtime;
-pub use runtime::*;
+mod program;
+pub use program::*;
 
 mod elements;
 pub use elements::*;
@@ -41,9 +41,8 @@ mod rendering;
 pub use rendering::*;
 
 mod layout;
-mod program;
 pub mod symbols;
 pub use symbols::*;
 
 pub use layout::*;
-pub use program::*;
+pub use program::program::*;

@@ -15,7 +15,7 @@ unicode-segmentation = { workspace = true }
 compact_str = { workspace = true }
 paste = { workspace = true }
 arrayvec = { workspace = true }
-
+synonym = { workspace = true }
 itertools = "0.15.0"
 smallvec = { workspace = true }
 filedescriptor = "0.8.3"

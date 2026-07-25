@@ -90,6 +90,22 @@ pub enum Display {
     Flex,
 }
 
+/// The positioning strategy for this item.
+///
+/// WARNING: this enum follows the behavior of [CSS's `position` property](https://developer.mozilla.org/en-US/docs/Web/CSS/position),
+/// which can be unintuitive.
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum Position {
+    /// The element is positioned according to the normal flow of the document.
+    /// The top, right, bottom, left, and z-index properties have no effect. This is the default value.
+    #[default]
+    Static,
+    /// The offset is computed relative to this item's closest positioned ancestor, if any.
+    /// Otherwise, it is placed relative to the origin.
+    /// No space is created for the item in the page layout, and its size will not be altered.
+    Absolute,
+}
 /// Visual style of the border that is drawn around a box or table.
 ///
 /// Each variant maps to a concrete set of Unicode (or ASCII) characters that
@@ -426,6 +442,7 @@ impl From<Border> for BorderSymbols {
 }
 
 pub use taffy::{FlexDirection, FlexWrap};
+use taffy::Style;
 
 #[derive(Default, Copy, Clone, PartialEq, Eq, Debug)]
 pub enum ItemAlignment {

@@ -370,7 +370,7 @@ mod tests {
 
         fn esc(&mut self, intermediates: &[u8], final_byte: u8) {
             self.push(Record::Esc(EscSequence {
-                intermediates: Intermediates::new(intermediates),
+                intermediates: Intermediates::from_iter(intermediates.iter().copied())  ,
                 final_char: Final::new(final_byte),
             }));
         }
@@ -379,7 +379,7 @@ mod tests {
             self.push(Record::Csi(CsiSequence {
                 prefix: Prefix::new(prefix),
                 params: params.to_parameters(),
-                intermediates: Intermediates::from_iter(intermediates),
+                intermediates: Intermediates::from_iter(intermediates.iter().copied()),
                 final_char: Final::new(final_char),
             }));
         }
@@ -387,7 +387,7 @@ mod tests {
             self.push(Record::Dcs(DcsSequence {
                 prefix: Prefix::None,
                 params: _params.to_parameters(),
-                intermediates: Intermediates::new(_intermediates),
+                intermediates: Intermediates::new(_intermediates.iter().copied()),
                 final_char: St::None,
                 data: Default::default(),
             }));

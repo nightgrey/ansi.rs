@@ -1,6 +1,5 @@
-use crate::Control::{ESC, SS3};
-use crate::decoder::core::parse_xterm_meta;
-use crate::decoder::{DecoderOptions, arrow, parse_alt, unknown, unknown_ss3};
+use crate::{control::*, DecoderOptions};
+use crate::decoder::core::{arrow, parse_alt, parse_xterm_meta, unknown, unknown_ss3};
 use crate::events::{Event, WithMeta, Key, KeyEvent, Meta, NumpadKey};
 use utils::Incremental;
 
@@ -26,7 +25,7 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
     if b[i] == SS3 || b[i] == ESC {
         i += 1;
     }
-    if i < b.len() && b[i - 1] == ESC && b[i] == b'O' {
+    if i < b.len() && b[i - 1] ==  ESC && b[i] == b'O' {
         i += 1;
     }
 

@@ -7,17 +7,17 @@
 //! program does no work and draws no frames. Resizes are applied to the
 //! runtime before the app sees the [`Event::Resize`], and always redraw.
 
-use crate::Document;
-use crate::runtime::{Canvas, Runtime, RuntimeContext};
+use crate::{Document, EncoderOptions, Screen};
+use crate::program::{Canvas, Renderer, RendererContext};
 use ansi::events::Event;
-use terminal::{Events, TtyRaw, Waker};
+use terminal::{Events, SessionOptions,  Session, TtyRaw, Waker};
 use std::io::{self, BufWriter};
 use std::time::Duration;
-use terminal::{SessionOptions, Session};
+use ansi::{Mode, ModeSetting, Resize};
 
 /// The runtime a [`Program`] drives: frames go through a buffered writer
 /// onto the session's TTY.
-pub type ProgramRuntime<Context> = Runtime<Context, BufWriter<TtyRaw>>;
+pub type ProgramRuntime<Context> = Renderer<Context, BufWriter<TtyRaw>>;
 
 pub type CanvasProgram = Program<Canvas>;
 pub type DocumentProgram<'a> = Program<Document<'a>>;
@@ -47,21 +47,21 @@ impl Tick {
 }
 
 /// Renders one frame — implemented for both runtime modes so [`Program`]
-/// can stay generic over [`RuntimeContext`] (each mode's `render` is an
+/// can stay generic over [`RendererContext`] (each mode's `render` is an
 /// inherent method on its concrete `Runtime` impl).
 pub trait Render {
     fn render(&mut self) -> io::Result<()>;
 }
 
-impl<'a, W: io::Write> Render for Runtime<Document<'a>, W> {
+impl<'a, W: io::Write> Render for Renderer<Document<'a>, W> {
     fn render(&mut self) -> io::Result<()> {
-        Runtime::<Document<'a>, W>::render(self)
+        Renderer::<Document<'a>, W>::render(self)
     }
 }
 
-impl<W: io::Write> Render for Runtime<Canvas, W> {
+impl<W: io::Write> Render for Renderer<Canvas, W> {
     fn render(&mut self) -> io::Result<()> {
-        Runtime::<Canvas, W>::render(self)
+        Renderer::<Canvas, W>::render(self)
     }
 }
 
@@ -78,7 +78,7 @@ impl<W: io::Write> Render for Runtime<Canvas, W> {
 /// })
 /// # }
 /// ```
-pub struct Program<Context: RuntimeContext> {
+pub struct Program<Context: RendererContext> {
     // Field order is drop order: the runtime (and its buffered writer)
     // must flush before `terminal` leaves the alternate screen, or a
     // buffered frame would splatter onto the primary screen.
@@ -87,7 +87,7 @@ pub struct Program<Context: RuntimeContext> {
     session: Session,
 }
 
-impl<Context: RuntimeContext> Program<Context>
+impl<Context: RendererContext> Program<Context>
 where
     ProgramRuntime<Context>: Render,
 {
@@ -99,10 +99,10 @@ where
     /// An *inline* session: the UI renders at the prompt on the primary
     /// screen, its height following the content, and stays in the
     /// scrollback on exit (with the cursor parked on a fresh line below,
-    /// so the shell resumes under it). [`Runtime::insert_above`] writes
+    /// so the shell resumes under it). [`Renderer::insert_above`] writes
     /// history above the live region.
     pub fn inline(options: SessionOptions) -> io::Result<Self> {
-        Self::new(options.alternate_screen(false))
+        Self::new(options.reset(Mode::AlternateScreen))
     }
 
     /// Enters a session with the given [`SessionOptions`].
@@ -114,25 +114,24 @@ where
         // the core VT100 set) and whether `\n` may scroll (alt screen).
         // Inline rows have no absolute addresses, so those sessions plan
         // relative-only. Raw mode disables ONLCR, so that stays false.
-        let inline = !options.alternate_screen;
-        let encoder = crate::EncoderOptions {
-            screen: if inline {
-                crate::Screen::Inline
-            } else {
-                crate::Screen::Alternate
-            },
-            capabilities: ansi::Capabilities::from_term(&std::env::var("TERM").unwrap_or_default()),
-            ..crate::EncoderOptions::default()
+        let screen = if options.is_reset(&Mode::AlternateScreen) {
+            Screen::Inline
+        } else {
+            Screen::Alternate
+        };
+        let encoder = EncoderOptions {
+            screen,
+            capabilities: ansi::Capabilities::default(),
+            ..EncoderOptions::default()
         };
 
         let session = Session::try_new(options)?;
         let size = session.size()?;
         let listener = Events::new()?;
         let writer = BufWriter::new(TtyRaw::try_new()?);
-        let runtime = if inline {
-            Runtime::inline(size.width, size.height, writer)
-        } else {
-            Runtime::new(size.width, size.height, writer)
+        let runtime = match screen {
+            Screen::Inline => Renderer::inline(size.width, size.height, writer),
+            _ => Renderer::new(size.width, size.height, writer),
         }
         .with_options(encoder);
         Ok(Self {
@@ -167,8 +166,8 @@ where
         let Some(event) = self.listener.next().transpose()? else {
             return Ok(None);
         };
-        if let Event::Resize(size) = event {
-            self.runtime.resize(size.width, size.height);
+        if let Event::Resize(Resize::Cell { width, height }) = event {
+            self.runtime.resize(width, height);
         }
         Ok(Some(event))
     }
@@ -221,7 +220,7 @@ where
     }
 }
 
-impl<Context: RuntimeContext> Drop for Program<Context> {
+impl<Context: RendererContext> Drop for Program<Context> {
     /// Inline sessions park the cursor on a fresh line below the content
     /// (the UI stays in the scrollback; the prompt returns *under* it) —
     /// this must run while the runtime's writer is still alive, before

@@ -1,5 +1,5 @@
-use crate::{AnsiCharsExt, Final, Inter, Intermediates};
-use crate::{Control, Escape};
+use crate::{AnsiChars, Final, Inter, Intermediates};
+use crate::{control::*, Escape};
 use crate::{SequenceKind, SequenceLike};
 use maybe::Maybe;
 
@@ -124,7 +124,7 @@ impl SequenceLike for Esc<'_> {
 
 impl Escape for Esc<'_> {
     fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
-        w.write_all(&[Control::ESC])?;
+        w.write_all(&[ESC])?;
         w.write_all(self.intermediates.as_bytes())?;
         if self.final_char.is_some() {
             w.write_all(self.final_char.as_str().as_bytes())?;

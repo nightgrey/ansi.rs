@@ -38,12 +38,10 @@ pub mod capabilities;
 mod core;
 pub mod decoder;
 pub mod escape;
-pub mod listener;
 pub mod parser;
 
 pub use core::*;
 pub use decoder::*;
-pub use listener::*;
 pub use parser::*;
 
 pub use capabilities::*;

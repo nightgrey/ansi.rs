@@ -44,6 +44,17 @@ impl<T> Size<T> {
     {
         Self::new(value, value)
     }
+    
+    
+    pub fn into<U>(self) -> Size<U>
+    where
+        U: From<T>,
+    {
+        Size {
+            width: self.width.into(),
+            height: self.height.into(),
+        }
+    }
 }
 
 impl<T: Add<T, Output = T>> Add<Size<T>> for Size<T> {

@@ -1,6 +1,7 @@
 use crate::Escape;
 use std::fmt;
 use std::fmt::Display;
+use thiserror::Error;
 
 /// Mode Setting
 ///
@@ -46,6 +47,52 @@ const impl ModeSetting {
     #[must_use]
     pub fn is_permanently_reset(&self) -> bool {
         matches!(self, Self::PermanentlyReset)
+    }
+
+    /// Returns the reverse of this mode setting.
+    pub fn reverse(self) -> Self {
+        match self {
+            Self::NotRecognized => Self::NotRecognized,
+            Self::Set => Self::Reset,
+            Self::Reset => Self::Set,
+            Self::PermanentlySet => Self::PermanentlyReset,
+            Self::PermanentlyReset => Self::PermanentlySet,
+        }
+    }
+}
+
+impl From<bool> for ModeSetting {
+    fn from(value: bool) -> Self {
+        if value {
+            Self::Set
+        } else {
+            Self::Reset
+        }
+    }
+}
+
+#[derive(Debug, Error)]
+#[error("invalid mode setting")]
+pub struct ParseModeSettingError;
+
+impl TryFrom<u8> for ModeSetting {
+    type Error = ParseModeSettingError;
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        match value {
+            0 => Ok(ModeSetting::NotRecognized),
+            1 => Ok(ModeSetting::Set),
+            2 => Ok(ModeSetting::Reset),
+            3 => Ok(ModeSetting::PermanentlySet),
+            4 => Ok(ModeSetting::PermanentlyReset),
+            _ => Err(ParseModeSettingError),
+        }
+    }
+}
+
+impl TryFrom<u16> for ModeSetting {
+    type Error = ParseModeSettingError;
+    fn try_from(value: u16) -> Result<Self, Self::Error> {
+        Self::try_from(value as u8)
     }
 }
 

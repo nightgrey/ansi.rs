@@ -31,6 +31,9 @@ bitflags!(
 );
 
 impl Capabilities {
+    pub fn default() -> Self {
+        Self::from_term(&std::env::var("TERM").unwrap_or_default())
+    }
     /// The static `$TERM` table, translated from charm cellbuf's
     /// `xtermCaps` (`screen.go`) — a coarse but safe first tier until live
     /// negotiation (DA1 & friends) exists. Matches on the first

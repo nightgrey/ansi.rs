@@ -11,12 +11,20 @@ use tree::{
     Ancestors, At, Children, Descendants, FollowingSiblings, PrecedingSiblings, Predecessors,
     ReverseTraverse, Secondary, Traverse, Tree,
 };
-
 #[derive(Debug, Clone)]
 pub struct Document<'a> {
     root: ElementId,
     elements: Tree<ElementId, Element<'a>>,
     layouts: Secondary<ElementId, Layout>,
+    /// Overlay layers stacked on top of the base document, painted in this
+    /// order (last is frontmost). Each is a detached root subtree in
+    /// `elements` with its own `layouts` entry; the base [`root`](Self::root)
+    /// is layer 0 and is never in here. Empty unless [`push_layer`] is used,
+    /// so a plain document is byte-for-byte unchanged. See [`layers`].
+    ///
+    /// [`push_layer`]: Self::push_layer
+    /// [`layers`]: Self::layers
+    layers: SmallVec<ElementId, 1>,
 }
 
 impl<'a> Document<'a> {
@@ -32,9 +40,15 @@ impl<'a> Document<'a> {
             root: root_id,
             elements,
             layouts,
+            layers: SmallVec::new(),
         }
     }
 
+    /// The base layer's root. Layer 0 — always present, never removable, and
+    /// what inline mode reads the content height from. See [`layers`] for the
+    /// full z-order.
+    ///
+    /// [`layers`]: Self::layers
     pub fn root(&self) -> ElementId {
         self.root
     }
@@ -45,6 +59,65 @@ impl<'a> Document<'a> {
 
     pub fn get_root_mut(&mut self) -> &mut Element<'a> {
         &mut self.elements[self.root]
+    }
+
+    // --- Layers ------------------------------------------------------------
+
+    /// The layer roots in z-order, base first: `root`, then each overlay in
+    /// paint order (last is frontmost). Painting and layout both walk this;
+    /// a document with no overlays yields just the base root.
+    pub fn layers(&self) -> impl Iterator<Item = ElementId> + '_ {
+        std::iter::once(self.root).chain(self.layers.iter().copied())
+    }
+
+    /// The number of layers, including the base (so always `>= 1`).
+    pub fn layer_count(&self) -> usize {
+        1 + self.layers.len()
+    }
+
+    /// `true` if `id` is a layer root — the base or any overlay — rather than
+    /// content inside a layer.
+    pub fn is_layer_root(&self, id: ElementId) -> bool {
+        id == self.root || self.layers.contains(&id)
+    }
+
+    /// Pushes a new, empty overlay layer on top of everything and returns its
+    /// root id. The root is a viewport-filling `Div` (like the base root), so
+    /// it lays out against the full space and is fully transparent until
+    /// painted into — populate it with [`insert_at`](Self::insert_at) using
+    /// `At::Child(id)`, and position content with flex/padding (e.g. center a
+    /// modal) or give the root a `background` to mask the layers below.
+    pub fn push_layer(&mut self) -> ElementId {
+        let id = self
+            .elements
+            .insert(Element::Div().size(Length::MAX, Length::MAX));
+        self.layouts.insert(id, Layout::default());
+        self.layers.push(id);
+        id
+    }
+
+    /// Removes an overlay layer and its whole subtree, dropping every cached
+    /// layout with it. A no-op if `id` is not an overlay root — in
+    /// particular the base [`root`](Self::root) cannot be removed this way.
+    pub fn remove_layer(&mut self, id: ElementId) {
+        let Some(pos) = self.layers.iter().position(|&l| l == id) else {
+            return;
+        };
+        self.layers.remove(pos);
+        if let Some(removed) = self.elements.remove(id) {
+            for key in removed {
+                self.layouts.remove(key);
+            }
+        }
+    }
+
+    /// Raises an overlay layer to the front (painted last, occluding the
+    /// rest). A no-op for the base root or an unknown id.
+    pub fn raise_layer(&mut self, id: ElementId) {
+        if let Some(pos) = self.layers.iter().position(|&l| l == id) {
+            let id = self.layers.remove(pos);
+            self.layers.push(id);
+        }
     }
 
     pub fn layout(&self, id: ElementId) -> Option<&Layout> {
@@ -243,14 +316,23 @@ impl<'a> Document<'a> {
         }
     }
 
+    /// Lays every layer out against the same `space`. Overlays lay out
+    /// independently of the base — an overlay never shifts base content —
+    /// but share the viewport constraint, so they cover the same coordinate
+    /// system the base does.
     pub fn compute_layout(&mut self, space: impl Into<Space>) {
+        let space = space.into();
+        // Collect the roots before borrowing `elements`/`layouts` mutably.
+        let roots: SmallVec<ElementId, 2> = self.layers().collect();
         let mut context = LayoutContext::new(
             &mut self.elements,
             &mut self.layouts,
             |known, available, _id, style| Document::measure(known, available, style),
         );
 
-        context.compute_layout(self.root, space.into());
+        for root in roots {
+            context.compute_layout(root, space);
+        }
     }
 
     /// Fills the paint-side text-layout cache: every span/paragraph whose
@@ -260,8 +342,7 @@ impl<'a> Document<'a> {
     /// re-running the engine per node per frame; calling `paint` without
     /// this pass stays correct (it computes uncached).
     pub fn prepare_paint(&mut self) {
-        let ids: SmallVec<ElementId, 32> = self.elements.keys().collect();
-        for id in ids {
+        for id in self.elements.keys() {
             let Some(computed) = self.layouts.get(id) else {
                 continue;
             };
@@ -270,38 +351,21 @@ impl<'a> Document<'a> {
                 continue;
             }
 
-            let layout = match &self.elements[id].kind {
-                ElementKind::Span(text) => {
-                    // A span under a paragraph is one of the paragraph's
-                    // runs, not an independent text.
-                    if let Some(parent) = self.elements.parent(id)
-                        && matches!(self.elements[parent].kind, ElementKind::Paragraph)
-                    {
-                        continue;
-                    }
-                    TextLayout::new(&[text.as_ref()], TextWrap::Width(width), DEFAULT_TAB_WIDTH)
-                }
-                ElementKind::Paragraph => {
-                    let texts: SmallVec<&str, 8> = self
-                        .children(id)
-                        .filter_map(|child| match &self[child].kind {
-                            ElementKind::Span(text) => Some(text.as_ref()),
-                            _ => None,
-                        })
-                        .collect();
-                    TextLayout::new(&texts, TextWrap::Width(width), DEFAULT_TAB_WIDTH)
-                }
-                ElementKind::Div => continue,
-            };
 
-            self.layouts[id].text = Some((width, layout));
         }
     }
 
     /// Paints the laid-out document into the drawing context. The context's
     /// size is the caller's business — content outside its clip is dropped.
+    ///
+    /// Layers paint in z-order (base first, overlays on top): a later layer
+    /// overwrites only the cells it actually covers, so lower layers show
+    /// through wherever an overlay is transparent.
     pub fn paint<C: DrawingContext>(&self, ctx: &mut C) -> Result<(), C::Error> {
         self.paint_node(ctx, self.root, Style::DEFAULT)?;
+        for &layer in &self.layers {
+            self.paint_node(ctx, layer, Style::DEFAULT)?;
+        }
         ctx.finish()?;
         Ok(())
     }
@@ -320,6 +384,7 @@ impl<'a> Document<'a> {
     pub fn clear(&mut self) {
         self.elements.clear();
         self.layouts.clear();
+        self.layers.clear();
 
         self.root = self.elements.insert(Element::Div());
         self.layouts
@@ -581,5 +646,105 @@ impl<'a> Styled for &'a mut DocumentNode<'a> {
 
     fn style_mut(&mut self) -> &mut Style {
         &mut self.document.elements[self.id].style
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Buffer, BufferDrawingContext, Graphemes};
+    use geometry::Size;
+    use tree::At;
+
+    /// Lays out and paints `doc` into a fresh `width × height` buffer, then
+    /// returns row 0 as a string — one char per cell, blanks as spaces.
+    fn render_row0(doc: &mut Document<'_>, width: u16, height: u16) -> String {
+        let mut buffer = Buffer::new(width, height);
+        let mut arena = Graphemes::new();
+        doc.compute_layout(Size::new(width, height));
+        doc.prepare_paint();
+        doc.paint(&mut BufferDrawingContext::new(&mut buffer, &mut arena))
+            .unwrap();
+        (0..width)
+            .map(|x| {
+                buffer[Point::new(x, 0)]
+                    .grapheme()
+                    .as_str(&arena)
+                    .chars()
+                    .next()
+                    .unwrap_or(' ')
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_plain_document_has_only_the_base_layer() {
+        let doc = Document::new();
+        assert_eq!(doc.layer_count(), 1);
+        assert!(doc.is_layer_root(doc.root()));
+        assert_eq!(doc.layers().collect::<Vec<_>>(), vec![doc.root()]);
+    }
+
+    #[test]
+    fn an_overlay_occludes_the_base_where_it_paints_and_is_transparent_elsewhere() {
+        let mut doc = Document::new();
+        doc.insert(Element::Span("aaaa"));
+
+        // Base alone fills the row.
+        assert_eq!(render_row0(&mut doc, 4, 1), "aaaa");
+
+        // A two-cell overlay on top: it occludes the first two cells and is
+        // transparent over the rest, so the base shows through at 2..4.
+        let layer = doc.push_layer();
+        doc.insert_at(Element::Span("XX"), At::Child(layer));
+        assert_eq!(doc.layer_count(), 2);
+        assert_eq!(render_row0(&mut doc, 4, 1), "XXaa");
+
+        // Removing the layer restores the bare base and drops its layout.
+        doc.remove_layer(layer);
+        assert_eq!(doc.layer_count(), 1);
+        assert!(doc.layout(layer).is_none());
+        assert_eq!(render_row0(&mut doc, 4, 1), "aaaa");
+    }
+
+    #[test]
+    fn raise_layer_reorders_the_z_stack() {
+        let mut doc = Document::new();
+        let a = doc.push_layer();
+        let b = doc.push_layer();
+        assert_eq!(doc.layers().collect::<Vec<_>>(), vec![doc.root(), a, b]);
+
+        doc.raise_layer(a);
+        assert_eq!(doc.layers().collect::<Vec<_>>(), vec![doc.root(), b, a]);
+
+        // The base is not an overlay: raising or removing it is a no-op.
+        let root = doc.root();
+        doc.raise_layer(root);
+        doc.remove_layer(root);
+        assert_eq!(doc.root(), root);
+        assert_eq!(doc.layer_count(), 3);
+    }
+
+    #[test]
+    fn frontmost_overlay_wins_the_cell() {
+        let mut doc = Document::new();
+        doc.insert(Element::Span("aaaa"));
+        let a = doc.push_layer();
+        doc.insert_at(Element::Span("BB"), At::Child(a));
+        let b = doc.push_layer();
+        doc.insert_at(Element::Span("C"), At::Child(b));
+
+        // b is frontmost: C over B over base a.
+        assert_eq!(render_row0(&mut doc, 4, 1), "CBaa");
+    }
+
+    #[test]
+    fn clear_drops_every_layer() {
+        let mut doc = Document::new();
+        doc.push_layer();
+        doc.push_layer();
+        doc.clear();
+        assert_eq!(doc.layer_count(), 1);
+        assert_eq!(doc.layers().collect::<Vec<_>>(), vec![doc.root()]);
     }
 }

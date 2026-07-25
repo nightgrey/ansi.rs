@@ -10,6 +10,7 @@ mod misc;
 mod mode;
 mod scroll;
 mod sgr;
+mod kitty;
 
 pub use area::*;
 pub use cost::*;
@@ -21,3 +22,5 @@ pub use misc::*;
 pub use mode::*;
 pub use scroll::*;
 pub use sgr::*;
+
+pub use kitty::*;

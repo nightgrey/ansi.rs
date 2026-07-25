@@ -1,4 +1,4 @@
-use crate::Control::APC;
+use crate::control::*;
 use crate::decoder::{DecoderOptions, parse_alt, parse_st_terminated};
 use crate::events::{Event, WithMeta, Key, KeyEvent};
 use utils::Incremental;

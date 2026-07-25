@@ -2,7 +2,7 @@ use crate::Graphemes;
 use crate::rendering::pen::Pen;
 use crate::rendering::Command;
 use ansi::{
-    Capabilities, Color, Control, CostModel, CursorBackward, CursorDown, CursorForward,
+    Capabilities, Color, control::*, CostModel, CursorBackward, CursorDown, CursorForward,
     CursorPosition, CursorUp, DECSTBM, DeleteCharacter, EraseCharacter, EraseDisplayToEnd,
     EraseLineToEnd, EraseLineToStart, Escape, Home, HorizontalPositionAbsolute, InsertCharacter,
     InsertLine, Repeat, ReverseIndex, ScrollDown, ScrollUp, SelectGraphicRendition, Style,
@@ -195,7 +195,7 @@ impl Encoder {
                         // branch (`moveCursor`): CR resolves the column,
                         // and the row the cursor happens to be on *defines*
                         // the region origin.
-                        w.write_all(&[Control::CR])?;
+                        w.write_all(&[CR])?;
                         let from = Point { x: 0, y: 0 };
                         if from != to {
                             self.move_to(from, to, w)?;
@@ -213,7 +213,7 @@ impl Encoder {
                 // agree on one movement: CR — the reference's `atPhantom`
                 // reset. The row survives, so relative planning does too.
                 if from.x >= self.width {
-                    w.write_all(&[Control::CR])?;
+                    w.write_all(&[CR])?;
                     from.x = 0;
                     self.pen.point = Some(from);
                 }
@@ -419,7 +419,7 @@ impl Encoder {
             w.write_escape(x)
         } else if min == cr_cost {
             let (y, x) = cr;
-            w.write_all(&[Control::CR])?;
+            w.write_all(&[CR])?;
             w.write_escape(y)?;
             w.write_escape(x)
         } else {
@@ -562,7 +562,7 @@ impl Encoder {
             w,
         )?;
         for _ in 0..k {
-            w.write_all(&[Control::LF])?;
+            w.write_all(&[LF])?;
         }
         w.write_escape(CursorUp((self.height - 1).saturating_add(k)))?;
         w.write_escape(InsertLine(usize::from(k)))?;
@@ -697,13 +697,13 @@ impl Escape for Plan {
             Plan::Cub(c) => c.escape(w),
             Plan::Newlines(n) => {
                 for _ in 0..*n {
-                    w.write_all(&[Control::LF])?;
+                    w.write_all(&[LF])?;
                 }
                 Ok(())
             }
             Plan::Backspaces(n) => {
                 for _ in 0..*n as usize {
-                    w.write_all(&[Control::BS])?;
+                    w.write_all(&[BS])?;
                 }
                 Ok(())
             }

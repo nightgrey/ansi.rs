@@ -1,6 +1,5 @@
 pub mod chars;
 pub mod color;
-pub mod control;
 pub mod data;
 pub mod events;
 pub mod intermediates;
@@ -11,7 +10,6 @@ pub mod style;
 
 pub use chars::*;
 pub use color::*;
-pub use control::*;
 pub use data::*;
 pub use events::*;
 pub use intermediates::*;

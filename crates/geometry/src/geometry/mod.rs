@@ -3,6 +3,7 @@ mod point;
 mod rect;
 mod sides;
 mod size;
+pub mod bounds;
 
 pub use edges::*;
 pub use point::*;

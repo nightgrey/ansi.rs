@@ -68,7 +68,7 @@ const impl<T: Zero> Point<T> {
     };
 }
 
-const impl<T: [const] Ops + [const] Destruct> Add for Point<T> {
+const impl<T: [const] Add<T, Output = T> + [const] Destruct> Add for Point<T> {
     type Output = Self;
 
     fn add(self, rhs: Self) -> Self::Output {
@@ -79,7 +79,7 @@ const impl<T: [const] Ops + [const] Destruct> Add for Point<T> {
     }
 }
 
-const impl<T: [const] AssignOps + [const] Destruct> AddAssign for Point<T> {
+const impl<T: [const] AddAssign<T> + [const] Destruct> AddAssign for Point<T> {
     #[inline]
     fn add_assign(&mut self, rhs: Self) {
         self.x += rhs.x;
@@ -87,7 +87,7 @@ const impl<T: [const] AssignOps + [const] Destruct> AddAssign for Point<T> {
     }
 }
 
-const impl<T: [const] Ops + [const] Destruct> Sub for Point<T> {
+const impl<T: [const] Sub<T, Output = T> + [const] Destruct> Sub for Point<T> {
     type Output = Self;
 
     fn sub(self, rhs: Self) -> Self {
@@ -98,14 +98,14 @@ const impl<T: [const] Ops + [const] Destruct> Sub for Point<T> {
     }
 }
 
-const impl<T: [const] AssignOps + [const] Destruct> SubAssign for Point<T> {
+const impl<T: [const] SubAssign<T> + [const] Destruct> SubAssign for Point<T> {
     fn sub_assign(&mut self, rhs: Self) {
         self.x -= rhs.x;
         self.y -= rhs.y;
     }
 }
 
-const impl<T: [const] SaturatingOps + [const] Destruct> SaturatingAdd for Point<T> {
+const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct> SaturatingAdd for Point<T> {
     fn saturating_add(self, rhs: Self) -> Self {
         Self {
             x: self.x.saturating_add(rhs.x),
@@ -113,7 +113,7 @@ const impl<T: [const] SaturatingOps + [const] Destruct> SaturatingAdd for Point<
         }
     }
 }
-const impl<T: [const] SaturatingOps + [const] Destruct> SaturatingSub for Point<T> {
+const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct> SaturatingSub for Point<T> {
     fn saturating_sub(self, rhs: Self) -> Self {
         Self {
             x: self.x.saturating_sub(rhs.x),

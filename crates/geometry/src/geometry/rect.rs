@@ -1,7 +1,8 @@
 use crate::{Bounded, Edges, Point, Size, Steps};
 use number::{Ops, SaturatingAdd, SaturatingOps, SaturatingSub, Zero};
 use std::fmt::{Debug, Formatter};
-use std::ops::{Add, Sub};
+use std::marker::Destruct;
+use std::ops::{Add, AddAssign, Sub, SubAssign};
 
 /// An axis-aligned rectangle for screen-space coordinates.
 ///
@@ -9,12 +10,12 @@ use std::ops::{Add, Sub};
 /// The `min` point is inclusive, the `max` point is exclusive.
 #[derive(Copy)]
 #[derive_const(Default, Clone, Eq, PartialEq)]
-pub struct Rect<T = Point> {
+pub struct Rect<T = u16> {
     /// Minimum (top-left) point (inclusive).
-    pub min: T,
+    pub min: Point<T>,
 
     /// Maximum (bottom-right) point (exclusive).
-    pub max: T,
+    pub max: Point<T>,
 }
 
 const impl<T> Rect<T> {
@@ -30,7 +31,7 @@ const impl<T> Rect<T> {
     /// let rect2 = Rect::bounds(Point::new(0, 0), Point::new(10, 10));
     /// assert_eq!(rect1, rect2);
     /// ```
-    pub fn bounds(min: T, max: T) -> Self {
+    pub fn bounds(min: Point<T>, max: Point<T>) -> Self {
         Self { min, max }
     }
 }
@@ -60,16 +61,16 @@ impl Rect {
     }
 }
 
-impl<T: Zero> From<Size<T>> for Rect<Point<T>> {
+impl<T: Zero> From<Size<T>> for Rect<T> {
     fn from(value: Size<T>) -> Self {
         Self::bounds(Point::ZERO, Point::new(value.width, value.height))
     }
 }
 
-impl<T: Ops> Add<Rect<T>> for Rect<T> {
+const impl<T: [const] Add<T, Output = T> + [const] Destruct> Add for Rect<T> {
     type Output = Self;
 
-    fn add(self, rhs: Rect<T>) -> Self {
+    fn add(self, rhs: Self) -> Self::Output {
         Self {
             min: self.min + rhs.min,
             max: self.max + rhs.max,
@@ -77,10 +78,18 @@ impl<T: Ops> Add<Rect<T>> for Rect<T> {
     }
 }
 
-impl<T: Ops> Sub<Rect<T>> for Rect<T> {
+const impl<T: [const] AddAssign<T> + [const] Destruct> AddAssign for Rect<T> {
+    #[inline]
+    fn add_assign(&mut self, rhs: Self) {
+        self.min += rhs.min;
+        self.max += rhs.max;
+    }
+}
+
+const impl<T: [const] Sub<T, Output = T> + [const] Destruct> Sub for Rect<T> {
     type Output = Self;
 
-    fn sub(self, rhs: Rect<T>) -> Self {
+    fn sub(self, rhs: Self) -> Self {
         Self {
             min: self.min - rhs.min,
             max: self.max - rhs.max,
@@ -88,28 +97,34 @@ impl<T: Ops> Sub<Rect<T>> for Rect<T> {
     }
 }
 
-impl<T: SaturatingOps> SaturatingAdd<Rect<T>> for Rect<T> {
-    fn saturating_add(self, rhs: Rect<T>) -> Self {
-        let min = self.min.saturating_add(rhs.min);
-        let max = self.max.saturating_add(rhs.max);
-
-        Rect { min, max }
+const impl<T: [const] SubAssign<T> + [const] Destruct> SubAssign for Rect<T> {
+    fn sub_assign(&mut self, rhs: Self) {
+        self.min -= rhs.min;
+        self.max -= rhs.max;
     }
 }
 
-impl<T: SaturatingOps> SaturatingSub<Rect<T>> for Rect<T> {
-    fn saturating_sub(self, rhs: Rect<T>) -> Self {
-        let min = self.min.saturating_sub(rhs.min);
-        let max = self.max.saturating_sub(rhs.max);
-
-        Rect { min, max }
+const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct> SaturatingAdd for Rect<T> {
+    fn saturating_add(self, rhs: Self) -> Self {
+        Self {
+            min: self.min.saturating_add(rhs.min),
+            max: self.max.saturating_add(rhs.max),
+        }
+    }
+}
+const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct> SaturatingSub for Rect<T> {
+    fn saturating_sub(self, rhs: Self) -> Self {
+        Self {
+            min: self.min.saturating_sub(rhs.min),
+            max: self.max.saturating_sub(rhs.max),
+        }
     }
 }
 
-impl<T: Ops + Copy> Add<Point<T>> for Rect<Point<T>> {
+const impl<T: [const] Add<T, Output = T> + [const] Destruct + Copy> Add<Point<T>> for Rect<T> {
     type Output = Self;
 
-    fn add(self, rhs: Point<T>) -> Self {
+    fn add(self, rhs: Point<T>) -> Self::Output {
         Self {
             min: self.min + rhs,
             max: self.max + rhs,
@@ -117,7 +132,15 @@ impl<T: Ops + Copy> Add<Point<T>> for Rect<Point<T>> {
     }
 }
 
-impl<T: Ops + Copy> Sub<Point<T>> for Rect<Point<T>> {
+const impl<T: [const] AddAssign<T> + [const] Destruct + Copy> AddAssign<Point<T>> for Rect<T> {
+    #[inline]
+    fn add_assign(&mut self, rhs: Point<T>) {
+        self.min += rhs;
+        self.max += rhs;
+    }
+}
+
+const impl<T: [const] Sub<T, Output = T> + [const] Destruct + Copy> Sub<Point<T>> for Rect<T> {
     type Output = Self;
 
     fn sub(self, rhs: Point<T>) -> Self {
@@ -128,10 +151,35 @@ impl<T: Ops + Copy> Sub<Point<T>> for Rect<Point<T>> {
     }
 }
 
-impl<T: Ops> Add<Edges<T>> for Rect<Point<T>> {
+const impl<T: [const] SubAssign<T> + [const] Destruct + Copy> SubAssign<Point<T>> for Rect<T> {
+    fn sub_assign(&mut self, rhs: Point<T>) {
+        self.min -= rhs;
+        self.max -= rhs;
+    }
+}
+
+const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy> SaturatingAdd<Point<T>> for Rect<T> {
+    fn saturating_add(self, rhs: Point<T>) -> Self {
+        Self {
+            min: self.min.saturating_add(rhs),
+            max: self.max.saturating_add(rhs),
+        }
+    }
+}
+
+const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> SaturatingSub<Point<T>> for Rect<T> {
+    fn saturating_sub(self, rhs: Point<T>) -> Self {
+        Self {
+            min: self.min.saturating_sub(rhs),
+            max: self.max.saturating_sub(rhs),
+        }
+    }
+}
+
+const impl<T: [const] Add<T, Output = T> + [const] Sub<T, Output = T> + [const] Destruct + Copy> Add<Edges<T>> for Rect<T> {
     type Output = Self;
 
-    fn add(self, rhs: Edges<T>) -> Self {
+    fn add(self, rhs: Edges<T>) -> Self::Output {
         let min_x = self.min.x - rhs.left;
         let min_y = self.min.y - rhs.top;
         let max_x = self.max.x + rhs.right;
@@ -144,7 +192,7 @@ impl<T: Ops> Add<Edges<T>> for Rect<Point<T>> {
     }
 }
 
-impl<T: Ops + Copy> Sub<Edges<T>> for Rect<Point<T>> {
+const impl<T: [const] Add<T, Output = T> + [const] Sub<T, Output = T> + [const] Destruct + Copy> Sub<Edges<T>> for Rect<T> {
     type Output = Self;
 
     fn sub(self, rhs: Edges<T>) -> Self {

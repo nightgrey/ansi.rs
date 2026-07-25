@@ -1,5 +1,7 @@
-use crate::{Bounded, Rect};
-use std::ops::{Add, AddAssign, Div, DivAssign, Sub};
+use std::marker::Destruct;
+use crate::{Bounded, Edges, Point, Rect};
+use std::ops::{Add, AddAssign, Div, DivAssign, Sub, SubAssign};
+use number::{SaturatingAdd, SaturatingSub};
 
 /// A 2D size representing width and height.
 ///
@@ -57,50 +59,196 @@ impl<T> Size<T> {
     }
 }
 
-impl<T: Add<T, Output = T>> Add<Size<T>> for Size<T> {
-    type Output = Size<T>;
+const impl<T: [const] Add<T, Output = T> + [const] Destruct> Add for Size<T> {
+    type Output = Self;
 
-    fn add(self, rhs: Size<T>) -> Self::Output {
-        Size {
+    fn add(self, rhs: Self) -> Self::Output {
+        Self {
             width: self.width + rhs.width,
             height: self.height + rhs.height,
         }
     }
 }
 
-impl<T: AddAssign<T>> AddAssign<Size<T>> for Size<T> {
-    fn add_assign(&mut self, rhs: Size<T>) {
+const impl<T: [const] AddAssign<T> + [const] Destruct> AddAssign for Size<T> {
+    #[inline]
+    fn add_assign(&mut self, rhs: Self) {
         self.width += rhs.width;
         self.height += rhs.height;
     }
 }
 
-impl<T: Sub<T, Output = T> + Copy> Sub<T> for Size<T> {
-    type Output = Size<T>;
+const impl<T: [const] Sub<T, Output = T> + [const] Destruct> Sub for Size<T> {
+    type Output = Self;
 
-    fn sub(self, rhs: T) -> Self::Output {
+    fn sub(self, rhs: Self) -> Self {
+        Self {
+            width: self.width - rhs.width,
+            height: self.height - rhs.height,
+        }
+    }
+}
+
+const impl<T: [const] SubAssign<T> + [const] Destruct> SubAssign for Size<T> {
+    fn sub_assign(&mut self, rhs: Self) {
+        self.width -= rhs.width;
+        self.height -= rhs.height;
+    }
+}
+
+const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct> SaturatingAdd for Size<T> {
+    fn saturating_add(self, rhs: Self) -> Self {
+        Self {
+            width: self.width.saturating_add(rhs.width),
+            height: self.height.saturating_add(rhs.height),
+        }
+    }
+}
+const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct> SaturatingSub for Size<T> {
+    fn saturating_sub(self, rhs: Self) -> Self {
+        Self {
+            width: self.width.saturating_sub(rhs.width),
+            height: self.height.saturating_sub(rhs.height),
+        }
+    }
+}
+
+const impl<T: [const] Add<T, Output = T> + [const] Destruct + Copy> Add<Point<T>> for Size<T> {
+    type Output = Self;
+
+    fn add(self, rhs: Point<T>) -> Self::Output {
+        Self {
+            width: self.width + rhs.x,
+            height: self.height + rhs.y,
+        }
+    }
+}
+
+const impl<T: [const] AddAssign<T> + [const] Destruct + Copy> AddAssign<Point<T>> for Size<T> {
+    #[inline]
+    fn add_assign(&mut self, rhs: Point<T>) {
+        self.width += rhs.x;
+        self.height += rhs.y;
+    }
+}
+
+const impl<T: [const] Sub<T, Output = T> + [const] Destruct + Copy> Sub<Point<T>> for Size<T> {
+    type Output = Self;
+
+    fn sub(self, rhs: Point<T>) -> Self {
+        Self {
+            width: self.width - rhs.x,
+            height: self.height - rhs.y,
+        }
+    }
+}
+
+const impl<T: [const] SubAssign<T> + [const] Destruct + Copy> SubAssign<Point<T>> for Size<T> {
+    fn sub_assign(&mut self, rhs: Point<T>) {
+        self.width -= rhs.x;
+        self.height -= rhs.y;
+    }
+}
+
+const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy> SaturatingAdd<Point<T>> for Size<T> {
+    fn saturating_add(self, rhs: Point<T>) -> Self {
+        Self {
+            width: self.width.saturating_add(rhs.x),
+            height: self.height.saturating_add(rhs.y),
+        }
+    }
+}
+
+const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> SaturatingSub<Point<T>> for Size<T> {
+    fn saturating_sub(self, rhs: Point<T>) -> Self {
+        Self {
+            width: self.width.saturating_sub(rhs.x),
+            height: self.height.saturating_sub(rhs.y),
+        }
+    }
+}
+
+const impl<T: [const] Add<T, Output = T> + [const] Destruct + Copy> Add<Edges<T>> for Size<T> {
+    type Output = Self;
+
+    fn add(self, rhs: Edges<T>) -> Self::Output {
+        let width = self.width + rhs.left + rhs.right;
+        let height = self.height + rhs.top + rhs.bottom;
+
         Size {
+            width,
+            height,
+        }
+    }
+}
+
+const impl<T: [const] Sub<T, Output = T> +[const] Destruct + Copy> Sub<Edges<T>> for Size<T> {
+    type Output = Self;
+
+    fn sub(self, rhs: Edges<T>) -> Self {
+        let width = self.width - rhs.left - rhs.right;
+        let height = self.height - rhs.top - rhs.bottom;
+
+        Size {
+            width,
+            height,
+        }
+    }
+}
+
+// Size + T
+
+const impl<T: [const] Add<T, Output = T> + [const] Destruct + Copy> Add<T> for Size<T> {
+    type Output = Self;
+
+    fn add(self, rhs: T) -> Self::Output {
+        Self {
+            width: self.width + rhs,
+            height: self.height + rhs,
+        }
+    }
+}
+
+const impl<T: [const] AddAssign<T> + [const] Destruct + Copy> AddAssign<T> for Size<T> {
+    #[inline]
+    fn add_assign(&mut self, rhs: T) {
+        self.width += rhs;
+        self.height += rhs;
+    }
+}
+
+const impl<T: [const] Sub<T, Output = T> + [const] Destruct + Copy> Sub<T> for Size<T> {
+    type Output = Self;
+
+    fn sub(self, rhs: T) -> Self {
+        Self {
             width: self.width - rhs,
             height: self.height - rhs,
         }
     }
 }
 
-impl<T: Div<T, Output = T> + Copy> Div<T> for Size<T> {
-    type Output = Size<T>;
-
-    fn div(self, rhs: T) -> Self::Output {
-        Size {
-            width: self.width / rhs,
-            height: self.height / rhs,
-        }
+const impl<T: [const] SubAssign<T> + [const] Destruct + Copy> SubAssign<T> for Size<T> {
+    fn sub_assign(&mut self, rhs: T) {
+        self.width -= rhs;
+        self.height -= rhs;
     }
 }
 
-impl<T: DivAssign<T> + Copy> DivAssign<T> for Size<T> {
-    fn div_assign(&mut self, rhs: T) {
-        self.width /= rhs;
-        self.height /= rhs;
+const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy> SaturatingAdd<T> for Size<T> {
+    fn saturating_add(self, rhs: T) -> Self {
+        Self {
+            width: self.width.saturating_add(rhs),
+            height: self.height.saturating_add(rhs),
+        }
+    }
+}
+const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> SaturatingSub<T> for Size<T> {
+    fn saturating_sub(self, rhs: T) -> Self {
+        Self {
+            width: self.width.saturating_sub(rhs),
+            height: self.height.saturating_sub(rhs),
+        }
     }
 }
 

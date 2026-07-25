@@ -54,26 +54,26 @@ impl Max for Column {
 
 impl<T: Zero> Zero for Rect<T> {
     const ZERO: Self = Rect {
-        min: T::ZERO,
-        max: T::ZERO,
+        min: Point::ZERO,
+        max: Point::ZERO,
     };
 }
 impl<T: One> One for Rect<T> {
     const ONE: Self = Rect {
-        min: T::ONE,
-        max: T::ONE,
+        min: Point::ONE,
+        max: Point::ONE,
     };
 }
 impl<T: Min> Min for Rect<T> {
     const MIN: Self = Rect {
-        min: T::MIN,
-        max: T::MIN,
+        min: Point::MIN,
+        max: Point::MIN,
     };
 }
 impl<T: Max> Max for Rect<T> {
     const MAX: Self = Rect {
-        min: T::MAX,
-        max: T::MAX,
+        min: Point::MAX,
+        max: Point::MAX,
     };
 }
 

@@ -8,12 +8,12 @@ pub trait Map<T, U> {
         F: Fn(T) -> U;
 }
 
-impl<T, U> Map<T, U> for Rect<T> {
+impl<T, U> Map<Point<T>, Point<U>> for Rect<T> {
     type Output = Rect<U>;
 
     fn map<F>(self, f: F) -> Self::Output
     where
-        F: Fn(T) -> U,
+        F: Fn(Point<T>) -> Point<U>,
     {
         Rect {
             min: f(self.min),

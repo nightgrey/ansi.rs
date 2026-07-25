@@ -27,7 +27,7 @@
 #![feature(const_trait_impl)]
 #![feature(const_ops)]
 #![feature(const_destruct)]
-
+#![feature(const_convert)]
 mod geometry;
 mod index;
 mod macros;

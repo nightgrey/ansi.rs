@@ -391,7 +391,7 @@ impl Buffer {
         grapheme: impl SourceWidth,
         style: Option<Style>,
     ) -> Option<usize> {
-        let width = grapheme.measure().unwrap_or(1);
+        let width = grapheme.source_width().unwrap_or(1);
         self.set_grapheme_measured(index, grapheme, width, style)
     }
 
@@ -458,7 +458,7 @@ impl Buffer {
         grapheme: impl SourceWidth,
         style: Option<Style>,
     ) -> usize {
-        let width = grapheme.measure().unwrap_or(1);
+        let width = grapheme.source_width().unwrap_or(1);
         self.set_grapheme_measured_unchecked(index, grapheme, width, style)
     }
 

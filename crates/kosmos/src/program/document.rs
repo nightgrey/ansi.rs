@@ -1,5 +1,5 @@
 use crate::layout::{DEFAULT_TAB_WIDTH, TextLayout, TextWrap};
-use crate::{Border, Dirty, DrawingContext, Element, ElementId, ElementKind, Style, Layout, LayoutContext, Styled, Length, Space, MeasureFunction, from_tree};
+use crate::{Border, Dirty, DrawingContext, Element, ElementId, ElementKind, Style, Layout, LayoutContext, Styled, Length, Space, MeasureFunction, from_tree, Size, Available};
 use crate::{DrawingContextExt, measure_inline};
 use geometry::{Bounded, Point, Rect};
 use smallvec::SmallVec;
@@ -299,7 +299,7 @@ impl<'a> Document<'a> {
     /// independently of the base — an overlay never shifts base content —
     /// but share the viewport constraint, so they cover the same coordinate
     /// system the base does.
-    pub fn compute_layout(&mut self, space: impl Into<Space>) {
+    pub fn compute_layout(&mut self, space: impl Into<Space>) -> Size {
         let space = space.into();
         // Collect the roots before borrowing `elements`/`layouts` mutably.
         let roots: SmallVec<ElementId, 2> = self.layers().collect();
@@ -312,7 +312,26 @@ impl<'a> Document<'a> {
         for root in roots {
             context.compute_layout(root, space);
         }
-        
+
+        match self.layout(self.root_id()) {
+            Some(layout) => {
+                Size::new(layout.content_bounds().width(), layout.content_bounds().height())
+            }
+            None =>  {
+                let width = match space.width {
+                    Available::Value(w) => Length::Value(w),
+                    Available::Min => Length::Auto,
+                    Available::Max => Length::FULL,
+                };
+                let height = match space.height {
+                    Available::Value(h) => Length::Value(h),
+                    Available::Min => Length::Auto,
+                    Available::Max => Length::FULL,
+                };
+
+                Size::new(width, height)
+            }
+        }
     }
 
     /// Fills the paint-side text-layout cache: every span/paragraph whose

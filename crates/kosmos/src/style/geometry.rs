@@ -317,6 +317,11 @@ const impl From<u32> for Length {
     }
 }
 
+const impl From<i32> for Length {
+    fn from(value: i32) -> Self {
+        Self::Value(value as u32)
+    }
+}
 const impl From<f32> for Length {
     fn from(value: f32) -> Self {
         Self::Percent(value)

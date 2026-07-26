@@ -1,0 +1,1143 @@
+# Architecture & Design Rationale
+
+**Handoff document.** Working session between Nico and a Claude instance, sketching the
+API surface, naming, and state model for a Rust TUI library.
+
+This is a **design record, not a spec**. Most of it is agreed direction; a fair amount is
+proposal that hasn't been built yet. Status is marked per section — please don't assume
+something exists because it's written down here.
+
+---
+
+## 0. Who you're working with
+
+Nico: Rust and TypeScript, terminals/TUIs, graphics, systems programming. Prefers
+functional, composable, fast primitives over frameworks (`@thi.ng/umbrella` is the
+reference point). Explicitly asked for: *"I don't know" is a valid answer*, and *flag XY
+problems when you see them*.
+
+Practically, this session went well because it was **opinionated and specific** — naming
+a concrete failure mode rather than listing options, and disagreeing where disagreement
+was warranted. Nico pushed back twice and was right both times; one of those reversals
+(§6) improved the design materially. Don't flatten into agreement.
+
+---
+
+## 1. The organizing idea
+
+> **Mode is policy. Geometry is the solved result.**
+
+Every stage reads the same solved geometry. Only **one** function contains `match mode`
+for layout. `resize` and `fit` aren't different operations — they're two *inputs* to the
+same solver:
+
+| Verb | Meaning | Source |
+|---|---|---|
+| `resize(Size)` | **exogenous** constraint | SIGWINCH — the terminal changed |
+| `fit(Size)` | **endogenous** constraint | content measured itself |
+
+Both write a field, both re-solve, both return `bool` (changed). Both verbs appear at
+every layer with **identical semantics**. That's the consistency test: *if a verb means
+something different one layer down, it's the wrong name.*
+
+There is one honest exception (§9): `Mode` branches a second time in the Encoder, for
+absolute vs. relative addressing. That branch is real and should be named, not hidden.
+
+---
+
+## 2. Geometric primitives
+
+**Status: implemented and tested** — see `geometry.rs`.
+
+The crate is shared between the CSS-inspired style layer and the render pipeline. Three
+value domains exist and only two belong together:
+
+| Domain | Scalar | `Auto`/`Percent`? | Consumers |
+|---|---|---|---|
+| Style intent | `Length`, `Available` | yes | user API, taffy |
+| Layout output | `f32` | no | taffy internals |
+| Device | `u16` cells | **no** | Renderer, Presenter, Encoder |
+
+Containers are shared across all three (that's what the generic is for). The pipeline
+must be **unable to represent** `Length::Auto`. This is enforced by a `Scalar` trait:
+
+```rust
+pub trait Scalar: Copy + Ord + Sized {
+    const ZERO: Self;
+    fn sat_add(self, rhs: Self) -> Self;
+    fn sat_sub(self, rhs: Self) -> Self;
+}
+```
+
+`Bounds<Length>` is *representable* but has no methods, because `Length` isn't `Ord` and
+can't be. The style/device split is structural, not conventional.
+
+### Types
+
+```rust
+pub struct Point<T = u16>  { pub x: T, pub y: T }        // no Ord — see below
+pub struct Size<T = u16>   { pub width: T, pub height: T }
+pub struct Edges<T = u16>  { top, right, bottom, left }
+pub struct Sides<T = u16>  { horizontal, vertical }
+
+pub struct Bounds<T = u16> { pub origin: Point<T>, pub size: Size<T> }
+pub struct Rect<T = u16>   { min: Point<T>, max: Point<T> }   // private, max EXCLUSIVE
+
+pub type Delta = Point<i16>;   // scroll offsets, anchor drift, damage translation
+```
+
+All parameterized on the **scalar**, never on a composite. `Rect<Point>` was tried and
+rejected: it breaks unification (`fn inset<T>(Bounds<T>, Edges<T>)` can't be written when
+one type's `T` is a point and another's is a scalar), and it makes `Delta = Point<i16>`
+inexpressible.
+
+Field names are `x`/`y`/`width`/`height`, not `col`/`row`/`cols`/`rows`. The geometry
+crate is shared with the style layer where the neutral CSS names are correct. If terminal
+vocabulary is wanted, it belongs in a render-crate alias, not in the shared primitives.
+
+`Point` deliberately does **not** derive `Ord` — a lexicographic ordering on a 2-tuple
+would be silently wrong everywhere componentwise was meant. Use `component_min` /
+`component_max`.
+
+---
+
+## 3. `Bounds` vs `Rect` — two algebras, both needed
+
+**Status: implemented and tested.**
+
+An earlier draft argued for a single box type. That was wrong. They're not two
+representations of one thing:
+
+| Operation | `Bounds` (origin+size) | `Rect` (min+max) |
+|---|---|---|
+| translate | 1 op, size exact | 2 ops |
+| resize / allocate | direct | derive |
+| intersect / union | derive | 1 op |
+| contains | derive | direct |
+
+> **`Bounds` is the storage type. `Rect` is the computed type.**
+> Derive a `Rect` for a clip/damage operation, use it, drop it. Don't persist it.
+
+### The three invariants
+
+1. **`max` is exclusive.** `Rect { min: p, max: p }` is empty, not one cell. Every
+off-by-one for the next year traces back to this being ambiguous.
+
+2. **`Rect` is always normalized; fields are private.** Every constructor runs
+`component_min`/`component_max`, so an inverted `Rect` cannot exist and `size()` is
+*total* rather than "total if you didn't do something silly." `intersect` returns
+`Option` — `None` on disjoint **and** on empty. Without this, disjoint rects produce
+`max < min`, the subtraction in `size()` wraps to ~65k, and you get a 65,000-column
+clip rect and a buffer index panic three layers from the cause.
+
+3. **Saturating translate is wrong on `Rect`.** Near `u16::MAX`, `min` moves but `max`
+clamps — the rect silently shrinks. `Bounds::translate` touches `origin` only, so
+`size` is preserved by construction. *This is the reason for the storage/computed
+split*, and it's asserted in `bounds_translate_preserves_size_at_the_edge`, which
+checks both halves: that `Bounds` survives and that the naive min/max version doesn't.
+If someone flips the storage type later, that test fails and explains why.
+
+### Consequences elsewhere
+
+- `Layer { bounds: Bounds }`, `Geometry { viewport: Bounds }` — storage.
+- `Surface { clip: Rect }` — per-frame, intersection-heavy, never stored.
+- `Change::ORIGIN` vs `Change::EXTENT` (§5) maps directly onto `viewport.origin` vs
+`viewport.size`. **This only works because storage is origin+size.** With min/max, an
+anchor shift dirties both fields and you can't distinguish drift from a resize.
+- Canvas `save`/`clip`/`restore` is the clean `Rect` case: push, intersect, `None` → skip
+drawing entirely.
+- `union` treats empty as identity, so a damage set folds from `Rect::default()` with no
+special-casing. Combined with `intersect` never yielding empty, `Surface` and
+`compose()` need no emptiness checks at all.
+
+**Suggested visibility:** export `Bounds`, keep `Rect` `pub(crate)`. One type in the
+user-facing API, exclusive-max never leaks, internal representation stays free to change.
+*Not yet decided.*
+
+---
+
+## 4. `Mode` and the solver
+
+**Status: proposal.**
+
+```rust
+pub enum Mode {
+    Fullscreen,
+    Inline { max_rows: u16 },   // named field: it's a CAP, not a height
+}
+
+pub struct Geometry {
+    pub mode: Mode,
+    pub terminal: Size,     // exogenous, from resize
+    pub content: Size,      // endogenous, from measure
+    pub scroll: Point,      // offset into content
+    pub viewport: Bounds,   // ← SOLVED. never set directly
+}
+
+impl Geometry {
+    pub fn resize(&mut self, terminal: Size) -> bool { …; self.solve() }
+    pub fn fit(&mut self, content: Size)    -> bool { …; self.solve() }
+    pub fn set_mode(&mut self, mode: Mode)  -> bool { …; self.solve() }
+
+    fn solve(&mut self) -> bool {
+        let next = match self.mode {
+            Mode::Fullscreen => Bounds::from_size(self.terminal),
+            Mode::Inline { max_rows } => Bounds::new(
+                self.viewport.origin,          // anchored where we started
+                Size::new(
+                    self.terminal.width,
+                    self.content.height.min(max_rows).min(self.terminal.height),
+                ),
+            ),
+        };
+        std::mem::replace(&mut self.viewport, next) != next
+    }
+}
+```
+
+`content` is a `Size`, not a `Bounds`. It's an intrinsic size; the positional part is
+`scroll`. Conflating them means being unsure what `content.origin` means at 2am.
+
+---
+
+## 5. State ownership — `Tracked`, `Change`, and the death of `last_*`
+
+**Status: proposal, not yet built.** Flagged as the most likely next work item.
+
+### Rule
+
+> **Desired state flows down. Front state lives downstream.**
+
+- **Geometry is desired state.** Re-derived every frame. Mirroring it into four structs
+means four things to keep in sync — don't. Pass `&Geometry` per frame.
+- **Front state is what we believe the terminal currently shows.** Presenter's `front`
+buffer, Encoder's cursor/style/anchor. These *must* persist, and they aren't geometry.
+
+So: **exactly one `Tracked<Geometry>`, in `Program`.** Everything downstream is a
+pure-ish function of `(&Geometry, Change, input)` plus its own front state.
+
+### `Tracked<T>`
+
+Don't prefix with `last_` — wrap:
+
+```rust
+pub struct Tracked<T> { prev: T, curr: T }
+
+impl<T: Clone + PartialEq> Tracked<T> {
+    pub fn get(&self) -> &T;
+    pub fn set(&mut self, v: T) -> bool;
+    pub fn edit(&mut self) -> &mut T;
+    pub fn changed(&self) -> bool;
+    pub fn delta(&self) -> Option<(&T, &T)>;
+    pub fn commit(&mut self);
+}
+```
+
+For buffers specifically, use the double-buffer words — **`front`** (what the terminal
+shows) and **`back`** (what we're building) — so `last_` appears nowhere in the codebase.
+
+### `Change` flags
+
+`changed() -> bool` is too coarse. The useful question is *which part*, because each part
+maps to a different downstream action:
+
+```rust
+bitflags! {
+    pub struct Change: u8 {
+        const MODE     = 1 << 0;
+        const TERMINAL = 1 << 1;
+        const EXTENT   = 1 << 2;  // viewport.size
+        const ORIGIN   = 1 << 3;  // viewport.origin — inline anchor drift
+        const SCROLL   = 1 << 4;
+        const CONTENT  = 1 << 5;
+    }
+}
+```
+
+| Flag | Consequence |
+|---|---|
+| `MODE` | Encoder enters/exits alt-screen; Presenter drops `front` entirely |
+| `TERMINAL` | reflow; usually implies `EXTENT` |
+| `EXTENT` | Presenter reallocates `front`; full redraw |
+| `ORIGIN` | Encoder re-anchors — **often no redraw at all** |
+| `SCROLL` | Presenter may emit `Scroll { rows }` instead of rewriting rows |
+| `CONTENT` | normal diff |
+
+**`ORIGIN` is what pays for the whole scheme.** In inline mode, when the terminal scrolls
+your band up, the content moved *with* it — the cells are still correct, only the anchor
+is stale. `EXTENT`-clean + `ORIGIN`-dirty means "update the anchor, emit nothing."
+Collapsing this into a single `bool` costs a full repaint on every scroll.
+
+---
+
+## 6. The four stages
+
+**Status: structure agreed; field-level detail is proposal.**
+
+```
+Program ──► Renderer ──► Presenter ──► Encoder ──► tty
+control     compose       diff         bytes
+```
+
+```rust
+pub struct Program<C> {
+    geometry: Tracked<Geometry>,   // the only Tracked in the system
+    renderer: Renderer<C>,
+    presenter: Presenter,
+    encoder: Encoder<W>,
+    rx: Receiver<program::Command>,
+}
+
+pub struct Renderer<C> { layers: Vec<Layer<C>>, back: Buffer }    // no geometry field
+pub struct Presenter   { front: Buffer, cursor: CursorState }     // no geometry field
+pub struct Encoder<W>  { out: W, caps: Caps, term: TermState }    // no geometry field
+
+pub struct TermState {
+    cursor: Point,
+    style: Style,
+    anchor: Point,
+    addressing: Addressing,
+}
+```
+
+Naming `TermState` separately from `Geometry` is worth it: **one is intent, the other is
+belief, and they're wrong in different ways.**
+
+### The split that matters
+
+> **Presenter minimizes cells. Encoder minimizes bytes.**
+
+Presenter has no idea escape codes exist. Encoder has no idea what changed. That
+defines the whole contract between them:
+
+```rust
+pub enum DrawCommand {
+    MoveTo(Point),
+    Write { span: Span, style: StyleId },
+    ClearRow { from: Point },
+    Scroll { rows: i16 },
+    Cursor(CursorState),
+}
+```
+
+Presenter emits `style` per span; Encoder tracks current SGR and emits only the diff.
+Neither needs the other's optimization.
+
+### Frame loop
+
+```rust
+fn frame(&mut self) -> io::Result<()> {
+    let g = self.geometry.get();
+    let measured = self.renderer.compose(g);   // -> Size, layer damage unioned
+    self.geometry.edit().fit(measured);        // may re-solve viewport
+
+    let g = self.geometry.get();
+    let change = self.geometry.change();
+
+    let list = self.presenter.present(g, change, &self.renderer.back);
+    self.encoder.encode(g, change, &list)?;
+    self.encoder.flush()?;
+
+    self.geometry.commit();                    // exactly one commit site
+    Ok(())
+}
+```
+
+`compose` → `fit` → re-read *is* the inline feedback loop. `solve()` is idempotent and
+monotone here (content only shrinks against caps), so it settles in one pass — worth a
+debug assert rather than a comment.
+
+**Don't make `commit` implicit via a `Drop` guard.** It fires on the error path too, and
+"we told the terminal something we didn't" is the worst class of bug in this codebase.
+
+### Control
+
+Consistent suffix, module-scoped:
+
+```rust
+pub mod program {
+    pub enum Command { Resize(Size), Fit, SetMode(Mode), Redraw, Suspend, Resume, Quit }
+    #[derive(Clone)] pub struct Control(Sender<Command>);
+}
+pub mod renderer {
+    pub enum Command { Resize(Size), Fit, Layer(LayerId, LayerCommand), Invalidate(Rect) }
+}
+```
+
+`Resize`/`Fit` appear in both with identical meaning. See §1.
+
+### Verb table
+
+| Verb | Where |
+|---|---|
+| `resize(Size)` | Program, Renderer, Presenter, Encoder |
+| `fit(Size)` | Program, Renderer, Presenter, Encoder |
+| `measure(avail) -> Measure` | Content only |
+| `paint(&mut Surface)` | Content → layer buffer |
+| `compose()` | Renderer: layers → `back` |
+| `present(&back) -> DrawList` | Presenter: diff |
+| `encode(&DrawList)` | Encoder: bytes |
+| `flush()` | Encoder only |
+| `invalidate(Rect)` / `commit()` | any stage holding `Tracked` |
+
+---
+
+## 7. Layers
+
+**Status: proposal, except where noted.**
+
+```rust
+pub struct Layer<C> {
+    pub id: LayerId,
+    pub sizing: Sizing,
+    pub z: i16,
+    pub visible: bool,
+    pub blend: Blend,
+    bounds: Bounds,   // resolved by compose()
+    buffer: Buffer,   // bounds-sized, RETAINED across frames
+    content: C,
+}
+
+pub enum Sizing { Intrinsic, Fixed(Size), Fill }
+pub enum Blend  { Replace, Over, BgInherit }
+```
+
+**Buffers are `bounds`-sized, not viewport-sized** *(agreed)*. A 3-row status bar on a
+200×60 terminal shouldn't allocate 12,000 cells. Compositing becomes a clipped blit,
+which is also faster.
+
+**Buffers are retained across frames.** This is what lets `Document` skip clean subtrees:
+unpainted cells keep last frame's values.
+
+**On `Blend`:** cells don't currently alpha-blend, so today the enum is only about clean
+layering (modals, overlays). `BgInherit` — take fg from this layer, bg from below — is
+the one people actually want for dimming; name it explicitly rather than letting `Over`
+accumulate special cases. *Nico notes cells will eventually carry alpha; revisit then.*
+
+**Heterogeneous layers:** prefer an enum over `Box<dyn Content>` while the variant count
+is small. Two variants don't justify a vtable, and the exhaustive match is genuinely nice
+in the compositor.
+
+```rust
+pub enum Node<X = Never> { Document(Document), Canvas(Canvas), Custom(X) }
+```
+
+---
+
+## 8. The Content boundary
+
+**Status: proposal.**
+
+```rust
+pub trait Content {
+    fn measure(&mut self, avail: Size) -> Measure { Measure::Unknown }
+    fn paint(&mut self, surface: &mut Surface<'_>);
+}
+
+pub enum Measure { Exact(Size), Unknown }
+```
+
+`measure` is *exactly* the input to `Geometry::fit`. That's the whole reason inline mode
+composes.
+
+### Two design decisions worth preserving
+
+**1. `paint` must not report damage — `Surface` records it.**
+
+Content that under-reports damage produces artifacts you'll debug for a week. Content
+*can't* under-report if the target counts the writes:
+
+```rust
+pub struct Surface<'a> {
+    cells: &'a mut [Cell],
+    size: Size,
+    clip: Rect,
+    damage: RowSpans,   // accumulated automatically per write
+}
+
+impl Surface<'_> {
+    pub fn set(&mut self, p: Point, c: Cell);   // clips + records
+    pub fn fill(&mut self, r: Rect, c: Cell);
+    pub fn blit(&mut self, at: Point, src: &Buffer);
+    pub fn damage(&self) -> &RowSpans;
+}
+```
+
+> **Invariant: damage may over-report, never under-report.**
+
+Over-reporting costs a few wasted cell comparisons in the Presenter, which finds no
+difference and emits nothing. The `front` diff is the backstop, so damage is a *hint*,
+not a contract — strictly safer.
+
+**2. `measure` may say "I don't know", and sizing is resolved at the Layer.**
+
+Sizing is a *placement* concern, not a content concern. `Sizing::Intrinsic` asks
+`measure()` (and `Unknown` is a config error); `Fill` and `Fixed` never ask. This is what
+dissolves the "Canvas can't measure before it paints" problem — it stops being a special
+case and becomes an ordinary config choice with a clear error when you get it wrong.
+
+### Document vs Canvas
+
+**`Document` is `Content`. `Canvas` is not — it's a context.**
+
+```rust
+// Retained: owns a tree, layout is a real computation, paints incrementally.
+pub struct Document { arena: Arena<Node>, root: NodeId, dirty: DirtySet }
+
+impl Content for Document {
+    fn measure(&mut self, avail: Size) -> Measure { Measure::Exact(self.layout(avail)) }
+    fn paint(&mut self, s: &mut Surface<'_>) { self.walk_dirty(|n, s| n.draw(s), s); }
+}
+
+// Immediate: the handle, like CanvasRenderingContext2D. NOT Content.
+pub struct Canvas<'a, 'b> { surface: &'b mut Surface<'a>, stack: Vec<GfxState> }
+
+// Content lives on the closure wrapper instead.
+pub struct Paint<F>(pub F);
+impl<F: FnMut(&mut Canvas<'_, '_>)> Content for Paint<F> {
+    fn paint(&mut self, s: &mut Surface<'_>) { (self.0)(&mut Canvas::new(s)); }
+    // measure() defaults to Unknown — correct, not a wart
+}
+```
+
+Note the **two lifetimes** on `Canvas`. A single `&'a mut Surface<'a>` makes the borrow
+invariant and effectively unusable; this bites within the first hour.
+
+Document's public API is DOM-like (`insert` / `remove` / `get_mut` / `query(Selector)`);
+Canvas is context-like (`save` / `restore` / `clip` / `move_to` / `text` / `fill_rect` /
+`stroke_rect` / `set_fg`).
+
+### Surface is the floor
+
+```
+user closure
+│
+Document ──painter──►  Canvas  ──► Surface ──► Layer::buffer
+```
+
+Document's internal painter can use `Canvas` too — it's just ergonomics over `Surface`.
+**`Surface` stays the only thing that touches cells**, so clipping and damage tracking
+exist in exactly one place.
+
+Damage then flows without any content cooperating: layer `buffer.damage` → unioned and
+translated by `compose()` into `back.damage` → Presenter diffs only those rows →
+`DrawList`.
+
+---
+
+## 9. Inline mode + scrolling
+
+**Status: Encoder already handles this somewhat; the named-field refactor is agreed but
+not done.**
+
+In fullscreen you use absolute `CUP`. In inline the band floats — the terminal can scroll
+it out from under you, and there's no reliable way to learn that happened. So the honest
+version of "one place branches on `Mode`" is *two* places: `Geometry::solve` (layout) and
+the Encoder (addressing).
+
+Make that second branch explicit and named rather than scattering `if mode == Inline`
+through the emit path:
+
+```rust
+pub enum Addressing { Absolute, RelativeToAnchor(Point) }
+```
+
+Currently the codebase has the `if mode == Inline` form. Replacing it with an
+`Addressing` field on `TermState` is agreed direction.
+
+---
+
+## 10. The style ↔ device seam
+
+**Status: partially done. Nico applied all the fixes listed under "resolved" below.**
+
+The single `f32` → `u16` conversion in the codebase lives in `Document::measure`:
+
+```rust
+fn measure(&mut self, avail: Size) -> Measure {
+    let space = Space::from(avail);
+    let out = self.taffy.compute_layout(self.root, space.into());
+    Measure::Exact(snap(out))
+}
+```
+
+### Rounding policy: **snap edges, not sizes**
+
+If each node's width is `ceil()`ed independently, adjacent siblings each grow by up to a
+cell — you get 1-cell seams and overlaps that drift as you nest. Convert *absolute
+coordinates* instead:
+
+```rust
+let l = layout.location.x.floor() as u16;
+let r = (layout.location.x + layout.size.width).ceil() as u16;
+let width = r - l;
+```
+
+Shared edges land on the same cell by construction, because both siblings computed it
+from the same `f32`. Node width becomes *derived*, never independently rounded. Do it
+once during the layout walk, store `Bounds<u16>` per node, and nothing downstream ever
+sees a float.
+
+**This walk is not yet written.** It was one of the two candidate next steps.
+
+### Units and aspect ratio
+
+Layout units are **unitless = cells**. `padding: 1` means one cell, percentages are
+unaffected, snapping stays exact because everything is integral.
+
+That leaves `aspect_ratio` as the only property needing correction, since terminal cells
+are roughly 1:2, not square:
+
+```
+taffy_ratio = visual_ratio / cell_aspect      // cell_aspect = cell_w / cell_h ≈ 0.5
+```
+
+So `aspect_ratio: 1.0` → taffy sees `2.0` → 20 cols × 10 rows → visually square. Put
+`cell_aspect: f32` in the layout context (default 0.5, overridable from real terminal cell
+metrics) and confine it to `impl From<Style> for taffy::Style`. Nothing else in the
+pipeline learns that pixels exist.
+
+**Write this down as a doc comment on the layout context** — "layout is in cells except
+`aspect_ratio`, which is visual" is exactly the kind of thing that gets silently "fixed"
+in six months.
+
+### Resolved in this session
+
+All of these were found in the style crate and fixed by Nico:
+
+- `Edges::horizontal` / `Edges::vertical` were both identical to `all` (copy-paste). Now
+correct, using `ZERO` as the neutral — not `AUTO`, since `Auto` collapses to zero for
+padding but means *centering* for margin.
+- `impl From<i32> for Available` did `value as u32`; `-1` became ~4 billion and reached
+taffy as a definite size. Silent, surfacing three layers away.
+- `Length::MAX = Percent(1.0)` renamed → `FULL` (it means 100%; `Value(u32::MAX)` is
+larger).
+- `Space::definite()` accepted the indefinite variants `Available::Min`/`Max`.
+- `Space` vs `Size` — one letter apart, both sizes, distinction invisible at the call
+site.
+- **`Available::Pixel` → `Available::Definite`.** Nico's rename, and better than what was
+suggested: it matches taffy's own vocabulary, matches the rest of the enum, and stays
+unitless — so the unit is fixed by whoever calls `measure`, and aspect ratio can be
+applied contextually in the renderer.
+
+---
+
+## 11. Open questions
+
+1. **`Rect::to_local` uses saturating sub**, so a `Rect` partially left of the origin
+clamps rather than going negative. Correct if you always intersect *before* reframing;
+wrong if you ever reframe first. Options: document the ordering, return `Option`, or
+`debug_assert` containment. Leaning debug-assert — it's a caller bug, not a data
+condition.
+2. **`Rect::rows()` is `u16`-only** (generic ranges need `Step`). Fine today; needs a
+`Step` bound or a macro if `Rect<u32>` scrollback appears.
+3. **`Bounds` public / `Rect` `pub(crate)`?** Proposed in §3, not decided.
+4. **Canvas auto-fit.** If a Canvas layer must be `Intrinsic`, options were: (a) require
+explicit `Fixed`, (b) derive from the previous frame's damage extent — one frame of
+lag on growth, visible as a one-frame clip, (c) paint into an unbounded scratch buffer
+then measure — correct but allocates. Recommendation was (a) default, (b) opt-in
+behind `Canvas::auto_fit()`.
+
+---
+
+## 12. Next steps
+
+Two candidates were on the table when the session ended, in rough priority order:
+
+1. **`Geometry` + `Tracked` + `Change` as compiling code**, with the inline-scroll case
+tested — specifically that `ORIGIN`-dirty / `EXTENT`-clean emits no redraw. This is
+the load-bearing claim of §5 and it should be a test, not a paragraph.
+2. **`Surface` with the clip stack and automatic damage**, then `compose()` and the
+damage translation into `back`.
+
+Then:
+
+3. The taffy layout walk with edge-snapping (§10).
+4. `Addressing` refactor in the Encoder (§9).
+
+---
+
+## Appendix: what already exists
+
+- `geometry.rs` — `Point`, `Size`, `Edges`, `Bounds`, `Rect`, `Scalar`, `Delta`, and the
+conversions. Compiles on stable rustc 1.97, 12/12 tests pass. The `Point`/`Size`/`Edges`
+in that file are stand-ins for the ones already in Nico's crate; the real content is
+`Bounds`, `Rect`, `Scalar`, and the conversion pair.
+- Nico's existing style crate: `Length`, `Available`, `Space`, `Size`, `Gap`, `Edges`, with
+taffy conversions — post-fixes from §10.
+- An Encoder that already handles inline scrolling to some degree, currently branching on
+`if mode == Inline`.
+
+```asm
+//! Geometry core: `Bounds` is storage, `Rect` is computation.
+//!
+//! # Roles
+//!
+//! - [`Bounds`] (`origin` + `size`) is what you **store**. Translation touches
+//!   `origin` only, so `size` is preserved by construction. Layers, viewports
+//!   and buffers are all `Bounds`.
+//! - [`Rect`] (`min` + `max`, **max exclusive**) is what you **compute with**.
+//!   Intersection and containment are one op. Clip stacks and damage sets are
+//!   `Rect`. Derive it, use it, drop it — don't persist it.
+//!
+//! # Invariants
+//!
+//! `Rect` is always normalized: `min <= max` componentwise, on every axis.
+//! Fields are private and every constructor normalizes, so an inverted `Rect`
+//! cannot exist and [`Rect::size`] is total.
+
+use core::ops::Range;
+
+// ---------------------------------------------------------------------------
+// Scalar
+// ---------------------------------------------------------------------------
+
+/// The numeric domain geometry is generic over.
+///
+/// Deliberately narrow: integers only. Style types (`Size<Length>`,
+/// `Edges<Length>`) share the *containers* but not this trait, which is what
+/// keeps `Length::Auto` out of the render pipeline by construction.
+pub trait Scalar: Copy + Ord + Sized {
+    const ZERO: Self;
+    fn sat_add(self, rhs: Self) -> Self;
+    fn sat_sub(self, rhs: Self) -> Self;
+}
+
+macro_rules! impl_scalar {
+    ($($t:ty),* $(,)?) => {$(
+        impl Scalar for $t {
+            const ZERO: Self = 0;
+            #[inline]
+            fn sat_add(self, rhs: Self) -> Self { self.saturating_add(rhs) }
+            #[inline]
+            fn sat_sub(self, rhs: Self) -> Self { self.saturating_sub(rhs) }
+        }
+    )*};
+}
+
+impl_scalar!(u16, u32, usize, i16, i32, isize);
+
+// ---------------------------------------------------------------------------
+// Point
+// ---------------------------------------------------------------------------
+
+/// A position. Note: **no `Ord`** — a derived lexicographic ordering would be
+/// silently wrong wherever you meant componentwise. Use [`Point::component_min`]
+/// / [`Point::component_max`].
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Point<T = u16> {
+    pub x: T,
+    pub y: T,
+}
+
+/// A signed offset: scroll deltas, anchor drift, damage translation.
+pub type Delta = Point<i16>;
+
+impl<T> Point<T> {
+    pub const fn new(x: T, y: T) -> Self {
+        Self { x, y }
+    }
+}
+
+impl<T: Scalar> Point<T> {
+    pub fn zero() -> Self {
+        Self::new(T::ZERO, T::ZERO)
+    }
+
+    #[inline]
+    pub fn component_min(self, other: Self) -> Self {
+        Self::new(self.x.min(other.x), self.y.min(other.y))
+    }
+
+    #[inline]
+    pub fn component_max(self, other: Self) -> Self {
+        Self::new(self.x.max(other.x), self.y.max(other.y))
+    }
+}
+
+impl Point<u16> {
+    /// Apply a signed offset, clamped to the addressable plane.
+    #[inline]
+    pub fn translate(self, by: Delta) -> Self {
+        Self::new(
+            self.x.saturating_add_signed(by.x),
+            self.y.saturating_add_signed(by.y),
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Size
+// ---------------------------------------------------------------------------
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Size<T = u16> {
+    pub width: T,
+    pub height: T,
+}
+
+impl<T> Size<T> {
+    pub const fn new(width: T, height: T) -> Self {
+        Self { width, height }
+    }
+}
+
+impl<T: Scalar> Size<T> {
+    pub fn zero() -> Self {
+        Self::new(T::ZERO, T::ZERO)
+    }
+
+    /// Empty on *either* axis means empty: nothing can be drawn into it.
+    pub fn is_empty(&self) -> bool {
+        self.width == T::ZERO || self.height == T::ZERO
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Edges
+// ---------------------------------------------------------------------------
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Edges<T = u16> {
+    pub top: T,
+    pub right: T,
+    pub bottom: T,
+    pub left: T,
+}
+
+impl<T> Edges<T> {
+    pub const fn new(top: T, right: T, bottom: T, left: T) -> Self {
+        Self { top, right, bottom, left }
+    }
+}
+
+impl<T: Copy> Edges<T> {
+    pub const fn all(v: T) -> Self {
+        Self::new(v, v, v, v)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Bounds — the storage type
+// ---------------------------------------------------------------------------
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Bounds<T = u16> {
+    pub origin: Point<T>,
+    pub size: Size<T>,
+}
+
+impl<T> Bounds<T> {
+    pub const fn new(origin: Point<T>, size: Size<T>) -> Self {
+        Self { origin, size }
+    }
+}
+
+impl<T: Scalar> Bounds<T> {
+    /// A `Bounds` of `size` anchored at the origin.
+    pub fn from_size(size: Size<T>) -> Self {
+        Self::new(Point::zero(), size)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.size.is_empty()
+    }
+
+    /// Derive the computational form.
+    ///
+    /// `max` is **saturating**: a `Bounds` extending past `T::MAX` yields a
+    /// `Rect` clamped to the addressable plane. That is the right answer for
+    /// clipping — you cannot draw past the end — but it means
+    /// `Bounds -> Rect -> Bounds` is not identity in that extreme.
+    pub fn to_rect(self) -> Rect<T> {
+        Rect {
+            min: self.origin,
+            max: Point::new(
+                self.origin.x.sat_add(self.size.width),
+                self.origin.y.sat_add(self.size.height),
+            ),
+        }
+    }
+
+    /// Shrink by `edges`, saturating to empty rather than inverting.
+    pub fn inset(self, edges: Edges<T>) -> Self {
+        Self::new(
+            Point::new(
+                self.origin.x.sat_add(edges.left),
+                self.origin.y.sat_add(edges.top),
+            ),
+            Size::new(
+                self.size.width.sat_sub(edges.left).sat_sub(edges.right),
+                self.size.height.sat_sub(edges.top).sat_sub(edges.bottom),
+            ),
+        )
+    }
+
+    /// Round-trip through `Rect` for the one operation `Bounds` is bad at.
+    pub fn intersect(self, other: Self) -> Option<Self> {
+        self.to_rect().intersect(other.to_rect()).map(Bounds::from)
+    }
+}
+
+impl Bounds<u16> {
+    /// Move without resizing. `size` is untouched — this is the property that
+    /// makes `Bounds` the storage type.
+    #[inline]
+    pub fn translate(self, by: Delta) -> Self {
+        Self::new(self.origin.translate(by), self.size)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rect — the computational type
+// ---------------------------------------------------------------------------
+
+/// A half-open rectangle: `min` inclusive, `max` **exclusive**.
+///
+/// `Rect { min: p, max: p }` is empty, not one cell.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rect<T = u16> {
+    min: Point<T>,
+    max: Point<T>,
+}
+
+impl<T: Scalar> Rect<T> {
+    /// Normalizes: any two corners in any order produce a valid `Rect`.
+    pub fn new(a: Point<T>, b: Point<T>) -> Self {
+        Self {
+            min: a.component_min(b),
+            max: a.component_max(b),
+        }
+    }
+
+    #[inline]
+    pub fn min(&self) -> Point<T> {
+        self.min
+    }
+
+    #[inline]
+    pub fn max(&self) -> Point<T> {
+        self.max
+    }
+
+    /// Total: normalization guarantees `max >= min`.
+    pub fn size(&self) -> Size<T> {
+        Size::new(self.max.x.sat_sub(self.min.x), self.max.y.sat_sub(self.min.y))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.max.x <= self.min.x || self.max.y <= self.min.y
+    }
+
+    /// Exclusive `max`: a point on the right or bottom edge is outside.
+    pub fn contains(&self, p: Point<T>) -> bool {
+        p.x >= self.min.x && p.x < self.max.x && p.y >= self.min.y && p.y < self.max.y
+    }
+
+    pub fn contains_rect(&self, other: Self) -> bool {
+        other.is_empty()
+            || (other.min.x >= self.min.x
+                && other.min.y >= self.min.y
+                && other.max.x <= self.max.x
+                && other.max.y <= self.max.y)
+    }
+
+    /// `None` when the result would be empty — the clip-stack skip signal.
+    ///
+    /// Never returns an inverted or zero-area `Rect`, so callers cannot
+    /// accidentally allocate a wrapped-around `size()`.
+    pub fn intersect(self, other: Self) -> Option<Self> {
+        let r = Self {
+            min: self.min.component_max(other.min),
+            max: self.max.component_min(other.max),
+        };
+        (!r.is_empty()).then_some(r)
+    }
+
+    /// Empty operands are identities, so this folds correctly over a damage set
+    /// seeded with `Rect::default()`.
+    pub fn union(self, other: Self) -> Self {
+        if self.is_empty() {
+            return other;
+        }
+        if other.is_empty() {
+            return self;
+        }
+        Self {
+            min: self.min.component_min(other.min),
+            max: self.max.component_max(other.max),
+        }
+    }
+
+    /// Reframe into a child's coordinate space (subtract its origin).
+    pub fn to_local(self, origin: Point<T>) -> Self {
+        Self {
+            min: Point::new(self.min.x.sat_sub(origin.x), self.min.y.sat_sub(origin.y)),
+            max: Point::new(self.max.x.sat_sub(origin.x), self.max.y.sat_sub(origin.y)),
+        }
+    }
+
+    /// Reframe into the parent's coordinate space (add its origin), clamped to
+    /// the addressable plane. Use for lifting layer damage into `back` coords.
+    pub fn to_global(self, origin: Point<T>) -> Self {
+        Self {
+            min: Point::new(self.min.x.sat_add(origin.x), self.min.y.sat_add(origin.y)),
+            max: Point::new(self.max.x.sat_add(origin.x), self.max.y.sat_add(origin.y)),
+        }
+    }
+}
+
+impl Rect<u16> {
+    /// Row-major spans — what blitting and damage walking actually want.
+    pub fn rows(&self) -> impl Iterator<Item = (u16, Range<u16>)> + '_ {
+        let span = self.min.x..self.max.x;
+        (self.min.y..self.max.y).map(move |y| (y, span.clone()))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Conversions
+// ---------------------------------------------------------------------------
+
+impl<T: Scalar> From<Bounds<T>> for Rect<T> {
+    fn from(b: Bounds<T>) -> Self {
+        b.to_rect()
+    }
+}
+
+/// Infallible: normalization means `size()` can never underflow.
+impl<T: Scalar> From<Rect<T>> for Bounds<T> {
+    fn from(r: Rect<T>) -> Self {
+        Bounds::new(r.min, r.size())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(x: u16, y: u16) -> Point<u16> {
+        Point::new(x, y)
+    }
+    fn r(x0: u16, y0: u16, x1: u16, y1: u16) -> Rect<u16> {
+        Rect::new(p(x0, y0), p(x1, y1))
+    }
+
+    #[test]
+    fn max_is_exclusive() {
+        let a = r(0, 0, 2, 2);
+        assert_eq!(a.size(), Size::new(2, 2));
+        assert!(a.contains(p(1, 1)));
+        assert!(!a.contains(p(2, 2)));
+        assert!(r(5, 5, 5, 5).is_empty());
+    }
+
+    #[test]
+    fn touching_rects_do_not_intersect() {
+        assert_eq!(r(0, 0, 2, 2).intersect(r(2, 0, 4, 2)), None);
+        assert_eq!(r(0, 0, 4, 4).intersect(r(2, 2, 6, 6)), Some(r(2, 2, 4, 4)));
+        assert_eq!(r(0, 0, 1, 1).intersect(r(9, 9, 10, 10)), None);
+    }
+
+    #[test]
+    fn disjoint_intersection_never_wraps() {
+        // The bug this API exists to prevent: u16 underflow producing a
+        // ~65k-wide clip rect and a buffer index panic three layers away.
+        let clip = r(0, 0, 10, 10).intersect(r(20, 20, 30, 30));
+        assert!(clip.is_none());
+    }
+
+    #[test]
+    fn constructor_normalizes_inverted_corners() {
+        assert_eq!(Rect::new(p(9, 9), p(3, 3)), r(3, 3, 9, 9));
+    }
+
+    #[test]
+    fn union_treats_empty_as_identity() {
+        let empty = Rect::<u16>::default();
+        let a = r(4, 4, 6, 6);
+        assert_eq!(empty.union(a), a);
+        assert_eq!(a.union(empty), a);
+
+        // Folding a damage set from an empty seed.
+        let damage = [r(1, 1, 2, 2), r(8, 8, 9, 9)]
+            .into_iter()
+            .fold(empty, Rect::union);
+        assert_eq!(damage, r(1, 1, 9, 9));
+    }
+
+    #[test]
+    fn bounds_translate_preserves_size_at_the_edge() {
+        let b = Bounds::new(p(u16::MAX - 4, 0), Size::new(8, 3));
+        let moved = b.translate(Delta::new(10, 0));
+        assert_eq!(moved.size, Size::new(8, 3), "size must survive clamping");
+        assert_eq!(moved.origin.x, u16::MAX);
+
+        // The same move expressed as min/max silently shrinks to nothing —
+        // this is why Rect is not the storage type.
+        let as_rect = b.to_rect();
+        let naive = Rect {
+            min: as_rect.min().translate(Delta::new(10, 0)),
+            max: as_rect.max().translate(Delta::new(10, 0)),
+        };
+        assert_ne!(naive.size(), Size::new(8, 3));
+    }
+
+    #[test]
+    fn roundtrip_is_identity_away_from_saturation() {
+        let b = Bounds::new(p(3, 7), Size::new(20, 5));
+        assert_eq!(Bounds::from(Rect::from(b)), b);
+    }
+
+    #[test]
+    fn inset_saturates_to_empty() {
+        let b = Bounds::new(p(0, 0), Size::new(4, 4));
+        assert_eq!(b.inset(Edges::all(1)), Bounds::new(p(1, 1), Size::new(2, 2)));
+
+        let crushed = b.inset(Edges::all(9));
+        assert!(crushed.is_empty());
+        assert!(crushed.to_rect().is_empty());
+        assert_eq!(crushed.to_rect().size(), Size::new(0, 0));
+    }
+
+    #[test]
+    fn local_global_reframing() {
+        // A layer at (10, 5) reports damage in its own coordinates.
+        let layer = Bounds::new(p(10, 5), Size::new(20, 8));
+        let local_damage = r(0, 0, 4, 2);
+
+        let global = local_damage.to_global(layer.origin);
+        assert_eq!(global, r(10, 5, 14, 7));
+
+        // Clipped against the layer, then folded into the back buffer.
+        let visible = global.intersect(layer.to_rect()).unwrap();
+        assert_eq!(visible, r(10, 5, 14, 7));
+        assert_eq!(visible.to_local(layer.origin), local_damage);
+    }
+
+    #[test]
+    fn offscreen_layer_contributes_no_damage() {
+        let viewport = Bounds::from_size(Size::new(80, 24)).to_rect();
+        let layer = Bounds::new(p(200, 200), Size::new(10, 10));
+        assert!(layer.to_rect().intersect(viewport).is_none());
+    }
+
+    #[test]
+    fn rows_yields_clipped_spans() {
+        let clip = r(2, 1, 5, 3);
+        let spans: Vec<_> = clip.rows().collect();
+        assert_eq!(spans, vec![(1, 2..5), (2, 2..5)]);
+    }
+
+    #[test]
+    fn signed_scalars_work() {
+        let d: Rect<i16> = Rect::new(Point::new(-4, -4), Point::new(4, 4));
+        assert_eq!(d.size(), Size::new(8, 8));
+        assert!(d.contains(Point::new(-1, 0)));
+    }
+}
+```

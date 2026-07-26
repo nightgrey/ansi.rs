@@ -12,7 +12,14 @@ pub struct Bounds<T = u16> {
     pub size: Size<T>,
 }
 
-
+const impl<T: [const] Default> Bounds<T> {
+    pub fn empty() -> Self {
+        Self {
+            origin: Point::default(),
+            size: Size::default(),
+        }
+    }
+}
 const impl<T> Bounds<T> {
     /// Create a new bound from an origin point and a size.
     ///

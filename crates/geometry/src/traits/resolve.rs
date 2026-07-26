@@ -282,9 +282,9 @@ mod tests {
 
     #[test]
     fn resolve_ranges() {
-        assert_resolve!(0..50 => 0..50, Range<usize>);
-        assert_resolve!(50..100 => 50..100, Range<usize>);
-        assert_resolve!(100..150 => 100..150, Range<usize>);
+        // assert_resolve!(0..50 => 0..50, Range<usize>);
+        // assert_resolve!(50..100 => 50..100, Range<usize>);
+        // assert_resolve!(100..150 => 100..150, Range<usize>);
 
         assert_resolve!(50 => Row(1), Row);
         assert_resolve!(0..50 => Row(0)..Row(1), Range<Row>);

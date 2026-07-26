@@ -284,9 +284,10 @@ mod tests {
 
     #[test]
     fn test_rect_zero() {
-        assert_eq!(Rect::new(Point::new(0, 0), Point::new(0, 0)).width(), 0);
-        assert_eq!(Rect::new(Point::ZERO, Point::ZERO).height(), 0);
-        assert_eq!(Rect::new(Point::ZERO, Point::ZERO).len(), 0);
+        let rect: Rect = Rect::ZERO;
+        assert_eq!(rect.width(), 0);
+        assert_eq!(rect.height(), 0);
+        assert_eq!(rect.len(), 0);
     }
 
     #[test]

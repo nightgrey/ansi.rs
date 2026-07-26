@@ -2,7 +2,7 @@ use std::fmt;
 use std::fmt::{Debug, Formatter};
 use number::{Number, One, Zero};
 use std::ops::Add;
-use crate::Rect;
+use crate::{Rect, Size};
 
 /// Edge insets for padding or margins.
 ///
@@ -32,7 +32,16 @@ pub struct Edges<T = u16> {
     /// Spacing from the left edge.
     pub left: T,
 }
-
+const impl<T: [const] Default> Edges<T> {
+    pub fn empty() -> Self {
+        Self {
+            top: T::default(),
+            right: T::default(),
+            bottom: T::default(),
+            left: T::default(),
+        }
+    }
+}
 impl<T: Zero> Edges<T> {
     pub const ZERO: Self = Self::new(T::ZERO, T::ZERO, T::ZERO, T::ZERO);
 }

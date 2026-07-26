@@ -1,0 +1,238 @@
+use std::ops::Range;
+use number::Number;
+use crate::{Bounds, Point, Rect, Size};
+
+/// Bounded
+///
+/// A trait for types with an axis-aligned bounding rectangle in half-open coordinates.
+///
+/// ```text
+/// min_x ┌──────────────┐ max_x
+///       │              │
+///       │              │
+/// min_y └──────────────┘ max_y
+/// ```
+///
+pub const trait Bounded<T: [const] Number = u16> {
+    /// Returns the minimum horizontal point of the bounding rectangle.
+    fn min_x(&self) -> T;
+    /// Returns the minimum vertical point of the bounding rectangle.
+    fn min_y(&self) -> T;
+
+    /// Returns the maximum horizontal point of the bounding rectangle.
+    fn max_x(&self) -> T;
+    /// Returns the maximum vertical point of the bounding rectangle.
+    fn max_y(&self) -> T;
+
+    #[inline]
+    fn min(&self) -> Point<T> {
+        Point::new(self.min_x(), self.min_y())
+    }
+
+    #[inline]
+    fn max(&self) -> Point<T> {
+        Point::new(self.max_x(), self.max_y())
+    }
+
+    #[inline]
+    fn width(&self) -> T {
+        self.max_x().sub(self.min_x())
+    }
+
+    #[inline]
+    fn height(&self) -> T {
+        self.max_y().sub(self.min_y())
+    }
+
+    #[inline]
+    fn len(&self) -> T {
+        self.width().sub(self.height())
+    }
+
+    #[inline]
+    fn is_empty(&self) -> bool {
+        self.len() == T::ZERO
+    }
+
+    #[inline]
+    fn rect(&self) -> Rect<T> {
+        Rect::new(self.min(), self.max())
+    }
+
+    #[inline]
+    fn bounds(&self) -> Bounds<T> {
+        Bounds::new(self.min(), self.size())
+    }
+
+    #[inline]
+    fn origin(&self) -> Point<T> {
+        self.min()
+    }
+
+    #[inline]
+    fn size(&self) -> Size<T> {
+        Size {
+            width: self.width(),
+            height: self.height(),
+        }
+    }
+}
+
+/// Outer
+///
+/// Implements methods for retrieving corners, ranges, and diagonals of a bounded geometry.
+///
+/// Automatically implemented for [`Bounded`].
+pub const trait Outer<T: [const] Number >: Bounded<T> {
+    /// Returns the top-left corner.
+    fn top_left(&self) -> Point<T>;
+    /// Returns the top-right corner.
+    fn top_right(&self) -> Point<T>;
+    /// Returns the bottom-right corner.
+    fn bottom_right(&self) -> Point<T>;
+    /// Returns the bottom-left corner.
+    fn bottom_left(&self) -> Point<T>;
+
+    /// Returns the y-coordinate of the top edge.
+    fn top(&self) -> T;
+    /// Returns the x-coordinate of the left edge.
+    fn left(&self) -> T;
+    /// Returns the y-coordinate of the bottom edge.
+    fn bottom(&self) -> T;
+    /// Returns the x-coordinate of the right edge.
+    fn right(&self) -> T;
+
+    #[inline]
+    fn range_x(&self) -> Range<T> {
+        self.left()..self.right()
+    }
+
+    #[inline]
+    fn range_y(&self) -> Range<T> {
+        self.top()..self.bottom()
+    }
+}
+
+
+const impl<T: [const] Number> Bounded<T> for Rect<T> {
+    fn min_x(&self) -> T {
+        self.min.x
+    }
+    fn min_y(&self) -> T {
+        self.min.y
+    }
+    fn max_x(&self) -> T {
+        self.max.x
+    }
+    fn max_y(&self) -> T {
+        self.max.y
+    }
+
+    fn min(&self) -> Point<T> {
+        self.min
+    }
+    fn max(&self) -> Point<T> {
+        self.max
+    }
+
+    fn rect(&self) -> Rect<T> {
+        *self
+    }
+}
+
+const impl<T: [const] Number> Bounded<T> for Bounds<T> {
+    fn min_x(&self) -> T {
+        self.origin.x
+    }
+    fn min_y(&self) -> T {
+        self.origin.y
+    }
+    fn max_x(&self) -> T {
+        self.origin.x + self.size.width
+    }
+    fn max_y(&self) -> T {
+        self.origin.y + self.size.height
+    }
+
+    fn min(&self) -> Point<T> {
+        self.origin
+    }
+
+    fn max(&self) -> Point<T> {
+        Point {
+            x: self.origin.x + self.size.width,
+            y: self.origin.y + self.size.height,
+        }
+    }
+
+    fn width(&self) -> T {
+        self.size.width
+    }
+
+    fn height(&self) -> T {
+        self.size.height
+    }
+
+    fn rect(&self) -> Rect<T> {
+        Rect::bounds(self.origin.x, self.origin.y, self.size.width, self.size.height)
+    }
+
+    fn bounds(&self) -> Bounds<T> {
+        *self
+    }
+
+    fn size(&self) -> Size<T> {
+        self.size
+    }
+}
+
+const impl<T: [const] Number> Bounded<T> for Size<T> {
+    fn min_x(&self) -> T {
+        T::ZERO
+    }
+    fn min_y(&self) -> T {
+        T::ZERO
+    }
+    fn max_x(&self) -> T {
+        self.width
+    }
+    fn max_y(&self) -> T {
+        self.height
+    }
+
+    fn width(&self) -> T {
+        self.width
+    }
+    fn height(&self) -> T {
+        self.height
+    }
+}
+
+
+const impl<T: [const] Number, B: [const] Bounded<T>> Outer<T> for B {
+    fn top_left(&self) -> Point<T> {
+        self.min()
+    }
+    fn top_right(&self) -> Point<T> {
+        Point::new(self.max_x(), self.min_y())
+    }
+    fn bottom_right(&self) -> Point<T> {
+        self.max()
+    }
+    fn bottom_left(&self) -> Point<T> {
+        Point::new(self.min_x(), self.max_y())
+    }
+
+    fn top(&self) -> T {
+        self.min_y()
+    }
+    fn left(&self) -> T {
+        self.min_x()
+    }
+    fn bottom(&self) -> T {
+        self.max_y()
+    }
+    fn right(&self) -> T {
+        self.max_x()
+    }
+}

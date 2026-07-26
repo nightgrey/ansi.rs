@@ -1,6 +1,9 @@
-use crate::{Bounded, Point, Rect};
-use number::Zero;
-pub trait Intersect<Rhs = Self> {
+use std::marker::Destruct;
+use number::Number;
+use crate::{Bounded, Rect};
+use crate::traits::ops::{Compare, Map};
+
+pub const trait Intersect<N: [const] Number, Rhs = Self> {
     type Output;
 
     fn intersect(&self, rhs: &Rhs) -> Self::Output;
@@ -9,40 +12,46 @@ pub trait Intersect<Rhs = Self> {
 
     fn clip(&self, rhs: &Rhs) -> Rhs::Output
     where
-        Rhs: Intersect<Self>,
+        Rhs: [const] Intersect<N, Self>,
         Self: Sized,
     {
         rhs.intersect(self)
     }
+    
+    fn try_clip(&self, rhs: &Rhs) -> Option<Rhs::Output>
+    where
+        Rhs: [const] Intersect<N, Self>,
+        Self: Sized,
+    {
+        rhs.try_intersect(self)
+    }
 }
 
-impl<B: Bounded, U: Bounded> Intersect<U> for B {
-    type Output = Rect;
 
-    fn intersect(&self, other: &U) -> Self::Output {
-        if self.width() == 0 || self.height() == 0 || other.width() == 0 || other.height() == 0 {
-            return Rect::ZERO;
-        }
+const impl<T, Rhs, N> Intersect<N, Rhs> for T
+where
+    T: [const] Bounded<N>,
+    Rhs: [const] Bounded<N>,
+    N: [const] Number + [const] Ord + Copy + [const] Destruct, // or just `T: Ord + Copy + Default`
+{
+    type Output = Rect<N>;
 
-        let x1 = self.min_x().max(other.min_x());
-        let y1 = self.min_y().max(other.min_y());
-        let x2 = self.max_x().min(other.max_x());
-        let y2 = self.max_y().min(other.max_y());
-
-        let w = x2.saturating_sub(x1);
-        let h = y2.saturating_sub(y1);
-
-        Rect {
-            min: Point { x: x1, y: y1 },
-            max: Point {
-                x: x1 + w,
-                y: y1 + h,
-            },
-        }
+    fn intersect(&self, other: &Rhs) -> Self::Output {
+        self.try_intersect(other).unwrap_or_default()
     }
 
-    fn try_intersect(&self, rhs: &U) -> Option<Self::Output> {
-        let result = self.intersect(rhs);
-        (!result.is_empty()).then_some(result)
+    fn try_intersect(&self, rhs: &Rhs) -> Option<Self::Output> {
+        let min = self.min().max(rhs.min());
+        let max = self.max().min(rhs.max());
+
+        Rect::try_new(min, max)
+    }
+
+    fn clip(&self, rhs: &Rhs) -> Rhs::Output
+    where
+        Rhs: [const] Intersect<N, Self>,
+        Self: Sized,
+    {
+        rhs.intersect(self)
     }
 }

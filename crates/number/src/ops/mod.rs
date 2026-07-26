@@ -1,6 +1,7 @@
 mod checked;
 mod saturating;
 mod wrapping;
+pub mod saturating_extra;
 
 pub use checked::*;
 pub use saturating::*;

@@ -56,7 +56,7 @@ impl Layout {
     /// Returns the outer bounds of the node, the "border box".
     #[must_use]
     pub fn border_bounds(&self) -> Rect {
-        self.bounds()
+        self.rect()
     }
 
     /// Returns the inner bounds of the node, the "content box".
@@ -64,7 +64,7 @@ impl Layout {
     pub fn content_bounds(&self) -> Rect {
         let layout = &self.finalized;
 
-        Rect::new(
+        Rect::bounds(
             layout.content_box_x() as u16,
             layout.content_box_y() as u16,
             layout.content_box_width() as u16,
@@ -89,7 +89,7 @@ impl Layout {
     }
 }
 
-impl Bounded for Layout {
+impl Bounded<u16> for Layout {
     fn min_x(&self) -> u16 {
         self.finalized.location.x.max(0.0) as u16
     }

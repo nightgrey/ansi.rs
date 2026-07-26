@@ -1,5 +1,6 @@
+use std::fmt::{Debug, Display, Formatter};
 use std::marker::Destruct;
-use crate::{Bounded, Edges, Point, Rect};
+use crate::{Bounded, Bounds, Edges, Point, Rect};
 use std::ops::{Add, AddAssign, Div, DivAssign, Sub, SubAssign};
 use number::{SaturatingAdd, SaturatingSub};
 
@@ -16,7 +17,7 @@ use number::{SaturatingAdd, SaturatingSub};
 /// assert_eq!(size.width, 80);
 /// assert_eq!(size.height, 24);
 /// ```
-#[derive(Copy, Debug)]
+#[derive(Copy)]
 #[derive_const(Clone, Default, PartialEq, Eq)]
 pub struct Size<T = u16> {
     /// Width in columns.
@@ -252,8 +253,28 @@ const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> Sa
     }
 }
 
-impl From<Rect> for Size {
+const impl From<Rect> for Size {
     fn from(value: Rect) -> Self {
         Self::new(value.width(), value.height())
+    }
+}
+
+const impl From<Bounds> for Size {
+    fn from(value: Bounds) -> Self {
+        value.size
+    }
+}
+
+impl<T: Debug> Debug for Size<T> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?}x{:?}", self.width, self.height)
+    }
+}
+
+
+
+impl<T: Display> Display for Size<T> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}x{}", self.width, self.height)
     }
 }

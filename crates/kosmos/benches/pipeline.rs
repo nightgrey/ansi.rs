@@ -125,7 +125,7 @@ fn bench_drawing(c: &mut Criterion) {
     let mut arena = Graphemes::new();
     g.bench_function("rect_fill_120x40", |b| {
         let mut ctx = BufferDrawingContext::new(&mut buf, &mut arena);
-        b.iter(|| ctx.rect(black_box(Rect::new(0, 0, 120, 40))).map(|_| ()).unwrap())
+        b.iter(|| ctx.rect(black_box(Rect::bounds(0, 0, 120, 40))).map(|_| ()).unwrap())
     });
 
     // Full screen of text through the drawing context, 40 rows.

@@ -1,6 +1,7 @@
 use crate::Bounded;
 use crate::{Point, Resolve};
 use std::iter::FusedIterator;
+use number::{AsNumber, CheckedAdd, CheckedOps, CheckedSub, Number, TryIntoNumber, Unsigned};
 
 pub const trait Step<T> {
     /// Number of row-major steps from `start` to `end`.
@@ -50,28 +51,30 @@ pub const trait Step<T> {
         self.backward(start, count)
     }
 }
-impl<B: Bounded> Step<Point> for B {
-    fn steps_between(&self, start: Point, end: Point) -> (usize, Option<usize>) {
+impl<N:  Number + CheckedSub + CheckedAdd, B: Bounded<N>> Step<Point<N>> for B {
+    fn steps_between(&self, start: Point<N>, end: Point<N>) -> (usize, Option<usize>) {
         if start > end {
             return (0, None);
         }
-        let current: usize = self.resolve(start);
-        let remaining: usize = self.resolve(end);
+        let current: N = self.resolve(start);
+        let remaining: N = self.resolve(end);
 
         let dist = remaining - current;
 
-        (dist, Some(dist))
+        let dist_usize = dist.into_usize();
+
+        (dist_usize, Some(dist_usize))
     }
 
-    fn forward_checked(&self, start: Point, count: usize) -> Option<Point> {
+    fn forward_checked(&self, start: Point<N>, count: usize) -> Option<Point<N>> {
         // Fast path for single step (Iterator usage).
         if count == 1 {
             let mut next = start;
-            next.x += 1;
+            next.x += N::ONE;
 
             if next.x >= self.max_x() {
                 next.x = self.min_x();
-                next.y += 1;
+                next.y += N::ONE;
 
                 if next.y >= self.max_y() {
                     return None;
@@ -82,9 +85,8 @@ impl<B: Bounded> Step<Point> for B {
         }
 
         // General path for arbitrary steps.
-        let index: usize = self.resolve(start);
-
-        let index = index.checked_add(count)?;
+        let index: N = self.resolve(start);
+        let index = index.checked_add(N::from_usize(count))?;
         if index >= self.len() {
             return None;
         }
@@ -92,10 +94,12 @@ impl<B: Bounded> Step<Point> for B {
         Some(self.resolve(index))
     }
 
-    fn backward_checked(&self, start: Point, count: usize) -> Option<Point> {
+    fn backward_checked(&self, start: Point<N>, count: usize) -> Option<Point<N>> {
+        let count = N::from_usize(count);
+
         // Fast path: stay on the same row.
-        if start.y < self.max_y() && count <= (start.y - self.min_y()) as usize {
-            return Some(Point::new(start.x, start.y - count as u16));
+        if start.y < self.max_y() && count <= (start.y - self.min_y()) {
+            return Some(Point::new(start.x, start.y - count));
         }
         // General path: linearize through the exclusive end.
         let idx = if start >= self.max() {
@@ -110,13 +114,13 @@ impl<B: Bounded> Step<Point> for B {
 
 /// Double-ended iterator over steppable coordinates in bounded geometry.
 #[derive(Copy, Debug, Clone)]
-pub struct Steps<B: Bounded> {
+pub struct Steps<N: Number, B: Bounded<N>> {
     context: B,
-    front: Point,
-    back: Point,
+    front: Point<N>,
+    back: Point<N>,
 }
 
-impl<B: Bounded> Steps<B> {
+impl<N: Number, B: Bounded<N>> Steps<N, B> {
     pub fn new(context: B) -> Self {
         let front = if context.is_empty() {
             context.max()
@@ -132,8 +136,8 @@ impl<B: Bounded> Steps<B> {
         }
     }
 }
-impl<B: Bounded> Iterator for Steps<B> {
-    type Item = Point;
+impl<N: Number + CheckedSub + CheckedAdd, B: Bounded<N> + Step<Point<N>>> Iterator for Steps<N, B> {
+    type Item = Point<N>;
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
@@ -156,9 +160,9 @@ impl<B: Bounded> Iterator for Steps<B> {
             return (0, Some(0));
         }
 
-        let current: usize = self.context.resolve(self.front);
+        let current = self.context.resolve(self.front);
         let remaining = self.context.len();
-        let count = remaining - current;
+        let count = (remaining - current).into_usize();
 
         (count, Some(count))
     }
@@ -168,9 +172,10 @@ impl<B: Bounded> Iterator for Steps<B> {
         if self.front >= self.back {
             return 0;
         }
-        let current: usize = self.context.resolve(self.front);
+        let current = self.context.resolve(self.front);
         let remaining = self.context.len();
-        remaining - current
+
+        (remaining - current).into_usize()
     }
 
     #[inline]
@@ -204,10 +209,10 @@ impl<B: Bounded> Iterator for Steps<B> {
         while point.y < self.context.max_y() {
             while point.x < self.context.max_x() {
                 f(point);
-                point.x += 1;
+                point.x += N::ONE;
             }
             point.x = self.context.min_x();
-            point.y += 1;
+            point.y += N::ONE;
         }
     }
 
@@ -223,10 +228,10 @@ impl<B: Bounded> Iterator for Steps<B> {
         while pos.y < self.context.max_y() {
             while pos.x < self.context.max_x() {
                 acc = f(acc, pos);
-                pos.x += 1;
+                pos.x += N::ONE;
             }
             pos.x = self.context.min_x();
-            pos.y += 1;
+            pos.y += N::ONE;
         }
         acc
     }
@@ -245,9 +250,9 @@ impl<B: Bounded> Iterator for Steps<B> {
         true
     }
 }
-impl<B: Bounded> DoubleEndedIterator for Steps<B> {
+impl<N: Number + CheckedSub + CheckedAdd, B: Bounded<N>> DoubleEndedIterator for Steps<N, B> {
     #[inline]
-    fn next_back(&mut self) -> Option<Point> {
+    fn next_back(&mut self) -> Option<Point<N>> {
         if self.front >= self.back {
             return None;
         }
@@ -262,7 +267,7 @@ impl<B: Bounded> DoubleEndedIterator for Steps<B> {
     }
 
     #[inline]
-    fn nth_back(&mut self, n: usize) -> Option<Point> {
+    fn nth_back(&mut self, n: usize) -> Option<Point<N>> {
         if self.front >= self.back {
             return None;
         }
@@ -280,8 +285,8 @@ impl<B: Bounded> DoubleEndedIterator for Steps<B> {
         None
     }
 }
-impl<B: Bounded> ExactSizeIterator for Steps<B> where Self: Iterator {}
-impl<B: Bounded> FusedIterator for Steps<B> where Self: Iterator {}
+impl<N: Number, B: Bounded<N>> ExactSizeIterator for Steps<N, B> where Self: Iterator {}
+impl<N: Number, B: Bounded<N>> FusedIterator for Steps<N, B> where Self: Iterator {}
 
 // #[cfg(test)]
 // mod tests {

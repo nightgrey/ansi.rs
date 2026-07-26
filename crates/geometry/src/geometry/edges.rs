@@ -1,5 +1,8 @@
-use number::{One, Zero};
+use std::fmt;
+use std::fmt::{Debug, Formatter};
+use number::{Number, One, Zero};
 use std::ops::Add;
+use crate::Rect;
 
 /// Edge insets for padding or margins.
 ///
@@ -37,6 +40,7 @@ impl<T: Zero> Edges<T> {
 impl<T: One> Edges<T> {
     pub const ONE: Self = Self::new(T::ONE, T::ONE, T::ONE, T::ONE);
 }
+
 impl<T> Edges<T> {
     /// Create edges with individual values for each side.
     ///
@@ -140,3 +144,25 @@ impl<T> Edges<T> {
         self.top + self.bottom
     }
 }
+
+
+// impl<T: Number> Debug for Edges<T> {
+//     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+//         f.debug_tuple("Edges").field(&self.top).field(&self.bottom).field(&self.left).field(&self.right).finish()
+//     }
+// }
+
+// impl<T: Number> Debug for Edges<T> {
+//     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+//         match (self.top != T::ZERO, self.bottom != T::ZERO, self.right != T::ZERO, self.left != T::ZERO) {
+//             (false, false, false, false) => write!(f, "Edges::ZERO"),
+//             (false, false, false, true) => f.debug_tuple("Edges::Left").field(&self.left).finish(),
+//             (false, false, true, false) => f.debug_tuple("Edges::Right").field(&self.right).finish(),
+//             (false, true, false, false) => f.debug_tuple("Edges::Top").field(&self.top).finish(),
+//             (true, false, false, false) => f.debug_tuple("Edges::Bottom").field(&self.bottom).finish(),
+//             (true, true, false, false) => f.debug_tuple("Edges::Vertical").field(&self.top).field(&self.bottom).finish(),
+//             (false, false, true, true) => f.debug_tuple("Edges::Horizontal").field(&self.left).field(&self.right).finish(),
+//             (_, _, _, _) => f.debug_struct("Edges").field("top", &self.top).field("bottom", &self.bottom).field("left", &self.left).field("right", &self.right).finish(),
+//         }
+//     }
+// }

@@ -1,4 +1,4 @@
-use crate::{Bounded, Edges, Point, Size, Steps};
+use crate::{Bounded, Bounds, Edges, Point, Size, Steps};
 use number::{Ops, SaturatingAdd, SaturatingOps, SaturatingSub, Zero};
 use std::fmt::{Debug, Formatter};
 use std::marker::Destruct;
@@ -18,52 +18,74 @@ pub struct Rect<T = u16> {
     pub max: Point<T>,
 }
 
-const impl<T> Rect<T> {
+const impl<T: [const] PartialOrd + Copy> Rect<T> {
     /// Create a new rectangle from min and max points.
     ///
-    /// Accepts anything convertible to [`Point`], including tuples.
+    /// Returns `None` if the rectangle is invalid.
     ///
     /// # Example
     ///
     /// ```rust
     /// # use geometry::{Rect, Point};
-    /// let rect1 = Rect::bounds(Point::new(0, 0), Point::new(10, 10));
-    /// let rect2 = Rect::bounds(Point::new(0, 0), Point::new(10, 10));
-    /// assert_eq!(rect1, rect2);
+    /// let rect = Rect::try_new(Point::new(0, 0), Point::new(10, 10));
+    /// assert!(rect.is_some());
+    ///
+    /// let rect = Rect::try_new(Point::new(10, 10), Point::new(0, 0));
+    /// assert!(rect.is_none());
     /// ```
-    pub fn bounds(min: Point<T>, max: Point<T>) -> Self {
-        Self { min, max }
+    pub fn try_new(min: Point<T>, max: Point<T>) -> Option<Self> {
+        if min.x <= max.x && min.y <= max.y {
+            Some(Self { min, max })
+        } else {
+            None
+        }
+
+    }
+
+    /// Create a new rectangle from min and max points.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// # use geometry::{Rect, Point};
+    /// let rect = Rect::new(Point::new(0, 0), Point::new(10, 10));
+    /// assert_eq!(rect.min, Point::new(0, 0));
+    /// assert_eq!(rect.max, Point::new(10, 10));
+    /// ```
+    pub fn new(min: Point<T>, max: Point<T>) -> Self {
+        match Self::try_new(min, max) {
+            Some(rect) => rect,
+            None => panic!("Rect::new failed: Max must be greater than min"),
+        }
     }
 }
 
-const impl Rect {
+const impl<T: [const] Add<T, Output = T> + Copy> Rect<T> {
     #[must_use]
-    pub fn new(x: u16, y: u16, width: u16, height: u16) -> Self {
-        Self {
-            min: Point::new(x, y),
-            max: Point::new(x + width, y + height),
-        }
+     pub fn bounds(x: T, y: T, width: T, height: T) -> Self where T: [const] PartialOrd {
+        Self::new(
+            Point::new(x, y),
+            Point::new(x + width, y + height),
+        )
     }
 
-    pub fn set_height(&mut self, height: u16) {
+    pub fn set_height(&mut self, height: T) {
         self.max.y = self.min.y + height;
     }
-
-    pub fn set_width(&mut self, width: u16) {
+    pub fn set_width(&mut self, width: T) {
         self.max.x = self.min.x + width;
     }
 }
 
-impl Rect {
-    #[must_use]
-    pub fn iter(&self) -> Steps<Self> {
-        Steps::new(*self)
+const impl<T: Zero + [const] PartialOrd + Copy> From<Size<T>> for Rect<T> {
+    fn from(value: Size<T>) -> Self {
+        Self::new(Point::ZERO, Point::new(value.width, value.height))
     }
 }
 
-impl<T: Zero> From<Size<T>> for Rect<T> {
-    fn from(value: Size<T>) -> Self {
-        Self::bounds(Point::ZERO, Point::new(value.width, value.height))
+const impl<T: [const] Add<T, Output = T> + [const] PartialOrd + Copy> From<Bounds<T>> for Rect<T> {
+    fn from(value: Bounds<T>) -> Self {
+        Self::bounds(value.origin.x, value.origin.y, value.size.width, value.size.height)
     }
 }
 

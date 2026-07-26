@@ -33,7 +33,7 @@ impl<'a> Document<'a> {
         let mut elements = Tree::default();
         let mut layouts = Secondary::default();
 
-        let root_id = elements.insert(Element::Div().size(Length::MAX, Length::MAX));
+        let root_id = elements.insert(Element::Div().size(Length::FULL, Length::FULL));
         layouts.insert(root_id, Layout::default());
 
         Self {
@@ -90,7 +90,7 @@ impl<'a> Document<'a> {
     pub fn push_layer(&mut self) -> ElementId {
         let id = self
             .elements
-            .insert(Element::Div().size(Length::MAX, Length::MAX));
+            .insert(Element::Div().size(Length::FULL, Length::FULL));
         self.layouts.insert(id, Layout::default());
         self.layers.push(id);
         id

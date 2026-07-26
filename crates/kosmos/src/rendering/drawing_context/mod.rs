@@ -1,13 +1,14 @@
 mod buffer;
 pub use buffer::*;
 
-use crate::{Border, FontStyle, FontWeight, Style, Source, SourceWidth, TextDecoration};
+use crate::{Border, FontStyle, FontWeight, Source, SourceWidth, Style, TextDecoration};
 use ansi::Color;
-use geometry::{Bounded, Intersect, Outer, Point, Rect, Size, Translate};
+use geometry::{Bounded, Intersect, Outer, Point, Rect, Size};
 use maybe::Maybe;
 use smallvec::SmallVec;
 use std::io;
 use thiserror::Error;
+use geometry::Translate;
 use utils::NestedInfallibleMut;
 
 #[derive(Debug, Error)]
@@ -349,7 +350,7 @@ pub trait DrawingContextExt: DrawingContext {
     /// # Returns
     ///
     /// The converted value.
-    fn to_local<T: Into<U>, U: Translate<Point>>(&self, value: T) -> U::Output {
+    fn to_local<T: Translate<Point>, I: Into<T>>(&self, value: I) -> T {
         value.into().translate(&self.state().origin())
     }
 
@@ -555,7 +556,7 @@ pub trait DrawingContextExt: DrawingContext {
         n: u16,
     ) -> Result<&mut Self, Self::Error> {
         let position = position.into();
-        self.rect(Rect::new(position.x, position.y, n, 1))
+        self.rect(Rect::bounds(position.x, position.y, n, 1))
     }
 
     /// Draw a vertical line from `position` downwards, `n` characters long.
@@ -580,7 +581,7 @@ pub trait DrawingContextExt: DrawingContext {
         n: u16,
     ) -> Result<&mut Self, Self::Error> {
         let position = position.into();
-        self.rect(Rect::new(position.x, position.y, 1, n))
+        self.rect(Rect::bounds(position.x, position.y, 1, n))
     }
 
     /// Fill an area with the current background color.

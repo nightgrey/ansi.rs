@@ -1,7 +1,7 @@
 use std::fmt::{Debug, Formatter};
 use std::marker::Destruct;
 use std::ops::{Add, AddAssign, Sub, SubAssign};
-use number::{Number, Ops, SaturatingAdd, SaturatingOps, SaturatingSub, Zero};
+use number::{CheckedSub, SaturatingAdd, SaturatingSub, Zero};
 use crate::{Edges, Point, Rect, Size};
 
 /// A rectangular region with an origin point and a size.
@@ -14,15 +14,54 @@ pub struct Bounds<T = u16> {
 
 
 const impl<T> Bounds<T> {
-    /// Create a new rectangle from an origin point and a size.
+    /// Create a new bound from an origin point and a size.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// # use geometry::{Bounds, Point};
+    /// let bound1 = Bounds::new(Point::new(0, 0), Size::new(10, 10));
+    /// let bound2 = Bounds::new(Point::new(0, 0), Size::new(10, 10));
+    /// assert_eq!(bound1, bound2);
+    /// ```
     pub fn new(origin: Point<T>, size: Size<T>) -> Self {
         Self { origin, size }
     }
 }
 
-const impl<T> Bounds<T> where T: [const] Number {
-    pub fn min_max(min: Point<T>, max: Point<T>) -> Self {
-        Self { origin: min, size: Size::new(max.x - min.x, max.y - min.y) }
+const impl<T> Bounds<T> where T: [const] CheckedSub + Copy {
+    /// Create new bounds from min and max points.
+    ///
+    /// Returns `None` if the bounds are invalid.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// # use geometry::{Bounds, Point};
+    /// let bounds = Bounds::try_new(Point::new(0, 0), Point::new(10, 10));
+    /// assert!(bounds.is_some());
+    ///
+    /// let bounds = Bounds::try_new(Point::new(10, 10), Point::new(0, 0));
+    /// assert!(bounds.is_none());
+    /// ```
+    pub fn try_rect(min: Point<T>, max: Point<T>) -> Option<Self> {
+        let width = max.x.checked_sub(min.x)?;
+        let height = max.y.checked_sub(min.y)?;
+        Some(Self { origin: min, size: Size::new(width, height) })
+    }
+
+    /// Create new bounds from min and max points.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// # use geometry::{Bounds, Point};
+    /// let bounds = Bounds::new(Point::new(0, 0), Size::new(10, 10));
+    /// assert_eq!(bounds.size, Size::new(10, 10));
+    /// assert_eq!(bounds.origin, Point::new(0, 0));
+    /// ```
+    pub fn rect(min: Point<T>, max: Point<T>) -> Self {
+        Self::try_rect(min, max).expect("Bounds::rect failed: Max must be greater than min")
     }
 }
 
@@ -35,9 +74,15 @@ impl Bounds {
     }
 }
 
-impl<T: Zero> From<Size<T>> for Bounds<T> {
+const impl<T: [const] Zero> From<Size<T>> for Bounds<T> {
     fn from(value: Size<T>) -> Self {
         Self::new(Point::ZERO, value)
+    }
+}
+
+const impl<T: [const] CheckedSub + Copy> From<Rect<T>> for Bounds<T> {
+    fn from(value: Rect<T>) -> Self {
+        Self::rect(value.min, value.max)
     }
 }
 

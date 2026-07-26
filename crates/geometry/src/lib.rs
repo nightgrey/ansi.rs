@@ -28,6 +28,13 @@
 #![feature(const_ops)]
 #![feature(const_destruct)]
 #![feature(const_convert)]
+#![feature(const_try)]
+#![feature(const_bool)]
+#![feature(const_option_ops)]
+#![feature(step_trait)]
+#![feature(const_closures)]
+
+#![feature(const_result_trait_fn)]
 mod geometry;
 mod index;
 mod macros;

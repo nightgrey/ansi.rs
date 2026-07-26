@@ -1,10 +1,11 @@
 use geometry::Contains;
-use crate::{Border, Buffer, BufferIndexMany, Cells, DrawingContext, DrawingContextError, DrawingContextExt, DrawingContextState, FontStyle, FontWeight, Grapheme, Graphemes, Source, SourceWidth, TextDecoration};
+use crate::{Border, Buffer, DrawingContext, DrawingContextError, DrawingContextExt, DrawingContextState, FontStyle, FontWeight, Grapheme, Graphemes, SourceWidth, TextDecoration};
 use ansi::{Attribute, Color, Style};
-use geometry::{Bounded, Intersect, Outer, Point, Rect, Size, Translate};
+use geometry::{Bounded, Intersect, Outer, Point, Rect, Size};
 use maybe::Maybe;
 use smallvec::SmallVec;
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::UnicodeWidthChar;
+use geometry::Translate;
 
 /// 2D drawing context for terminal buffers.
 ///
@@ -22,7 +23,7 @@ pub struct BufferDrawingContext<'a> {
 impl<'buf> BufferDrawingContext<'buf> {
     /// Create a new context spanning the full buffer.
     pub fn new(buffer: &'buf mut Buffer, arena: &'buf mut Graphemes) -> Self {
-        let clip = buffer.bounds(); // full buffer rect
+        let clip = buffer.rect(); // full buffer rect
         Self {
             buffer,
             arena,
@@ -207,7 +208,7 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
 
     fn resize(&mut self, size: Size) -> Result<&mut Self, Self::Error> {
         self.buffer.resize(size.width, size.height);
-        self.state.clip = self.buffer.bounds();
+        self.state.clip = self.buffer.rect();
         Ok(self)
     }
 

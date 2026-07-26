@@ -853,7 +853,7 @@ impl Display for Buffer {
     }
 }
 
-impl Bounded for Buffer {
+impl Bounded<u16> for Buffer {
     fn min_x(&self) -> u16 {
         0
     }

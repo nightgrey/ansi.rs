@@ -1,9 +1,10 @@
+use std::fmt::{Debug, Formatter};
 use taffy::prelude::TaffyZero;
 
 use derive_more::{Deref, DerefMut, From};
 
 /// A set of edges with a specific value for each edge.
-#[derive(Copy, Debug, Clone, PartialEq, Default, Deref, DerefMut)]
+#[derive(Copy, Clone, PartialEq, Default, Deref, DerefMut)]
 #[repr(transparent)]
 pub struct Edges(geometry::Edges<Length>);
 
@@ -55,14 +56,18 @@ impl Edges {
     }
 
     pub const fn horizontal(value: impl [const] Into<Length> + Copy) -> Self {
-        Self::new(value.into(), value.into(), value.into(), value.into())
+        Self::new(0, value.into(), 0, value.into())
     }
 
     pub const fn vertical(value: impl [const] Into<Length> + Copy) -> Self {
-        Self::new(value.into(), value.into(), value.into(), value.into())
+        Self::new(value.into(), 0, value.into(), 0)
     }
 }
-
+impl Debug for Edges {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Edges").field(&self.top).field(&self.bottom).field(&self.left).field(&self.right).finish()
+    }
+}
 impl<T: Into<Length>> From<T> for Edges {
     fn from(value: T) -> Self {
         let value = value.into();
@@ -105,11 +110,11 @@ pub struct Space(geometry::Size<Available>);
 
 impl Space {
     pub const ZERO: Self = Self(geometry::Size::new(
-        Available::Pixel(0),
-        Available::Pixel(0),
+        Available::Definite(0),
+        Available::Definite(0),
     ));
     pub const MIN: Self = Self(geometry::Size::new(Available::Min, Available::Min));
-    pub const MAX: Self = Self(geometry::Size::new(Available::Max, Available::Max));
+    pub const FULL: Self = Self(geometry::Size::new(Available::Max, Available::Max));
 
     pub const fn new(
         width: impl [const] Into<Available>,
@@ -136,8 +141,8 @@ impl Space {
 impl From<geometry::Size> for Space {
     fn from(value: geometry::Size) -> Self {
         Self::new(
-            Available::Pixel(u32::from(value.width)),
-            Available::Pixel(u32::from(value.height)),
+            Available::Definite(u32::from(value.width)),
+            Available::Definite(u32::from(value.height)),
         )
     }
 }
@@ -243,8 +248,8 @@ impl<T: From<Length>> From<Size> for taffy::Size<T> {
 
 #[derive(Copy, Debug, Clone, PartialEq)]
 pub enum Available {
-    /// The amount of space available is the specified number of pixels
-    Pixel(u32),
+    /// The amount of space available is a definite number.
+    Definite(u32),
     /// The amount of space available is indefinite and the node should be laid out under a min-content constraint
     Min,
     /// The amount of space available is indefinite and the node should be laid out under a max-content constraint
@@ -253,19 +258,19 @@ pub enum Available {
 
 impl From<i32> for Available {
     fn from(value: i32) -> Self {
-        Self::Pixel(value as u32)
+        Self::Definite(value.try_into().unwrap_or(u32::MAX))
     }
 }
 
 impl From<u32> for Available {
     fn from(value: u32) -> Self {
-        Self::Pixel(value)
+        Self::Definite(value)
     }
 }
 
 impl From<usize> for Available {
     fn from(value: usize) -> Self {
-        Self::Pixel(value as u32)
+        Self::Definite(value as u32)
     }
 }
 const impl From<Option<Available>> for Available {
@@ -277,7 +282,7 @@ const impl From<Option<Available>> for Available {
 impl From<Available> for taffy::AvailableSpace {
     fn from(value: Available) -> Self {
         match value {
-            Available::Pixel(val) => taffy::AvailableSpace::Definite(val as f32),
+            Available::Definite(val) => taffy::AvailableSpace::Definite(val as f32),
             Available::Min => taffy::AvailableSpace::MinContent,
             Available::Max => taffy::AvailableSpace::MaxContent,
         }
@@ -297,7 +302,7 @@ impl Length {
     pub const DEFAULT: Self = Self::Auto;
     pub const ZERO: Self = Self::Value(0);
     pub const MIN: Self = Self::ZERO;
-    pub const MAX: Self = Self::Percent(1.0);
+    pub const FULL: Self = Self::Percent(1.0);
 }
 
 const impl From<u32> for Length {

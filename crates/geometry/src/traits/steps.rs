@@ -91,7 +91,7 @@ impl<N:  Number + CheckedSub + CheckedAdd, B: Bounded<N>> Step<Point<N>> for B {
             return None;
         }
 
-        Some(self.resolve(index))
+        Some(self.resolve(index.into_usize()))
     }
 
     fn backward_checked(&self, start: Point<N>, count: usize) -> Option<Point<N>> {
@@ -108,7 +108,7 @@ impl<N:  Number + CheckedSub + CheckedAdd, B: Bounded<N>> Step<Point<N>> for B {
             self.resolve(start)
         };
         let target = idx.checked_sub(count)?;
-        Some(self.resolve(target))
+        Some(self.resolve(target.into_usize()))
     }
 }
 

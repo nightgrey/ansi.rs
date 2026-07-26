@@ -19,7 +19,7 @@ const impl<T> Bounds<T> {
     /// # Example
     ///
     /// ```rust
-    /// # use geometry::{Bounds, Point};
+    /// # use geometry::{Bounds, Point, Size};
     /// let bound1 = Bounds::new(Point::new(0, 0), Size::new(10, 10));
     /// let bound2 = Bounds::new(Point::new(0, 0), Size::new(10, 10));
     /// assert_eq!(bound1, bound2);
@@ -38,10 +38,11 @@ const impl<T> Bounds<T> where T: [const] CheckedSub + Copy {
     ///
     /// ```rust
     /// # use geometry::{Bounds, Point};
-    /// let bounds = Bounds::try_new(Point::new(0, 0), Point::new(10, 10));
+    /// let bounds = Bounds::try_rect(Point::new(0u16, 0), Point::new(10, 10));
     /// assert!(bounds.is_some());
     ///
-    /// let bounds = Bounds::try_new(Point::new(10, 10), Point::new(0, 0));
+    /// // `max < min` only fails where the subtraction can't go negative.
+    /// let bounds = Bounds::try_rect(Point::new(10u16, 10), Point::new(0, 0));
     /// assert!(bounds.is_none());
     /// ```
     pub fn try_rect(min: Point<T>, max: Point<T>) -> Option<Self> {
@@ -55,8 +56,8 @@ const impl<T> Bounds<T> where T: [const] CheckedSub + Copy {
     /// # Example
     ///
     /// ```rust
-    /// # use geometry::{Bounds, Point};
-    /// let bounds = Bounds::new(Point::new(0, 0), Size::new(10, 10));
+    /// # use geometry::{Bounds, Point, Size};
+    /// let bounds = Bounds::rect(Point::new(0, 0), Point::new(10, 10));
     /// assert_eq!(bounds.size, Size::new(10, 10));
     /// assert_eq!(bounds.origin, Point::new(0, 0));
     /// ```

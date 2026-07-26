@@ -44,9 +44,15 @@ pub const trait Bounded<T: [const] Number = u16> {
         self.max_y().sub(self.min_y())
     }
 
+    /// The number of cells the bounds cover.
+    ///
+    /// Computed in `T`, so it saturates or wraps once `width * height` leaves
+    /// the unit's domain — a 500×200 `Bounded<u16>` covers 100,000 cells,
+    /// which `u16` cannot hold. Flat-index code wants `usize` arithmetic
+    /// instead (see [`Resolve`](crate::Resolve)).
     #[inline]
     fn len(&self) -> T {
-        self.width().sub(self.height())
+        self.width().mul(self.height())
     }
 
     #[inline]

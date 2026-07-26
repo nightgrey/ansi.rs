@@ -241,10 +241,9 @@ mod tests {
 
     #[test]
     fn test_rect_inverted_returns_zero() {
-        // Inverted rectangle should return 0 width/height
-        let r = Rect::new(Point::new(30, 25), Point::new(10, 5));
-        assert_eq!(r.width(), 0);
-        assert_eq!(r.height(), 0);
+        // Inverted rectangles are rejected at construction rather than
+        // saturating to an empty rect.
+        assert_eq!(Rect::try_new(Point::new(30, 25), Point::new(10, 5)), None);
     }
 
     #[test]
@@ -285,16 +284,21 @@ mod tests {
     #[test]
     fn test_rect_zero() {
         assert_eq!(Rect::new(Point::new(0, 0), Point::new(0, 0)).width(), 0);
-        assert_eq!(Rect::new(Point::ZERO, Point::ZERO).height(), 0);
-        assert_eq!(Rect::new(Point::ZERO, Point::ZERO).len(), 0);
+        // `Point::ZERO` pins nothing, and `assert_eq!` only asks for
+        // `T: PartialEq<{integer}>` — it never unifies `T` with the literal.
+        // Name the unit once (here via `Rect`'s own `T = u16` default) and it
+        // flows through both points and every `Bounded` method.
+        assert_eq!(<Rect>::new(Point::ZERO, Point::ZERO).height(), 0);
+        assert_eq!(<Rect>::new(Point::ZERO, Point::ZERO).len(), 0);
     }
 
     #[test]
-    fn test_rect_saturating_operations() {
-        // Test that operations use saturating arithmetic
-        let r = Rect::new(Point::new(10, 10), Point::new(5, 5)); // Inverted
-        assert_eq!(r.width(), 0); // saturating_sub prevents underflow
+    fn test_rect_degenerate_is_empty() {
+        // A zero-extent rect is the empty case `Rect::new` still accepts.
+        let r = Rect::new(Point::new(5, 5), Point::new(5, 5));
+        assert_eq!(r.width(), 0);
         assert_eq!(r.height(), 0);
-        assert_eq!(r.len(), 0); // saturating_mul
+        assert_eq!(r.len(), 0);
+        assert!(r.is_empty());
     }
 }

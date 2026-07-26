@@ -148,7 +148,7 @@ fn bench_drawing(c: &mut Criterion) {
 /// A dashboard-ish document: `rows` flex rows, each with `cols` bordered
 /// cells containing a short paragraph. Returns the ids of every span.
 fn build_document(document: &mut Document<'static>, rows: usize, cols: usize) -> Vec<ElementId> {
-    let root = document.root();
+    let root = document.root_id();
     document.map(root, |root| root.flex().flex_col());
     let mut spans = Vec::new();
 

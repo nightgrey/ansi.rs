@@ -22,7 +22,7 @@ fn main() -> io::Result<()> {
 
     let document = program.runtime().document_mut();
 
-    document.map(document.root(), |e| e.background(Color::Rgb(0, 0, 255)).flex_direction(FlexDirection::Column));
+    document.map(document.root_id(), |e| e.background(Color::Rgb(0, 0, 255)).flex_direction(FlexDirection::Column));
     let text = document.insert(Element::Span(format!("Waiting for input... {:?}", Kitty::All)));
     let mut events = Vec::new();
 

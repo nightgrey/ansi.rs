@@ -1,24 +1,22 @@
 use crate::layout::{DEFAULT_TAB_WIDTH, TextLayout, TextWrap};
-use crate::{
-    Border, Dirty, DrawingContext, Element, ElementId, ElementKind, Style, Layout,
-    LayoutContext, Styled, Length, Space,
-};
+use crate::{Border, Dirty, DrawingContext, Element, ElementId, ElementKind, Style, Layout, LayoutContext, Styled, Length, Space, MeasureFunction, from_tree};
 use crate::{DrawingContextExt, measure_inline};
 use geometry::{Bounded, Point, Rect};
 use smallvec::SmallVec;
 use std::ops::{Index, IndexMut};
+use taffy::{CacheTree, PrintTree};
 use tree::{
     Ancestors, At, Children, Descendants, FollowingSiblings, PrecedingSiblings, Predecessors,
     ReverseTraverse, Secondary, Traverse, Tree,
 };
 #[derive(Debug, Clone)]
 pub struct Document<'a> {
-    root: ElementId,
-    elements: Tree<ElementId, Element<'a>>,
-    layouts: Secondary<ElementId, Layout>,
+    root_id: ElementId,
+    pub(crate) elements: Tree<ElementId, Element<'a>>,
+    pub(crate) layouts: Secondary<ElementId, Layout>,
     /// Overlay layers stacked on top of the base document, painted in this
     /// order (last is frontmost). Each is a detached root subtree in
-    /// `elements` with its own `layouts` entry; the base [`root`](Self::root)
+    /// `elements` with its own `layouts` entry; the base [`root`](Self::root_id)
     /// is layer 0 and is never in here. Empty unless [`push_layer`] is used,
     /// so a plain document is byte-for-byte unchanged. See [`layers`].
     ///
@@ -37,7 +35,7 @@ impl<'a> Document<'a> {
         layouts.insert(root_id, Layout::default());
 
         Self {
-            root: root_id,
+            root_id: root_id,
             elements,
             layouts,
             layers: SmallVec::new(),
@@ -49,16 +47,16 @@ impl<'a> Document<'a> {
     /// full z-order.
     ///
     /// [`layers`]: Self::layers
-    pub fn root(&self) -> ElementId {
-        self.root
+    pub fn root_id(&self) -> ElementId {
+        self.root_id
     }
 
     pub fn get_root(&self) -> &Element<'a> {
-        &self.elements[self.root]
+        &self.elements[self.root_id]
     }
 
     pub fn get_root_mut(&mut self) -> &mut Element<'a> {
-        &mut self.elements[self.root]
+        &mut self.elements[self.root_id]
     }
 
     // --- Layers ------------------------------------------------------------
@@ -67,7 +65,7 @@ impl<'a> Document<'a> {
     /// paint order (last is frontmost). Painting and layout both walk this;
     /// a document with no overlays yields just the base root.
     pub fn layers(&self) -> impl Iterator<Item = ElementId> + '_ {
-        std::iter::once(self.root).chain(self.layers.iter().copied())
+        std::iter::once(self.root_id).chain(self.layers.iter().copied())
     }
 
     /// The number of layers, including the base (so always `>= 1`).
@@ -78,7 +76,7 @@ impl<'a> Document<'a> {
     /// `true` if `id` is a layer root — the base or any overlay — rather than
     /// content inside a layer.
     pub fn is_layer_root(&self, id: ElementId) -> bool {
-        id == self.root || self.layers.contains(&id)
+        id == self.root_id || self.layers.contains(&id)
     }
 
     /// Pushes a new, empty overlay layer on top of everything and returns its
@@ -98,7 +96,7 @@ impl<'a> Document<'a> {
 
     /// Removes an overlay layer and its whole subtree, dropping every cached
     /// layout with it. A no-op if `id` is not an overlay root — in
-    /// particular the base [`root`](Self::root) cannot be removed this way.
+    /// particular the base [`root`](Self::root_id) cannot be removed this way.
     pub fn remove_layer(&mut self, id: ElementId) {
         let Some(pos) = self.layers.iter().position(|&l| l == id) else {
             return;
@@ -168,7 +166,7 @@ impl<'a> Document<'a> {
 
     /// Inserts a node as the last child of the root.
     pub fn insert(&mut self, node: Element<'a>) -> ElementId {
-        self.insert_at(node, At::Child(self.root))
+        self.insert_at(node, At::Child(self.root_id))
     }
 
     /// Inserts a node at the given position.
@@ -297,25 +295,6 @@ impl<'a> Document<'a> {
         self.elements.reverse_traverse(id)
     }
 
-    /// Measures the intrinsic size of a leaf node. All the actual text policy
-    /// (line breaking, tab stops, grapheme widths) lives in the shared engine
-    /// at [`crate::layout::text`] — paint runs the same engine, which is what
-    /// keeps measured and painted line breaks identical.
-    fn measure(
-        known: taffy::Size<Option<f32>>,
-        available: taffy::Size<taffy::AvailableSpace>,
-        node: &Element<'_>,
-    ) -> taffy::Size<f32> {
-        match &node.kind {
-            // A bare span is a single-run paragraph.
-            ElementKind::Span(text) => measure_inline(&[text.as_ref()], known, available),
-
-            // Containers are sized by taffy from their children; a paragraph's
-            // runs are measured in `compute_child_layout`, which can see them.
-            ElementKind::Div | ElementKind::Paragraph => taffy::Size::ZERO,
-        }
-    }
-
     /// Lays every layer out against the same `space`. Overlays lay out
     /// independently of the base — an overlay never shifts base content —
     /// but share the viewport constraint, so they cover the same coordinate
@@ -327,12 +306,13 @@ impl<'a> Document<'a> {
         let mut context = LayoutContext::new(
             &mut self.elements,
             &mut self.layouts,
-            |known, available, _id, style| Document::measure(known, available, style),
+            |known, available, _id, style| Document::measure_node(known, available, style),
         );
 
         for root in roots {
             context.compute_layout(root, space);
         }
+        
     }
 
     /// Fills the paint-side text-layout cache: every span/paragraph whose
@@ -362,7 +342,7 @@ impl<'a> Document<'a> {
     /// overwrites only the cells it actually covers, so lower layers show
     /// through wherever an overlay is transparent.
     pub fn paint<C: DrawingContext>(&self, ctx: &mut C) -> Result<(), C::Error> {
-        self.paint_node(ctx, self.root, Style::DEFAULT)?;
+        self.paint_node(ctx, self.root_id, Style::DEFAULT)?;
         for &layer in &self.layers {
             self.paint_node(ctx, layer, Style::DEFAULT)?;
         }
@@ -386,9 +366,9 @@ impl<'a> Document<'a> {
         self.layouts.clear();
         self.layers.clear();
 
-        self.root = self.elements.insert(Element::Div());
+        self.root_id = self.elements.insert(Element::Div());
         self.layouts
-            .insert(self.root, Layout::default());
+            .insert(self.root_id, Layout::default());
     }
 
     fn paint_node<C: DrawingContext>(
@@ -458,6 +438,26 @@ impl<'a> Document<'a> {
                 }
             })
         })
+    }
+
+
+    /// Measures the intrinsic size of a leaf node. All the actual text policy
+    /// (line breaking, tab stops, grapheme widths) lives in the shared engine
+    /// at [`crate::layout::text`] — paint runs the same engine, which is what
+    /// keeps measured and painted line breaks identical.
+    pub fn measure_node(
+        known: taffy::Size<Option<f32>>,
+        available: taffy::Size<taffy::AvailableSpace>,
+        node: &Element<'_>,
+    ) -> taffy::Size<f32> {
+        match &node.kind {
+            // A bare span is a single-run paragraph.
+            ElementKind::Span(text) => measure_inline(&[text.as_ref()], known, available),
+
+            // Containers are sized by taffy from their children; a paragraph's
+            // runs are measured in `compute_child_layout`, which can see them.
+            ElementKind::Div | ElementKind::Paragraph => taffy::Size::ZERO,
+        }
     }
 
     /// Lays `runs` out against the content box with the shared text engine
@@ -681,8 +681,8 @@ mod tests {
     fn a_plain_document_has_only_the_base_layer() {
         let doc = Document::new();
         assert_eq!(doc.layer_count(), 1);
-        assert!(doc.is_layer_root(doc.root()));
-        assert_eq!(doc.layers().collect::<Vec<_>>(), vec![doc.root()]);
+        assert!(doc.is_layer_root(doc.root_id()));
+        assert_eq!(doc.layers().collect::<Vec<_>>(), vec![doc.root_id()]);
     }
 
     #[test]
@@ -712,16 +712,16 @@ mod tests {
         let mut doc = Document::new();
         let a = doc.push_layer();
         let b = doc.push_layer();
-        assert_eq!(doc.layers().collect::<Vec<_>>(), vec![doc.root(), a, b]);
+        assert_eq!(doc.layers().collect::<Vec<_>>(), vec![doc.root_id(), a, b]);
 
         doc.raise_layer(a);
-        assert_eq!(doc.layers().collect::<Vec<_>>(), vec![doc.root(), b, a]);
+        assert_eq!(doc.layers().collect::<Vec<_>>(), vec![doc.root_id(), b, a]);
 
         // The base is not an overlay: raising or removing it is a no-op.
-        let root = doc.root();
+        let root = doc.root_id();
         doc.raise_layer(root);
         doc.remove_layer(root);
-        assert_eq!(doc.root(), root);
+        assert_eq!(doc.root_id(), root);
         assert_eq!(doc.layer_count(), 3);
     }
 
@@ -745,6 +745,6 @@ mod tests {
         doc.push_layer();
         doc.clear();
         assert_eq!(doc.layer_count(), 1);
-        assert_eq!(doc.layers().collect::<Vec<_>>(), vec![doc.root()]);
+        assert_eq!(doc.layers().collect::<Vec<_>>(), vec![doc.root_id()]);
     }
 }

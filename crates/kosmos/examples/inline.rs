@@ -17,7 +17,7 @@ fn main() -> io::Result<()> {
     let mut program = DocumentProgram::inline(SessionOptions::default())?;
 
     let document = program.runtime().document_mut();
-    document.map_style(document.root(), |style| style.color(Color::White));
+    document.map_style(document.root_id(), |style| style.color(Color::White));
     document.insert(
         Element::Span("── inline demo — type · enter submits · esc quits ──")
             .color(Color::BrightBlack),

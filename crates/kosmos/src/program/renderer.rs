@@ -338,7 +338,7 @@ impl<'a, W: io::Write> Renderer<Document<'a>, W> {
                 .compute_layout(Space::new(u32::from(self.size.width), Available::Max));
             let content = self
                 .context
-                .layout(self.context.root())
+                .layout(self.context.root_id())
                 .unwrap()
                 .max_y()
                 .max(1);

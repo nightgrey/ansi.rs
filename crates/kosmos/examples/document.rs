@@ -8,7 +8,7 @@ fn main() -> io::Result<()> {
 
     let mut engine = DocumentRuntime::new(55, 20, &mut stdout);
     let document = engine.document_mut();
-    document.map(document.root(), |div| {
+    document.map(document.root_id(), |div| {
         div.flex()
             .flex_col()
             .items_center()

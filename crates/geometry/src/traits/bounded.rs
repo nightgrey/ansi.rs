@@ -1,6 +1,7 @@
+use std::marker::Destruct;
 use std::ops::Range;
 use number::Number;
-use crate::{Bounds, Point, Rect, Size};
+use crate::{Bounds, Compare, Point, Rect, Size};
 
 /// Bounded
 ///
@@ -13,7 +14,7 @@ use crate::{Bounds, Point, Rect, Size};
 /// min_y └──────────────┘ max_y
 /// ```
 ///
-pub const trait Bounded<T: [const] Number = u16> {
+pub const trait Bounded<T: [const] Number = u16>  {
     /// Returns the minimum horizontal point of the bounding rectangle.
     fn min_x(&self) -> T;
     /// Returns the minimum vertical point of the bounding rectangle.
@@ -57,11 +58,11 @@ pub const trait Bounded<T: [const] Number = u16> {
 
     #[inline]
     fn is_empty(&self) -> bool {
-        self.len() == T::ZERO
+        self.max_x() <= self.min_x() || self.max_y() <= self.min_y()
     }
 
     #[inline]
-    fn rect(&self) -> Rect<T> {
+    fn rect(&self) -> Rect<T> where T: [const] Ord + [const] Destruct, Point<T>: [const] Compare<T> {
         Rect::new(self.min(), self.max())
     }
 
@@ -177,10 +178,6 @@ const impl<T: [const] Number> Bounded<T> for Bounds<T> {
 
     fn height(&self) -> T {
         self.size.height
-    }
-
-    fn rect(&self) -> Rect<T> {
-        Rect::bounds(self.origin.x, self.origin.y, self.size.width, self.size.height)
     }
 
     fn bounds(&self) -> Bounds<T> {

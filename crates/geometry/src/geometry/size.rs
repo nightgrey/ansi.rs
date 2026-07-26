@@ -26,7 +26,14 @@ pub struct Size<T = u16> {
     /// Height in rows.
     pub height: T,
 }
-
+const impl<T: [const] Default> Size<T> {
+    pub fn empty() -> Self {
+        Self {
+            width: T::default(),
+            height: T::default(),
+        }
+    }
+}
 impl<T> Size<T> {
     /// Create a new size with the given dimensions.
     ///

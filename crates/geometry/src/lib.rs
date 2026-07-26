@@ -40,7 +40,9 @@ mod index;
 mod macros;
 pub mod prelude;
 mod traits;
+mod ops;
 
 pub use geometry::*;
 pub use index::*;
 pub use traits::*;
+pub use ops::*;

@@ -283,13 +283,10 @@ mod tests {
 
     #[test]
     fn test_rect_zero() {
-        assert_eq!(Rect::new(Point::new(0, 0), Point::new(0, 0)).width(), 0);
-        // `Point::ZERO` pins nothing, and `assert_eq!` only asks for
-        // `T: PartialEq<{integer}>` — it never unifies `T` with the literal.
-        // Name the unit once (here via `Rect`'s own `T = u16` default) and it
-        // flows through both points and every `Bounded` method.
-        assert_eq!(<Rect>::new(Point::ZERO, Point::ZERO).height(), 0);
-        assert_eq!(<Rect>::new(Point::ZERO, Point::ZERO).len(), 0);
+        let rect: Rect = Rect::ZERO;
+        assert_eq!(rect.width(), 0);
+        assert_eq!(rect.height(), 0);
+        assert_eq!(rect.len(), 0);
     }
 
     #[test]

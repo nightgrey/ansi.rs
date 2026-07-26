@@ -12,7 +12,14 @@ pub struct Bounds<T = u16> {
     pub size: Size<T>,
 }
 
-
+const impl<T: [const] Default> Bounds<T> {
+    pub fn empty() -> Self {
+        Self {
+            origin: Point::default(),
+            size: Size::default(),
+        }
+    }
+}
 const impl<T> Bounds<T> {
     /// Create a new bound from an origin point and a size.
     ///
@@ -63,15 +70,6 @@ const impl<T> Bounds<T> where T: [const] CheckedSub + Copy {
     /// ```
     pub fn rect(min: Point<T>, max: Point<T>) -> Self {
         Self::try_rect(min, max).expect("Bounds::rect failed: Max must be greater than min")
-    }
-}
-
-impl Bounds {
-    pub fn set_height(&mut self, height: u16) {
-        self.size.height = height;
-    }
-    pub fn set_width(&mut self, width: u16) {
-        self.size.width = width;
     }
 }
 

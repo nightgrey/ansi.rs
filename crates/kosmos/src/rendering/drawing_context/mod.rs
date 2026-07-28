@@ -1,5 +1,6 @@
 mod buffer;
 pub mod tracked_buffer;
+mod damage;
 
 pub use buffer::*;
 

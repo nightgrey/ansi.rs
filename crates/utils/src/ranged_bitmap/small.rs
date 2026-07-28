@@ -1,6 +1,6 @@
 //! Small bitmap implementation using [`SmallVec`].
 //!
-//! This module provides `SmallBitMap`, a bitmap that uses [`SmallVec`] for storage.
+//! This module provides `SmallBitmapVec`, a bitmap that uses [`SmallVec`] for storage.
 //! It combines the benefits of stack allocation for small bitmaps with the ability
 //! to grow to heap allocation when needed. This is ideal for cases where most bitmaps
 //! are small but occasionally need to grow larger.
@@ -10,7 +10,7 @@
 //! ```rust
 //! use ranged_bitmap::small_bit;
 //!
-//! let mut bitmap = SmallBitMap::<250>::new();
+//! let mut bitmap = SmallBitmapVec::<250>::new();
 //!
 //! bitmap.set(10);
 //! bitmap.set_range(100, 50);
@@ -22,11 +22,12 @@
 extern crate alloc;
 
 use super::base::{
-    range_is_set, range_is_unset, clear, clear_range,
+    is_range_set, is_range_unset, unset, clear_range,
     count_ones, count_zeroes, get, set, set_range,
-    calculate_block_and_slot, BITS_IN_USIZE,
+    block_and_slot, BITS_IN_USIZE,
 };
 use alloc::vec;
+use std::iter;
 use derive_more::Index;
 use orengine_utils::hints::unlikely;
 use smallvec::SmallVec;
@@ -50,10 +51,10 @@ use super::base;
 /// # Examples
 ///
 /// ```rust
-/// use ranged_bitmap::SmallBitMap;
+/// use ranged_bitmap::SmallBitmapVec;
 ///
 /// // Create a bitmap with 2 inline blocks (128 bits on 64-bit systems)
-/// let mut bitmap = SmallBitMap::<2>::new();
+/// let mut bitmap = SmallBitmapVec::<2>::new();
 ///
 /// // Set individual bits
 /// bitmap.set(10);
@@ -71,11 +72,11 @@ use super::base;
 /// assert_eq!(bitmap.count_ones(), 52);
 /// ```
 #[derive(Debug)]
-pub struct SmallBitMap<const N: usize> {
+pub struct SmallBitmapVec<const N: usize> {
     data: SmallVec<usize, N>,
 }
 
-impl<const N: usize> SmallBitMap<N> {
+impl<const N: usize> SmallBitmapVec<N> {
     /// Creates a new empty bitmap.
     ///
     /// The bitmap starts empty and will grow as needed when bits are set.
@@ -84,9 +85,9 @@ impl<const N: usize> SmallBitMap<N> {
     /// # Examples
     ///
     /// ```
-    /// use ranged_bitmap::SmallBitMap;
+    /// use ranged_bitmap::SmallBitmapVec;
     ///
-    /// let bitmap = SmallBitMap::<4>::new();
+    /// let bitmap = SmallBitmapVec::<4>::new();
     /// assert_eq!(bitmap.count_ones(), 0);
     /// ```
     #[inline]
@@ -99,15 +100,11 @@ impl<const N: usize> SmallBitMap<N> {
     /// Ensures the bitmap has enough capacity for the specified bit.
     ///
     /// This method grows the [`SmallVec`] if necessary to accommodate
-    /// the specified bit position. For small bitmaps, this avoids heap allocation.
-    fn ensure_capacity(&mut self, bit: usize) {
-        let (block, _) = calculate_block_and_slot(bit);
+    /// the specified bit position.
+    fn reserve(&mut self, bit: usize) {
+        let (block, _) = block_and_slot(bit);
         if block >= self.data.len() {
-            let mut new_data = vec![0; block + 1];
-
-            new_data[..self.data.len()].copy_from_slice(&self.data);
-
-            self.data = SmallVec::from_vec(new_data);
+            self.data.resize(block + 1, 0);
         }
     }
 
@@ -121,15 +118,7 @@ impl<const N: usize> SmallBitMap<N> {
         }
 
         let end_bit = start + len - 1;
-        let (block, _) = calculate_block_and_slot(end_bit);
-
-        if block >= self.data.len() {
-            let mut new_data = vec![0; block + 1];
-
-            new_data[..self.data.len()].copy_from_slice(&self.data);
-
-            self.data = SmallVec::from_vec(new_data);
-        }
+        self.reserve(end_bit);
     }
 
     /// Sets a bit to 1.
@@ -140,9 +129,9 @@ impl<const N: usize> SmallBitMap<N> {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::SmallBitMap;
+    /// use ranged_bitmap::SmallBitmapVec;
     ///
-    /// let mut bitmap = SmallBitMap::<4>::new();
+    /// let mut bitmap = SmallBitmapVec::<4>::new();
     ///
     /// bitmap.set(42);
     ///
@@ -150,7 +139,7 @@ impl<const N: usize> SmallBitMap<N> {
     /// ```
     #[inline]
     pub fn set(&mut self, bit: usize) {
-        self.ensure_capacity(bit);
+        self.reserve(bit);
 
         set(&mut self.data, bit);
     }
@@ -162,9 +151,9 @@ impl<const N: usize> SmallBitMap<N> {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::SmallBitMap;
+    /// use ranged_bitmap::SmallBitmapVec;
     ///
-    /// let mut bitmap = SmallBitMap::<4>::new();
+    /// let mut bitmap = SmallBitmapVec::<4>::new();
     ///
     /// bitmap.set(42);
     /// bitmap.clear(42);
@@ -172,10 +161,10 @@ impl<const N: usize> SmallBitMap<N> {
     /// assert!(!bitmap.get(42));
     /// ```
     #[inline]
-    pub fn clear(&mut self, bit: usize) {
-        let (block, _) = calculate_block_and_slot(bit);
+    pub fn unset(&mut self, bit: usize) {
+        let (block, _) = block_and_slot(bit);
         if block < self.data.len() {
-            clear(&mut self.data, bit);
+            unset(&mut self.data, bit);
         }
     }
 
@@ -186,9 +175,9 @@ impl<const N: usize> SmallBitMap<N> {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::SmallBitMap;
+    /// use ranged_bitmap::SmallBitmapVec;
     ///
-    /// let mut bitmap = SmallBitMap::<4>::new();
+    /// let mut bitmap = SmallBitmapVec::<4>::new();
     ///
     /// assert!(!bitmap.get(100)); // Beyond capacity, returns false
     ///
@@ -198,7 +187,7 @@ impl<const N: usize> SmallBitMap<N> {
     /// ```
     #[inline]
     pub fn get(&self, bit: usize) -> bool {
-        let (block, _) = calculate_block_and_slot(bit);
+        let (block, _) = block_and_slot(bit);
         if block < self.data.len() {
             get(&self.data, bit)
         } else {
@@ -211,9 +200,9 @@ impl<const N: usize> SmallBitMap<N> {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::SmallBitMap;
+    /// use ranged_bitmap::SmallBitmapVec;
     ///
-    /// let mut bitmap = SmallBitMap::<4>::new();
+    /// let mut bitmap = SmallBitmapVec::<4>::new();
     ///
     /// bitmap.set(10);
     /// bitmap.set(20);
@@ -230,9 +219,9 @@ impl<const N: usize> SmallBitMap<N> {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::SmallBitMap;
+    /// use ranged_bitmap::SmallBitmapVec;
     ///
-    /// let mut bitmap = SmallBitMap::<4>::new();
+    /// let mut bitmap = SmallBitmapVec::<4>::new();
     ///
     /// bitmap.set_range(0, 10);
     ///
@@ -251,9 +240,9 @@ impl<const N: usize> SmallBitMap<N> {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::SmallBitMap;
+    /// use ranged_bitmap::SmallBitmapVec;
     ///
-    /// let mut bitmap = SmallBitMap::<4>::new();
+    /// let mut bitmap = SmallBitmapVec::<4>::new();
     ///
     /// bitmap.set(5);
     /// bitmap.set(7);
@@ -272,32 +261,7 @@ impl<const N: usize> SmallBitMap<N> {
     }
 }
 
-/// Iterator for `SmallBitMap` range operations
-struct SmallRangeIter<'a, const N: usize> {
-    bitmap: &'a SmallBitMap<N>,
-    start: usize,
-    len: usize,
-    current: usize,
-}
-
-impl<const N: usize> Iterator for SmallRangeIter<'_, N> {
-    type Item = (usize, bool);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.current >= self.len {
-            return None;
-        }
-
-        let pos = self.start + self.current;
-        let value = self.bitmap.get(pos);
-
-        self.current += 1;
-
-        Some((pos, value))
-    }
-}
-
-impl<const N: usize> SmallBitMap<N> {
+impl<const N: usize> SmallBitmapVec<N> {
     /// Sets all bits in a range to 1.
     ///
     /// Automatically grows the bitmap if the range extends beyond current capacity.
@@ -306,9 +270,9 @@ impl<const N: usize> SmallBitMap<N> {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::SmallBitMap;
+    /// use ranged_bitmap::SmallBitmapVec;
     ///
-    /// let mut bitmap = SmallBitMap::<4>::new();
+    /// let mut bitmap = SmallBitmapVec::<4>::new();
     /// bitmap.set_range(100, 50); // Automatically grows
     ///
     /// for i in 100..150 {
@@ -321,7 +285,7 @@ impl<const N: usize> SmallBitMap<N> {
             return;
         }
 
-        self.ensure_range_capacity(start, len);
+        self.reserve(start + len);
 
         set_range(&mut self.data, start, len);
     }
@@ -333,9 +297,9 @@ impl<const N: usize> SmallBitMap<N> {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::SmallBitMap;
+    /// use ranged_bitmap::SmallBitmapVec;
     ///
-    /// let mut bitmap = SmallBitMap::<4>::new();
+    /// let mut bitmap = SmallBitmapVec::<4>::new();
     ///
     /// bitmap.set_range(0, 100);
     /// bitmap.clear_range(50, 25);
@@ -375,9 +339,9 @@ impl<const N: usize> SmallBitMap<N> {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::SmallBitMap;
+    /// use ranged_bitmap::SmallBitmapVec;
     ///
-    /// let mut bitmap = SmallBitMap::<4>::new();
+    /// let mut bitmap = SmallBitmapVec::<4>::new();
     ///
     /// bitmap.set_range(10, 5);
     ///
@@ -397,7 +361,7 @@ impl<const N: usize> SmallBitMap<N> {
             return false;
         }
 
-        range_is_set(&self.data, start, len)
+        is_range_set(&self.data, start, len)
     }
 
     /// Checks if all bits in a range are clear to 0.
@@ -407,9 +371,9 @@ impl<const N: usize> SmallBitMap<N> {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::SmallBitMap;
+    /// use ranged_bitmap::SmallBitmapVec;
     ///
-    /// let mut bitmap = SmallBitMap::<4>::new();
+    /// let mut bitmap = SmallBitmapVec::<4>::new();
     ///
     /// bitmap.set_range(10, 5);
     ///
@@ -435,7 +399,7 @@ impl<const N: usize> SmallBitMap<N> {
             len
         };
 
-        range_is_unset(&self.data, start, actual_len)
+        is_range_unset(&self.data, start, actual_len)
     }
 
     /// Find the first set bit starting from the specified offset.
@@ -453,9 +417,9 @@ impl<const N: usize> SmallBitMap<N> {
     /// # Example
     ///
     /// ```rust
-    /// use ranged_bitmap::SmallBitMap;
+    /// use ranged_bitmap::SmallBitmapVec;
     ///
-    /// let mut bitmap = SmallBitMap::<8>::new();
+    /// let mut bitmap = SmallBitmapVec::<8>::new();
     ///
     /// bitmap.set(0);
     /// bitmap.set(1);
@@ -479,7 +443,7 @@ impl<const N: usize> SmallBitMap<N> {
             return None;
         }
 
-        base::first_set_bit_from_offset(&self.data, start)
+        base::first_set(&self.data, start)
     }
 
     /// Find the first unset bit starting from the specified offset.
@@ -497,9 +461,9 @@ impl<const N: usize> SmallBitMap<N> {
     /// # Example
     ///
     /// ```rust
-    /// use ranged_bitmap::SmallBitMap;
+    /// use ranged_bitmap::SmallBitmapVec;
     ///
-    /// let mut bitmap = SmallBitMap::<8>::new();
+    /// let mut bitmap = SmallBitmapVec::<8>::new();
     /// bitmap.set_range(0, 8 * usize::BITS as usize);
     ///
     /// bitmap.clear(0);
@@ -524,7 +488,7 @@ impl<const N: usize> SmallBitMap<N> {
             return Some(start);
         }
 
-        base::first_unset_bit_from_offset(&self.data, start)
+        base::first_unset(&self.data, start)
     }
 
     /// Returns the current capacity in bits.
@@ -534,9 +498,9 @@ impl<const N: usize> SmallBitMap<N> {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::SmallBitMap;
+    /// use ranged_bitmap::SmallBitmapVec;
     ///
-    /// let mut bitmap = SmallBitMap::<4>::new();
+    /// let mut bitmap = SmallBitmapVec::<4>::new();
     /// assert_eq!(bitmap.capacity(), 0);
     ///
     /// bitmap.set(100);
@@ -551,18 +515,43 @@ impl<const N: usize> SmallBitMap<N> {
     ///
     /// Each block is `usize` bits (typically 64 bits).
     #[inline]
-    pub fn blocks(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.data.len()
     }
 }
 
-impl<const N: usize> Default for SmallBitMap<N> {
+/// Iterator for `SmallBitmapVec` range operations
+struct SmallRangeIter<'a, const N: usize> {
+    bitmap: &'a SmallBitmapVec<N>,
+    start: usize,
+    len: usize,
+    current: usize,
+}
+
+impl<const N: usize> Iterator for SmallRangeIter<'_, N> {
+    type Item = (usize, bool);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.current >= self.len {
+            return None;
+        }
+
+        let pos = self.start + self.current;
+        let value = self.bitmap.get(pos);
+
+        self.current += 1;
+
+        Some((pos, value))
+    }
+}
+
+impl<const N: usize> Default for SmallBitmapVec<N> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<const N: usize> Clone for SmallBitMap<N> {
+impl<const N: usize> Clone for SmallBitmapVec<N> {
     fn clone(&self) -> Self {
         Self {
             data: self.data.clone(),
@@ -575,33 +564,33 @@ impl<const N: usize> Clone for SmallBitMap<N> {
 mod tests {
     use crate::small_bitmap;
 
-    fn set_bits_individually(bitmap: &mut super::SmallBitMap<4>, start: usize, len: usize) {
+    fn set_bits_individually(bitmap: &mut super::SmallBitmapVec<4>, start: usize, len: usize) {
         for i in 0..len {
             bitmap.set(start + i);
         }
     }
 
-    fn clear_bits_individually(bitmap: &mut super::SmallBitMap<4>, start: usize, len: usize) {
+    fn clear_bits_individually(bitmap: &mut super::SmallBitmapVec<4>, start: usize, len: usize) {
         for i in 0..len {
-            bitmap.clear(start + i);
+            bitmap.unset(start + i);
         }
     }
 
     fn check_bits_individually(
-        bitmap: &super::SmallBitMap<4>,
+        bitmap: &super::SmallBitmapVec<4>,
         start: usize,
         len: usize,
     ) -> Vec<bool> {
         (0..len).map(|i| bitmap.get(start + i)).collect()
     }
 
-    fn check_range_all_set(bitmap: &super::SmallBitMap<4>, start: usize, len: usize) -> bool {
+    fn check_range_all_set(bitmap: &super::SmallBitmapVec<4>, start: usize, len: usize) -> bool {
         check_bits_individually(bitmap, start, len)
             .iter()
             .all(|&bit| bit)
     }
 
-    fn check_range_all_unset(bitmap: &super::SmallBitMap<4>, start: usize, len: usize) -> bool {
+    fn check_range_all_unset(bitmap: &super::SmallBitmapVec<4>, start: usize, len: usize) -> bool {
         check_bits_individually(bitmap, start, len)
             .iter()
             .all(|&bit| !bit)
@@ -609,7 +598,7 @@ mod tests {
 
     #[test]
     fn test_growth_on_set() {
-        let mut bitmap = super::SmallBitMap::<4>::new();
+        let mut bitmap = super::SmallBitmapVec::<4>::new();
         assert_eq!(bitmap.capacity(), 0);
 
         // Setting a bit should grow the bitmap
@@ -626,7 +615,7 @@ mod tests {
 
     #[test]
     fn test_growth_on_set_range() {
-        let mut bitmap = super::SmallBitMap::<4>::new();
+        let mut bitmap = super::SmallBitmapVec::<4>::new();
         assert_eq!(bitmap.capacity(), 0);
 
         // Setting a range should grow the bitmap
@@ -655,8 +644,8 @@ mod tests {
 
         for (start, len) in test_cases {
             // Clear both bitmaps
-            let mut bitmap_range = super::SmallBitMap::<4>::new();
-            let mut bitmap_individual = super::SmallBitMap::<4>::new();
+            let mut bitmap_range = super::SmallBitmapVec::<4>::new();
+            let mut bitmap_individual = super::SmallBitmapVec::<4>::new();
 
             // Set range
             bitmap_range.set_range(start, len);
@@ -677,8 +666,8 @@ mod tests {
 
     #[test]
     fn test_clear_range_matches_individual_operations() {
-        let mut bitmap_range = super::SmallBitMap::<4>::new();
-        let mut bitmap_individual = super::SmallBitMap::<4>::new();
+        let mut bitmap_range = super::SmallBitmapVec::<4>::new();
+        let mut bitmap_individual = super::SmallBitmapVec::<4>::new();
 
         let test_cases = [
             (0, 1),     // single bit at start
@@ -716,7 +705,7 @@ mod tests {
 
     #[test]
     fn test_check_range_is_set_matches_individual_operations() {
-        let mut bitmap = super::SmallBitMap::<4>::new();
+        let mut bitmap = super::SmallBitmapVec::<4>::new();
         let test_cases = [
             (0, 1),     // single bit at start
             (10, 5),    // small range in middle
@@ -754,7 +743,7 @@ mod tests {
 
     #[test]
     fn test_check_range_is_unset_matches_individual_operations() {
-        let mut bitmap = super::SmallBitMap::<4>::new();
+        let mut bitmap = super::SmallBitmapVec::<4>::new();
 
         let test_cases = [
             (0, 1),     // single bit at start
@@ -793,7 +782,7 @@ mod tests {
 
     #[test]
     fn test_iter_range_matches_individual_operations() {
-        let mut bitmap = super::SmallBitMap::<4>::new();
+        let mut bitmap = super::SmallBitmapVec::<4>::new();
 
         let test_cases = [
             (0, 1),     // single bit at start
@@ -848,11 +837,11 @@ mod tests {
 
     #[test]
     fn test_edge_cases() {
-        let mut bitmap = super::SmallBitMap::<4>::new();
+        let mut bitmap = super::SmallBitmapVec::<4>::new();
 
         // Test operations beyond current capacity
         assert!(!bitmap.get(1000));
-        bitmap.clear(1000); // Should not panic
+        bitmap.unset(1000); // Should not panic
         assert!(!bitmap.check_range_is_set(1000, 10));
         assert!(bitmap.check_range_is_unset(1000, 10));
 
@@ -891,7 +880,7 @@ mod tests {
 
     #[test]
     fn test_count_operations_after_range_operations() {
-        let mut bitmap = super::SmallBitMap::<4>::new();
+        let mut bitmap = super::SmallBitmapVec::<4>::new();
 
         // Test counting after set_range
         bitmap.set_range(10, 20);
@@ -907,7 +896,7 @@ mod tests {
 
     #[test]
     fn test_range_operations_with_partial_patterns() {
-        let mut bitmap = super::SmallBitMap::<4>::new();
+        let mut bitmap = super::SmallBitmapVec::<4>::new();
 
         // Create a pattern: set every other bit
         for i in (0..100).step_by(2) {
@@ -936,26 +925,26 @@ mod tests {
 
     #[test]
     fn test_capacity_and_blocks() {
-        let mut bitmap = super::SmallBitMap::<4>::new();
+        let mut bitmap = super::SmallBitmapVec::<4>::new();
         assert_eq!(bitmap.capacity(), 0);
-        assert_eq!(bitmap.blocks(), 0);
+        assert_eq!(bitmap.len(), 0);
 
         bitmap.set(10);
-        assert_eq!(bitmap.blocks(), 1);
+        assert_eq!(bitmap.len(), 1);
         assert!(bitmap.capacity() >= 11);
 
         bitmap.set(100);
-        assert_eq!(bitmap.blocks(), 2);
+        assert_eq!(bitmap.len(), 2);
         assert!(bitmap.capacity() >= 101);
 
         bitmap.set(200);
-        assert_eq!(bitmap.blocks(), 4);
+        assert_eq!(bitmap.len(), 4);
         assert!(bitmap.capacity() >= 201);
     }
 
     #[test]
     fn test_clone() {
-        let mut bitmap1 = super::SmallBitMap::<4>::new();
+        let mut bitmap1 = super::SmallBitmapVec::<4>::new();
         bitmap1.set_range(10, 50);
         bitmap1.set(200);
 
@@ -970,7 +959,7 @@ mod tests {
         }
 
         // Verify they are independent
-        bitmap1.clear(15);
+        bitmap1.unset(15);
         assert!(!bitmap1.get(15));
         assert!(bitmap2.get(15)); // bitmap2 should be unchanged
     }

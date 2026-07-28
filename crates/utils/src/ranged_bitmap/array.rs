@@ -1,6 +1,6 @@
 //! Fixed-size bitmap implementation.
 //!
-//! This module provides the main `FixedBitMap` type which offers a safe,
+//! This module provides the main `BitmapArray` type which offers a safe,
 //! high-level interface for bitmap operations with compile-time size guarantees.
 //! The implementation uses stack-allocated storage and provides
 //! operations for individual bits and optimized operations for ranges.
@@ -29,7 +29,7 @@ use super::base;
 ///
 /// The bitmap is stored as an array of `usize` blocks, where each block
 /// contains `usize::BITS` bits. For example, on a 64-bit system,
-/// `FixedBitMap<4>` provides 256 bits of storage.
+/// `BitmapArray<4>` provides 256 bits of storage.
 ///
 /// # Type Parameters
 ///
@@ -38,11 +38,11 @@ use super::base;
 /// # Examples
 ///
 /// ```rust
-/// use ranged_bitmap::FixedBitMap;
+/// use ranged_bitmap::BitmapArray;
 ///
 /// const N: usize = ranged_bitmap::blocks_number_for_bits(100);
 ///
-/// let mut bitmap = FixedBitMap::<N>::new();
+/// let mut bitmap = BitmapArray::<N>::new();
 ///
 /// // Set bits individually
 /// bitmap.set(0);
@@ -59,21 +59,21 @@ use super::base;
 /// assert_eq!(bitmap.count_ones(), 52); // 2 individual + 50 range
 /// ```
 #[derive(Clone, Debug)]
-pub struct FixedBitMap<const N: usize> {
+pub struct BitmapArray<const N: usize> {
     blocks: [usize; N],
 }
 
-impl<const N: usize> FixedBitMap<N> {
+impl<const N: usize> BitmapArray<N> {
     /// Create a new bitmap with all bits initially cleared.
     ///
     /// # Example
     ///
     /// ```rust
-    /// use ranged_bitmap::FixedBitMap;
+    /// use ranged_bitmap::BitmapArray;
     ///
     /// const N: usize = ranged_bitmap::blocks_number_for_bits(100);
     ///
-    /// let mut bitmap = FixedBitMap::<N>::new();
+    /// let mut bitmap = BitmapArray::<N>::new();
     ///
     /// assert_eq!(bitmap.count_ones(), 0);
     /// assert_eq!(bitmap.count_zeros(), 128); // 2 * 64 bits on 64-bit system
@@ -98,9 +98,9 @@ impl<const N: usize> FixedBitMap<N> {
     /// # Example
     ///
     /// ```rust
-    /// use ranged_bitmap::FixedBitMap;
+    /// use ranged_bitmap::BitmapArray;
     ///
-    /// let mut bitmap = FixedBitMap::<1>::new();
+    /// let mut bitmap = BitmapArray::<1>::new();
     ///
     /// bitmap.set(10);
     /// bitmap.set(30);
@@ -126,9 +126,9 @@ impl<const N: usize> FixedBitMap<N> {
     /// # Example
     ///
     /// ```rust
-    /// use ranged_bitmap::FixedBitMap;
+    /// use ranged_bitmap::BitmapArray;
     ///
-    /// let mut bitmap = FixedBitMap::<1>::new();
+    /// let mut bitmap = BitmapArray::<1>::new();
     ///
     /// bitmap.set_range(0, 32); // Set all bits from 0 to 31
     /// bitmap.clear(10);
@@ -138,7 +138,7 @@ impl<const N: usize> FixedBitMap<N> {
     /// ```
     #[inline(always)]
     pub const fn clear(&mut self, bit: usize) {
-        base::clear(&mut self.blocks, bit);
+        base::unset(&mut self.blocks, bit);
     }
 
     /// Get the value of a single bit.
@@ -153,9 +153,9 @@ impl<const N: usize> FixedBitMap<N> {
     /// # Example
     ///
     /// ```rust
-    /// use ranged_bitmap::FixedBitMap;
+    /// use ranged_bitmap::BitmapArray;
     ///
-    /// let mut bitmap = FixedBitMap::<1>::new();
+    /// let mut bitmap = BitmapArray::<1>::new();
     ///
     /// bitmap.set(10);
     ///
@@ -176,9 +176,9 @@ impl<const N: usize> FixedBitMap<N> {
     /// # Example
     ///
     /// ```rust
-    /// use ranged_bitmap::FixedBitMap;
+    /// use ranged_bitmap::BitmapArray;
     ///
-    /// let mut bitmap = FixedBitMap::<2>::new();
+    /// let mut bitmap = BitmapArray::<2>::new();
     ///
     /// bitmap.set(10);
     /// bitmap.set(70);
@@ -199,9 +199,9 @@ impl<const N: usize> FixedBitMap<N> {
     /// # Example
     ///
     /// ```rust
-    /// use ranged_bitmap::FixedBitMap;
+    /// use ranged_bitmap::BitmapArray;
     ///
-    /// let mut bitmap = FixedBitMap::<1>::new();
+    /// let mut bitmap = BitmapArray::<1>::new();
     ///
     /// assert_eq!(bitmap.count_zeros(), usize::BITS as usize);
     ///
@@ -226,9 +226,9 @@ impl<const N: usize> FixedBitMap<N> {
     /// # Example
     ///
     /// ```rust
-    /// use ranged_bitmap::FixedBitMap;
+    /// use ranged_bitmap::BitmapArray;
     ///
-    /// let mut bitmap = FixedBitMap::<1>::new();
+    /// let mut bitmap = BitmapArray::<1>::new();
     ///
     /// bitmap.set(10);
     /// bitmap.set(12);
@@ -241,8 +241,8 @@ impl<const N: usize> FixedBitMap<N> {
         &self,
         start: usize,
         len: usize,
-    ) -> impl Iterator<Item = (usize, bool)> + use<'_, N> {
-        base::iter(&self.blocks, start, len)
+    ) -> base::Iter {
+        base::iter(&self.blocks[start..], len - start)
     }
 
     /// Set a range of bits to true.
@@ -259,9 +259,9 @@ impl<const N: usize> FixedBitMap<N> {
     /// # Example
     ///
     /// ```rust
-    /// use ranged_bitmap::FixedBitMap;
+    /// use ranged_bitmap::BitmapArray;
     ///
-    /// let mut bitmap = FixedBitMap::<2>::new();
+    /// let mut bitmap = BitmapArray::<2>::new();
     ///
     /// bitmap.set_range(10, 50);  // Set bits 10-59
     ///
@@ -290,9 +290,9 @@ impl<const N: usize> FixedBitMap<N> {
     /// # Example
     ///
     /// ```rust
-    /// use ranged_bitmap::FixedBitMap;
+    /// use ranged_bitmap::BitmapArray;
     ///
-    /// let mut bitmap = FixedBitMap::<2>::new();
+    /// let mut bitmap = BitmapArray::<2>::new();
     ///
     /// bitmap.set_range(0, usize::BITS as usize * 2);  // Set all bits
     /// bitmap.clear_range(10, 50); // Clear bits 10-59
@@ -322,9 +322,9 @@ impl<const N: usize> FixedBitMap<N> {
     /// # Example
     ///
     /// ```rust
-    /// use ranged_bitmap::FixedBitMap;
+    /// use ranged_bitmap::BitmapArray;
     ///
-    /// let mut bitmap = FixedBitMap::<2>::new();
+    /// let mut bitmap = BitmapArray::<2>::new();
     ///
     /// // Initially no bits are set
     /// assert!(!bitmap.check_range_is_set(10, 50));
@@ -334,7 +334,7 @@ impl<const N: usize> FixedBitMap<N> {
     /// assert!(bitmap.check_range_is_set(10, 50));
     /// ```
     pub const fn check_range_is_set(&self, start: usize, len: usize) -> bool {
-        base::range_is_set(&self.blocks, start, len)
+        base::is_range_set(&self.blocks, start, len)
     }
 
     /// Check if all bits in a range are unset.
@@ -351,9 +351,9 @@ impl<const N: usize> FixedBitMap<N> {
     /// # Example
     ///
     /// ```rust
-    /// use ranged_bitmap::FixedBitMap;
+    /// use ranged_bitmap::BitmapArray;
     ///
-    /// let mut bitmap = FixedBitMap::<2>::new();
+    /// let mut bitmap = BitmapArray::<2>::new();
     ///
     /// // Initially all bits are unset
     /// assert!(bitmap.check_range_is_unset(10, 50));
@@ -363,11 +363,11 @@ impl<const N: usize> FixedBitMap<N> {
     /// assert!(!bitmap.check_range_is_unset(10, 50)); // No longer all unset
     ///
     /// // Clear the range again
-    /// let mut bitmap = FixedBitMap::<2>::new();
+    /// let mut bitmap = BitmapArray::<2>::new();
     /// assert!(bitmap.check_range_is_unset(10, 50)); // All unset again
     /// ```
     pub const fn check_range_is_unset(&self, start: usize, len: usize) -> bool {
-        base::range_is_unset(&self.blocks, start, len)
+        base::is_range_unset(&self.blocks, start, len)
     }
 
     /// Find the first set bit starting from the specified offset.
@@ -388,9 +388,9 @@ impl<const N: usize> FixedBitMap<N> {
     /// # Example
     ///
     /// ```rust
-    /// use ranged_bitmap::FixedBitMap;
+    /// use ranged_bitmap::BitmapArray;
     ///
-    /// let mut bitmap = FixedBitMap::<8>::new();
+    /// let mut bitmap = BitmapArray::<8>::new();
     ///
     /// bitmap.set(0);
     /// bitmap.set(1);
@@ -409,7 +409,7 @@ impl<const N: usize> FixedBitMap<N> {
     /// assert_eq!(bitmap.first_set_bit_from_offset(301), None);
     /// ```
     pub const fn first_set_bit_from_offset(&self, start: usize) -> Option<usize> {
-        base::first_set_bit_from_offset(&self.blocks, start)
+        base::first_set(&self.blocks, start)
     }
 
     /// Find the first unset bit starting from the specified offset.
@@ -430,9 +430,9 @@ impl<const N: usize> FixedBitMap<N> {
     /// # Example
     ///
     /// ```rust
-    /// use ranged_bitmap::FixedBitMap;
+    /// use ranged_bitmap::BitmapArray;
     ///
-    /// let mut bitmap = FixedBitMap::<8>::new();
+    /// let mut bitmap = BitmapArray::<8>::new();
     /// bitmap.set_range(0, 8 * usize::BITS as usize);
     ///
     /// bitmap.clear(0);
@@ -452,18 +452,18 @@ impl<const N: usize> FixedBitMap<N> {
     /// assert_eq!(bitmap.first_unset_bit_from_offset(301), None);
     /// ```
     pub const fn first_unset_bit_from_offset(&self, start: usize) -> Option<usize> {
-        base::first_unset_bit_from_offset(&self.blocks, start)
+        base::first_unset(&self.blocks, start)
     }
 }
 
-impl<const N: usize> Default for FixedBitMap<N> {
+impl<const N: usize> Default for BitmapArray<N> {
     fn default() -> Self {
         Self::new()
     }
 }
 #[test]
 fn qwe() {
-    let bitmap = FixedBitMap::<1>::new();
+    let bitmap = BitmapArray::<1>::new();
     
     
 }

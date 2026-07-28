@@ -17,10 +17,20 @@
 //! All functions perform bound checking in debug builds. In release builds,
 //! bounds are elided for maximum performance. Callers must ensure valid indices.
 
+use std::ops::Range;
 use orengine_utils::hints::{likely, unlikely};
+use thiserror::Error;
+
 /// Number of bits in a usize
 pub const BITS_IN_USIZE: usize = usize::BITS as usize;
 
+#[derive(Debug, Error)]
+pub enum BitError {
+    #[error("Overflow")]
+    Overflow,
+    #[error("Not found")]
+    NotFound
+}
 
 /// Calculate the number of blocks needed to store a given number of bits.
 ///
@@ -41,7 +51,7 @@ pub const BITS_IN_USIZE: usize = usize::BITS as usize;
 /// assert_eq!(BLOCKS_65, 2);  // Needs two blocks
 /// ```
 #[inline(always)]
-pub const fn calculate_bits(requested: usize) -> usize {
+pub const fn calculate_capacity(requested: usize) -> usize {
     (requested / BITS_IN_USIZE)
         + if requested % BITS_IN_USIZE != 0 {
             1
@@ -50,13 +60,38 @@ pub const fn calculate_bits(requested: usize) -> usize {
         }
 }
 
+/// Calculate the number of bits that can be stored in a given number of blocks.
+/// ```
+#[inline(always)]
+pub const fn calculate_bits(blocks: usize) -> usize {
+    blocks * BITS_IN_USIZE
+}
+
 /// Calculate the block index and slot position for a given bit.
 ///
 /// This function converts a global bit index into the corresponding block
 /// index and the position within that block.
 #[inline(always)]
-pub const fn calculate_block_and_slot(bit: usize) -> (usize, usize) {
-    (bit / BITS_IN_USIZE, bit % BITS_IN_USIZE)
+pub const fn block_and_slot(bit: usize) -> (usize, usize) {
+    (block(bit), slot(bit))
+}
+
+/// Calculate the block index for a given bit.
+///
+/// This function converts a global bit index into the corresponding block
+/// index.
+#[inline(always)]
+
+pub const fn block(bit: usize) -> usize {
+    bit / BITS_IN_USIZE
+}
+/// Calculate the slot index for a given bit.
+///
+/// This function converts a global bit index into the corresponding slot
+/// index.
+#[inline(always)]
+pub const fn slot(bit: usize) -> usize {
+    bit % BITS_IN_USIZE
 }
 
 /// Set a single bit to true.
@@ -78,9 +113,35 @@ pub const fn calculate_block_and_slot(bit: usize) -> (usize, usize) {
 pub const fn set(blocks: &mut [usize], bit: usize) {
     debug_assert!(bit < blocks.len() * BITS_IN_USIZE, "`bit` is out of bounds");
 
-    let (block, slot) = calculate_block_and_slot(bit);
+    let (block, slot) = block_and_slot(bit);
 
     blocks[block] |= 1 << slot;
+}
+
+/// Set a single bit to true.
+///
+/// # Example
+///
+/// ```rust
+/// use ranged_bitmap::base::bitmap_set;
+///
+/// let mut blocks = [0usize; 2];
+///
+/// bitmap_set(&mut blocks, 10);
+/// bitmap_set(&mut blocks, 70);
+///
+/// assert!(blocks[0] & (1 << 10) != 0);  // Bit 10 is set
+/// assert!(blocks[1] & (1 << 6) != 0);   // Bit 70 is set (block 1, slot 6)
+/// ```
+#[inline(always)]
+pub const fn try_set(blocks: &mut [usize], bit: usize) -> Result<(), BitError> {
+    let (block, slot) = block_and_slot(bit);
+
+    if bit > blocks.len() * BITS_IN_USIZE { return Err(BitError::Overflow) };
+
+    blocks[block] |= 1 << slot;
+
+    Ok(())
 }
 
 /// Clear a single bit to false.
@@ -107,12 +168,47 @@ pub const fn set(blocks: &mut [usize], bit: usize) {
 /// assert!(blocks[0] & (1 << 11) != 0);  // Other bits remain set
 /// ```
 #[inline(always)]
-pub const fn clear(blocks: &mut [usize], bit: usize) {
+pub const fn unset(blocks: &mut [usize], bit: usize) {
     debug_assert!(bit < blocks.len() * BITS_IN_USIZE, "`bit` is out of bounds");
 
-    let (block, slot) = calculate_block_and_slot(bit);
+    let (block, slot) = block_and_slot(bit);
 
     blocks[block] &= !(1 << slot);
+}
+
+
+/// Clear a single bit to false.
+///
+/// This function sets the specified bit to `false`.
+/// The operation is performed in with bounds checking in debug builds.
+///
+///
+/// # Safety
+///
+/// In debug builds, this function will panic if `bit` is out of bounds.
+/// In release builds, bound checking is omitted for performance.
+///
+/// # Example
+///
+/// ```rust
+/// use ranged_bitmap::base::{bitmap_set, bitmap_clear};
+///
+/// let mut blocks = [usize::MAX; 1];
+///
+/// bitmap_clear(&mut blocks, 10);
+///
+/// assert!(blocks[0] & (1 << 10) == 0);  // Bit 10 is cleared
+/// assert!(blocks[0] & (1 << 11) != 0);  // Other bits remain set
+/// ```
+#[inline(always)]
+pub const fn try_unset(blocks: &mut [usize], bit: usize) -> Result<(), BitError> {
+    let (block, slot) = block_and_slot(bit);
+
+    if block > (blocks.len() * BITS_IN_USIZE) { return Err(BitError::NotFound)} ;
+
+    blocks[block] &= !(1 << slot);
+
+    Ok(())
 }
 
 /// Get the value of a single bit.
@@ -141,10 +237,42 @@ pub const fn clear(blocks: &mut [usize], bit: usize) {
 pub const fn get(blocks: &[usize], bit: usize) -> bool {
     debug_assert!(bit < blocks.len() * BITS_IN_USIZE, "`bit` is out of bounds");
 
-    let (block, slot) = calculate_block_and_slot(bit);
+    let (block, slot) = block_and_slot(bit);
 
     blocks[block] & (1 << slot) != 0
 }
+
+/// Get the value of a single bit.
+///
+/// This function returns `true` if the specified bit is set, `false` otherwise.
+/// The operation is performed checking in debug builds.
+///
+/// # Safety
+///
+/// In debug builds, this function will panic if `bit` is out of bounds.
+/// In release builds, bound checking is omitted for performance.
+///
+/// # Example
+///
+/// ```rust
+/// use ranged_bitmap::base::{bitmap_set, bitmap_get};
+///
+/// let mut blocks = [0usize; 1];
+///
+/// bitmap_set(&mut blocks, 10);
+///
+/// assert!(bitmap_get(&blocks, 10));   // Bit 10 is set
+/// assert!(!bitmap_get(&blocks, 11));  // Bit 11 is not set
+/// ```
+#[inline(always)]
+pub const fn try_get(blocks: &[usize], bit: usize) -> Result<bool, BitError> {
+    let (block, slot) = block_and_slot(bit);
+
+    if block >= blocks.len() { return Err(BitError::NotFound)} ;
+
+    Ok(blocks[block] & (1 << slot) != 0)
+}
+
 
 /// Count the number of set bits (ones) in the bitmap.
 ///
@@ -211,6 +339,89 @@ pub const fn count_zeroes(blocks: &[usize]) -> usize {
     count
 }
 
+
+pub struct Iter<'a> {
+    inner: &'a [usize],
+    pos: usize,
+    end: usize,
+}
+
+impl<'a> Iter<'a> {
+    pub(super) fn new(bits: &'a [usize]) -> Self {
+        Iter {
+            inner: &bits,
+            pos: 0,
+            end: bits.len()
+        }
+    }
+}
+
+impl Iterator for Iter<'_> {
+    type Item = bool;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.pos < self.end {
+            let next = Some(get(self.inner, self.pos));
+
+            self.pos += 1;
+
+            return next;
+        }
+
+        None
+    }
+}
+
+impl ExactSizeIterator for Iter<'_> {
+    fn len(&self) -> usize {
+        self.end - self.pos
+    }
+}
+
+pub struct Ranges<'a> {
+    inner: &'a [usize],
+    pos: usize,
+    end: usize,
+}
+
+impl<'a> Ranges<'a> {
+    pub(super) fn new(bits: &'a [usize]) -> Self {
+        Ranges {
+            inner: &bits,
+            pos: 0,
+            end: bits.len()
+        }
+    }
+}
+
+impl Iterator for Ranges<'_> {
+    type Item = Range<usize>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        // Skip to the next set bit
+        while self.pos < self.end && !get(self.inner, self.pos) {
+            self.pos += 1;
+        }
+        if self.pos >= self.end {
+            return None;
+        }
+        let range_start = self.pos;
+
+        // Advance while bits are set
+        while self.pos < self.end && get(self.inner, self.pos) {
+            self.pos += 1;
+        }
+        let range_end = self.pos; // exclusive
+
+        Some(range_start..range_end)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        // At least 0, at most the number of bits (worst case alternating)
+        (0, Some(self.end - self.pos))
+    }
+}
+
 /// Create an iterator over a range of bits.
 ///
 /// This function returns an iterator that yields tuples of `(index, value)`
@@ -234,45 +445,25 @@ pub const fn count_zeroes(blocks: &[usize]) -> usize {
 /// ```
 pub const fn iter(
     blocks: &[usize],
-    start: usize,
-    len: usize,
-) -> impl Iterator<Item = (usize, bool)> + use<'_> {
-    struct Iter<'bitmap> {
-        bitmap: &'bitmap [usize],
-        curr: usize,
-        end: usize,
-    }
-
-    impl Iterator for Iter<'_> {
-        type Item = (usize, bool);
-
-        fn next(&mut self) -> Option<Self::Item> {
-            if self.curr < self.end {
-                let res = Some((self.curr, get(self.bitmap, self.curr)));
-
-                self.curr += 1;
-
-                return res;
-            }
-
-            None
-        }
-
-        fn size_hint(&self) -> (usize, Option<usize>) {
-            (self.end - self.curr, Some(self.end - self.curr))
-        }
-    }
-
-    impl ExactSizeIterator for Iter<'_> {
-        fn len(&self) -> usize {
-            self.end - self.curr
-        }
-    }
-
+    capacity: usize
+) -> Iter<'_> {
     Iter {
-        bitmap: blocks,
-        curr: start,
-        end: start + len,
+        inner: unsafe { std::mem::transmute(blocks) },
+        pos: 0,
+        end: capacity
+    }
+}
+
+// Create an iterator over set bit ranges.
+///
+/// This function returns an iterator that yields `Range<usize>`.
+pub const fn ranges(
+    blocks: &[usize]
+) -> Ranges<'_> {
+    Ranges {
+        inner: unsafe { std::mem::transmute(blocks) },
+        pos: 0,
+        end: blocks.len()
     }
 }
 
@@ -316,11 +507,6 @@ const fn get_mut<T>(arr: &mut [T], idx: usize) -> &mut T {
 ///
 /// The function uses precomputed lookup tables for optimal performance and
 /// can perform both set and clear operations based on the `is_set_operation` flag.
-///
-/// # Safety
-///
-/// In debug builds, this function will panic if the range is out of bounds.
-/// In release builds, bound checking is omitted for performance.
 const fn update_range(
     blocks: &mut [usize],
     start: usize,
@@ -328,11 +514,6 @@ const fn update_range(
     set_bits_for_len: &[usize; BITS_IN_USIZE + 1],
     is_set_operation: bool,
 ) {
-    debug_assert!(
-        start + len <= blocks.len() * BITS_IN_USIZE,
-        "`start` + `len` is out of bounds",
-    );
-
     // Three cases are possible:
     // 1. We need to update only one block;
     // 2. We need to update only two blocks;
@@ -340,7 +521,7 @@ const fn update_range(
     // It looks obvious, like why did I write this?
     // Because each of these cases has its own algorithm.
 
-    let (block, start_bit) = calculate_block_and_slot(start);
+    let (block, start_bit) = block_and_slot(start);
     let end = start_bit + len;
 
     if end <= BITS_IN_USIZE {
@@ -490,7 +671,43 @@ const UNSET_BITS_FOR_LEN: [usize; BITS_IN_USIZE + 1] = {
 /// assert!(!bitmap_get(&blocks, 60));  // After range is not set
 /// ```
 pub const fn set_range(blocks: &mut [usize], start: usize, len: usize) {
+    debug_assert!(
+        start + len <= blocks.len() * BITS_IN_USIZE,
+        "`start` + `len` is out of bounds",
+    );
+
     update_range(blocks, start, len, &SET_BITS_FOR_LEN, true);
+}
+
+/// Set a range of bits to true.
+///
+/// This function sets all bits in the specified range to `true` using
+/// optimized block operations. The operation is much more efficient than
+/// setting bits individually, especially for large ranges.
+///
+///
+/// # Example
+///
+/// ```rust
+/// use ranged_bitmap::base::{bitmap_set_range, bitmap_get};
+///
+/// let mut blocks = [0usize; 2];
+/// bitmap_set_range(&mut blocks, 10, 50);  // Set bits 10-59
+///
+/// for i in 10..60 {
+///     assert!(bitmap_get(&blocks, i));
+/// }
+///
+/// assert!(!bitmap_get(&blocks, 9));   // Before range is not set
+/// assert!(!bitmap_get(&blocks, 60));  // After range is not set
+/// ```
+pub const fn try_set_range(blocks: &mut [usize], start: usize, len: usize) -> Result<(), BitError> {
+    if start + len <= blocks.len() * BITS_IN_USIZE {
+        return Err(BitError::NotFound)
+    }
+
+    update_range(blocks, start, len, &SET_BITS_FOR_LEN, true);
+    Ok(())
 }
 
 /// Clear a range of bits to false.
@@ -520,6 +737,154 @@ pub const fn clear_range(blocks: &mut [usize], start: usize, len: usize) {
     update_range(blocks, start, len, &SET_BITS_FOR_LEN, false);
 }
 
+/// Clear a range of bits to false.
+///
+/// This function clears all bits in the specified range to `false` using
+/// optimized block operations. The operation is much more efficient than
+/// clearing bits individually, especially for large ranges.
+///
+///
+/// # Example
+///
+/// ```rust
+/// use ranged_bitmap::base::{bitmap_clear_range, bitmap_set, bitmap_get};
+///
+/// let mut blocks = [usize::MAX; 2];  // All bits set
+///
+/// bitmap_clear_range(&mut blocks, 10, 50); // Clear bits 10-59
+///
+/// for i in 10..60 {
+///     assert!(!bitmap_get(&blocks, i));
+/// }
+///
+/// assert!(bitmap_get(&blocks, 9));   // Before range remains set
+/// assert!(bitmap_get(&blocks, 60));  // After range remains set
+/// ```
+pub const fn try_unset_range(blocks: &mut [usize], start: usize, len: usize) -> Result<(), BitError> {
+    if start + len <= blocks.len() * BITS_IN_USIZE {
+        return Err(BitError::NotFound)
+    }
+
+    update_range(blocks, start, len, &SET_BITS_FOR_LEN, false);
+    Ok(())
+}
+
+/// Check if all bits in a range are set.
+///
+/// This function returns `true` if and only if every bit in the specified
+/// range is set to `true`. The operation is optimized using precomputed
+/// lookup tables and early termination for large ranges.
+///
+/// # Example
+///
+/// ```rust
+/// use ranged_bitmap::base::{bitmap_set_range, bitmap_check_range_is_set};
+///
+/// let mut blocks = [0usize; 2];
+///
+/// // Initially no bits are set
+/// assert!(!bitmap_check_range_is_set(&blocks, 10, 50));
+///
+/// // Set the entire range
+/// bitmap_set_range(&mut blocks, 10, 50);
+/// assert!(bitmap_check_range_is_set(&blocks, 10, 50));
+/// ```
+pub const fn is_range_set(blocks: &[usize], start: usize, len: usize) -> bool {
+    check_range(blocks, start, len, &SET_BITS_FOR_LEN, true)
+}
+
+/// Check if all bits in a range are unset.
+///
+/// This function returns `true` if and only if every bit in the specified
+/// range is set to `false`. The operation is optimized using precomputed
+/// lookup tables and early termination for large ranges.
+///
+/// # Performance
+///
+/// - Small ranges: O(n) where n is the number of affected blocks
+/// - Large ranges: Early termination when a set bit is found
+/// - Uses hardware-accelerated bit counting operations
+///
+/// # Example
+///
+/// ```rust
+/// use ranged_bitmap::base::{bitmap_set_range, bitmap_check_range_is_unset};
+///
+/// let mut blocks = [0usize; 2];
+///
+/// // Initially all bits are unset
+/// assert!(bitmap_check_range_is_unset(&blocks, 10, 50));
+///
+/// // Set some bits in the range
+/// bitmap_set_range(&mut blocks, 10, 25);  // Set first half
+/// assert!(!bitmap_check_range_is_unset(&blocks, 10, 50)); // No longer all unset
+///
+/// // Clear the range again
+/// let mut blocks = [0usize; 2];
+/// assert!(bitmap_check_range_is_unset(&blocks, 10, 50)); // All unset again
+/// ```
+pub const fn is_range_unset(blocks: &[usize], start: usize, len: usize) -> bool {
+    check_range(blocks, start, len, &SET_BITS_FOR_LEN, false)
+}
+
+/// Finds the first bit that is set, starts from offset.
+pub const fn first_set(blocks: &[usize], start: usize) -> Option<usize> {
+    debug_assert!(
+        !blocks.is_empty(),
+        "zero blocks were provided to `first_set_bit_from_offset`"
+    );
+    debug_assert!(
+        start <= blocks.len() * BITS_IN_USIZE,
+        "provided to `first_set_bit_from_offset` `start` is out of bounds"
+    );
+
+    let mut block_idx = start / BITS_IN_USIZE;
+    let offset = start % BITS_IN_USIZE;
+    let mut block = blocks[block_idx] & UNSET_BITS_FOR_LEN[offset]; // set all bits before the offset to zero
+
+    loop {
+        if likely(block != 0) {
+            return Some(block.trailing_zeros() as usize + block_idx * BITS_IN_USIZE);
+        }
+
+        block_idx += 1;
+        if unlikely(block_idx >= blocks.len()) {
+            return None;
+        }
+
+        block = blocks[block_idx];
+    }
+}
+
+/// Finds the first bit that is unset, starts from offset.
+pub const fn first_unset(blocks: &[usize], start: usize) -> Option<usize> {
+    debug_assert!(
+        !blocks.is_empty(),
+        "zero blocks were provided to `first_set_bit_from_offset`"
+    );
+    debug_assert!(
+        start <= blocks.len() * BITS_IN_USIZE,
+        "provided to `first_set_bit_from_offset` `start` is out of bounds"
+    );
+
+    let mut block_idx = start / BITS_IN_USIZE;
+    let offset = start % BITS_IN_USIZE;
+    let mut block = blocks[block_idx] | SET_BITS_FOR_LEN[offset]; // set all bits before the offset to one
+
+    loop {
+        if likely(block != usize::MAX) {
+            return Some(block.trailing_ones() as usize + block_idx * BITS_IN_USIZE);
+        }
+
+        block_idx += 1;
+        if unlikely(block_idx >= blocks.len()) {
+            return None;
+        }
+
+        block = blocks[block_idx];
+    }
+}
+
 /// Internal function to check if a range meets a specific condition.
 ///
 /// This function checks whether all bits in a range are either set or unset
@@ -529,7 +894,7 @@ pub const fn clear_range(blocks: &mut [usize], start: usize, len: usize) {
 ///
 /// In debug builds, this function will panic if the range is out of bounds.
 /// In release builds, bound checking is omitted for performance.
-const fn internal_check_range(
+const fn check_range(
     blocks: &[usize],
     start: usize,
     len: usize,
@@ -550,7 +915,7 @@ const fn internal_check_range(
     // It looks obvious, like why did I write this?
     // Because each of these cases has its own algorithm.
 
-    let (block, start_bit) = calculate_block_and_slot(start);
+    let (block, start_bit) = block_and_slot(start);
     let end = start_bit + len;
 
     if end <= BITS_IN_USIZE {
@@ -608,120 +973,4 @@ const fn internal_check_range(
     }
 
     (is_set_check && ones as usize == len) || (!is_set_check && ones == 0)
-}
-
-/// Check if all bits in a range are set.
-///
-/// This function returns `true` if and only if every bit in the specified
-/// range is set to `true`. The operation is optimized using precomputed
-/// lookup tables and early termination for large ranges.
-///
-/// # Example
-///
-/// ```rust
-/// use ranged_bitmap::base::{bitmap_set_range, bitmap_check_range_is_set};
-///
-/// let mut blocks = [0usize; 2];
-///
-/// // Initially no bits are set
-/// assert!(!bitmap_check_range_is_set(&blocks, 10, 50));
-///
-/// // Set the entire range
-/// bitmap_set_range(&mut blocks, 10, 50);
-/// assert!(bitmap_check_range_is_set(&blocks, 10, 50));
-/// ```
-pub const fn range_is_set(blocks: &[usize], start: usize, len: usize) -> bool {
-    internal_check_range(blocks, start, len, &SET_BITS_FOR_LEN, true)
-}
-
-/// Check if all bits in a range are unset.
-///
-/// This function returns `true` if and only if every bit in the specified
-/// range is set to `false`. The operation is optimized using precomputed
-/// lookup tables and early termination for large ranges.
-///
-/// # Performance
-///
-/// - Small ranges: O(n) where n is the number of affected blocks
-/// - Large ranges: Early termination when a set bit is found
-/// - Uses hardware-accelerated bit counting operations
-///
-/// # Example
-///
-/// ```rust
-/// use ranged_bitmap::base::{bitmap_set_range, bitmap_check_range_is_unset};
-///
-/// let mut blocks = [0usize; 2];
-///
-/// // Initially all bits are unset
-/// assert!(bitmap_check_range_is_unset(&blocks, 10, 50));
-///
-/// // Set some bits in the range
-/// bitmap_set_range(&mut blocks, 10, 25);  // Set first half
-/// assert!(!bitmap_check_range_is_unset(&blocks, 10, 50)); // No longer all unset
-///
-/// // Clear the range again
-/// let mut blocks = [0usize; 2];
-/// assert!(bitmap_check_range_is_unset(&blocks, 10, 50)); // All unset again
-/// ```
-pub const fn range_is_unset(blocks: &[usize], start: usize, len: usize) -> bool {
-    internal_check_range(blocks, start, len, &SET_BITS_FOR_LEN, false)
-}
-
-/// Finds the first bit that is set, starts from offset.
-pub const fn first_set_bit_from_offset(blocks: &[usize], start: usize) -> Option<usize> {
-    debug_assert!(
-        !blocks.is_empty(),
-        "zero blocks were provided to `first_set_bit_from_offset`"
-    );
-    debug_assert!(
-        start <= blocks.len() * BITS_IN_USIZE,
-        "provided to `first_set_bit_from_offset` `start` is out of bounds"
-    );
-
-    let mut block_idx = start / BITS_IN_USIZE;
-    let offset = start % BITS_IN_USIZE;
-    let mut block = blocks[block_idx] & UNSET_BITS_FOR_LEN[offset]; // set all bits before the offset to zero
-
-    loop {
-        if likely(block != 0) {
-            return Some(block.trailing_zeros() as usize + block_idx * BITS_IN_USIZE);
-        }
-
-        block_idx += 1;
-        if unlikely(block_idx >= blocks.len()) {
-            return None;
-        }
-
-        block = blocks[block_idx];
-    }
-}
-
-/// Finds the first bit that is unset, starts from offset.
-pub const fn first_unset_bit_from_offset(blocks: &[usize], start: usize) -> Option<usize> {
-    debug_assert!(
-        !blocks.is_empty(),
-        "zero blocks were provided to `first_set_bit_from_offset`"
-    );
-    debug_assert!(
-        start <= blocks.len() * BITS_IN_USIZE,
-        "provided to `first_set_bit_from_offset` `start` is out of bounds"
-    );
-
-    let mut block_idx = start / BITS_IN_USIZE;
-    let offset = start % BITS_IN_USIZE;
-    let mut block = blocks[block_idx] | SET_BITS_FOR_LEN[offset]; // set all bits before the offset to one
-
-    loop {
-        if likely(block != usize::MAX) {
-            return Some(block.trailing_ones() as usize + block_idx * BITS_IN_USIZE);
-        }
-
-        block_idx += 1;
-        if unlikely(block_idx >= blocks.len()) {
-            return None;
-        }
-
-        block = blocks[block_idx];
-    }
 }

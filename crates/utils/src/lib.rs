@@ -30,6 +30,8 @@
 #![feature(trusted_len)]
 #![feature(range_bounds_is_empty)]
 #![feature(slice_range)]
+#![feature(box_vec_non_null)]
+#![feature(str_as_str)]
 extern crate core;
 #[macro_use]
 mod slot;

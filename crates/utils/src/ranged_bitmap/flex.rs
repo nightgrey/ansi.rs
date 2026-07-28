@@ -1,15 +1,15 @@
 //! Flexible bitmap with dynamic resizing
 //!
-//! This module provides `FlexBitMap`, a bitmap that can grow dynamically
+//! This module provides `BitmapVec`, a bitmap that can grow dynamically
 //! as needed. Unlike `FixedBitMap`, it doesn't have a fixed capacity and
 //! will automatically expand when setting bits beyond the current capacity.
 //!
 //! # Examples
 //!
 //! ```rust
-//! use ranged_bitmap::FlexBitMap;
+//! use ranged_bitmap::BitmapVec;
 //!
-//! let mut bitmap = FlexBitMap::new();
+//! let mut bitmap = BitmapVec::new();
 //! bitmap.set(1000); // Automatically grows to accommodate bit 1000
 //! assert!(bitmap.get(1000));
 //! ```
@@ -17,12 +17,14 @@
 extern crate alloc;
 
 use super::base::{
-    range_is_set, range_is_unset, clear, clear_range,
+    is_range_set, is_range_unset, unset, clear_range,
     count_ones, count_zeroes, get, set, set_range,
-    calculate_block_and_slot, BITS_IN_USIZE,
+    block_and_slot, BITS_IN_USIZE,
 };
 use alloc::boxed::Box;
 use alloc::vec;
+use crate::{base, calculate_capacity};
+use crate::base::calculate_bits;
 
 /// A flexible bitmap that can grow dynamically.
 ///
@@ -38,9 +40,9 @@ use alloc::vec;
 /// # Examples
 ///
 /// ```rust
-/// use ranged_bitmap::FlexBitMap;
+/// use ranged_bitmap::BitmapVec;
 ///
-/// let mut bitmap = FlexBitMap::new();
+/// let mut bitmap = BitmapVec::new();
 ///
 /// // Set individual bits
 /// bitmap.set(10);
@@ -58,11 +60,12 @@ use alloc::vec;
 /// assert_eq!(bitmap.count_ones(), 52);
 /// ```
 #[derive(Clone, Debug)]
-pub struct FlexBitMap {
-    data: Box<[usize]>,
+pub struct BitmapVec {
+    pub(super) data: Box<[usize]>,
+    capacity: usize,
 }
 
-impl FlexBitMap {
+impl BitmapVec {
     /// Creates a new empty bitmap.
     ///
     /// The bitmap starts empty and will grow as needed when bits are set.
@@ -70,50 +73,48 @@ impl FlexBitMap {
     /// # Examples
     ///
     /// ```
-    /// use ranged_bitmap::FlexBitMap;
+    /// use ranged_bitmap::BitmapVec;
     ///
-    /// let bitmap = FlexBitMap::new();
+    /// let bitmap = BitmapVec::new();
     /// assert_eq!(bitmap.count_ones(), 0);
     /// ```
     #[inline]
     pub fn new() -> Self {
-        Self { data: Box::new([]) }
+        Self { data: Box::new([]), capacity: 0 }
     }
 
     /// Ensures the bitmap has enough capacity for the specified bit.
     ///
     /// This method grows the internal slice if necessary to accommodate
     /// the specified bit position.
-    fn ensure_capacity(&mut self, bit: usize) {
-        let (block, _) = calculate_block_and_slot(bit);
-        if block >= self.data.len() {
+    pub fn resize(&mut self, bit: usize) {
+        let (block, _) = block_and_slot(bit);
+        self.capacity  = (bit + 1).max(self.capacity);
+
+        if block >= self.len() {
             let mut new_data = vec![0; block + 1];
 
             new_data[..self.data.len()].copy_from_slice(&self.data);
-
             self.data = new_data.into_boxed_slice();
+
         }
     }
 
-    /// Ensures the bitmap has enough capacity for a range ending at `start + len`.
-    ///
-    /// This method grows the internal slice if necessary to accommodate
-    /// the specified range.
-    fn ensure_range_capacity(&mut self, start: usize, len: usize) {
-        if len == 0 {
-            return;
+    pub fn with_capacity(capacity: usize) -> Self {
+        let (block, s) = block_and_slot(capacity);
+        Self {
+             data: vec![0; block + 1].into_boxed_slice(),
+            capacity
         }
 
-        let end_bit = start + len - 1;
-        let (block, _) = calculate_block_and_slot(end_bit);
+    }
 
-        if block >= self.data.len() {
-            let mut new_data = vec![0; block + 1];
+    pub fn fill(&mut self) {
+        self.set_range(0, self.capacity())
+    }
 
-            new_data[..self.data.len()].copy_from_slice(&self.data);
-
-            self.data = new_data.into_boxed_slice();
-        }
+    pub fn clear(&mut self) {
+        self.unset_range(0, self.capacity())
     }
 
     /// Sets a bit to 1.
@@ -123,9 +124,9 @@ impl FlexBitMap {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::FlexBitMap;
+    /// use ranged_bitmap::BitmapVec;
     ///
-    /// let mut bitmap = FlexBitMap::new();
+    /// let mut bitmap = BitmapVec::new();
     ///
     /// bitmap.set(42);
     ///
@@ -133,7 +134,7 @@ impl FlexBitMap {
     /// ```
     #[inline]
     pub fn set(&mut self, bit: usize) {
-        self.ensure_capacity(bit);
+        self.resize(bit);
 
         set(&mut self.data, bit);
     }
@@ -145,9 +146,9 @@ impl FlexBitMap {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::FlexBitMap;
+    /// use ranged_bitmap::BitmapVec;
     ///
-    /// let mut bitmap = FlexBitMap::new();
+    /// let mut bitmap = BitmapVec::new();
     ///
     /// bitmap.set(42);
     /// bitmap.clear(42);
@@ -155,10 +156,10 @@ impl FlexBitMap {
     /// assert!(!bitmap.get(42));
     /// ```
     #[inline]
-    pub fn clear(&mut self, bit: usize) {
-        let (block, _) = calculate_block_and_slot(bit);
+    pub fn unset(&mut self, bit: usize) {
+        let (block, _) = block_and_slot(bit);
         if block < self.data.len() {
-            clear(&mut self.data, bit);
+            unset(&mut self.data, bit);
         }
     }
 
@@ -169,9 +170,9 @@ impl FlexBitMap {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::FlexBitMap;
+    /// use ranged_bitmap::BitmapVec;
     ///
-    /// let mut bitmap = FlexBitMap::new();
+    /// let mut bitmap = BitmapVec::new();
     ///
     /// assert!(!bitmap.get(100)); // Beyond capacity, returns false
     ///
@@ -181,7 +182,9 @@ impl FlexBitMap {
     /// ```
     #[inline]
     pub fn get(&self, bit: usize) -> bool {
-        let (block, _) = calculate_block_and_slot(bit);
+        dbg!(bit);
+
+        let (block, _) = block_and_slot(bit);
         if block < self.data.len() {
             get(&self.data, bit)
         } else {
@@ -194,9 +197,9 @@ impl FlexBitMap {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::FlexBitMap;
+    /// use ranged_bitmap::BitmapVec;
     ///
-    /// let mut bitmap = FlexBitMap::new();
+    /// let mut bitmap = BitmapVec::new();
     ///
     /// bitmap.set(10);
     /// bitmap.set(20);
@@ -213,9 +216,9 @@ impl FlexBitMap {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::FlexBitMap;
+    /// use ranged_bitmap::BitmapVec;
     ///
-    /// let mut bitmap = FlexBitMap::new();
+    /// let mut bitmap = BitmapVec::new();
     ///
     /// bitmap.set_range(0, 10);
     ///
@@ -227,6 +230,27 @@ impl FlexBitMap {
         count_zeroes(&self.data)
     }
 
+    /// Iterates over all bits.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use ranged_bitmap::BitmapVec;
+    ///
+    /// let mut bitmap = BitmapVec::new();
+    ///
+    /// bitmap.set(5);
+    /// bitmap.set(7);
+    ///
+    /// let bits: Vec<_> = bitmap.iter().collect();
+    ///
+    /// assert_eq!(bits, vec![(4, false), (5, true), (6, false), (7, true)]);
+    /// ```
+    pub fn iter(&self) -> base::Iter {
+        base::iter(&self.data, self.capacity())
+    }
+
+
     /// Iterates over a range of bits, returning (position, value) pairs.
     ///
     /// For bits beyond current capacity, the value is always `false`.
@@ -234,53 +258,28 @@ impl FlexBitMap {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::FlexBitMap;
+    /// use ranged_bitmap::BitmapVec;
     ///
-    /// let mut bitmap = FlexBitMap::new();
+    /// let mut bitmap = BitmapVec::new();
     ///
     /// bitmap.set(5);
     /// bitmap.set(7);
     ///
     /// let bits: Vec<_> = bitmap.iter_range(4, 4).collect();
     ///
-    /// assert_eq!(bits, vec![(4, false), (5, true), (6, false), (7, true)]);
+    /// assert_eq!(bits, vec![false, true, false, true]);
     /// ```
     pub fn iter_in(&self, start: usize, len: usize) -> impl Iterator<Item = (usize, bool)> + '_ {
-        FlexRangeIter {
-            bitmap: self,
-            start,
-            len,
-            current: 0,
-        }
+        base::iter(&self.data[start..], self.capacity).enumerate().map(move |(i, b)| (start + i, b))
+    }
+
+    pub fn iter_ranges(&self) -> base::Ranges {
+        base::ranges(&self.data[..])
     }
 }
 
-/// Iterator for `FlexBitMap` range operations
-struct FlexRangeIter<'a> {
-    bitmap: &'a FlexBitMap,
-    start: usize,
-    len: usize,
-    current: usize,
-}
 
-impl Iterator for FlexRangeIter<'_> {
-    type Item = (usize, bool);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.current >= self.len {
-            return None;
-        }
-
-        let pos = self.start + self.current;
-        let value = self.bitmap.get(pos);
-
-        self.current += 1;
-
-        Some((pos, value))
-    }
-}
-
-impl FlexBitMap {
+impl BitmapVec {
     /// Sets all bits in a range to 1.
     ///
     /// Automatically grows the bitmap if the range extends beyond current capacity.
@@ -288,9 +287,9 @@ impl FlexBitMap {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::FlexBitMap;
+    /// use ranged_bitmap::BitmapVec;
     ///
-    /// let mut bitmap = FlexBitMap::new();
+    /// let mut bitmap = BitmapVec::new();
     /// bitmap.set_range(100, 50); // Automatically grows
     ///
     /// for i in 100..150 {
@@ -303,7 +302,7 @@ impl FlexBitMap {
             return;
         }
 
-        self.ensure_range_capacity(start, len);
+        self.resize(start + len - 1);
 
         set_range(&mut self.data, start, len);
     }
@@ -315,9 +314,9 @@ impl FlexBitMap {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::FlexBitMap;
+    /// use ranged_bitmap::BitmapVec;
     ///
-    /// let mut bitmap = FlexBitMap::new();
+    /// let mut bitmap = BitmapVec::new();
     ///
     /// bitmap.set_range(0, 100);
     /// bitmap.clear_range(50, 25);
@@ -328,7 +327,7 @@ impl FlexBitMap {
     /// assert!(bitmap.get(80));
     /// ```
     #[inline]
-    pub fn clear_range(&mut self, start: usize, len: usize) {
+    pub fn unset_range(&mut self, start: usize, len: usize) {
         if len == 0 {
             return;
         }
@@ -357,9 +356,9 @@ impl FlexBitMap {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::FlexBitMap;
+    /// use ranged_bitmap::BitmapVec;
     ///
-    /// let mut bitmap = FlexBitMap::new();
+    /// let mut bitmap = BitmapVec::new();
     ///
     /// bitmap.set_range(10, 5);
     ///
@@ -367,7 +366,7 @@ impl FlexBitMap {
     /// assert!(!bitmap.check_range_is_set(10, 6)); // Bit 15 is not set
     /// ```
     #[inline]
-    pub fn check_range_is_set(&self, start: usize, len: usize) -> bool {
+    pub fn is_range_set(&self, start: usize, len: usize) -> bool {
         if len == 0 {
             return true;
         }
@@ -378,7 +377,7 @@ impl FlexBitMap {
             return false;
         }
 
-        range_is_set(&self.data, start, len)
+        is_range_set(&self.data, start, len)
     }
 
     /// Checks if all bits in a range are clear to 0.
@@ -388,17 +387,17 @@ impl FlexBitMap {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::FlexBitMap;
+    /// use ranged_bitmap::BitmapVec;
     ///
-    /// let mut bitmap = FlexBitMap::new();
+    /// let mut bitmap = BitmapVec::new();
     ///
     /// bitmap.set_range(10, 5);
     ///
-    /// assert!(bitmap.check_range_is_unset(0, 10));
-    /// assert!(!bitmap.check_range_is_unset(10, 5));
+    /// assert!(bitmap.is_range_unset(0, 10));
+    /// assert!(!bitmap.is_range_set(10, 5));
     /// ```
     #[inline]
-    pub fn check_range_is_unset(&self, start: usize, len: usize) -> bool {
+    pub fn is_range_unset(&self, start: usize, len: usize) -> bool {
         if len == 0 {
             return true;
         }
@@ -416,8 +415,17 @@ impl FlexBitMap {
             len
         };
 
-        range_is_unset(&self.data, start, actual_len)
+        is_range_unset(&self.data, start, actual_len)
     }
+
+    /// Returns the number of allocated blocks.
+    ///
+    /// Each block is `usize` bits (typically 64 bits).
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.data.len()
+    }
+
 
     /// Returns the current capacity in bits.
     ///
@@ -426,9 +434,9 @@ impl FlexBitMap {
     /// # Examples
     ///
     /// ```rust
-    /// use ranged_bitmap::FlexBitMap;
+    /// use ranged_bitmap::BitmapVec;
     ///
-    /// let mut bitmap = FlexBitMap::new();
+    /// let mut bitmap = BitmapVec::new();
     /// assert_eq!(bitmap.capacity(), 0);
     ///
     /// bitmap.set(100);
@@ -436,19 +444,11 @@ impl FlexBitMap {
     /// ```
     #[inline]
     pub fn capacity(&self) -> usize {
-        self.data.len() * BITS_IN_USIZE
-    }
-
-    /// Returns the number of allocated blocks.
-    ///
-    /// Each block is `usize` bits (typically 64 bits).
-    #[inline]
-    pub fn blocks(&self) -> usize {
-        self.data.len()
+        self.capacity
     }
 }
 
-impl Default for FlexBitMap {
+impl Default for BitmapVec {
     fn default() -> Self {
         Self::new()
     }
@@ -456,29 +456,31 @@ impl Default for FlexBitMap {
 
 #[cfg(test)]
 mod tests {
-    fn set_bits_individually(bitmap: &mut super::FlexBitMap, start: usize, len: usize) {
+    use crate::base::BITS_IN_USIZE;
+
+    fn set_bits_individually(bitmap: &mut super::BitmapVec, start: usize, len: usize) {
         for i in 0..len {
             bitmap.set(start + i);
         }
     }
 
-    fn clear_bits_individually(bitmap: &mut super::FlexBitMap, start: usize, len: usize) {
+    fn clear_bits_individually(bitmap: &mut super::BitmapVec, start: usize, len: usize) {
         for i in 0..len {
-            bitmap.clear(start + i);
+            bitmap.unset(start + i);
         }
     }
 
-    fn check_bits_individually(bitmap: &super::FlexBitMap, start: usize, len: usize) -> Vec<bool> {
+    fn check_bits_individually(bitmap: &super::BitmapVec, start: usize, len: usize) -> Vec<bool> {
         (0..len).map(|i| bitmap.get(start + i)).collect()
     }
 
-    fn check_range_all_set(bitmap: &super::FlexBitMap, start: usize, len: usize) -> bool {
+    fn check_range_all_set(bitmap: &super::BitmapVec, start: usize, len: usize) -> bool {
         check_bits_individually(bitmap, start, len)
             .iter()
             .all(|&bit| bit)
     }
 
-    fn check_range_all_unset(bitmap: &super::FlexBitMap, start: usize, len: usize) -> bool {
+    fn check_range_all_unset(bitmap: &super::BitmapVec, start: usize, len: usize) -> bool {
         check_bits_individually(bitmap, start, len)
             .iter()
             .all(|&bit| !bit)
@@ -486,7 +488,7 @@ mod tests {
 
     #[test]
     fn test_growth_on_set() {
-        let mut bitmap = super::FlexBitMap::new();
+        let mut bitmap = super::BitmapVec::new();
         assert_eq!(bitmap.capacity(), 0);
 
         // Setting a bit should grow the bitmap
@@ -503,12 +505,13 @@ mod tests {
 
     #[test]
     fn test_growth_on_set_range() {
-        let mut bitmap = super::FlexBitMap::new();
+        let mut bitmap = super::BitmapVec::new();
         assert_eq!(bitmap.capacity(), 0);
 
         // Setting a range should grow the bitmap
         bitmap.set_range(100, 50);
-        assert!(bitmap.capacity() >= 150);
+
+        assert_eq!(bitmap.capacity(), 150);
 
         // All bits in range should be set
         for i in 100..150 {
@@ -532,8 +535,8 @@ mod tests {
 
         for (start, len) in test_cases {
             // Clear both bitmaps
-            let mut bitmap_range = super::FlexBitMap::new();
-            let mut bitmap_individual = super::FlexBitMap::new();
+            let mut bitmap_range = super::BitmapVec::new();
+            let mut bitmap_individual = super::BitmapVec::new();
 
             // Set range
             bitmap_range.set_range(start, len);
@@ -554,8 +557,8 @@ mod tests {
 
     #[test]
     fn test_clear_range_matches_individual_operations() {
-        let mut bitmap_range = super::FlexBitMap::new();
-        let mut bitmap_individual = super::FlexBitMap::new();
+        let mut bitmap_range = super::BitmapVec::new();
+        let mut bitmap_individual = super::BitmapVec::new();
 
         let test_cases = [
             (0, 1),     // single bit at start
@@ -575,7 +578,7 @@ mod tests {
             bitmap_individual.set_range(0, start + len + 10);
 
             // Clear range
-            bitmap_range.clear_range(start, len);
+            bitmap_range.unset_range(start, len);
 
             // Clear bits individually
             clear_bits_individually(&mut bitmap_individual, start, len);
@@ -593,7 +596,22 @@ mod tests {
 
     #[test]
     fn test_check_range_is_set_matches_individual_operations() {
-        let mut bitmap = super::FlexBitMap::new();
+        let mut bitmap = super::BitmapVec::new();
+
+        let start = 0;
+        let len = 65;
+        assert_eq!(
+            bitmap.is_range_set(start, len),
+            check_range_all_set(&bitmap, start, len),
+            "Range check failed for unset bits ({start}, {len})"
+        );
+        for i in 0..len {
+            bitmap.set(start + i);
+        }
+        set_bits_individually(&mut bitmap, start, len);
+
+        dbg!(bitmap.data.len() * BITS_IN_USIZE);
+        dbg!(bitmap.is_range_set(0, 65));
         let test_cases = [
             (0, 1),     // single bit at start
             (10, 5),    // small range in middle
@@ -609,7 +627,7 @@ mod tests {
         for (start, len) in test_cases {
             // Test with unset bits
             assert_eq!(
-                bitmap.check_range_is_set(start, len),
+                bitmap.is_range_set(start, len),
                 check_range_all_set(&bitmap, start, len),
                 "Range check failed for unset bits ({start}, {len})"
             );
@@ -619,7 +637,7 @@ mod tests {
 
             // Test with set bits
             assert_eq!(
-                bitmap.check_range_is_set(start, len),
+                bitmap.is_range_set(start, len),
                 check_range_all_set(&bitmap, start, len),
                 "Range check failed for set bits ({start}, {len})"
             );
@@ -631,7 +649,7 @@ mod tests {
 
     #[test]
     fn test_check_range_is_unset_matches_individual_operations() {
-        let mut bitmap = super::FlexBitMap::new();
+        let mut bitmap = super::BitmapVec::new();
 
         let test_cases = [
             (0, 1),     // single bit at start
@@ -648,7 +666,7 @@ mod tests {
         for (start, len) in test_cases {
             // Test with unset bits
             assert_eq!(
-                bitmap.check_range_is_unset(start, len),
+                bitmap.is_range_unset(start, len),
                 check_range_all_unset(&bitmap, start, len),
                 "Range check failed for unset bits ({start}, {len})"
             );
@@ -658,7 +676,7 @@ mod tests {
 
             // Test with set bits
             assert_eq!(
-                bitmap.check_range_is_unset(start, len),
+                bitmap.is_range_unset(start, len),
                 check_range_all_unset(&bitmap, start, len),
                 "Range check failed for set bits ({start}, {len})"
             );
@@ -670,7 +688,7 @@ mod tests {
 
     #[test]
     fn test_iter_range_matches_individual_operations() {
-        let mut bitmap = super::FlexBitMap::new();
+        let mut bitmap = super::BitmapVec::new();
 
         let test_cases = [
             (0, 1),     // single bit at start
@@ -725,19 +743,19 @@ mod tests {
 
     #[test]
     fn test_edge_cases() {
-        let mut bitmap = super::FlexBitMap::new();
+        let mut bitmap = super::BitmapVec::new();
 
         // Test operations beyond current capacity
         assert!(!bitmap.get(1000));
-        bitmap.clear(1000); // Should not panic
-        assert!(!bitmap.check_range_is_set(1000, 10));
-        assert!(bitmap.check_range_is_unset(1000, 10));
+        bitmap.unset(1000); // Should not panic
+        assert!(!bitmap.is_range_set(1000, 10));
+        assert!(bitmap.is_range_unset(1000, 10));
 
         // Test zero-length operations
         bitmap.set_range(100, 0);
-        bitmap.clear_range(100, 0);
-        assert!(bitmap.check_range_is_set(100, 0));
-        assert!(bitmap.check_range_is_unset(100, 0));
+        bitmap.unset_range(100, 0);
+        assert!(bitmap.is_range_set(100, 0));
+        assert!(bitmap.is_range_unset(100, 0));
 
         let boundary_tests = [
             (0, 1),   // first bit
@@ -758,7 +776,7 @@ mod tests {
             }
 
             // Test clear_range
-            bitmap.clear_range(start, len);
+            bitmap.unset_range(start, len);
 
             for i in start..start + len {
                 assert!(!bitmap.get(i), "Bit {i} should be clear");
@@ -768,7 +786,7 @@ mod tests {
 
     #[test]
     fn test_count_operations_after_range_operations() {
-        let mut bitmap = super::FlexBitMap::new();
+        let mut bitmap = super::BitmapVec::new();
 
         // Test counting after set_range
         bitmap.set_range(10, 20);
@@ -777,14 +795,14 @@ mod tests {
         assert_eq!(bitmap.count_zeros(), bitmap.capacity() - 20);
 
         // Test counting after clear_range
-        bitmap.clear_range(15, 10);
+        bitmap.unset_range(15, 10);
         assert_eq!(bitmap.count_ones(), 10); // Bits 10-14 are still set
         assert_eq!(bitmap.count_zeros(), bitmap.capacity() - 10);
     }
 
     #[test]
     fn test_range_operations_with_partial_patterns() {
-        let mut bitmap = super::FlexBitMap::new();
+        let mut bitmap = super::BitmapVec::new();
 
         // Create a pattern: set every other bit
         for i in (0..100).step_by(2) {
@@ -797,7 +815,7 @@ mod tests {
             assert!(bitmap.get(i), "Bit {i} should be set after set_range");
         }
 
-        bitmap.clear_range(30, 10); // Should clear bits 30-39
+        bitmap.unset_range(30, 10); // Should clear bits 30-39
         for i in 30..40 {
             assert!(!bitmap.get(i), "Bit {i} should be clear after clear_range");
         }
@@ -813,20 +831,43 @@ mod tests {
 
     #[test]
     fn test_capacity_and_blocks() {
-        let mut bitmap = super::FlexBitMap::new();
+        let mut bitmap = super::BitmapVec::new();
         assert_eq!(bitmap.capacity(), 0);
-        assert_eq!(bitmap.blocks(), 0);
+        assert_eq!(bitmap.len(), 0);
 
         bitmap.set(10);
-        assert_eq!(bitmap.blocks(), 1);
+        assert_eq!(bitmap.len(), 1);
         assert!(bitmap.capacity() >= 11);
 
         bitmap.set(100);
-        assert_eq!(bitmap.blocks(), 2);
+        assert_eq!(bitmap.len(), 2);
         assert!(bitmap.capacity() >= 101);
 
         bitmap.set(200);
-        assert_eq!(bitmap.blocks(), 4);
+        assert_eq!(bitmap.len(), 4);
         assert!(bitmap.capacity() >= 201);
+    }
+
+    #[test]
+    fn test_capacity() {
+        let mut bitmap = super::BitmapVec::new();
+        assert_eq!(bitmap.capacity(), 0);
+        assert_eq!(bitmap.len(), 0);
+
+        bitmap.set(10);
+        assert_eq!(bitmap.len(), 1);
+        assert!(bitmap.capacity() >= 11);
+
+        assert_eq!(bitmap.iter().collect::<Vec<_>>(), vec![false, false, false, false, false, false, false, false, false, false, true]);
+
+
+        bitmap.set(30);
+        assert_eq!(bitmap.len(), 1);
+        assert_eq!(bitmap.capacity(), 31, "capacity is {}, not {}", bitmap.capacity(), 30);
+
+        bitmap.set(64);
+        assert_eq!(bitmap.len(), 2);
+        assert_eq!(bitmap.capacity(), 65, "capacity is {}, not {}", bitmap.capacity(), 65);
+
     }
 }

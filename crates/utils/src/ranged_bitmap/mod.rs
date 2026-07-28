@@ -1,20 +1,19 @@
 pub mod base;
-pub(self) mod fixed;
+pub(self) mod array;
 pub(self) mod flex;
 pub(self) mod small;
+pub mod bitty;
 
-pub use base::calculate_bits;
-pub use fixed::FixedBitMap;
-pub use flex::FlexBitMap;
-pub use small::SmallBitMap;
+pub use base::{BitError, Iter, Ranges, calculate_capacity};
+pub use array::BitmapArray;
+pub use flex::BitmapVec;
+pub use small::SmallBitmapVec;
 
-
-
-/// Generate a typed [`SmallBitMap`] wrapper struct.
+/// Generate a typed [`SmallBitmapVec`] wrapper struct.
 ///
 /// This macro creates a new struct that wraps a `SmallBitMap` with a specific
 /// number of bits. The generated struct implements `Deref` and `DerefMut`
-/// to provide transparent access to the underlying [`SmallBitMap`] methods.
+/// to provide transparent access to the underlying [`SmallBitmapVec`] methods.
 ///
 /// This is useful for creating type-safe bitmap wrappers with custom inline storage.
 ///
@@ -66,11 +65,11 @@ macro_rules! small_bitmap {
     ) => {
         $(#[$meta])*
         #[derive(derive_more::Deref, derive_more::DerefMut)]
-        $vis struct $name(pub $crate::SmallBitMap<{ $crate::calculate_bits($bits) }>);
+        $vis struct $name(pub $crate::SmallBitmapVec<{ $crate::calculate_capacity($bits) }>);
 
         impl $name {
             pub const fn new() -> Self {
-                Self($crate::SmallBitMap::new())
+                Self($crate::SmallBitmapVec::new())
             }
         }
     };
@@ -81,7 +80,7 @@ macro_rules! small_bitmap {
 ///
 /// This macro creates a new struct that wraps a `FixedBitMap` with a specific
 /// number of bits. The generated struct implements `Deref` and `DerefMut`
-/// to provide transparent access to the underlying [`FixedBitMap`] methods.
+/// to provide transparent access to the underlying [`BitmapArray`] methods.
 ///
 /// This is useful for creating type-safe bitmap wrappers with compile-time
 /// size guarantees.
@@ -134,11 +133,11 @@ macro_rules! fixed_bitmap {
     ) => {
         $(#[$meta])*
         #[derive(derive_more::Deref, derive_more::DerefMut)]
-        $vis struct $name(pub $crate::FixedBitMap<{ $crate::calculate_bits($bits) }>);
+        $vis struct $name(pub $crate::BitmapArray<{ $crate::calculate_capacity($bits) }>);
 
         impl $name {
             pub const fn new() -> Self {
-                Self($crate::FixedBitMap::new())
+                Self($crate::BitmapArray::new())
             }
         }
     };

@@ -52,6 +52,7 @@ pub mod incremental;
 pub mod itoa;
 pub mod utf8_machine;
 pub mod range_set;
+pub mod ranged_bitmap;
 
 pub use incremental::*;
 
@@ -62,3 +63,4 @@ pub use counting_writer::*;
 
 pub use utils_derive::*;
 pub use range_set::*;
+pub use ranged_bitmap::*;

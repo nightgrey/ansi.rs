@@ -9,7 +9,7 @@
 //!
 //! - Individual bit operations: O(1) with single memory access
 //! - Range operations: O(n) where n is the number of blocks affected
-//! - Memory usage: Fixed at compile time (`BLOCKS * usize::BITS`)
+//! - Memory usage: Fixed at compile time (`N * usize::BITS`)
 //! - No heap allocation required
 //!
 //! # Safety
@@ -33,16 +33,16 @@ use super::base;
 ///
 /// # Type Parameters
 ///
-/// * `BLOCKS` - The number of `usize` blocks in the bitmap
+/// * `N` - The number of `usize` blocks in the bitmap
 ///
 /// # Examples
 ///
 /// ```rust
 /// use ranged_bitmap::FixedBitMap;
 ///
-/// const BLOCKS: usize = ranged_bitmap::blocks_number_for_bits(100);
+/// const N: usize = ranged_bitmap::blocks_number_for_bits(100);
 ///
-/// let mut bitmap = FixedBitMap::<BLOCKS>::new();
+/// let mut bitmap = FixedBitMap::<N>::new();
 ///
 /// // Set bits individually
 /// bitmap.set(0);
@@ -58,12 +58,12 @@ use super::base;
 /// // Count set bits
 /// assert_eq!(bitmap.count_ones(), 52); // 2 individual + 50 range
 /// ```
-#[derive(Clone)]
-pub struct FixedBitMap<const BLOCKS: usize> {
-    blocks: [usize; BLOCKS],
+#[derive(Clone, Debug)]
+pub struct FixedBitMap<const N: usize> {
+    blocks: [usize; N],
 }
 
-impl<const BLOCKS: usize> FixedBitMap<BLOCKS> {
+impl<const N: usize> FixedBitMap<N> {
     /// Create a new bitmap with all bits initially cleared.
     ///
     /// # Example
@@ -71,16 +71,16 @@ impl<const BLOCKS: usize> FixedBitMap<BLOCKS> {
     /// ```rust
     /// use ranged_bitmap::FixedBitMap;
     ///
-    /// const BLOCKS: usize = ranged_bitmap::blocks_number_for_bits(100);
+    /// const N: usize = ranged_bitmap::blocks_number_for_bits(100);
     ///
-    /// let mut bitmap = FixedBitMap::<BLOCKS>::new();
+    /// let mut bitmap = FixedBitMap::<N>::new();
     ///
     /// assert_eq!(bitmap.count_ones(), 0);
     /// assert_eq!(bitmap.count_zeros(), 128); // 2 * 64 bits on 64-bit system
     /// ```
     pub const fn new() -> Self {
         Self {
-            blocks: [0; BLOCKS],
+            blocks: [0; N],
         }
     }
 
@@ -92,7 +92,7 @@ impl<const BLOCKS: usize> FixedBitMap<BLOCKS> {
     /// # Panics
     ///
     /// In debug builds, this function will panic if `bit` is out of bounds
-    /// (i.e., `bit >= BLOCKS * usize::BITS`). In release builds, bound
+    /// (i.e., `bit >= N * usize::BITS`). In release builds, bound
     /// checking is omitted for performance.
     ///
     /// # Example
@@ -241,7 +241,7 @@ impl<const BLOCKS: usize> FixedBitMap<BLOCKS> {
         &self,
         start: usize,
         len: usize,
-    ) -> impl Iterator<Item = (usize, bool)> + use<'_, BLOCKS> {
+    ) -> impl Iterator<Item = (usize, bool)> + use<'_, N> {
         base::iter(&self.blocks, start, len)
     }
 
@@ -456,7 +456,7 @@ impl<const BLOCKS: usize> FixedBitMap<BLOCKS> {
     }
 }
 
-impl<const BLOCKS: usize> Default for FixedBitMap<BLOCKS> {
+impl<const N: usize> Default for FixedBitMap<N> {
     fn default() -> Self {
         Self::new()
     }

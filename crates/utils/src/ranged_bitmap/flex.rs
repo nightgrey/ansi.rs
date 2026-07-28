@@ -57,6 +57,7 @@ use alloc::vec;
 /// // Count bits
 /// assert_eq!(bitmap.count_ones(), 52);
 /// ```
+#[derive(Clone, Debug)]
 pub struct FlexBitMap {
     data: Box<[usize]>,
 }

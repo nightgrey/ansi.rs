@@ -70,7 +70,7 @@ use super::base;
 /// // Count bits
 /// assert_eq!(bitmap.count_ones(), 52);
 /// ```
-#[derive(Index)]
+#[derive(Debug)]
 pub struct SmallBitMap<const N: usize> {
     data: SmallVec<usize, N>,
 }

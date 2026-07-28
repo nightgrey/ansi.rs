@@ -1,62 +1,87 @@
+//! Bitmaps with fast range operations, in four storage flavours.
+//!
+//! | type | storage | grows? |
+//! |---|---|---|
+//! | [`BitmapArray<N>`] | inline `[usize; N]` | no |
+//! | [`BitmapVec`] | boxed slice | yes |
+//! | [`SmallBitmapVec<N>`] | `N` blocks inline, then heap | yes |
+//! | [`Bits`] / [`BitsMut`] | borrowed `[usize]` | no |
+//!
+//! All four share one vocabulary, defined once in [`bitmap_macros`]:
+//!
+//! - `len()` — the number of **bits** the bitmap logically holds
+//! - `capacity()` — the number of **bits** addressable without reallocating,
+//!   always `blocks() * usize::BITS`
+//! - `blocks()` — the number of `usize` **words** allocated
+//!
+//! and one invariant: **every bit at or past `len` is zero**. For the fixed
+//! flavours `len == capacity`, so it holds trivially.
+//!
+//! [`base`] holds the free functions the containers are built from; they all
+//! take bit indices and bit lengths.
+
+#[macro_use]
+pub mod bitmap_macros;
+
 pub mod base;
-pub(self) mod array;
-pub(self) mod vec;
-pub(self) mod smallvec;
 pub mod bits;
+mod array;
+mod smallvec;
+mod vec;
 
-pub use base::{BitError, Iter, Ranges, calculate_capacity};
+pub use base::{calculate_bits, calculate_capacity, BitError, Iter, Ranges};
 pub use array::BitmapArray;
-pub use vec::BitmapVec;
+pub use bits::{Bits, BitsMut};
 pub use smallvec::SmallBitmapVec;
+pub use vec::BitmapVec;
 
-/// Generate a typed [`SmallBitmapVec`] wrapper struct.
+#[cfg(test)]
+mod tests;
+
+/// Generate a named [`SmallBitmapVec`] wrapper sized in **bits**.
 ///
-/// This macro creates a new struct that wraps a `SmallBitMap` with a specific
-/// number of bits. The generated struct implements `Deref` and `DerefMut`
-/// to provide transparent access to the underlying [`SmallBitmapVec`] methods.
-///
-/// This is useful for creating type-safe bitmap wrappers with custom inline storage.
+/// The generated struct derives `Deref`/`DerefMut` to the inner bitmap, so all
+/// its methods are available directly. Use this rather than naming
+/// `SmallBitmapVec<N>` by hand: `N` is a count of *blocks*, and this macro does
+/// the bits-to-blocks conversion for you.
 ///
 /// # Syntax
 ///
-/// ```rust
-/// use ranged_bitmap::small_bit;
+/// `small_bitmap!(Name<BITS>)`, optionally preceded by attributes and a
+/// visibility — `small_bitmap!(pub Name<256>)`.
 ///
-/// small_bit!(struct StructName<256>);
-/// ```
+/// # Generated code
 ///
-/// # Arguments
+/// - A tuple struct wrapping `SmallBitmapVec<BLOCKS>`, where `BLOCKS` is
+///   [`calculate_capacity(BITS)`](calculate_capacity)
+/// - A `const fn new()` constructor
+/// - `Deref`/`DerefMut` to the inner bitmap
 ///
-/// * `struct $name:ident` - The name of the struct to generate
-/// * `<$bits:tt>` - The number of bits the bitmap should contain
-///
-/// # Generated Code
-///
-/// The macro generates:
-/// - A struct wrapping `SmallBitMap<BLOCKS>` where `BLOCKS` is computed from `bits`
-/// - A `new()` constructor function
-/// - `Deref` and `DerefMut` implementations for transparent method access
+/// Note the wrapper sizes the *inline storage*, not the bitmap: like any
+/// [`SmallBitmapVec`] it still starts empty and grows on demand, spilling to
+/// the heap past `BITS`.
 ///
 /// # Example
 ///
 /// ```rust
-/// # use crate::small_bitmap;
+/// use utils::small_bitmap;
 ///
-/// small_bitmap!(struct MySmallBitmap<256>);
+/// small_bitmap!(MySmallBitmap<256>);
 ///
 /// let mut bitmap = MySmallBitmap::new();
-/// bitmap.set(10);  // Uses Deref to access SmallBitMap methods
+///
+/// bitmap.set(10);  // Deref reaches SmallBitmapVec's methods
 /// bitmap.set_range(50, 100);
 ///
 /// assert!(bitmap.get(10));
-/// assert!(bitmap.check_range_is_set(50, 100));
+/// assert!(bitmap.is_range_set(50, 100));
+/// assert_eq!(bitmap.count_ones(), 101);
 /// ```
 ///
 /// # Performance
 ///
-/// The generated wrapper has zero runtime overhead: all method calls
-/// are directly forwarded to the underlying `SmallBitMap` through
-/// deref coercion, which is optimized away by the compiler.
+/// The wrapper has zero runtime overhead: every call forwards through deref
+/// coercion, which the compiler optimizes away.
 #[macro_export]
 macro_rules! small_bitmap {
     (
@@ -76,55 +101,50 @@ macro_rules! small_bitmap {
 }
 
 
-/// Generate a typed bitmap wrapper struct.
+/// Generate a named [`BitmapArray`] wrapper sized in **bits**.
 ///
-/// This macro creates a new struct that wraps a `FixedBitMap` with a specific
-/// number of bits. The generated struct implements `Deref` and `DerefMut`
-/// to provide transparent access to the underlying [`BitmapArray`] methods.
-///
-/// This is useful for creating type-safe bitmap wrappers with compile-time
-/// size guarantees.
+/// The generated struct derives `Deref`/`DerefMut` to the inner bitmap, so all
+/// its methods are available directly. Use this rather than naming
+/// `BitmapArray<N>` by hand: `N` is a count of *blocks*, and this macro does
+/// the bits-to-blocks conversion for you.
 ///
 /// # Syntax
 ///
-/// ```rust
-/// use ranged_bitmap::generate_fixed_bit_map_struct;
+/// `fixed_bitmap!(Name<BITS>)`, optionally preceded by attributes and a
+/// visibility — `fixed_bitmap!(pub Name<128>)`.
 ///
-/// generate_fixed_bit_map_struct!(struct StructName<128>);
-/// ```
+/// # Generated code
 ///
-/// # Arguments
+/// - A tuple struct wrapping `BitmapArray<BLOCKS>`, where `BLOCKS` is
+///   [`calculate_capacity(BITS)`](calculate_capacity)
+/// - A `const fn new()` constructor
+/// - `Deref`/`DerefMut` to the inner bitmap
 ///
-/// * `struct $name:ident` - The name of the struct to generate
-/// * `<$bits:tt>` - The number of bits the bitmap should contain
-///
-/// # Generated Code
-///
-/// The macro generates:
-/// - A struct wrapping `FixedBitMap<BLOCKS>` where `BLOCKS` is computed from `bits`
-/// - A `new()` constructor function
-/// - `Deref` and `DerefMut` implementations for transparent method access
+/// Because blocks are whole `usize` words, the bitmap rounds *up*: a
+/// `fixed_bitmap!(X<100>)` holds 128 bits, so `len()` is 128, not 100.
 ///
 /// # Example
 ///
 /// ```rust
-/// use ranged_bitmap::generate_fixed_bit_map_struct;
+/// use utils::fixed_bitmap;
 ///
-/// generate_fixed_bit_map_struct!(struct MyBitmap<256>);
+/// fixed_bitmap!(MyBitmap<256>);
 ///
 /// let mut bitmap = MyBitmap::new();
-/// bitmap.set(10);  // Uses Deref to access FixedBitMap methods
+///
+/// bitmap.set(10);  // Deref reaches BitmapArray's methods
 /// bitmap.set_range(50, 100);
 ///
 /// assert!(bitmap.get(10));
-/// assert!(bitmap.check_range_is_set(50, 100));
+/// assert!(bitmap.is_range_set(50, 100));
+/// assert_eq!(bitmap.len(), 256);
+/// assert_eq!(bitmap.count_ones(), 101);
 /// ```
 ///
 /// # Performance
 ///
-/// The generated wrapper has zero runtime overhead: all method calls
-/// are directly forwarded to the underlying `FixedBitMap` through
-/// deref coercion, which is optimized away by the compiler.
+/// The wrapper has zero runtime overhead: every call forwards through deref
+/// coercion, which the compiler optimizes away.
 #[macro_export]
 macro_rules! fixed_bitmap {
      (

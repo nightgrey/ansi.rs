@@ -629,6 +629,96 @@ Gotchas / decisions:
   `nested![[1, 2], [3]]` = two groups. The macro is `$crate::`-hygienic.
 - `soa_nested_vec.rs` (a lengths-not-starts experiment) was dropped.
 
+### `utils::ranged_bitmap`
+
+Bitmaps with word-at-a-time range ops, in four storage flavours:
+`BitmapArray<N>` (inline `[usize; N]`), `BitmapVec` (boxed slice),
+`SmallBitmapVec<N>` (`N` blocks inline then heap), `Bits`/`BitsMut`
+(borrowed `[usize]` views, `repr(transparent)`). `base.rs` holds the free
+functions they're all built from.
+
+**The naming straightening (the whole point of the rewrite)**: there are
+*three* quantities and the old code had two names for them, meaning
+different things per type — `BitmapVec::capacity()` returned the logical
+bit count while `SmallBitmapVec::capacity()` returned the physical one, and
+`len()` returned *blocks* on both. Now, everywhere:
+
+- **`len()`** — **bits** the bitmap logically holds
+- **`capacity()`** — **bits** addressable without reallocating, *always*
+  derived as `blocks() * BITS_IN_USIZE`, never stored
+- **`blocks()`** — `usize` **words** allocated
+
+**The invariant that makes it all cheap: every bit at or past `len` is
+zero.** New blocks are allocated zeroed and only `truncate`/`pop` clear a
+tail, so it's nearly free to maintain — and it's what lets `count_ones`,
+`iter`, `ranges` and `first_set` read the raw blocks with no bounds
+plumbing. `count_zeros()` is then exactly `len - count_ones()` (the old
+version counted *physical* zeros and compared them against a *logical*
+capacity — that mismatch was one of the two failing tests). The fixed
+flavours (`BitmapArray`, `Bits`/`BitsMut`) satisfy it trivially: their
+`len` *is* their capacity, so every bit they name exists from birth.
+
+Methods live once in `bitmap_macros.rs` (named that, not `macros`, because
+`utils::nested` already exports a `macros` module and lib.rs globs both —
+the collision is an `ambiguous_glob_reexports` warning). Four arms, split
+by what a storage can honestly do: `bitmap_read!` (immutable),
+`bitmap_write!` (mutators that never change `len`: `unset`, `unset_range`,
+`fill`, `clear`), `bitmap_fixed!` (`set`/`set_range` that *panic* out of
+range — nowhere to grow), `bitmap_grow!` (`set`/`set_range` that extend
+`len`, plus `reserve`/`resize`/`truncate`/`push`/`pop`). Each type supplies
+only its blocks field and a one-line `len()`; growable ones also supply
+`reserve_blocks()`. Doc *examples* deliberately live on the types, not in
+the macros, so they aren't duplicated 4× into the doctest run.
+
+Canonical vocabulary (was: `clear(bit)` meaning unset-one-bit on
+`BitmapArray` but `clear()` meaning empty-everything on `BitmapVec`;
+`check_range_is_set` vs `is_range_set`; `first_set_bit_from_offset` vs
+`first_set`; `iter_in` vs `iter_range`): `set`/`unset`/`get`,
+`set_range`/`unset_range`, `is_range_set`/`is_range_unset`, `fill`
+(all ones) / `clear` (all zeros, `len` unchanged), `first_set`/
+`first_unset`, `count_ones`/`count_zeros`, `iter`/`iter_range`/`ranges`,
+`len`/`is_empty`/`capacity`/`blocks`. In `base`: `clear_range` →
+`unset_range`, `count_zeroes` → `count_zeros`.
+
+`first_unset(start)` returns **`Some(len)`** when every bit that exists is
+set (and `Some(start)` past the end) — it's a free-slot search, so the
+answer is the first bit you'd have to grow into. `first_set` is the
+symmetric-looking but different `None`. Both `base` fns take a `len` bound
+and clamp to capacity, so an empty slice or out-of-range `start` yields
+`None` rather than the old index panic at exactly `start == capacity`.
+
+Gotchas that bit us, worth not re-introducing:
+
+- **`Iter`/`Ranges` count bits, never blocks.** Both used to be built two
+  ways with contradictory units (`Iter::new` set `end = blocks.len()`,
+  `iter()` set `end = capacity`), and `ranges()` passed `blocks.len()` as a
+  *bit* end — so a 4-word bitmap only ever scanned bits 0..4. Constructors
+  now take explicit bit bounds. `Iter` yields `false` past the physical
+  end, which is what makes `iter_range` past the end well defined.
+- `Iter` implemented `ExactSizeIterator` while leaving `size_hint` at
+  `(0, None)` — a contract violation that also killed `collect`
+  preallocation. It now has a tight `size_hint` (plus `DoubleEndedIterator`).
+- **The `try_*` range fns had inverted guards** — `try_set_range` returned
+  `Err` exactly when in bounds and proceeded into unchecked writes when
+  out of them. `try_set`/`try_unset` were off-by-one / compared a *block*
+  index against a *bit* count. All now `>=`-check bits, and `BitError` is
+  one `OutOfBounds` variant rather than `Overflow`/`NotFound` picked at random.
+- `update_range`/`check_range` indexed `blocks[block]` even for `len == 0`,
+  so `set_range(&mut [], 0, 0)` panicked; both early-return now.
+- `slice[start..]` where `start` is a *bit* index was the shared bug in
+  `BitmapVec::iter_in` and `BitmapArray::iter_in` (the latter also
+  underflowed on `len - start`). It's the mistake the bit/block naming
+  above exists to prevent.
+
+Tests: `tests.rs` runs one macro-generated suite (`shared_suite!` /
+`growable_suite!` / `fixed_suite!`) across every flavour, so behaviour
+can't drift per type. The safety net is **`oracle!`** — drives a container
+and a naive `Vec<bool>` model through ~9k random ops each (set/unset/
+range/truncate/resize/push/pop/fill/clear/reserve) and compares *every*
+observable after each one, including probes deliberately past the end.
+`count_ones` reading raw blocks is what makes it a real check that no
+stale bit survives a `truncate`.
+
 ## `ansi::models::parameters`
 
 One `Param`-based implementation for the whole crate (the lossy `u16` twin

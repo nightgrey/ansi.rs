@@ -90,7 +90,7 @@ impl BitmapVec {
     pub fn resize(&mut self, bit: usize) {
         let (block, _) = block_and_slot(bit);
         self.capacity  = (bit + 1).max(self.capacity);
-
+    dbg!(self.capacity, bit, block, self.data.len());
         if block >= self.len() {
             let mut new_data = vec![0; block + 1];
 
@@ -792,7 +792,7 @@ mod tests {
         bitmap.set_range(10, 20);
         assert_eq!(bitmap.count_ones(), 20);
         // count_zeros counts all zeros in the allocated blocks
-        assert_eq!(bitmap.count_zeros(), bitmap.capacity() - 20);
+        assert_eq!(bitmap.count_zeros(), bitmap.capacity() - 20, "count_zeros is {}, not {}", bitmap.count_zeros(), bitmap.capacity() - 20);
 
         // Test counting after clear_range
         bitmap.unset_range(15, 10);

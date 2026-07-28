@@ -1,13 +1,13 @@
 pub mod base;
 pub(self) mod array;
-pub(self) mod flex;
-pub(self) mod small;
-pub mod bitty;
+pub(self) mod vec;
+pub(self) mod smallvec;
+pub mod bits;
 
 pub use base::{BitError, Iter, Ranges, calculate_capacity};
 pub use array::BitmapArray;
-pub use flex::BitmapVec;
-pub use small::SmallBitmapVec;
+pub use vec::BitmapVec;
+pub use smallvec::SmallBitmapVec;
 
 /// Generate a typed [`SmallBitmapVec`] wrapper struct.
 ///

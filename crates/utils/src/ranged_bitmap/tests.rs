@@ -982,7 +982,7 @@ mod views {
         let view = Bits::new(owned.as_slice());
 
         assert_eq!(view.count_ones(), owned.count_ones());
-        assert_eq!(view.len(), owned.count());
+        assert_eq!(view.len(), owned.len());
         assert_eq!(
             view.iter().collect::<Vec<_>>(),
             owned.iter().collect::<Vec<_>>()

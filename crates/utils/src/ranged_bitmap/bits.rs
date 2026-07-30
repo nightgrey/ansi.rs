@@ -45,6 +45,10 @@ impl Bits {
     pub const fn new_mut<B: ?Sized + [const] AsMut<[usize]>>(slice: &mut B) -> &mut Self {
         unsafe { &mut *(slice.as_mut() as *mut [usize] as *mut Self) }
     }
+    
+    pub const fn len(&self) -> usize {
+        self.capacity()
+    }
 
     crate::bitmap_read!(0);
     crate::bitmap_write_common!(0);

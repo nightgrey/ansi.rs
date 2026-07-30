@@ -89,7 +89,7 @@ macro_rules! bitmap_read {
     ($blocks:tt) => {
         /// Returns the number of `usize` blocks backing this bitmap.
         #[inline]
-        pub fn blocks(&self) -> usize {
+        pub fn count(&self) -> usize {
             self.$blocks.len()
         }
 
@@ -109,7 +109,7 @@ macro_rules! bitmap_read {
 
         /// Returns the raw blocks.
         #[inline]
-        pub fn as_blocks(&self) -> &[usize] {
+        pub fn as_slice(&self) -> &[usize] {
             &self.$blocks
         }
 
@@ -258,7 +258,7 @@ macro_rules! bitmap_read {
 
         /// Returns `true` if no bit is set in both bitmaps.
         pub fn is_disjoint(&self, other: &Self) -> bool {
-            let (ours, theirs) = (self.as_blocks(), other.as_blocks());
+            let (ours, theirs) = (self.as_slice(), other.as_slice());
             let shared = ours.len().min(theirs.len());
 
             (0..shared).all(|i| ours[i] & theirs[i] == 0)
@@ -266,7 +266,7 @@ macro_rules! bitmap_read {
 
         /// Returns `true` if every bit set here is also set in `other`.
         pub fn is_subset(&self, other: &Self) -> bool {
-            let (ours, theirs) = (self.as_blocks(), other.as_blocks());
+            let (ours, theirs) = (self.as_slice(), other.as_slice());
 
             ours.iter().enumerate().all(|(i, word)| {
                 // Blocks past `other`'s allocation are clear, so any bit we
@@ -286,7 +286,7 @@ macro_rules! bitmap_read {
 /// Mutating bitmap operations that never change `len`. See the [module docs](self).
 #[macro_export]
 #[doc(hidden)]
-macro_rules! bitmap_write {
+macro_rules! bitmap_write_common {
     ($blocks:tt) => {
         /// Returns the raw blocks mutably.
         ///
@@ -324,7 +324,7 @@ macro_rules! bitmap_write {
 /// `set` for containers that cannot grow. See the [module docs](self).
 #[macro_export]
 #[doc(hidden)]
-macro_rules! bitmap_fixed {
+macro_rules! bitmap_write_fixed {
     ($property:tt) => {
         /// Sets the bits selected by `index` to 1.
         ///
@@ -414,7 +414,7 @@ macro_rules! bitmap_fixed {
 /// field to be named `len`.
 #[macro_export]
 #[doc(hidden)]
-macro_rules! bitmap_grow {
+macro_rules! bitmap_write_variable {
     ($property:tt) => {
         /// Ensures at least `bits` bits are addressable without reallocating.
         ///
@@ -572,7 +572,7 @@ macro_rules! bitmap_ops {
         pub fn union_with(&mut self, other: &Self) {
             self.grow_to_fit(other.len());
 
-            for (ours, theirs) in self.$property.iter_mut().zip(other.as_blocks()) {
+            for (ours, theirs) in self.$property.iter_mut().zip(other.as_slice()) {
                 *ours |= *theirs;
             }
         }
@@ -582,7 +582,7 @@ macro_rules! bitmap_ops {
         /// Shortens to `other`'s length when that is shorter: nothing past it
         /// can survive the intersection.
         pub fn intersect_with(&mut self, other: &Self) {
-            let theirs = other.as_blocks();
+            let theirs = other.as_slice();
 
             for (i, ours) in self.$property.iter_mut().enumerate() {
                 // Blocks past `other`'s allocation are clear, so they mask to
@@ -595,7 +595,7 @@ macro_rules! bitmap_ops {
 
         /// Clears every bit that is set in `other`. Length is unchanged.
         pub fn difference_with(&mut self, other: &Self) {
-            for (ours, theirs) in self.$property.iter_mut().zip(other.as_blocks()) {
+            for (ours, theirs) in self.$property.iter_mut().zip(other.as_slice()) {
                 *ours &= !*theirs;
             }
         }
@@ -604,7 +604,7 @@ macro_rules! bitmap_ops {
         pub fn symmetric_difference_with(&mut self, other: &Self) {
             self.grow_to_fit(other.len());
 
-            for (ours, theirs) in self.$property.iter_mut().zip(other.as_blocks()) {
+            for (ours, theirs) in self.$property.iter_mut().zip(other.as_slice()) {
                 *ours ^= *theirs;
             }
         }

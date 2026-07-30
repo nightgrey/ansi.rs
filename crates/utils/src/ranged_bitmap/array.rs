@@ -109,8 +109,8 @@ impl<const N: usize> BitmapArray<N> {
     pub const BITS: usize = N * BITS_IN_USIZE;
 
     crate::bitmap_read!(blocks);
-    crate::bitmap_write!(blocks);
-    crate::bitmap_fixed!(blocks);
+    crate::bitmap_write_common!(blocks);
+    crate::bitmap_write_fixed!(blocks);
     crate::bitmap_ops!(blocks);
 }
 

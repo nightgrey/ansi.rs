@@ -133,8 +133,8 @@ impl<const N: usize> SmallBitmapVec<N> {
     }
 
     crate::bitmap_read!(data);
-    crate::bitmap_write!(data);
-    crate::bitmap_grow!(data);
+    crate::bitmap_write_common!(data);
+    crate::bitmap_write_variable!(data);
     crate::bitmap_ops!(data);
 }
 

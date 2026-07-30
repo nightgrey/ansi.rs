@@ -160,12 +160,12 @@ macro_rules! shared_suite {
             fn sizing_relationships_hold() {
                 let mut bitmap = $new;
 
-                assert_eq!(bitmap.capacity(), bitmap.blocks() * usize::BITS as usize);
+                assert_eq!(bitmap.capacity(), bitmap.count() * usize::BITS as usize);
                 assert!(bitmap.len() <= bitmap.capacity());
 
                 bitmap.set(200);
 
-                assert_eq!(bitmap.capacity(), bitmap.blocks() * usize::BITS as usize);
+                assert_eq!(bitmap.capacity(), bitmap.count() * usize::BITS as usize);
                 assert!(bitmap.len() <= bitmap.capacity());
                 assert!(bitmap.len() > 200);
             }
@@ -571,7 +571,7 @@ macro_rules! growable_suite {
 
                 assert_eq!(bitmap.len(), 0);
                 assert_eq!(bitmap.capacity(), 0);
-                assert_eq!(bitmap.blocks(), 0);
+                assert_eq!(bitmap.count(), 0);
                 assert!(bitmap.is_empty());
                 assert_eq!(bitmap.count_ones(), 0);
                 assert_eq!(bitmap.count_zeros(), 0);
@@ -586,7 +586,7 @@ macro_rules! growable_suite {
                 bitmap.set(10);
 
                 assert_eq!(bitmap.len(), 11);
-                assert_eq!(bitmap.blocks(), 1);
+                assert_eq!(bitmap.count(), 1);
                 assert!(bitmap.get(10));
 
                 // Setting a lower bit must not shrink anything
@@ -598,12 +598,12 @@ macro_rules! growable_suite {
                 bitmap.set(30);
 
                 assert_eq!(bitmap.len(), 31);
-                assert_eq!(bitmap.blocks(), 1);
+                assert_eq!(bitmap.count(), 1);
 
                 bitmap.set(64);
 
                 assert_eq!(bitmap.len(), 65);
-                assert_eq!(bitmap.blocks(), 2);
+                assert_eq!(bitmap.count(), 2);
 
                 bitmap.set(1000);
 
@@ -632,7 +632,7 @@ macro_rules! growable_suite {
                 bitmap.set(..64);
 
                 assert_eq!(bitmap.len(), 64);
-                assert_eq!(bitmap.blocks(), 1, "64 bits must not need a second block");
+                assert_eq!(bitmap.count(), 1, "64 bits must not need a second block");
             }
 
             /// `with_capacity` allocates without adding bits.
@@ -643,11 +643,11 @@ macro_rules! growable_suite {
                 assert_eq!(bitmap.len(), 0);
                 assert!(bitmap.is_empty());
                 assert!(bitmap.capacity() >= 100);
-                assert_eq!(bitmap.blocks(), 2);
+                assert_eq!(bitmap.count(), 2);
 
                 let empty = <$ty>::with_capacity(0);
 
-                assert_eq!(empty.blocks(), 0);
+                assert_eq!(empty.count(), 0);
                 assert_eq!(empty.capacity(), 0);
             }
 
@@ -760,7 +760,7 @@ macro_rules! growable_suite {
                 bitmap.unset(1000..1000 + 10);
 
                 assert_eq!(bitmap.len(), 0);
-                assert_eq!(bitmap.blocks(), 0);
+                assert_eq!(bitmap.count(), 0);
             }
 
             /// Equality compares contents, not allocations.
@@ -773,7 +773,7 @@ macro_rules! growable_suite {
                 roomy.set(10..10 + 20);
 
                 assert_eq!(compact, roomy);
-                assert_ne!(compact.blocks(), roomy.blocks());
+                assert_ne!(compact.count(), roomy.count());
 
                 roomy.set(500);
 
@@ -892,7 +892,7 @@ mod wrapper_macros {
         let mut bitmap = Fixed::new();
 
         assert_eq!(bitmap.len(), 256);
-        assert_eq!(bitmap.blocks(), 256 / usize::BITS as usize);
+        assert_eq!(bitmap.count(), 256 / usize::BITS as usize);
 
         bitmap.set(10);
         bitmap.set(50..50 + 100);
@@ -909,7 +909,7 @@ mod wrapper_macros {
 
         let bitmap = Odd::new();
 
-        assert_eq!(bitmap.blocks(), 2);
+        assert_eq!(bitmap.count(), 2);
         assert_eq!(bitmap.len(), 2 * usize::BITS as usize);
     }
 
@@ -949,7 +949,7 @@ mod views {
 
         assert_eq!(view.len(), 2 * usize::BITS as usize);
         assert_eq!(view.len(), view.capacity());
-        assert_eq!(view.blocks(), 2);
+        assert_eq!(view.count(), 2);
     }
 
     #[test]
@@ -979,7 +979,7 @@ mod views {
 
         owned.set(10..10 + 50);
 
-        let view = Bits::new(owned.as_blocks());
+        let view = Bits::new(owned.as_slice());
 
         assert_eq!(view.count_ones(), owned.count_ones());
         assert_eq!(view.len(), owned.len());
@@ -1299,7 +1299,7 @@ macro_rules! oracle {
                     assert!(real.len() <= real.capacity(), "len <= capacity: {context}");
                     assert_eq!(
                         real.capacity(),
-                        real.blocks() * usize::BITS as usize,
+                        real.count() * usize::BITS as usize,
                         "capacity is derived: {context}"
                     );
 

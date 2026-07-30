@@ -89,6 +89,6 @@ impl BitsMut {
     }
 
     crate::bitmap_read!(0);
-    crate::bitmap_write!(0);
-    crate::bitmap_fixed!(0);
+    crate::bitmap_write_common!(0);
+    crate::bitmap_write_fixed!(0);
 }

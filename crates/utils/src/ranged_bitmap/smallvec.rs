@@ -21,7 +21,7 @@
 //! ```
 
 use smallvec::SmallVec;
-
+use crate::BitmapVec;
 use super::base::calculate_capacity;
 
 /// A bitmap that stores its first `N` `usize` blocks inline.
@@ -139,13 +139,23 @@ impl<const N: usize> SmallBitmapVec<N> {
 }
 
 crate::bitmap_ops!(const impl SmallBitmapVec<N>);
+crate::bitmap_read!(impl<const N: usize> SmallBitmapVec<N>);
 
 impl<const N: usize> Default for SmallBitmapVec<N> {
     fn default() -> Self {
         Self::new()
     }
 }
-
+impl<const N: usize, T: AsRef<[usize]>> From<T> for SmallBitmapVec<N> {
+    #[inline]
+    fn from(value: T) -> Self {
+        let value = value.as_ref();
+        Self {
+            data: SmallVec::from_slice_copy(value),
+            len: value.len() * usize::BITS as usize,
+        }
+    }
+}
 impl<const N: usize> FromIterator<bool> for SmallBitmapVec<N> {
     fn from_iter<I: IntoIterator<Item = bool>>(iter: I) -> Self {
         let mut bitmap = Self::new();

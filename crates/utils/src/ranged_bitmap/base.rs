@@ -112,7 +112,7 @@ macro_rules! bitmap_read {
         /// Returns the raw blocks.
         #[inline]
         pub fn as_slice(&self) -> &[usize] {
-            &self.$blocks
+            self.$blocks.as_slice()
         }
 
         /// Gets the value of a single bit.
@@ -410,6 +410,65 @@ macro_rules! bitmap_read {
             other.is_subset(self)
         }
     };
+    (impl $ty:ident) => {
+        impl AsRef<$crate::ranged_bitmap::Bits> for $ty {
+            #[inline]
+            fn as_ref(&self) -> &$crate::ranged_bitmap::Bits {
+                $crate::ranged_bitmap::Bits::new(self.as_slice())
+            }
+        }
+
+        impl AsMut<$crate::ranged_bitmap::Bits> for $ty {
+            #[inline]
+            fn as_mut(&mut self) -> &mut $crate::ranged_bitmap::Bits {
+                $crate::ranged_bitmap::Bits::new_mut(self.as_mut_slice())
+            }
+        }
+
+        impl std::borrow::Borrow<$crate::ranged_bitmap::Bits> for $ty {
+            #[inline]
+            fn borrow(&self) -> &$crate::ranged_bitmap::Bits {
+                $crate::ranged_bitmap::Bits::new(self.as_slice())
+            }
+        }
+        
+        impl std::borrow::BorrowMut<$crate::ranged_bitmap::Bits> for $ty {
+            #[inline]
+            fn borrow_mut(&mut self) -> &mut $crate::ranged_bitmap::Bits {
+                $crate::ranged_bitmap::Bits::new_mut(self.as_mut_slice())
+            }
+        }
+    };
+    (impl<const N: usize> $ty:ty) => {
+        impl<const N: usize> AsRef<$crate::ranged_bitmap::Bits> for $ty {
+            #[inline]
+            fn as_ref(&self) -> &$crate::ranged_bitmap::Bits {
+                $crate::ranged_bitmap::Bits::new(self.as_slice())
+            }
+        }
+
+        impl<const N: usize> AsMut<$crate::ranged_bitmap::Bits> for $ty {
+            #[inline]
+            fn as_mut(&mut self) -> &mut $crate::ranged_bitmap::Bits {
+                $crate::ranged_bitmap::Bits::new_mut(self.as_mut_slice())
+            }
+        }
+
+        impl<const N: usize> std::borrow::Borrow<$crate::ranged_bitmap::Bits> for $ty {
+            #[inline]
+            fn borrow(&self) -> &$crate::ranged_bitmap::Bits {
+                $crate::ranged_bitmap::Bits::new(self.as_slice())
+            }
+        }
+        
+        impl<const N: usize> std::borrow::BorrowMut<$crate::ranged_bitmap::Bits> for $ty {
+            #[inline]
+            fn borrow_mut(&mut self) -> &mut $crate::ranged_bitmap::Bits {
+                $crate::ranged_bitmap::Bits::new_mut(self.as_mut_slice())
+            }
+        }
+    };
+    
 }
 
 /// Mutating bitmap operations that never change `len`. See the [module docs](self).
@@ -422,8 +481,8 @@ macro_rules! bitmap_write_common {
         /// Writing bits at or past [`len`](Self::len) through this breaks the
         /// container invariant; prefer the checked methods.
         #[inline]
-        pub fn as_blocks_mut(&mut self) -> &mut [usize] {
-            &mut self.$blocks
+        pub const fn as_mut_slice(&mut self) -> &mut [usize] {
+            self.$blocks.as_mut_slice()
         }
 
 

@@ -21,17 +21,16 @@
 //! take bit indices and bit lengths.
 
 #[macro_use]
-pub mod r#impl;
 
 pub mod base;
 pub mod bits;
-pub mod bit_index;
+pub mod index;
 mod array;
 mod smallvec;
 mod vec;
 
 pub use base::{calculate_bits, calculate_capacity, BitError, Iter, Ones, Ranges, Zeros};
-pub use bit_index::BitIndex;
+pub use index::BitIndex;
 pub use array::BitmapArray;
 pub use bits::{Bits};
 pub use smallvec::SmallBitmapVec;

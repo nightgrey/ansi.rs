@@ -231,12 +231,23 @@ impl BitmapVec {
     crate::bitmap_write_variable!(data);
     crate::bitmap_ops!(data);
 }
-
+crate::bitmap_read!(impl BitmapVec);
 crate::bitmap_ops!(impl BitmapVec);
 
 impl Default for BitmapVec {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl<T: AsRef<[usize]>> From<T> for BitmapVec {
+    #[inline]
+    fn from(value: T) -> Self {
+        let value = value.as_ref();
+        Self {
+            data: Box::from(value),
+            len: value.len() * usize::BITS as usize,
+        }
     }
 }
 

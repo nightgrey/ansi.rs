@@ -10,7 +10,8 @@
 //! - No heap allocation; the blocks are an inline array
 //! - Range operations work a `usize` at a time rather than bit by bit
 
-use crate::base;
+use smallvec::SmallVec;
+use crate::{base, SmallBitmapVec};
 use super::base::{USIZE_BITS};
 
 /// A fixed-size bitmap with range operations.
@@ -111,6 +112,7 @@ impl<const N: usize> BitmapArray<N> {
     crate::bitmap_write_fixed!(blocks);
     crate::bitmap_ops!(blocks);
 }
+crate::bitmap_read!(impl<const N: usize> BitmapArray<N>);
 
 crate::bitmap_ops!(const impl BitmapArray<N>);
 
@@ -120,6 +122,30 @@ impl<const N: usize> Default for BitmapArray<N> {
     }
 }
 
+impl<const N: usize> From<&[usize; N]> for BitmapArray<N> {
+    #[inline]
+    fn from(value: &[usize; N]) -> Self {
+        Self { blocks: *value }
+    }
+}
+
+impl<const N: usize> From<[usize; N]> for BitmapArray<N> {
+    #[inline]
+    fn from(value: [usize; N]) -> Self {
+        Self { blocks: value }
+    }
+}
+
+impl<const N: usize> TryFrom<&[usize]> for BitmapArray<N> {
+    type Error = core::array::TryFromSliceError;
+
+    #[inline]
+    fn try_from(value: &[usize]) -> Result<Self, Self::Error> {
+        Ok(Self {
+            blocks: value.try_into()?,
+        })
+    }
+}
 impl<'a, const N: usize> IntoIterator for &'a BitmapArray<N> {
     type Item = bool;
     type IntoIter = super::base::Iter<'a>;

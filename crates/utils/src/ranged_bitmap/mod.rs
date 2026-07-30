@@ -7,7 +7,7 @@
 //! | [`SmallBitmapVec<N>`] | `N` blocks inline, then heap | yes |
 //! | [`Bits`] / [`BitsMut`] | borrowed `[usize]` | no |
 //!
-//! All four share one vocabulary, defined once in [`bitmap_macros`]:
+//! All four share one vocabulary, defined once in [`r#impl`]:
 //!
 //! - `len()` — the number of **bits** the bitmap logically holds
 //! - `capacity()` — the number of **bits** addressable without reallocating,
@@ -21,15 +21,17 @@
 //! take bit indices and bit lengths.
 
 #[macro_use]
-pub mod bitmap_macros;
+pub mod r#impl;
 
 pub mod base;
 pub mod bits;
+pub mod bit_index;
 mod array;
 mod smallvec;
 mod vec;
 
-pub use base::{calculate_bits, calculate_capacity, BitError, Iter, Ranges};
+pub use base::{calculate_bits, calculate_capacity, BitError, Iter, Ones, Ranges, Zeros};
+pub use bit_index::BitIndex;
 pub use array::BitmapArray;
 pub use bits::{Bits, BitsMut};
 pub use smallvec::SmallBitmapVec;
@@ -71,10 +73,10 @@ mod tests;
 /// let mut bitmap = MySmallBitmap::new();
 ///
 /// bitmap.set(10);  // Deref reaches SmallBitmapVec's methods
-/// bitmap.set_range(50, 100);
+/// bitmap.set(50..150);
 ///
 /// assert!(bitmap.get(10));
-/// assert!(bitmap.is_range_set(50, 100));
+/// assert!(bitmap.is_set(50..150));
 /// assert_eq!(bitmap.count_ones(), 101);
 /// ```
 ///
@@ -133,10 +135,10 @@ macro_rules! small_bitmap {
 /// let mut bitmap = MyBitmap::new();
 ///
 /// bitmap.set(10);  // Deref reaches BitmapArray's methods
-/// bitmap.set_range(50, 100);
+/// bitmap.set(50..150);
 ///
 /// assert!(bitmap.get(10));
-/// assert!(bitmap.is_range_set(50, 100));
+/// assert!(bitmap.is_set(50..150));
 /// assert_eq!(bitmap.len(), 256);
 /// assert_eq!(bitmap.count_ones(), 101);
 /// ```

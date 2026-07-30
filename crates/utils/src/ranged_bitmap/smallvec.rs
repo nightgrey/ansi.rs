@@ -2,7 +2,7 @@
 //!
 //! [`SmallBitmapVec`] behaves exactly like [`BitmapVec`](super::BitmapVec) but
 //! keeps its first `N` words on the stack. See the
-//! [macros module](super::bitmap_macros) for the `len` / `capacity` / `blocks`
+//! [macros module](super::r#impl) for the `len` / `capacity` / `blocks`
 //! vocabulary all the bitmaps share.
 //!
 //! # Examples
@@ -14,7 +14,7 @@
 //! let mut bitmap = SmallBitmapVec::<4>::new();
 //!
 //! bitmap.set(10);
-//! bitmap.set_range(100, 50);
+//! bitmap.set(100..150);
 //!
 //! assert!(bitmap.get(10));
 //! assert!(bitmap.get(125));
@@ -47,7 +47,7 @@ use super::base::calculate_capacity;
 ///
 /// bitmap.set(10);
 /// bitmap.set(20);
-/// bitmap.set_range(100, 50);
+/// bitmap.set(100..150);
 ///
 /// assert!(bitmap.get(10));
 /// assert!(bitmap.get(125));
@@ -135,7 +135,10 @@ impl<const N: usize> SmallBitmapVec<N> {
     crate::bitmap_read!(data);
     crate::bitmap_write!(data);
     crate::bitmap_grow!(data);
+    crate::bitmap_ops!(data);
 }
+
+crate::bitmap_ops!(const impl SmallBitmapVec<N>);
 
 impl<const N: usize> Default for SmallBitmapVec<N> {
     fn default() -> Self {
@@ -145,16 +148,76 @@ impl<const N: usize> Default for SmallBitmapVec<N> {
 
 impl<const N: usize> FromIterator<bool> for SmallBitmapVec<N> {
     fn from_iter<I: IntoIterator<Item = bool>>(iter: I) -> Self {
-        let iter = iter.into_iter();
-        let mut bitmap = Self::with_capacity(iter.size_hint().0);
+        let mut bitmap = Self::new();
 
-        for bit in iter {
-            bitmap.push(bit);
-        }
+        bitmap.extend(iter);
 
         bitmap
     }
 }
+
+impl<const N: usize> Extend<bool> for SmallBitmapVec<N> {
+    fn extend<I: IntoIterator<Item = bool>>(&mut self, iter: I) {
+        let iter = iter.into_iter();
+
+        self.reserve(self.len() + iter.size_hint().0);
+
+        for bit in iter {
+            self.push(bit);
+        }
+    }
+}
+
+impl<'a, const N: usize> IntoIterator for &'a SmallBitmapVec<N> {
+    type Item = bool;
+    type IntoIter = super::base::Iter<'a>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<const N: usize> IntoIterator for SmallBitmapVec<N> {
+    type Item = bool;
+    type IntoIter = IntoIter<N>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        IntoIter { pos: 0, bitmap: self }
+    }
+}
+
+/// Owning iterator over a [`SmallBitmapVec`]'s bits, low bit first.
+///
+/// Created by `IntoIterator`; see [`SmallBitmapVec::iter`] to borrow instead.
+pub struct IntoIter<const N: usize> {
+    bitmap: SmallBitmapVec<N>,
+    pos: usize,
+}
+
+impl<const N: usize> Iterator for IntoIter<N> {
+    type Item = bool;
+
+    #[inline]
+    fn next(&mut self) -> Option<bool> {
+        if self.pos >= self.bitmap.len() {
+            return None;
+        }
+
+        let value = self.bitmap.get(self.pos);
+        self.pos += 1;
+
+        Some(value)
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let remaining = self.bitmap.len() - self.pos;
+
+        (remaining, Some(remaining))
+    }
+}
+
+impl<const N: usize> ExactSizeIterator for IntoIter<N> {}
 
 impl<const N: usize> PartialEq for SmallBitmapVec<N> {
     fn eq(&self, other: &Self) -> bool {

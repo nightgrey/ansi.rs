@@ -3,7 +3,7 @@
 //! [`BitmapArray`] holds a compile-time number of blocks and never grows: its
 //! [`len`](BitmapArray::len) *is* its [`capacity`](BitmapArray::capacity), so
 //! every bit it names exists from the moment it is created. See the
-//! [macros module](super::bitmap_macros) for the vocabulary all the bitmaps share.
+//! [macros module](super::r#impl) for the vocabulary all the bitmaps share.
 //!
 //! # Performance
 //!
@@ -20,7 +20,7 @@ use super::base::{calculate_bits, BITS_IN_USIZE};
 ///
 /// Unlike the growable bitmaps, setting a bit out of range is a caller bug and
 /// panics — there is nowhere to grow into. Use [`try_set`](Self::try_set) and
-/// [`try_set_range`](Self::try_set_range) where that is a real possibility.
+/// [`try_set`](Self::try_set) where that is a real possibility.
 ///
 /// # Examples
 ///
@@ -36,11 +36,11 @@ use super::base::{calculate_bits, BITS_IN_USIZE};
 ///
 /// bitmap.set(0);
 /// bitmap.set(99);
-/// bitmap.set_range(10, 50);
+/// bitmap.set(10..60);
 ///
 /// assert!(bitmap.get(0));
 /// assert!(bitmap.get(99));
-/// assert!(bitmap.is_range_set(10, 50));
+/// assert!(bitmap.is_set(10..60));
 ///
 /// assert_eq!(bitmap.count_ones(), 52); // 2 individual + 50 range
 /// ```
@@ -79,7 +79,7 @@ impl<const N: usize> BitmapArray<N> {
     /// let bitmap = BitmapArray::<2>::filled();
     ///
     /// assert_eq!(bitmap.count_zeros(), 0);
-    /// assert!(bitmap.is_range_set(0, bitmap.len()));
+    /// assert!(bitmap.is_set(..));
     /// ```
     pub const fn filled() -> Self {
         Self { blocks: [usize::MAX; N] }
@@ -111,10 +111,40 @@ impl<const N: usize> BitmapArray<N> {
     crate::bitmap_read!(blocks);
     crate::bitmap_write!(blocks);
     crate::bitmap_fixed!(blocks);
+    crate::bitmap_ops!(blocks);
 }
+
+crate::bitmap_ops!(const impl BitmapArray<N>);
 
 impl<const N: usize> Default for BitmapArray<N> {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl<'a, const N: usize> IntoIterator for &'a BitmapArray<N> {
+    type Item = bool;
+    type IntoIter = super::base::Iter<'a>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+/// Collects bits into a fixed bitmap, ignoring any past its capacity.
+///
+/// Unlike the growable bitmaps there is nowhere to put the overflow, so a
+/// longer iterator is truncated rather than panicking.
+impl<const N: usize> FromIterator<bool> for BitmapArray<N> {
+    fn from_iter<I: IntoIterator<Item = bool>>(iter: I) -> Self {
+        let mut bitmap = Self::new();
+
+        for (bit, value) in iter.into_iter().take(bitmap.len()).enumerate() {
+            if value {
+                bitmap.set(bit);
+            }
+        }
+
+        bitmap
     }
 }

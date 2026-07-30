@@ -1,18 +1,15 @@
 //! Base module containing core bitmap operations and utilities.
 //!
-//! This module provides low-level bitmap operations that serve
-//! as the foundation for the higher-level `FixedBitMap` interface. All operations
-//! are optimized for performance with aggressive inlining and precomputed
-//! lookup tables.
+//! # General
 //!
-//! # Performance Characteristics
+//! ## Performance Characteristics
 //!
 //! - Individual bit operations: O(1) with single memory access
 //! - Range operations: O(n) where n is the number of blocks affected
 //! - Full block operations use memset-like optimizations
 //! - All functions are const and marked `#[inline(always)]`
 //!
-//! # Units
+//! ## Units
 //!
 //! Every function here takes **bit** indices and **bit** lengths; the only
 //! place `usize` words ("blocks") are counted is [`calculate_capacity`] and
@@ -20,14 +17,692 @@
 //! this module is built to make loud, so the debug assertions all compare
 //! against `blocks.len() * BITS_IN_USIZE`.
 //!
-//! # Safety
+//! ## Safety
 //!
 //! All functions perform bound checking in debug builds. In release builds,
 //! bounds are elided for maximum performance. Callers must ensure valid indices.
+//! The shared method bodies every bitmap container gets.
+//!
+//! The containers here differ only in how they *store* their blocks, so the
+//! operations are written once as macros and pasted into each concrete type.
+//! Each macro takes the field holding the blocks — an ident (`data`) or a tuple
+//! index (`0`) — and expands to inherent methods.
+//!
+//! # Macros
+//! Three quantities, three names, never mixed:
+//!
+//! | method | unit | meaning |
+//! |---|---|---|
+//! | `blocks` | `usize` words | how much storage is allocated |
+//! | `capacity` | bits | `blocks() * BITS_IN_USIZE`, always derived, never stored |
+//! | `len` | bits | how many bits the container logically holds |
+//!
+//! # The invariant
+//!
+//! **Every bit at or past `len` is zero.** It costs nothing to maintain (new
+//! blocks are allocated zeroed, and only `truncate`/`pop` have to clear a tail)
+//! and it is what lets `count_ones`, `iter`, `ranges` and `first_set` read the
+//! raw blocks without bounds plumbing. `count_zeros` is then exactly
+//! `len - count_ones()`, and every set operation preserves it for free.
+//!
+//! Fixed-size containers satisfy it trivially: their `len` *is* their capacity.
+//!
+//! # Indexing
+//!
+//! Every bit-addressing method takes an `impl BitRange` — a single `usize` or
+//! any range shape — so there are no `_range` variants. See
+//! [`BitRange`](super::BitIndex) for the resolution table.
+//!
+//! # The macros
+//!
+//! - [`bitmap_read`] — everything immutable. Needs `len()` to exist.
+//! - [`bitmap_write`] — `unset`, which never changes `len`.
+//! - [`bitmap_fixed`] — `set`/`try_set` for containers that cannot grow;
+//!   out of range is a bug and panics.
+//! - [`bitmap_grow`] — `set` that extends `len`, plus `reserve`, `resize`,
+//!   `truncate`, `push`, `pop`.
+//! - [`bitmap_ops`] — set operations; [`bitmap_operators`] wires them to
+//!   `|`, `&`, `^`, `-` and their assigning forms.
+//!
+//! A container defines `len()` itself — one line either way — because that is
+//! the single thing that genuinely differs between the fixed and growable
+//! flavours. `bitmap_fixed!`/`bitmap_grow!` supply the `grow_to_fit`/`clamp_len`
+//! hooks that `bitmap_ops!` builds on.
+//!
+//! This module provides low-level bitmap operations that serve
+//! as the foundation for the higher-level `FixedBitMap` interface. All operations
+//! are optimized for performance with aggressive inlining and precomputed
+//! lookup tables.
+
+
 
 use std::ops::Range;
 use orengine_utils::hints::{likely, unlikely};
 use thiserror::Error;
+
+/// Immutable bitmap operations. See the [module docs](self).
+///
+/// Expects `len()` and the blocks field to be in scope.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! bitmap_read {
+    ($blocks:tt) => {
+        /// Returns the number of `usize` blocks backing this bitmap.
+        #[inline]
+        pub fn blocks(&self) -> usize {
+            self.$blocks.len()
+        }
+
+        /// Returns the number of bits addressable without reallocating.
+        ///
+        /// Always `blocks() * usize::BITS`; never stored.
+        #[inline]
+        pub fn capacity(&self) -> usize {
+            $crate::ranged_bitmap::base::calculate_bits(self.$blocks.len())
+        }
+
+        /// Returns `true` if the bitmap holds no bits.
+        #[inline]
+        pub fn is_empty(&self) -> bool {
+            self.len() == 0
+        }
+
+        /// Returns the raw blocks.
+        #[inline]
+        pub fn as_blocks(&self) -> &[usize] {
+            &self.$blocks
+        }
+
+        /// Gets the value of a single bit.
+        ///
+        /// Bits at or past [`len`](Self::len) read as `false`. For ranges, use
+        /// [`is_set`](Self::is_set).
+        #[inline]
+        pub fn get(&self, bit: usize) -> bool {
+            bit < self.len() && $crate::ranged_bitmap::base::get(&self.$blocks, bit)
+        }
+
+        /// Counts the set bits.
+        #[inline]
+        pub fn count_ones(&self) -> usize {
+            $crate::ranged_bitmap::base::count_ones(&self.$blocks)
+        }
+
+        /// Counts the clear bits **within [`len`](Self::len)**.
+        ///
+        /// Padding bits between `len` and `capacity` are not counted, so this
+        /// is always `len() - count_ones()`.
+        #[inline]
+        pub fn count_zeros(&self) -> usize {
+            self.len() - self.count_ones()
+        }
+
+        /// Iterates every bit, low bit first.
+        #[inline]
+        pub fn iter(&self) -> $crate::ranged_bitmap::base::Iter<'_> {
+            $crate::ranged_bitmap::base::iter(&self.$blocks, self.len())
+        }
+
+        /// Iterates the bits selected by `index`.
+        ///
+        /// The range may run past the end of the bitmap: bits at or past
+        /// [`len`](Self::len) are clear by the container invariant, and bits
+        /// past the allocation read as `false` too, so nothing is clamped.
+        #[inline]
+        pub fn iter_range(
+            &self,
+            index: impl $crate::ranged_bitmap::BitIndex,
+        ) -> $crate::ranged_bitmap::base::Iter<'_> {
+            let range = index.resolve(self.len());
+
+            $crate::ranged_bitmap::base::Iter::new(&self.$blocks, range.start, range.end)
+        }
+
+        /// Iterates the **positions** of set bits, low to high.
+        ///
+        /// Skips a whole word at a time rather than testing bit by bit, so this
+        /// is the cheap way to walk a sparse bitmap.
+        #[inline]
+        pub fn iter_ones(&self) -> $crate::ranged_bitmap::base::Ones<'_> {
+            $crate::ranged_bitmap::base::ones(&self.$blocks, self.len())
+        }
+
+        /// Iterates the **positions** of clear bits, low to high.
+        #[inline]
+        pub fn iter_zeros(&self) -> $crate::ranged_bitmap::base::Zeros<'_> {
+            $crate::ranged_bitmap::base::zeros(&self.$blocks, self.len())
+        }
+
+        /// Iterates the maximal runs of set bits as half-open ranges.
+        #[inline]
+        pub fn ranges(&self) -> $crate::ranged_bitmap::base::Ranges<'_> {
+            $crate::ranged_bitmap::base::ranges(&self.$blocks, self.len())
+        }
+
+        /// Checks whether every bit selected by `index` is set.
+        ///
+        /// A range extending past [`len`](Self::len) is never all-set (those
+        /// bits are clear by the container invariant). An empty range is
+        /// vacuously set.
+        #[inline]
+        pub fn is_set(&self, index: impl $crate::ranged_bitmap::BitIndex) -> bool {
+            let range = index.resolve(self.len());
+
+            if range.is_empty() {
+                return true;
+            }
+
+            if range.end > self.len() {
+                return false;
+            }
+
+            $crate::ranged_bitmap::base::is_range_set(
+                &self.$blocks,
+                range.start,
+                range.end - range.start,
+            )
+        }
+
+        /// Checks whether every bit selected by `index` is clear.
+        ///
+        /// Bits past [`len`](Self::len) count as clear, so a range extending
+        /// beyond the end only has to be clear up to `len`.
+        #[inline]
+        pub fn is_unset(&self, index: impl $crate::ranged_bitmap::BitIndex) -> bool {
+            let range = index.resolve(self.len());
+
+            if range.is_empty() || range.start >= self.len() {
+                return true;
+            }
+
+            let end = range.end.min(self.len());
+
+            $crate::ranged_bitmap::base::is_range_unset(
+                &self.$blocks,
+                range.start,
+                end - range.start,
+            )
+        }
+
+        /// Finds the first set bit within `index`, or `None` if there is none.
+        ///
+        /// A plain bounded search: `first_set(10..20)` looks only in that
+        /// window, `first_set(10..)` from 10 to the end.
+        #[inline]
+        pub fn first_set(&self, index: impl $crate::ranged_bitmap::BitIndex) -> Option<usize> {
+            let range = index.resolve(self.len());
+
+            $crate::ranged_bitmap::base::first_set(
+                &self.$blocks,
+                range.start,
+                range.end.min(self.len()),
+            )
+        }
+
+        /// Finds the first clear bit within `index`, or `None` if every bit
+        /// there is set.
+        ///
+        /// A plain bounded search, symmetric with [`first_set`](Self::first_set).
+        /// For "the next bit I could allocate", which may lie past the end, use
+        /// `next_free`.
+        #[inline]
+        pub fn first_unset(&self, index: impl $crate::ranged_bitmap::BitIndex) -> Option<usize> {
+            let range = index.resolve(self.len());
+
+            $crate::ranged_bitmap::base::first_unset(
+                &self.$blocks,
+                range.start,
+                range.end.min(self.len()),
+            )
+        }
+
+        /// Returns `true` if no bit is set in both bitmaps.
+        pub fn is_disjoint(&self, other: &Self) -> bool {
+            let (ours, theirs) = (self.as_blocks(), other.as_blocks());
+            let shared = ours.len().min(theirs.len());
+
+            (0..shared).all(|i| ours[i] & theirs[i] == 0)
+        }
+
+        /// Returns `true` if every bit set here is also set in `other`.
+        pub fn is_subset(&self, other: &Self) -> bool {
+            let (ours, theirs) = (self.as_blocks(), other.as_blocks());
+
+            ours.iter().enumerate().all(|(i, word)| {
+                // Blocks past `other`'s allocation are clear, so any bit we
+                // hold out there puts us outside the subset.
+                word & !theirs.get(i).copied().unwrap_or(0) == 0
+            })
+        }
+
+        /// Returns `true` if every bit set in `other` is also set here.
+        #[inline]
+        pub fn is_superset(&self, other: &Self) -> bool {
+            other.is_subset(self)
+        }
+    };
+}
+
+/// Mutating bitmap operations that never change `len`. See the [module docs](self).
+#[macro_export]
+#[doc(hidden)]
+macro_rules! bitmap_write {
+    ($blocks:tt) => {
+        /// Returns the raw blocks mutably.
+        ///
+        /// Writing bits at or past [`len`](Self::len) through this breaks the
+        /// container invariant; prefer the checked methods.
+        #[inline]
+        pub fn as_blocks_mut(&mut self) -> &mut [usize] {
+            &mut self.$blocks
+        }
+
+        /// Sets the bits selected by `index` to 0.
+        ///
+        /// The range is clamped to [`len`](Self::len); bits beyond it are
+        /// already clear, so this never grows and never errors. `unset(..)`
+        /// clears the whole bitmap without changing its length.
+        #[inline]
+        pub fn unset(&mut self, index: impl $crate::ranged_bitmap::BitIndex) {
+            let range = index.resolve(self.len());
+
+            if range.is_empty() || range.start >= self.len() {
+                return;
+            }
+
+            let end = range.end.min(self.len());
+
+            $crate::ranged_bitmap::base::unset_range(
+                &mut self.$blocks,
+                range.start,
+                end - range.start,
+            );
+        }
+    };
+}
+
+/// `set` for containers that cannot grow. See the [module docs](self).
+#[macro_export]
+#[doc(hidden)]
+macro_rules! bitmap_fixed {
+    ($property:tt) => {
+        /// Sets the bits selected by `index` to 1.
+        ///
+        /// # Panics
+        ///
+        /// If the range extends past [`len`](Self::len). This bitmap has a
+        /// fixed size, so that is a caller bug rather than a request to grow;
+        /// use [`try_set`](Self::try_set) to handle it.
+        #[inline]
+        pub fn set(&mut self, index: impl $crate::ranged_bitmap::BitIndex) {
+            let range = index.resolve(self.len());
+
+            if range.is_empty() {
+                return;
+            }
+
+            assert!(
+                range.end <= self.len(),
+                "bit range {}..{} is out of bounds for a bitmap of {} bits",
+                range.start,
+                range.end,
+                self.len(),
+            );
+
+            $crate::ranged_bitmap::base::set_range(
+                &mut self.$property,
+                range.start,
+                range.end - range.start,
+            );
+        }
+
+        /// Sets the bits selected by `index` to 1, reporting out-of-bounds
+        /// instead of panicking.
+        #[inline]
+        pub fn try_set(
+            &mut self,
+            index: impl $crate::ranged_bitmap::BitIndex,
+        ) -> Result<(), $crate::ranged_bitmap::BitError> {
+            let range = index.resolve(self.len());
+
+            if range.is_empty() {
+                return Ok(());
+            }
+
+            if range.end > self.len() {
+                return Err($crate::ranged_bitmap::BitError::OutOfBounds);
+            }
+
+            $crate::ranged_bitmap::base::set_range(
+                &mut self.$property,
+                range.start,
+                range.end - range.start,
+            );
+
+            Ok(())
+        }
+
+        /// Returns the first clear bit, or `None` if the bitmap is full.
+        ///
+        /// The fixed-size counterpart of the growable `next_free`: there is
+        /// nowhere to grow into, so a full bitmap has no free bit.
+        #[inline]
+        pub fn next_free(&self) -> Option<usize> {
+            self.first_unset(..)
+        }
+
+        /// No-op growth hook for [`bitmap_ops`]: a fixed bitmap is already as
+        /// long as it will ever be, and set operations only ever pair it with
+        /// another of the same size.
+        ///
+        /// Dead when the container opts out of `bitmap_ops!`, as the borrowed
+        /// views do — they have no owned result to produce.
+        #[inline]
+        #[allow(dead_code)]
+        fn grow_to_fit(&mut self, _len: usize) {}
+
+        /// No-op shrink hook for [`bitmap_ops`]; see `grow_to_fit`.
+        #[inline]
+        #[allow(dead_code)]
+        fn clamp_len(&mut self, _len: usize) {}
+    };
+}
+
+/// `set` that grows, plus capacity management. See the [module docs](self).
+///
+/// Expects `reserve_blocks(&mut self, blocks: usize)` to exist and the `len`
+/// field to be named `len`.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! bitmap_grow {
+    ($property:tt) => {
+        /// Ensures at least `bits` bits are addressable without reallocating.
+        ///
+        /// Does not change [`len`](Self::len).
+        pub fn reserve(&mut self, bits: usize) {
+            self.reserve_blocks($crate::ranged_bitmap::base::calculate_capacity(bits));
+        }
+
+        /// Grows or shrinks the bitmap to hold exactly `len` bits.
+        ///
+        /// Growing adds clear bits; shrinking discards the bits above `len` and
+        /// clears them, which is what keeps the container invariant intact.
+        pub fn resize(&mut self, len: usize) {
+            if len > self.len {
+                self.reserve(len);
+                self.len = len;
+            } else {
+                self.truncate(len);
+            }
+        }
+
+        /// Shortens the bitmap to `len` bits, clearing everything above it.
+        ///
+        /// Has no effect if `len` is at or past the current length. Capacity is
+        /// left alone.
+        pub fn truncate(&mut self, len: usize) {
+            if len >= self.len {
+                return;
+            }
+
+            // Restore the invariant: every bit at or past `len` reads zero.
+            $crate::ranged_bitmap::base::unset_range(&mut self.$property, len, self.len - len);
+
+            self.len = len;
+        }
+
+        /// Sets the bits selected by `index` to 1, growing if they run past the
+        /// end.
+        ///
+        /// `set(..)` fills the bitmap without changing its length, since `..`
+        /// resolves against the current length.
+        #[inline]
+        pub fn set(&mut self, index: impl $crate::ranged_bitmap::BitIndex) {
+            let range = index.resolve(self.len);
+
+            if range.is_empty() {
+                return;
+            }
+
+            self.grow_to_fit(range.end);
+
+            $crate::ranged_bitmap::base::set_range(
+                &mut self.$property,
+                range.start,
+                range.end - range.start,
+            );
+        }
+
+        /// Returns the first bit available to allocate.
+        ///
+        /// The first clear bit if there is one, otherwise the first bit past
+        /// the end — which setting will grow into. Always succeeds, because a
+        /// growable bitmap always has room.
+        #[inline]
+        pub fn next_free(&self) -> usize {
+            self.first_unset(..).unwrap_or(self.len)
+        }
+
+        /// Appends a bit to the end of the bitmap.
+        #[inline]
+        pub fn push(&mut self, value: bool) {
+            let bit = self.len;
+
+            self.grow_to_fit(bit + 1);
+
+            if value {
+                $crate::ranged_bitmap::base::set(&mut self.$property, bit);
+            }
+        }
+
+        /// Removes and returns the last bit, or `None` if the bitmap is empty.
+        #[inline]
+        pub fn pop(&mut self) -> Option<bool> {
+            if self.len == 0 {
+                return None;
+            }
+
+            let bit = self.len - 1;
+            let value = $crate::ranged_bitmap::base::get(&self.$property, bit);
+
+            // Clear as we shrink, so the invariant holds for the next `push`.
+            $crate::ranged_bitmap::base::unset(&mut self.$property, bit);
+            self.len = bit;
+
+            Some(value)
+        }
+
+        /// Extends to `len` bits if it is longer than the current length.
+        #[inline]
+        fn grow_to_fit(&mut self, len: usize) {
+            if len > self.len {
+                self.reserve(len);
+                self.len = len;
+            }
+        }
+
+        /// Shortens to `len` bits if it is shorter than the current length.
+        ///
+        /// Unlike `truncate` this does *not* clear the discarded tail: the only
+        /// caller is `intersect_with`, which has already masked it to zero.
+        #[inline]
+        fn clamp_len(&mut self, len: usize) {
+            self.len = self.len.min(len);
+        }
+    };
+}
+
+/// Set operations as methods or traits. See the [module docs](self).
+///
+/// ```
+/// bitmap_ops!(impl BitmapVec); // traits
+/// bitmap_ops!(const impl BitmapVec); // const traits
+/// bitmap_ops!(data); // methods
+/// ```
+///
+/// Wire the [`bitmap_ops`] methods to `|`, `&`, `^`, `-` and their assigning
+/// forms, for owned and borrowed operands alike.
+///
+/// Pass `const` as a second argument for containers generic over `const N`.
+#[macro_export]
+#[doc(hidden)]
+///
+/// # Result lengths
+///
+/// Each result is the tightest length that can hold a set bit, so no operation
+/// leaves guaranteed-zero padding (which would inflate `len`, `count_zeros`
+/// and equality):
+///
+/// | op | result length |
+/// |---|---|
+/// | union (`\|`) | `max(a, b)` |
+/// | symmetric difference (`^`) | `max(a, b)` |
+/// | intersection (`&`) | `min(a, b)` |
+/// | difference (`-`) | `a` |
+///
+/// The container invariant makes these correct without masking: past the
+/// shorter operand's length every bit is already zero, so `&` and `-` cannot
+/// produce a set bit out there in the first place.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! bitmap_ops {
+    // Implement operations as methods.
+    ($property:tt) => {
+        /// Sets every bit that is set in `other`, growing to fit it.
+        pub fn union_with(&mut self, other: &Self) {
+            self.grow_to_fit(other.len());
+
+            for (ours, theirs) in self.$property.iter_mut().zip(other.as_blocks()) {
+                *ours |= *theirs;
+            }
+        }
+
+        /// Clears every bit that is not also set in `other`.
+        ///
+        /// Shortens to `other`'s length when that is shorter: nothing past it
+        /// can survive the intersection.
+        pub fn intersect_with(&mut self, other: &Self) {
+            let theirs = other.as_blocks();
+
+            for (i, ours) in self.$property.iter_mut().enumerate() {
+                // Blocks past `other`'s allocation are clear, so they mask to
+                // zero — which is also what clears our discarded tail.
+                *ours &= theirs.get(i).copied().unwrap_or(0);
+            }
+
+            self.clamp_len(other.len());
+        }
+
+        /// Clears every bit that is set in `other`. Length is unchanged.
+        pub fn difference_with(&mut self, other: &Self) {
+            for (ours, theirs) in self.$property.iter_mut().zip(other.as_blocks()) {
+                *ours &= !*theirs;
+            }
+        }
+
+        /// Flips every bit that is set in `other`, growing to fit it.
+        pub fn symmetric_difference_with(&mut self, other: &Self) {
+            self.grow_to_fit(other.len());
+
+            for (ours, theirs) in self.$property.iter_mut().zip(other.as_blocks()) {
+                *ours ^= *theirs;
+            }
+        }
+
+        /// The bits set in either bitmap. Length is `max`.
+        pub fn union(&self, other: &Self) -> Self {
+            let mut result = self.clone();
+
+            result.union_with(other);
+
+            result
+        }
+
+        /// The bits set in both bitmaps. Length is `min`.
+        pub fn intersection(&self, other: &Self) -> Self {
+            let mut result = self.clone();
+
+            result.intersect_with(other);
+
+            result
+        }
+
+        /// The bits set here but not in `other`. Length is this bitmap's.
+        pub fn difference(&self, other: &Self) -> Self {
+            let mut result = self.clone();
+
+            result.difference_with(other);
+
+            result
+        }
+
+        /// The bits set in exactly one of the two. Length is `max`.
+        pub fn symmetric_difference(&self, other: &Self) -> Self {
+            let mut result = self.clone();
+
+            result.symmetric_difference_with(other);
+
+            result
+        }
+    };
+    // Implement boolean operations as traits.
+    (impl $ty:ty) => {
+        $crate::bitmap_ops!(@impls [] $ty);
+    };
+    (const impl $ty:ty) => {
+        $crate::bitmap_ops!(@impls [const N: usize,] $ty);
+    };
+
+    (@impls [$($generics:tt)*] $ty:ty) => {
+        $crate::bitmap_ops!(@op [$($generics)*] $ty, BitOr, bitor, union);
+        $crate::bitmap_ops!(@op [$($generics)*] $ty, BitAnd, bitand, intersection);
+        $crate::bitmap_ops!(@op [$($generics)*] $ty, BitXor, bitxor, symmetric_difference);
+        $crate::bitmap_ops!(@op [$($generics)*] $ty, Sub, sub, difference);
+
+        $crate::bitmap_ops!(@assign [$($generics)*] $ty, BitOrAssign, bitor_assign, union_with);
+        $crate::bitmap_ops!(@assign [$($generics)*] $ty, BitAndAssign, bitand_assign, intersect_with);
+        $crate::bitmap_ops!(@assign [$($generics)*] $ty, BitXorAssign, bitxor_assign, symmetric_difference_with);
+        $crate::bitmap_ops!(@assign [$($generics)*] $ty, SubAssign, sub_assign, difference_with);
+    };
+    // `$trait` is an ident, not a path: a `path` fragment cannot be followed by
+    // `<`, so the `core::ops::` prefix is spelled out here instead.
+    (@op [$($generics:tt)*] $ty:ty, $trait:ident, $method:ident, $op:ident) => {
+        impl<$($generics)*> core::ops::$trait for $ty {
+            type Output = $ty;
+
+            #[inline]
+            fn $method(self, rhs: Self) -> Self::Output {
+                self.$op(&rhs)
+            }
+        }
+
+        impl<'a, 'b, $($generics)*> core::ops::$trait<&'b $ty> for &'a $ty {
+            type Output = $ty;
+
+            #[inline]
+            fn $method(self, rhs: &'b $ty) -> Self::Output {
+                self.$op(rhs)
+            }
+        }
+    };
+    (@assign [$($generics:tt)*] $ty:ty, $trait:ident, $method:ident, $op:ident) => {
+        impl<$($generics)*> core::ops::$trait for $ty {
+            #[inline]
+            fn $method(&mut self, rhs: Self) {
+                self.$op(&rhs);
+            }
+        }
+
+        impl<'a, $($generics)*> core::ops::$trait<&'a $ty> for $ty {
+            #[inline]
+            fn $method(&mut self, rhs: &'a $ty) {
+                self.$op(rhs);
+            }
+        }
+    };
+
+}
+
 
 /// Number of bits in a usize
 pub const BITS_IN_USIZE: usize = usize::BITS as usize;
@@ -452,6 +1127,161 @@ impl Iterator for Ranges<'_> {
         // At least 0, at most every other bit being set (worst case alternating)
         (0, Some((self.end - self.pos).div_ceil(2)))
     }
+}
+
+/// Iterator over the **positions** of set bits, low to high.
+///
+/// Unlike [`Iter`] this skips a whole `usize` at a time via `trailing_zeros`
+/// rather than testing bit by bit, which is the reason to reach for a bitmap
+/// over a `Vec<bool>` when the data is sparse.
+pub struct Ones<'a> {
+    blocks: &'a [usize],
+    /// Remaining set bits of `blocks[block_idx]`, consumed lowest first.
+    current: usize,
+    block_idx: usize,
+    end: usize,
+}
+
+impl<'a> Ones<'a> {
+    /// Iterate the positions of set bits within `0..end`.
+    #[inline]
+    pub fn new(blocks: &'a [usize], end: usize) -> Self {
+        Ones {
+            current: blocks.first().copied().unwrap_or(0),
+            blocks,
+            block_idx: 0,
+            end,
+        }
+    }
+}
+
+impl Iterator for Ones<'_> {
+    type Item = usize;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if self.current != 0 {
+                let bit = self.block_idx * BITS_IN_USIZE + self.current.trailing_zeros() as usize;
+
+                // Clear the lowest set bit.
+                self.current &= self.current - 1;
+
+                // Positions ascend, so the first one past `end` ends the walk.
+                return if bit < self.end { Some(bit) } else { None };
+            }
+
+            self.block_idx += 1;
+
+            if self.block_idx >= self.blocks.len()
+                || self.block_idx * BITS_IN_USIZE >= self.end
+            {
+                return None;
+            }
+
+            self.current = self.blocks[self.block_idx];
+        }
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (0, Some(self.end.saturating_sub(self.block_idx * BITS_IN_USIZE)))
+    }
+}
+
+/// Iterator over the **positions** of clear bits, low to high.
+///
+/// The mirror of [`Ones`]; see its docs.
+pub struct Zeros<'a> {
+    blocks: &'a [usize],
+    /// Remaining clear bits of `blocks[block_idx]`, inverted so the same
+    /// lowest-set-bit trick applies.
+    current: usize,
+    block_idx: usize,
+    end: usize,
+}
+
+impl<'a> Zeros<'a> {
+    /// Iterate the positions of clear bits within `0..end`.
+    #[inline]
+    pub fn new(blocks: &'a [usize], end: usize) -> Self {
+        Zeros {
+            current: !blocks.first().copied().unwrap_or(0),
+            blocks,
+            block_idx: 0,
+            end,
+        }
+    }
+}
+
+impl Iterator for Zeros<'_> {
+    type Item = usize;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if self.current != 0 {
+                let bit = self.block_idx * BITS_IN_USIZE + self.current.trailing_zeros() as usize;
+
+                self.current &= self.current - 1;
+
+                return if bit < self.end { Some(bit) } else { None };
+            }
+
+            self.block_idx += 1;
+
+            if self.block_idx * BITS_IN_USIZE >= self.end {
+                return None;
+            }
+
+            // Past the allocation every bit is clear, so treat missing blocks
+            // as zero words — their inverse is all ones.
+            self.current = !self.blocks.get(self.block_idx).copied().unwrap_or(0);
+        }
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (0, Some(self.end.saturating_sub(self.block_idx * BITS_IN_USIZE)))
+    }
+}
+
+/// Create an iterator over the positions of set bits within `0..len`.
+///
+/// # Example
+///
+/// ```rust
+/// use utils::ranged_bitmap::base::{set, ones};
+///
+/// let mut blocks = [0usize; 2];
+///
+/// set(&mut blocks, 3);
+/// set(&mut blocks, 70);
+///
+/// assert_eq!(ones(&blocks, 128).collect::<Vec<_>>(), vec![3, 70]);
+/// ```
+#[inline]
+pub fn ones(blocks: &[usize], len: usize) -> Ones<'_> {
+    Ones::new(blocks, len)
+}
+
+/// Create an iterator over the positions of clear bits within `0..len`.
+///
+/// # Example
+///
+/// ```rust
+/// use utils::ranged_bitmap::base::{set_range, unset, zeros};
+///
+/// let mut blocks = [0usize; 1];
+///
+/// set_range(&mut blocks, 0, 5);
+/// unset(&mut blocks, 2);
+///
+/// assert_eq!(zeros(&blocks, 5).collect::<Vec<_>>(), vec![2]);
+/// ```
+#[inline]
+pub fn zeros(blocks: &[usize], len: usize) -> Zeros<'_> {
+    Zeros::new(blocks, len)
 }
 
 /// Create an iterator over bits `0..len`.

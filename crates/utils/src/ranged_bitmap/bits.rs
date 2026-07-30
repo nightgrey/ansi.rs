@@ -5,7 +5,7 @@
 //! [`BitmapArray`](super::BitmapArray) they are fixed-size: their
 //! [`len`](Bits::len) *is* their capacity, so every bit they name exists.
 //!
-//! See the [macros module](super::bitmap_macros) for the vocabulary all the bitmaps
+//! See the [macros module](super::r#impl) for the vocabulary all the bitmaps
 //! share.
 //!
 //! # Examples
@@ -15,7 +15,7 @@
 //!
 //! let mut blocks = [0usize; 2];
 //!
-//! BitsMut::new(&mut blocks).set_range(10, 5);
+//! BitsMut::new(&mut blocks).set(10..15);
 //!
 //! let view = Bits::new(&blocks);
 //!

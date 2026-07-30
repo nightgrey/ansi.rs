@@ -658,34 +658,87 @@ capacity — that mismatch was one of the two failing tests). The fixed
 flavours (`BitmapArray`, `Bits`/`BitsMut`) satisfy it trivially: their
 `len` *is* their capacity, so every bit they name exists from birth.
 
+**`BitRange` replaces every `_range` variant** (`range.rs`). The obvious
+shape — `trait BitIndex<T>` implemented *for each bitmap* — needs one impl
+per (bitmap, index) pair: 4 containers × 7 index shapes = **28 impls** of
+real logic that can drift. Instead the index type's only job is
+`resolve(self, len) -> Range<usize>`, so it never touches a bitmap: **7
+one-line impls**, and the operations stay inherent methods generated once.
+So `set`/`set_range` collapse to `set`, `unset`/`unset_range` to `unset`,
+`is_range_set`/`is_range_unset` to `is_set`/`is_unset`, and `fill()`/
+`clear()` are gone in favour of `set(..)`/`unset(..)` — which also kills
+the old `clear` ambiguity. `bitmap.set(5)`, `set(10..20)`, `set(30..=39)`,
+`set(..3)`, `unset(..)` all work.
+
+The bit that makes growth well defined: **only the open-ended forms (`a..`,
+`..`) consult `len`**, and those are bounded by it by construction, so a
+range that can extend past the end never needed the length to resolve.
+`a..b`, `..b`, `..=b` and a bare `usize` resolve independently and grow.
+`(50..).resolve(10)` is empty (`50..50`), never backwards; the inclusive
+forms saturate rather than overflow at `usize::MAX`; an explicit backwards
+range trips a debug assert and is empty in release.
+
 Methods live once in `bitmap_macros.rs` (named that, not `macros`, because
 `utils::nested` already exports a `macros` module and lib.rs globs both —
-the collision is an `ambiguous_glob_reexports` warning). Four arms, split
-by what a storage can honestly do: `bitmap_read!` (immutable),
-`bitmap_write!` (mutators that never change `len`: `unset`, `unset_range`,
-`fill`, `clear`), `bitmap_fixed!` (`set`/`set_range` that *panic* out of
-range — nowhere to grow), `bitmap_grow!` (`set`/`set_range` that extend
-`len`, plus `reserve`/`resize`/`truncate`/`push`/`pop`). Each type supplies
-only its blocks field and a one-line `len()`; growable ones also supply
-`reserve_blocks()`. Doc *examples* deliberately live on the types, not in
-the macros, so they aren't duplicated 4× into the doctest run.
+the collision is an `ambiguous_glob_reexports` warning). Arms split by what
+a storage can honestly do: `bitmap_read!` (immutable, incl. the set
+predicates), `bitmap_write!` (`unset`, never changes `len`),
+`bitmap_fixed!` (`set`/`try_set` that *panic* out of range — nowhere to
+grow), `bitmap_grow!` (`set` that extends `len`, plus `reserve`/`resize`/
+`truncate`/`push`/`pop`/`next_free`), `bitmap_ops!` + `bitmap_operators!`
+(set ops and their operators). Each type supplies only its blocks field and
+a one-line `len()`; growable ones also supply `reserve_blocks()`.
+`bitmap_fixed!`/`bitmap_grow!` provide the `grow_to_fit`/`clamp_len` hooks
+`bitmap_ops!` builds on (no-ops for the fixed flavours, hence the
+`#[allow(dead_code)]` — the borrowed views take `bitmap_fixed!` without
+`bitmap_ops!`). Doc *examples* deliberately live on the types, not in the
+macros, so they aren't duplicated 4× into the doctest run.
+
+Macro gotcha: `bitmap_operators!` takes the operator trait as an **ident**
+with `core::ops::` spelled out inside the macro, because a `$x:path`
+fragment cannot be followed by `<` — `$trait<&'b $ty>` fails to parse.
 
 Canonical vocabulary (was: `clear(bit)` meaning unset-one-bit on
 `BitmapArray` but `clear()` meaning empty-everything on `BitmapVec`;
 `check_range_is_set` vs `is_range_set`; `first_set_bit_from_offset` vs
 `first_set`; `iter_in` vs `iter_range`): `set`/`unset`/`get`,
-`set_range`/`unset_range`, `is_range_set`/`is_range_unset`, `fill`
-(all ones) / `clear` (all zeros, `len` unchanged), `first_set`/
-`first_unset`, `count_ones`/`count_zeros`, `iter`/`iter_range`/`ranges`,
+`is_set`/`is_unset`, `first_set`/`first_unset`/`next_free`,
+`count_ones`/`count_zeros`, `iter`/`iter_range`/`iter_ones`/`iter_zeros`/
+`ranges`, `union`/`intersection`/`difference`/`symmetric_difference` (+
+`_with` and operators), `is_disjoint`/`is_subset`/`is_superset`,
 `len`/`is_empty`/`capacity`/`blocks`. In `base`: `clear_range` →
 `unset_range`, `count_zeroes` → `count_zeros`.
 
-`first_unset(start)` returns **`Some(len)`** when every bit that exists is
-set (and `Some(start)` past the end) — it's a free-slot search, so the
-answer is the first bit you'd have to grow into. `first_set` is the
-symmetric-looking but different `None`. Both `base` fns take a `len` bound
-and clamp to capacity, so an empty slice or out-of-range `start` yields
-`None` rather than the old index panic at exactly `start == capacity`.
+**`first_unset` is a pure bounded search returning `None`**, symmetric with
+`first_set` — `first_unset(10..20)` looks only in that window. The
+allocator idiom lives in **`next_free()`** instead: `usize` on the growable
+types (the first clear bit, else the first bit past the end, which setting
+grows into — always succeeds) and `Option<usize>` on the fixed ones (`None`
+when full — nowhere to grow). An earlier revision folded the grow-into
+answer into `first_unset` itself, which stopped working once ranges landed:
+`10..` resolves to exactly `10..len`, so it can't be told apart from an
+explicit `10..len`. Both `base` fns take a `len` bound and clamp to
+capacity, so an empty slice or out-of-range `start` yields `None` rather
+than the old index panic at exactly `start == capacity`.
+
+**Set operation lengths are per-op, not uniform** — each result is the
+tightest length that can hold a set bit, so nothing gains guaranteed-zero
+padding (which would inflate `len`/`count_zeros` and break `==`): union and
+symmetric difference take `max`, intersection `min`, difference the left
+side's. The container invariant makes this correct *without masking*: past
+the shorter operand's length every bit is already zero, so `&` and `-`
+cannot produce a set bit out there. `intersect_with` therefore iterates all
+of `self`'s blocks against `other.get(i).unwrap_or(0)`, which both
+intersects and clears the discarded tail in one pass. Deliberately not
+`Option<Self>`: `None` and `Some(<empty>)` would both mean "nothing in
+common", a distinction carrying no information.
+
+`iter_ones()`/`iter_zeros()` yield **positions**, skipping a word at a time
+via `trailing_zeros` — the reason to prefer a bitmap over `Vec<bool>` on
+sparse data, and the companion to the run-oriented `ranges()`.
+`FromIterator<bool>`, `Extend<bool>` and `IntoIterator` (owned and `&`) are
+implemented; `BitmapArray`'s `FromIterator` truncates past its capacity
+rather than panicking, since there is nowhere to put the overflow.
 
 Gotchas that bit us, worth not re-introducing:
 
@@ -714,10 +767,15 @@ Tests: `tests.rs` runs one macro-generated suite (`shared_suite!` /
 `growable_suite!` / `fixed_suite!`) across every flavour, so behaviour
 can't drift per type. The safety net is **`oracle!`** — drives a container
 and a naive `Vec<bool>` model through ~9k random ops each (set/unset/
-range/truncate/resize/push/pop/fill/clear/reserve) and compares *every*
-observable after each one, including probes deliberately past the end.
-`count_ones` reading raw blocks is what makes it a real check that no
-stale bit survives a `truncate`.
+truncate/resize/push/pop/`set(..)`/`unset(..)`/reserve) and compares
+*every* observable after each one: sizing, counts, `iter`/`ranges`/
+`iter_ones`/`iter_zeros`/`next_free`, the iterator traits, bounded
+`is_set`/`is_unset`/`first_set`/`first_unset`/`iter_range` at probes
+deliberately past the end, and all four set ops (plus operators and
+predicates) against a second, independently-sized bitmap — which is what
+actually pins the per-op length rules. `count_ones` reading raw blocks is
+what makes it a real check that no stale bit survives a `truncate` or an
+intersection.
 
 ## `ansi::models::parameters`
 

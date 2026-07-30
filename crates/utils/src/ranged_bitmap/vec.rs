@@ -1,7 +1,7 @@
 //! Heap-allocated bitmap that grows on demand.
 //!
 //! [`BitmapVec`] is the growable flavour: setting a bit past the end extends
-//! the bitmap rather than panicking. See the [macros module](super::bitmap_macros) for
+//! the bitmap rather than panicking. See the [macros module](super::r#impl) for
 //! the `len` / `capacity` / `blocks` vocabulary all the bitmaps share.
 //!
 //! # Examples
@@ -53,7 +53,7 @@ use super::base::calculate_capacity;
 /// bitmap.set(20);
 ///
 /// // Set ranges — automatically grows if needed
-/// bitmap.set_range(100, 50);
+/// bitmap.set(100..150);
 ///
 /// // Check bits
 /// assert!(bitmap.get(10));
@@ -64,6 +64,81 @@ use super::base::calculate_capacity;
 /// assert_eq!(bitmap.count_ones(), 52);
 /// assert_eq!(bitmap.len(), 150);
 /// assert_eq!(bitmap.count_zeros(), 150 - 52);
+/// ```
+///
+/// # Indexing
+///
+/// Every bit-addressing method takes a bit or any range shape, so there are no
+/// separate `_range` methods:
+///
+/// ```rust
+/// use utils::ranged_bitmap::BitmapVec;
+///
+/// let mut bitmap = BitmapVec::new();
+///
+/// bitmap.set(5);         // one bit
+/// bitmap.set(10..20);    // half-open
+/// bitmap.set(30..=39);   // inclusive
+/// bitmap.set(..3);       // from the start
+///
+/// assert!(bitmap.is_set(10..20));
+/// assert!(bitmap.is_unset(20..30));
+///
+/// bitmap.unset(..);      // everything that exists, length unchanged
+///
+/// assert_eq!(bitmap.count_ones(), 0);
+/// assert_eq!(bitmap.len(), 40);
+/// ```
+///
+/// # Iteration
+///
+/// [`iter`](Self::iter) walks every bit as a `bool`;
+/// [`iter_ones`](Self::iter_ones) yields the *positions* of set bits a word at
+/// a time, which is far cheaper on sparse data:
+///
+/// ```rust
+/// use utils::ranged_bitmap::BitmapVec;
+///
+/// let mut bitmap = BitmapVec::new();
+///
+/// bitmap.set(1);
+/// bitmap.set(70);
+///
+/// assert_eq!(bitmap.iter_ones().collect::<Vec<_>>(), vec![1, 70]);
+/// assert_eq!(bitmap.ranges().collect::<Vec<_>>(), vec![1..2, 70..71]);
+///
+/// // Round-trips through the iterator traits
+/// let copy: BitmapVec = bitmap.iter().collect();
+/// assert_eq!(copy, bitmap);
+///
+/// for bit in &bitmap { let _: bool = bit; }
+/// ```
+///
+/// # Set operations
+///
+/// Available as methods, as in-place `_with` forms, and as operators. Results
+/// take the tightest length that can hold a set bit — `max` for union and
+/// symmetric difference, `min` for intersection, the left side's for
+/// difference:
+///
+/// ```rust
+/// use utils::ranged_bitmap::BitmapVec;
+///
+/// let a: BitmapVec = [true, true, false, false].into_iter().collect();
+/// let b: BitmapVec = [false, true, true].into_iter().collect();
+///
+/// assert_eq!((&a | &b).iter().collect::<Vec<_>>(), vec![true, true, true, false]);
+/// assert_eq!((&a & &b).iter().collect::<Vec<_>>(), vec![false, true, false]);
+/// assert_eq!((&a - &b).iter().collect::<Vec<_>>(), vec![true, false, false, false]);
+/// assert_eq!((&a ^ &b).iter().collect::<Vec<_>>(), vec![true, false, true, false]);
+///
+/// // Lengths follow the rule above
+/// assert_eq!((&a | &b).len(), 4); // max
+/// assert_eq!((&a & &b).len(), 3); // min
+/// assert_eq!((&a - &b).len(), 4); // a's
+///
+/// assert!(!a.is_disjoint(&b));
+/// assert!((&a & &b).is_subset(&a));
 /// ```
 #[derive(Clone, Debug)]
 pub struct BitmapVec {
@@ -154,7 +229,10 @@ impl BitmapVec {
     crate::bitmap_read!(data);
     crate::bitmap_write!(data);
     crate::bitmap_grow!(data);
+    crate::bitmap_ops!(data);
 }
+
+crate::bitmap_ops!(impl BitmapVec);
 
 impl Default for BitmapVec {
     fn default() -> Self {
@@ -164,16 +242,76 @@ impl Default for BitmapVec {
 
 impl FromIterator<bool> for BitmapVec {
     fn from_iter<I: IntoIterator<Item = bool>>(iter: I) -> Self {
-        let iter = iter.into_iter();
-        let mut bitmap = Self::with_capacity(iter.size_hint().0);
+        let mut bitmap = Self::new();
 
-        for bit in iter {
-            bitmap.push(bit);
-        }
+        bitmap.extend(iter);
 
         bitmap
     }
 }
+
+impl Extend<bool> for BitmapVec {
+    fn extend<I: IntoIterator<Item = bool>>(&mut self, iter: I) {
+        let iter = iter.into_iter();
+
+        self.reserve(self.len() + iter.size_hint().0);
+
+        for bit in iter {
+            self.push(bit);
+        }
+    }
+}
+
+impl<'a> IntoIterator for &'a BitmapVec {
+    type Item = bool;
+    type IntoIter = super::base::Iter<'a>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl IntoIterator for BitmapVec {
+    type Item = bool;
+    type IntoIter = IntoIter;
+
+    fn into_iter(self) -> Self::IntoIter {
+        IntoIter { pos: 0, bitmap: self }
+    }
+}
+
+/// Owning iterator over a [`BitmapVec`]'s bits, low bit first.
+///
+/// Created by `IntoIterator`; see [`BitmapVec::iter`] to borrow instead.
+pub struct IntoIter {
+    bitmap: BitmapVec,
+    pos: usize,
+}
+
+impl Iterator for IntoIter {
+    type Item = bool;
+
+    #[inline]
+    fn next(&mut self) -> Option<bool> {
+        if self.pos >= self.bitmap.len() {
+            return None;
+        }
+
+        let value = self.bitmap.get(self.pos);
+        self.pos += 1;
+
+        Some(value)
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let remaining = self.bitmap.len() - self.pos;
+
+        (remaining, Some(remaining))
+    }
+}
+
+impl ExactSizeIterator for IntoIter {}
 
 impl PartialEq for BitmapVec {
     fn eq(&self, other: &Self) -> bool {

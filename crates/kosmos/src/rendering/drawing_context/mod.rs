@@ -1,6 +1,4 @@
 mod buffer;
-pub mod tracked_buffer;
-mod damage;
 
 pub use buffer::*;
 
@@ -8,7 +6,6 @@ use crate::{Border, FontStyle, FontWeight, Source, SourceWidth, Style, TextDecor
 use ansi::Color;
 use geometry::{Bounded, Intersect, Outer, Point, Rect, Size};
 use maybe::Maybe;
-use smallvec::SmallVec;
 use std::io;
 use thiserror::Error;
 use geometry::Translate;

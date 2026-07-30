@@ -24,71 +24,90 @@
 //! assert_eq!(view.ranges().collect::<Vec<_>>(), vec![10..15]);
 //! ```
 
-use derive_more::{AsMut, AsRef, Deref, DerefMut};
+use std::borrow::{Borrow, BorrowMut};
+use std::ops::{Deref, DerefMut};
 
 use super::base::calculate_bits;
 
 /// An immutable bitmap view over a slice of blocks.
 ///
 /// Every bit in the underlying slice exists, so `len() == capacity()`.
-#[derive(Deref, AsRef, AsMut)]
-#[as_ref(forward)]
-#[as_mut(forward)]
 #[repr(transparent)]
 pub struct Bits(pub [usize]);
 
 impl Bits {
-    /// Wraps a block slice as a bitmap view.
     #[inline]
-    pub const fn new(blocks: &[usize]) -> &Self {
-        // SAFETY: `Bits` is `repr(transparent)` over `[usize]`.
-        unsafe { &*(blocks as *const [usize] as *const Self) }
+    pub const fn new<B: ?Sized + [const] AsRef<[usize]>>(slice: &B) -> &Self {
+        unsafe { &*(slice.as_ref() as *const [usize] as *const Self) }
     }
 
-    /// Returns the number of bits in the view.
-    ///
-    /// Always `blocks() * usize::BITS`.
     #[inline]
-    pub const fn len(&self) -> usize {
-        calculate_bits(self.0.len())
-    }
-
-    crate::bitmap_read!(0);
-}
-
-/// A mutable bitmap view over a slice of blocks.
-///
-/// Every bit in the underlying slice exists, so `len() == capacity()` and
-/// setting a bit out of range panics rather than growing.
-#[derive(Deref, DerefMut, AsRef, AsMut)]
-#[as_ref(forward)]
-#[as_mut(forward)]
-#[repr(transparent)]
-pub struct BitsMut(pub [usize]);
-
-impl BitsMut {
-    /// Wraps a mutable block slice as a bitmap view.
-    #[inline]
-    pub const fn new(blocks: &mut [usize]) -> &mut Self {
-        // SAFETY: `BitsMut` is `repr(transparent)` over `[usize]`.
-        unsafe { &mut *(blocks as *mut [usize] as *mut Self) }
-    }
-
-    /// Reborrows as an immutable view.
-    #[inline]
-    pub const fn as_bits(&self) -> &Bits {
-        Bits::new(&self.0)
-    }
-
-    /// Returns the number of bits in the view.
-    ///
-    /// Always `blocks() * usize::BITS`.
-    #[inline]
-    pub const fn len(&self) -> usize {
-        calculate_bits(self.0.len())
+    pub const fn new_mut<B: ?Sized + [const] AsMut<[usize]>>(slice: &mut B) -> &mut Self {
+        unsafe { &mut *(slice.as_mut() as *mut [usize] as *mut Self) }
     }
 
     crate::bitmap_read!(0);
     crate::bitmap_write_common!(0);
     crate::bitmap_write_fixed!(0);
+}
+
+const impl From<&mut [usize]> for &mut Bits {
+    #[inline]
+    fn from(value: &mut [usize]) -> Self {
+        unsafe { std::mem::transmute(value) }
+    }
+}
+
+
+const impl From<&[usize]> for &Bits {
+    #[inline]
+    fn from(value: &[usize]) -> Self {
+        unsafe { std::mem::transmute(value) }
+    }
+}
+
+const impl Deref for Bits {
+    type Target = [usize];
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+const impl DerefMut for Bits {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+
+const impl AsRef<[usize]> for Bits {
+    #[inline]
+    fn as_ref(&self) -> &[usize] {
+        &self.0
+    }
+}
+
+const impl AsMut<[usize]> for Bits {
+    #[inline]
+    fn as_mut(&mut self) -> &mut [usize] {
+        &mut self.0
+    }
+}
+
+
+const impl Borrow<[usize]> for Bits {
+    #[inline]
+    fn borrow(&self) -> &[usize] {
+        &self.0
+    }
+}
+
+const impl BorrowMut<[usize]> for Bits {
+    #[inline]
+    fn borrow_mut(&mut self) -> &mut [usize] {
+        &mut self.0
+    }
 }

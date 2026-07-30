@@ -10,7 +10,7 @@
 //! `Vec<bool>` model through the same random operations and compare every
 //! observable after each one.
 
-use super::bits::{Bits, BitsMut};
+use super::bits::{Bits};
 use super::{BitmapArray, BitmapVec, SmallBitmapVec};
 
 /// The ranges every suite probes: single bits, exact blocks, block-straddling
@@ -957,7 +957,7 @@ mod views {
         let mut blocks = [0usize; 2];
 
         {
-            let view = BitsMut::new(&mut blocks);
+            let view = Bits::new_mut(&mut blocks);
 
             view.set(10..10 + 5);
             view.set(100);
@@ -982,7 +982,7 @@ mod views {
         let view = Bits::new(owned.as_slice());
 
         assert_eq!(view.count_ones(), owned.count_ones());
-        assert_eq!(view.len(), owned.len());
+        assert_eq!(view.len(), owned.count());
         assert_eq!(
             view.iter().collect::<Vec<_>>(),
             owned.iter().collect::<Vec<_>>()

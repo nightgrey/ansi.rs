@@ -10,7 +10,8 @@
 //! - No heap allocation; the blocks are an inline array
 //! - Range operations work a `usize` at a time rather than bit by bit
 
-use super::base::{calculate_bits, BITS_IN_USIZE};
+use crate::base;
+use super::base::{USIZE_BITS};
 
 /// A fixed-size bitmap with range operations.
 ///
@@ -87,9 +88,6 @@ impl<const N: usize> BitmapArray<N> {
 
     /// Returns the number of bits in the bitmap.
     ///
-    /// Fixed at `N * usize::BITS`, and always equal to
-    /// [`capacity`](Self::capacity).
-    ///
     /// # Examples
     ///
     /// ```rust
@@ -102,11 +100,11 @@ impl<const N: usize> BitmapArray<N> {
     /// ```
     #[inline]
     pub const fn len(&self) -> usize {
-        calculate_bits(N)
+        self.capacity()
     }
 
     /// The bitmap's bit count, available without a value.
-    pub const BITS: usize = N * BITS_IN_USIZE;
+    pub const BITS: usize = N * USIZE_BITS;
 
     crate::bitmap_read!(blocks);
     crate::bitmap_write_common!(blocks);

@@ -10,7 +10,7 @@ use kosmos::*;
 fn paint_does_not_grow_the_arena_across_frames() {
     let mut document = Document::new();
     document.insert(Element::Span("emoji 👨‍👩‍👦 👩‍🔬 🏳️‍🌈 each frame"));
-    document.compute_layout(Space::from(geometry::Size::new(80, 24)));
+    document.measure(Space::from(geometry::Size::new(80, 24)));
 
     let mut buffer = Buffer::new(80, 24);
     let mut arena = Graphemes::new();

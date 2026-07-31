@@ -1,30 +1,52 @@
+use std::ops::{Deref, DerefMut};
 use utils::bitflags;
 
 pub struct Tracked<T> { pub previous: T, pub current: T }
 
-impl<T: Clone + PartialEq> Tracked<T> {
-    pub fn get(&self) -> &T { &self.current }
-    pub fn set(&mut self, value: T) -> bool {
-        if self.current == value { return false }
+impl<T> Tracked<T> {
+    pub fn new(value: T) -> Self where T: Default {
+        Self { previous: Default::default(), current: value }
+    }
+    pub fn map<F>(mut self, f: F) -> Self where F: FnOnce(&mut T) -> T {
+        self.current = f(&mut self.current);
+        self
+    }
+    pub fn commit(&mut self) {
         std::mem::swap(&mut self.previous, &mut self.current);
-        self.current = value;
-        true
     }
-    pub fn edit(&mut self) -> &mut T { &mut self.current }
-    pub fn diff(&self) -> Diff {
-        Diff::All
-    }
-    pub fn delta(&self) -> Option<(&T, &T)> { if self.diff().is_some() { Some((&self.previous, &self.current)) } else { None } }
-    pub fn commit(&mut self) { self.previous = self.current.clone() }
+
+    pub fn delta(&self) -> Option<(&T, &T)> { Some((&self.previous, &self.current)) }
 }
 
-bitflags! {
-    pub struct Diff(u8) {
-        Mode     = 1,
-        Terminal = 2,
-        Size     = 3,
-        Origin   = 4,
-        Scroll   = 5,
-        Content  = 6,
+impl<T: Default> Default for Tracked<T> {
+    fn default() -> Self {
+        Self { previous: Default::default(), current: Default::default() }
     }
 }
+
+impl<T> AsRef<T> for Tracked<T> {
+    fn as_ref(&self) -> &T {
+        &self.current
+    }
+}
+impl<T> AsMut<T> for Tracked<T> {
+    fn as_mut(&mut self) -> &mut T {
+        &mut self.current
+    }
+}
+impl<T> Deref for Tracked<T> {
+    type Target = T;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.current
+    }
+}
+impl<T> DerefMut for Tracked<T> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.current
+    }
+}
+
+

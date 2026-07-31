@@ -68,8 +68,8 @@ const impl<T: Copy> Rect<T> where Point<T>: [const] Compare<T> {
         let min = min.into();
         let max = max.into();
         Self {
-            min: min.min(max),
-            max: min.max(max),
+            min: min.min_component(max),
+            max: min.max_component(max),
         }
     }
 

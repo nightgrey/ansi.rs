@@ -201,22 +201,22 @@ fn bench_document(c: &mut Criterion) {
     g.bench_function("layout_cold_5x4_120x40", |b| {
         b.iter(|| {
             document.invalidate();
-            document.compute_layout(space);
+            document.measure(space);
         })
     });
 
     // Warm layout: nothing dirty — pure cache-hit traversal.
     let mut document = Document::new();
     build_document(&mut document, 5, 4);
-    document.compute_layout(space);
+    document.measure(space);
     g.bench_function("layout_warm_5x4_120x40", |b| {
-        b.iter(|| document.compute_layout(black_box(space)))
+        b.iter(|| document.measure(black_box(space)))
     });
 
     // Incremental: dirty one span (ancestor chain invalidated), relayout.
     let mut document = Document::new();
     let spans = build_document(&mut document, 5, 4);
-    document.compute_layout(space);
+    document.measure(space);
     let target = spans[spans.len() / 2];
     g.bench_function("layout_incremental_one_span_5x4", |b| {
         let mut flip = false;
@@ -227,7 +227,7 @@ fn bench_document(c: &mut Criterion) {
                 Element::Span(if flip { "changed text here" } else { "other text now" })
                     .color(ansi::Color::White),
             );
-            document.compute_layout(space);
+            document.measure(space);
         })
     });
 
@@ -238,7 +238,7 @@ fn bench_document(c: &mut Criterion) {
         let space = Space::from(geometry::Size::new(240, 80));
         b.iter(|| {
             document.invalidate();
-            document.compute_layout(space);
+            document.measure(space);
         })
     });
 
@@ -254,7 +254,7 @@ fn bench_paint(c: &mut Criterion) {
 
     let mut document = Document::new();
     build_document(&mut document, 5, 4);
-    document.compute_layout(Space::from(geometry::Size::new(120, 40)));
+    document.measure(Space::from(geometry::Size::new(120, 40)));
 
     let mut buf = Buffer::new(120, 40);
     let mut arena = Graphemes::new();
@@ -270,7 +270,7 @@ fn bench_paint(c: &mut Criterion) {
 
     let mut document = Document::new();
     build_document(&mut document, 10, 8);
-    document.compute_layout(Space::from(geometry::Size::new(240, 80)));
+    document.measure(Space::from(geometry::Size::new(240, 80)));
     let mut buf = Buffer::new(240, 80);
     let mut arena = Graphemes::new();
     g.bench_function("paint_10x8_240x80", |b| {

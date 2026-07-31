@@ -146,7 +146,6 @@ impl From<geometry::Size> for Space {
         )
     }
 }
-
 impl<T: From<Available>> From<Space> for taffy::Size<T> {
     fn from(space: Space) -> Self {
         taffy::Size {
@@ -211,9 +210,9 @@ impl<T: From<Length>> From<Gap> for taffy::Size<T> {
 /// A size with a specific value for each dimension.
 #[derive(Copy, Debug, Clone, PartialEq, Default, Deref, DerefMut)]
 #[repr(transparent)]
-pub struct Size(geometry::Size<Length>);
+pub struct Extent(geometry::Size<Length>);
 
-impl Size {
+impl Extent {
     pub const ZERO: Self = Self(geometry::Size::new(Length::Value(0), Length::Value(0)));
     pub const AUTO: Self = Self(geometry::Size::new(Length::Auto, Length::Auto));
 
@@ -237,8 +236,8 @@ impl Size {
     }
 }
 
-impl<T: From<Length>> From<Size> for taffy::Size<T> {
-    fn from(value: Size) -> Self {
+impl<T: From<Length>> From<Extent> for taffy::Size<T> {
+    fn from(value: Extent) -> Self {
         taffy::Size {
             width: value.width.into(),
             height: value.height.into(),
@@ -254,8 +253,13 @@ pub enum Available {
     Min,
     /// The amount of space available is indefinite and the node should be laid out under a max-content constraint
     Max,
-}
 
+}
+impl From<u16> for Available {
+    fn from(value: u16) -> Self {
+        Self::Value(value as u32)
+    }
+}
 impl From<i32> for Available {
     fn from(value: i32) -> Self {
         Self::Value(value.try_into().unwrap_or(u32::MAX))

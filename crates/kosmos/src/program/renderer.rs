@@ -279,7 +279,7 @@ impl<'a, W: io::Write> Renderer<Document<'a>, W> {
 
     /// Lays out the document against the current viewport size.
     pub fn compute_layout(&mut self) {
-        self.context.compute_layout(self.size);
+        self.context.measure(Space::from(self.size));
     }
 
     /// Paints the laid-out document into the back buffer, from blank.
@@ -335,7 +335,7 @@ impl<'a, W: io::Write> Renderer<Document<'a>, W> {
         self.validation();
         if self.is_inline() {
             self.context
-                .compute_layout(Space::new(u32::from(self.size.width), Available::Max));
+                .measure(Space::new(u32::from(self.size.width), Available::Max));
             let content = self
                 .context
                 .layout(self.context.root_id())

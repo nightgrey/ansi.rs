@@ -1,10 +1,10 @@
 use ansi::{Color, EraseDisplay, Home, Mode, ResetMode, St, Style, escape};
 use geometry::Rect;
 use kosmos::*;
-use std::io::{self};
+use std::io::{self, stdout, Write   };
 
 fn main() -> io::Result<()> {
-    let mut stdout = io::stdout();
+    let mut stdout = stdout();
     escape!(&mut stdout, ResetMode(Mode::TextCursor), EraseDisplay, Home)?;
 
     let mut runtime = CanvasRuntime::new(55, 20, &mut stdout);

@@ -55,7 +55,7 @@ fn paragraph_wraps_multiple_styled_runs_as_one_text() {
     document.insert_at(Element::Span("Hello "), At::Child(paragraph));
     document.insert_at(Element::Span("wide 肏!").bold(), At::Child(paragraph));
 
-    document.compute_layout(geometry::Size::new(6, 10));
+    document.measure(Space::new(6, 10));
 
     // "Hello wide 肏!" at width 6: "Hello " / "wide " / "肏!".
     let computed = document.layout(paragraph).unwrap();
@@ -75,7 +75,7 @@ fn text_center_offsets_each_line() {
     let paragraph = document.insert(Element::Paragraph().text_center());
     document.insert_at(Element::Span("ab\nwide"), At::Child(paragraph));
 
-    document.compute_layout(geometry::Size::new(8, 4));
+    document.measure(Space::new(8, 4));
 
     let painted = paint(&document, 8, 4);
     // Line widths 2 and 4 in a content box of 8: offsets 3 and 2.
@@ -88,7 +88,7 @@ fn bare_span_honors_newlines_and_wraps() {
     let mut document = Document::new();
 
     document.insert(Element::Span("one\ntwo three"));
-    document.compute_layout(geometry::Size::new(6, 6));
+    document.measure(Space::new(6, 6));
 
     let painted = paint(&document, 6, 6);
     assert_eq!(painted.row(0), "one");
@@ -103,7 +103,7 @@ fn paragraph_children_have_no_boxes_of_their_own() {
     let paragraph = document.insert(Element::Paragraph());
     let span = document.insert_at(Element::Span("Hello"), At::Child(paragraph));
 
-    document.compute_layout(geometry::Size::new(10, 4));
+    document.measure(Space::new(10, 4));
 
     let computed = document.layout(span).unwrap();
     assert_eq!(computed.content_bounds().size(), geometry::Size::new(0, 0));

@@ -1,24 +1,36 @@
-use std::io::Write;
-use ansi::Capabilities;
-use crate::{Buffer, DoubleBuffer};
-use crate::next::{Canvas, CursorState, Geometry, Layer, Tracked};
-
-pub struct Renderer<C: Canvas> {
-    geometry: Geometry,       // mirrors Program's, pushed down
-    layers: Vec<Layer<C>>,
-    back: DoubleBuffer,
+use crate::{Buffer, Damage, DoubleBuffer, Extent, Length, Space};
+use crate::next::{Draw, CursorState, Geometry, Layer, Tracked};
+use super::{Error, Result};
+pub struct Renderer<D: Draw> {
+    pub layers: Vec<Layer<D>>,
+    pub buffer: DoubleBuffer,
 }
 
-pub struct Presenter {
-    geometry: Geometry,
-    front: Buffer,
-    cursor: Tracked<CursorState>,
-    damage: DamageSet,
-}
+impl<D: Draw> Renderer<D> {
+    pub fn new(draw: D) -> Self {
+        let layers = vec![Layer::new(draw)];
+        Self {
+            layers,
+            buffer: DoubleBuffer::new(0, 0),
+        }
+    }
 
-pub struct Encoder<W: Write> {
-    out: W,
-    geometry: Geometry,
-    caps: Capabilities,
-    cursor: CursorState,
+
+    pub fn measure(&mut self, geometry: &mut Geometry) -> Result<Extent> {
+        let solved = geometry.solve();
+        
+        let space = Space::from(geometry.external);
+
+        let extent = self.layers[0].content.measure(space)?;
+
+        for layer in &mut self.layers[1..] {
+            layer.content.measure(space)?;
+        }
+        
+        Ok(Extent::new(width, height))
+    }
+
+    pub fn should_measure(&self) -> bool {
+        true
+    }
 }

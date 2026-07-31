@@ -1,50 +1,55 @@
 use std::io;
-use flume::{Receiver, Sender};
+use flume::{Receiver};
 use super::*;
-use ::geometry::*;
 use std::io::Write;
-use crate::{Buffer, BufferDrawingContext, DirtySpans, Document, DrawingContext, DrawingContextExt, FontStyle, FontWeight, Graphemes, LayoutContext, Length, Position, Size, SourceWidth, Space, Style, TextDecoration};
+use ::geometry::{Size, Point};
+use crate::Graphemes;
 use crate::next::tracked::Tracked;
 
-
-pub trait Canvas {
-    fn measure(&mut self, space: Space) -> Size;
-    fn paint<'a, const N: usize>(&mut self, ctx: &mut impl DrawingContext<N>) -> io::Result<()>;
-    fn damage(&self) -> DamageSet { DamageSet::All }
+pub enum Command {
+    Resize(Size),
+    Scroll(Point<i16>),
+    Viewport(Screen),
+    Redraw,
+    Suspend,
+    Resume,
+    Quit,
 }
-impl Canvas for Document<'_> {
-    fn measure(&mut self, space: Space) -> Size {
-        Document::compute_layout(self, space)
+
+pub struct Program<D: Draw, W: Write> {
+    pub geometry: Tracked<Geometry>,
+    pub renderer: Renderer<D>,
+    pub presenter: Presenter,
+    pub encoder: Encoder<W>,
+    pub arena: Graphemes,
+}
+
+impl<D: Draw, W: Write> Program<D, W> {
+    pub fn new(draw: D, write: W) -> Self {
+        Self {
+            geometry: Tracked::default(),
+            renderer: Renderer::new(draw),
+            presenter: Presenter::new(),
+            encoder: Encoder::new(write),
+            arena: Graphemes::new(),
+        }
     }
 
-    fn paint<'a>(&mut self, surface: &mut Surface<'a>) -> io::Result<()> {
-        self.prepare_paint();
-        // TODO: Surface
-        Document::paint(self, &mut BufferDrawingContext::new(surface.cells, surface.arena)).map_err(Into::into)
-    }
-}
-pub struct Program<T: Canvas, W: Write> {
-    geometry: Tracked<Geometry>,
-    renderer: Renderer<T>,
-    presenter: Presenter,
-    encoder: Encoder<W>,
-    rx: Receiver<Command>,
-}
 
-impl<T: Canvas, W: Write> Program<T, W> {
-    fn frame(&mut self) -> io::Result<()> {
-        let g = self.geometry.get();
-        let measured = self.renderer.compose(g);   // -> Extent, layer damage unioned
-        self.geometry.edit().fit(measured);        // may re-solve viewport
+    pub fn frame(&mut self) ->  Result<()> {
+        if self.renderer.should_measure() {
+            let measured = self.renderer.measure(&self.geometry)?;
+            let _ = self.geometry.fit(measured);
+        }
 
-        let g = self.geometry.get();
-        let change = self.geometry.change();
+        let diff = self.geometry.diff();
 
-        let list = self.presenter.present(g, change, &self.renderer.back);
-        self.encoder.encode(g, change, &list)?;
+        let commands = self.presenter.present(&mut self.renderer.buffer.back, &self.renderer.buffer.front)?;
+        self.encoder.encode(&commands, &self.geometry, &self.arena)?;
+
         self.encoder.flush()?;
-
-        self.geometry.commit();                    // exactly one commit site
+        self.geometry.commit();
         Ok(())
     }
 }
+

@@ -79,6 +79,7 @@ impl Iterator for DirtySpans<'_> {
 // ═══════════════════════════════════════════════════════════════════════
 
 const DEFAULT_MAX_GAP: u16 = 4;
+
 /// Merging is always *correct* (gap cells are unchanged; reprinting them
 /// from `next` is a visual no-op) — `max_gap` is purely the cost model:
 /// below ~4 cells, overprinting beats a cursor-motion escape.

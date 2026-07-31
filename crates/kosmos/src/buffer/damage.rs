@@ -42,12 +42,12 @@ impl Damage {
     }
 }
 
-trait Mark<T> {
+trait DamageIndex<T> {
     fn mark(&mut self, value: T);
     fn unmark(&mut self, value: T);
 }
 
-impl Mark<i32> for Damage {
+impl DamageIndex<i32> for Damage {
     fn mark(&mut self, value: i32) {
         self.inner.set(value as usize);
     }
@@ -55,7 +55,7 @@ impl Mark<i32> for Damage {
         self.inner.unset(value as usize);
     }
 }
-impl Mark<usize> for Damage {
+impl DamageIndex<usize> for Damage {
     fn mark(&mut self, value: usize) {
         self.inner.set(value);
     }
@@ -63,7 +63,7 @@ impl Mark<usize> for Damage {
         self.inner.unset(value);
     }
 }
-impl Mark<u16> for Damage {
+impl DamageIndex<u16> for Damage {
     fn mark(&mut self, value: u16) {
         self.inner.set(value as usize);
     }
@@ -72,7 +72,7 @@ impl Mark<u16> for Damage {
     }
 }
 
-impl Mark<(Range<u16>, u16)> for Damage {
+impl DamageIndex<(Range<u16>, u16)> for Damage {
     fn mark(&mut self, span: (Range<u16>, u16)) {
         let (x, y) = span;
         let start = (y) * self.width + (x.start);
@@ -90,7 +90,7 @@ impl Mark<(Range<u16>, u16)> for Damage {
     }
 }
 
-impl Mark<Rect> for Damage {
+impl DamageIndex<Rect> for Damage {
     fn mark(&mut self, value: Rect) {
         let x = value.range_x();
         let y = value.range_y();
@@ -108,7 +108,7 @@ impl Mark<Rect> for Damage {
     }
 }
 
-impl Mark<Point> for Damage {
+impl DamageIndex<Point> for Damage {
     fn mark(&mut self, value: Point) {
         self.inner.set((value.y * self.width + value.x) as usize);
     }
@@ -117,7 +117,7 @@ impl Mark<Point> for Damage {
     }
 }
 
-impl Mark<Range<usize>> for Damage {
+impl DamageIndex<Range<usize>> for Damage {
     fn mark(&mut self, value: Range<usize>) {
         self.inner.set(value);
     }
@@ -128,7 +128,7 @@ impl Mark<Range<usize>> for Damage {
     }
 }
 
-impl Mark<RangeFull> for Damage {
+impl DamageIndex<RangeFull> for Damage {
     fn mark(&mut self, value: RangeFull) {
         self.inner.set(..);
     }

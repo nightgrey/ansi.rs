@@ -35,8 +35,8 @@ where
 
     fn try_intersect(&self, rhs: &Rhs) -> Option<Self::Output> {
         let result = Rect {
-            min: self.min().max(rhs.min()),
-            max: self.max().min(rhs.max()),
+            min: self.min().max_component(rhs.min()),
+            max: self.max().min_component(rhs.max()),
         };
         
         if result.min_x() < result.max_x() && result.min_y() < result.max_y() {
@@ -71,8 +71,8 @@ where
         }
 
         Rect {
-            min: self.min().min(rhs.min()),
-            max: self.max().max(rhs.max()),
+            min: self.min().min_component(rhs.min()),
+            max: self.max().max_component(rhs.max()),
         }
     }
 }

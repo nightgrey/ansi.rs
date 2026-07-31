@@ -55,7 +55,7 @@ mod tests {
     fn dirty_spans_basic() {
         let prev = Buffer::from_grid(vec![row("abcde")]);
         let next = Buffer::from_grid(vec![row("aXcYe")]);
-        let spans: Vec<_> = DirtySpans::new(&prev, &next).collect();
+        let spans: Vec<_> = Spans::new(&prev, &next).collect();
         assert_eq!(spans, vec![Span::new(1..2, 0), Span::new(3..4, 0),]);
     }
 
@@ -71,7 +71,7 @@ mod tests {
             Cell::new("d"),
         ]]);
         let next = Buffer::from_grid(vec![row("abXd")]);
-        let spans: Vec<_> = DirtySpans::new(&prev, &next).collect();
+        let spans: Vec<_> = Spans::new(&prev, &next).collect();
         assert_eq!(spans, vec![Span::new(1..3, 0)]);
     }
 
@@ -83,8 +83,8 @@ mod tests {
             Span::new(9..10, 0), // gap 3
             Span::new(0..1, 1),  // different row
         ];
-        let out: Vec<_> = Coalesce::new(spans.clone().into_iter())
-            .with_max_gap(2)
+        let out: Vec<_> = Coalesced::new(spans.clone().into_iter())
+            .with_gap(2)
             .collect();
         assert_eq!(
             out,
@@ -277,7 +277,7 @@ mod tests {
 
         // residue must be confined to the exposed rows
         let dirty_rows: std::collections::HashSet<u16> =
-            DirtySpans::new(&model, &next).map(|s| s.y).collect();
+            Spans::new(&model, &next).map(|s| s.y).collect();
         assert!(dirty_rows.iter().all(|&r| r >= 6), "{dirty_rows:?}");
     }
 

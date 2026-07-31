@@ -393,10 +393,10 @@ where
 }
 impl<N: Number, B: Bounded<N>> Resolve<RangeFull, Range<N>> for B {
     fn resolve(&self, _: RangeFull) -> Range<N> {
-        N::ZERO..self.len()
+        N::ZERO..N::from_usize(self.len())
     }
     fn try_resolve(&self, _: RangeFull) -> Option<Range<N>> {
-        Some(N::ZERO..self.len())
+            Some(N::ZERO..N::from_usize(self.len()))
     }
 }
 

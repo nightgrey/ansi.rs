@@ -1,6 +1,6 @@
 use std::marker::Destruct;
-use std::ops::Range;
-use number::Number;
+use std::ops::{Mul, Range};
+use number::{Number, TryIntoNumber};
 use crate::{Bounds, Compare, Point, Rect, Size};
 
 /// Bounded
@@ -46,14 +46,11 @@ pub const trait Bounded<T: [const] Number = u16>  {
     }
 
     /// The number of cells the bounds cover.
-    ///
-    /// Computed in `T`, so it saturates or wraps once `width * height` leaves
-    /// the unit's domain — a 500×200 `Bounded<u16>` covers 100,000 cells,
-    /// which `u16` cannot hold. Flat-index code wants `usize` arithmetic
-    /// instead (see [`Resolve`](crate::Resolve)).
     #[inline]
-    fn len(&self) -> T {
-        self.width().mul(self.height())
+    fn len(&self) -> usize where T: [const] TryIntoNumber {
+        let width = self.width().into_usize();
+        let height = self.height().into_usize();
+        width.mul(height)
     }
 
     #[inline]

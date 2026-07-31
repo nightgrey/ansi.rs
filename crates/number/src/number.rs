@@ -19,6 +19,7 @@ pub const trait Number:
     + Debug
     + Conversion
 
+
 {
 }
 

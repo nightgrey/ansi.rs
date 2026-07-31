@@ -1,4 +1,4 @@
-use super::{Coalesce, DirtySpans, RangedCursor, Span};
+use super::{Coalesced, Spans, RangedCursor, Span};
 use crate::{Buffer, Cell, Grapheme};
 use ansi::{Style, Styled};
 
@@ -187,15 +187,15 @@ fn erase_from(row: &[Cell], span: &Span) -> Option<u16> {
     (from < end).then_some(from as u16)
 }
 
-impl<'a> Commands<'a, Coalesce<DirtySpans<'a>>> {
+impl<'a> Commands<'a, Coalesced<Spans<'a>>> {
     #[must_use]
     pub fn from_coalesced_spans(prev: &'a Buffer, next: &'a Buffer) -> Self {
-        Self::new(next, Coalesce::new(DirtySpans::new(prev, next)))
+        Self::new(next, Coalesced::new(Spans::new(prev, next)))
     }
 
     #[must_use]
     pub fn with_max_gap(mut self, max_gap: u16) -> Self {
-        self.spans = self.spans.with_max_gap(max_gap);
+        self.spans = self.spans.with_gap(max_gap);
         self
     }
 }

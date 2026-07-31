@@ -87,7 +87,7 @@ impl<N:  Number + CheckedSub + CheckedAdd, B: Bounded<N>> Step<Point<N>> for B {
         // General path for arbitrary steps.
         let index: N = self.resolve(start);
         let index = index.checked_add(N::from_usize(count))?;
-        if index >= self.len() {
+        if index >= N::from_usize(self.len()) {
             return None;
         }
 
@@ -107,7 +107,7 @@ impl<N:  Number + CheckedSub + CheckedAdd, B: Bounded<N>> Step<Point<N>> for B {
         } else {
             self.resolve(start)
         };
-        let target = idx.checked_sub(count)?;
+        let target = idx.checked_sub(count.into_usize())?;
         Some(self.resolve(target.into_usize()))
     }
 }
@@ -160,9 +160,9 @@ impl<N: Number + CheckedSub + CheckedAdd, B: Bounded<N> + Step<Point<N>>> Iterat
             return (0, Some(0));
         }
 
-        let current = self.context.resolve(self.front);
+        let current: usize = self.context.resolve(self.front);
         let remaining = self.context.len();
-        let count = (remaining - current).into_usize();
+        let count = (remaining - current);
 
         (count, Some(count))
     }
@@ -172,10 +172,10 @@ impl<N: Number + CheckedSub + CheckedAdd, B: Bounded<N> + Step<Point<N>>> Iterat
         if self.front >= self.back {
             return 0;
         }
-        let current = self.context.resolve(self.front);
+        let current: usize = self.context.resolve(self.front);
         let remaining = self.context.len();
 
-        (remaining - current).into_usize()
+        (remaining - current)
     }
 
     #[inline]

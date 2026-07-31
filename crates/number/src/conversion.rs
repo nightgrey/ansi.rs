@@ -33,7 +33,7 @@ use core::num::{
 /// let large_float_to_small_float: f32 = N::try_from(1.04E+17f64);
 /// assert_eq!(large_float_to_small_float, Some(f32::INFINITY));
 /// ```
-pub trait Conversion: TryIntoNumber + TryFromNumber + TryFromAny
+pub const trait Conversion: [const] TryIntoNumber + TryFromNumber + TryFromAny
     // + AsNumber<isize> + AsNumber<i8> + AsNumber<i16> + AsNumber<i32> + AsNumber<i64> + AsNumber<i128>
     // + AsNumber<usize> + AsNumber<u8> + AsNumber<u16> + AsNumber<u32> + AsNumber<u64> + AsNumber<u128>
     // + AsNumber<f32> + AsNumber<f64>
@@ -56,7 +56,7 @@ pub trait Conversion: TryIntoNumber + TryFromNumber + TryFromAny
 /// A trait for converting into a specific numeric type.
 ///
 /// See [`Conversion`] for more details.
-pub trait TryIntoNumber: Sized + Copy {
+pub const trait TryIntoNumber: Sized + Copy {
     /// Tries to convert `self` to an `isize`.
     #[inline]
     fn try_into_isize(self) -> Option<isize> {
@@ -123,16 +123,22 @@ pub trait TryIntoNumber: Sized + Copy {
         self.try_into_u64().map(From::from)
     }
 
-    /// Tries to convert `self` to a `u128`.
+    /// Tries to convert `self` to a `f32`.
     #[inline]
     fn try_into_f32(self) -> Option<f32> {
-        self.try_into_f64().and_then(TryIntoNumber::try_into_f32)
+        match self.try_into_i64() {
+            Some(i64) => TryIntoNumber::try_into_f32(i64),
+            None => None
+        }
     }
 
     /// Converts the value of `self` to an `f64`.
     #[inline]
     fn try_into_f64(self) -> Option<f64> {
-        self.try_into_i64().and_then(TryIntoNumber::try_into_f64).or_else(|| self.try_into_u64().and_then(TryIntoNumber::try_into_f64))
+        match self.try_into_i64() {
+            Some(i64) => TryIntoNumber::try_into_f64(i64),
+            None => self.try_into_u64().and_then(TryIntoNumber::try_into_f64),
+        }
     }
 
     /// Performs the conversion of `self` to an `isize`.
@@ -292,7 +298,13 @@ pub trait TryFromNumber: Sized {
     /// Tries to perform the conversion from an `f64`.
     #[inline]
     fn try_from_f64(n: f64) -> Option<Self> {
-        n.try_into_i64().and_then(TryFromNumber::try_from_i64).or_else(|| n.try_into_u64().and_then(TryFromNumber::try_from_u64))
+        match n.try_into_i64() {
+            Some(i) => TryFromNumber::try_from_i64(i),
+            None => match n.try_into_u64() {
+                Some(u) => TryFromNumber::try_from_u64(u),
+                None => None,
+            },
+        }
     }
 
     /// Performs the conversion from an `isize`.
@@ -382,12 +394,12 @@ pub trait TryFromNumber: Sized {
 
 
 /// An interface for converting from any numeric type.
-pub trait TryFromAny: Sized + TryIntoNumber {
+pub const trait TryFromAny: Sized + [const] TryIntoNumber {
     /// Tries to perform the conversion.
-    fn try_from<T: TryIntoNumber>(n: T) -> Option<Self>;
+    fn try_from<T: [const] TryIntoNumber>(n: T) -> Option<Self>;
 
     /// Performs the conversion.
-    fn from<T: TryIntoNumber>(n: T) -> Self {
+    fn from<T: [const] TryIntoNumber>(n: T) -> Self {
         Self::try_from(n).expect("Value cannot be represented by [`Self`]")
     }
 }
@@ -446,7 +458,7 @@ macro_rules! impl_try_into_number_int_to_uint {
 
 macro_rules! impl_try_into_number_int {
     ($T:ident) => {
-        impl TryIntoNumber for $T {
+        const impl TryIntoNumber for $T {
             impl_try_into_number_int_to_int! { $T:
                 fn try_into_isize -> isize;
                 fn try_into_i8 -> i8;
@@ -514,7 +526,7 @@ macro_rules! impl_try_into_number_uint_to_uint {
 
 macro_rules! impl_try_into_number_uint {
     ($T:ident) => {
-        impl TryIntoNumber for $T {
+        const impl TryIntoNumber for $T {
             impl_try_into_number_uint_to_int! { $T:
                 fn try_into_isize -> isize;
                 fn try_into_i8 -> i8;
@@ -563,7 +575,7 @@ macro_rules! impl_try_into_number_nonzero_to_method {
 
 macro_rules! impl_try_into_number_nonzero {
     ($T:ident) => {
-        impl TryIntoNumber for $T {
+        const impl TryIntoNumber for $T {
             impl_try_into_number_nonzero_to_method! { $T:
                 fn try_into_isize -> isize;
                 fn try_into_i8 -> i8;

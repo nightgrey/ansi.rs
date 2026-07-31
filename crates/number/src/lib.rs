@@ -7,6 +7,7 @@
 #![feature(integer_cast_extras)]
 #![feature(const_option_ops)]
 #![feature(const_destruct)]
+#![feature(const_closures)]
 
 pub mod consts;
 pub mod float;

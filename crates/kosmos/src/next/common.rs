@@ -1,7 +1,12 @@
-use derive_more::{Deref, DerefMut};
 use ansi::Style;
+use derive_more::{Deref, DerefMut};
 use geometry::Point;
 
+/// What we believe the terminal's cursor currently is.
+///
+/// `point: None` means *unknown* — the belief was invalidated (a resize, a
+/// mode switch, the first frame) and the next move must address absolutely
+/// rather than plan relative to a stale position.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Deref, DerefMut)]
 pub struct CursorState {
     #[deref]
@@ -9,27 +14,63 @@ pub struct CursorState {
     pub point: Option<Point>,
     pub style: Style,
 }
+
 impl CursorState {
     pub fn move_to(&mut self, to: Point) {
         self.point = Some(to);
     }
-    
+
+    /// Forgets the position *and* the pen. Everything must be re-stated.
     pub fn clear(&mut self) {
         self.point = None;
         self.style = Style::None;
     }
 }
+
+/// Layout policy. The only thing [`Geometry`](super::Geometry) branches on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Screen {
+    /// The viewport is the terminal.
     #[default]
     Fullscreen,
-    Inline(u16),
+    /// A region at the prompt whose height follows the content.
+    ///
+    /// `max_rows` is a **cap**, not a height — the solved height is
+    /// `content.min(max_rows).min(terminal)`.
+    Inline { max_rows: u16 },
 }
 
+impl Screen {
+    #[must_use]
+    pub const fn is_inline(self) -> bool {
+        matches!(self, Self::Inline { .. })
+    }
+}
+
+/// How the encoder turns viewport coordinates into terminal addresses.
+///
+/// This is the second — and only other — place `Screen` is consulted (see
+/// README §9). Named rather than an `if mode == Inline` scattered through
+/// the emit path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Anchor {
+    /// Viewport coordinates *are* screen coordinates.
     #[default]
     Absolute,
-    Relative,
-    Inline,
+    /// Viewport coordinates are relative to a known screen origin.
+    Origin(Point),
+}
+
+impl Anchor {
+    /// Lifts a viewport-local point into screen coordinates.
+    #[must_use]
+    pub fn resolve(self, point: Point) -> Point {
+        match self {
+            Self::Absolute => point,
+            Self::Origin(origin) => Point::new(
+                origin.x.saturating_add(point.x),
+                origin.y.saturating_add(point.y),
+            ),
+        }
+    }
 }

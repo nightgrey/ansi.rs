@@ -1,23 +1,16 @@
 use thiserror::Error;
 
+use crate::DrawingContextError;
+
 #[derive(Debug, Error)]
 pub enum Error {
-    #[error("invalid")]
-    Invalid,
-    #[error("Draw")]
-    Draw,
-    #[error("Paint")]
-    Paint,
-    #[error("Measure")]
-    Measure,
-    #[error("Encode")]
-    Encode,
+    /// A layer's `paint` failed.
+    #[error(transparent)]
+    Draw(#[from] DrawingContextError),
+
+    /// The encoder could not reach the terminal.
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
-
-impl From<std::io::Error> for Error {
-    fn from(value: std::io::Error) -> Self {
-        Error::Encode
-    }
-}

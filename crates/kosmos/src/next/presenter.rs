@@ -1,93 +1,215 @@
-use std::io;
-use std::io::{BufWriter, Write};
-use ansi::{Mode, ResetMode, SetMode, Style, Styled, Write as _};
+use ansi::{Style, Styled};
 use geometry::Point;
-use utils::CountingWriter;
-use crate::{Buffer, Cell, Coalesce, Command, Commands, Damage, DirtySpans, Grapheme, Graphemes, ScrollDetection, Span};
-use super::{CursorState, Encoder, Diff, Geometry, Screen, Tracked, Anchor};
+
+use crate::{Buffer, Grapheme};
+
+/// What the presenter asks the terminal to do.
+///
+/// Deliberately *semantic*: no escape sequence appears here, and no notion of
+/// what changed survives past here. That is the whole contract between the
+/// two stages —
+///
+/// > **Presenter minimizes cells. Encoder minimizes bytes.**
+///
+/// The presenter emits the style of every span it starts; the encoder tracks
+/// the pen and drops the ones that are already in effect. Neither needs the
+/// other's optimization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RendererCommand {
+pub enum DrawCommand {
+    /// Move to a **viewport-local** point. Translating to a screen address is
+    /// the encoder's business (see [`Anchor`](super::Anchor)).
     Move(Point),
     Style(Style),
     Grapheme {
         grapheme: Grapheme,
-        width: usize,
+        width: u16,
     },
-    // EraseCharacter(u16),
-    // EraseToEndOfLine,
-    // Repeat {
-    //     grapheme: Grapheme,
-    //     width: u16,
-    //     n: u16,
-    // },
-    //
-    // EraseDisplayToEnd,
-    // EraseLineToStart,
-    // InsertCharacter(u16),
-    // DeleteCharacter(u16),
-    // Scroll {
-    //     top: u16,
-    //     bottom: u16,
-    //     by: i16,
-    // },
 }
 
+/// Diffs the screen model against the new frame.
+///
+/// Stateless apart from the command scratch — the front buffer it diffs
+/// against is owned by the renderer, and the terminal state it knows nothing
+/// about is owned by the encoder.
+#[derive(Debug, Default)]
 pub struct Presenter {
-    pub cursor: Tracked<CursorState>,
-    pub scratch: Vec<RendererCommand>,
+    commands: Vec<DrawCommand>,
 }
 
 impl Presenter {
+    #[must_use]
     pub fn new() -> Self {
-        Self {
-            cursor: Tracked::default(),
-            scratch: Vec::new(),
-        }
+        Self::default()
     }
-    /// Writes one complete frame: the diff that turns `prev` into `next`,
-    /// bracketed by synchronized-output and flushed to the terminal.
+
+    /// Produces the commands that turn `front` (what the terminal shows) into
+    /// `back` (the frame just composed).
     ///
-    /// `prev` is the caller's model of the screen; a detected scroll is
-    /// applied to it so the ordinary diff produces the residue. `next` is
-    /// left untouched — the caller keeps both buffers and swaps them.
-    pub fn present(
-        &mut self,
-        back: &mut Buffer,
-        front: &Buffer,
-    ) -> io::Result<&[RendererCommand]> {
-        let mut current = Point::new(0, 0);
+    /// Both buffers are read-only: the caller owns them and swaps after the
+    /// frame reaches the terminal.
+    pub fn present(&mut self, front: &Buffer, back: &Buffer) -> &[DrawCommand] {
+        self.commands.clear();
 
-        while current.y < front.height() {
-            if back.get_row(current.y) == front.get_row(current.y) {
-                current.y += 1;
+        for y in 0..back.height() {
+            let next = back.get_row(y);
+            // A shorter front means those rows have never been drawn: an
+            // empty slice makes every cell differ, which is correct.
+            let previous: &[_] = if y < front.height() {
+                front.get_row(y)
+            } else {
+                &[]
+            };
+
+            if previous == next {
                 continue;
             }
 
-            let (prev, next) = (back.get_row(current.y), front.get_row(current.y));
+            let mut x = 0;
+            while x < next.len() {
+                if previous.get(x) == Some(&next[x]) {
+                    x += 1;
+                    continue;
+                }
 
-            // skip equal cells
-            while current.x < next.len() as u16 && prev[current.x as usize] == next[current.x as usize] {
-                current.x += 1;
+                // A run of differing cells. Nudge the start left off a
+                // continuation cell: printing the wide grapheme's head is what
+                // fills its continuation, so a run may not begin on one.
+                let mut start = x;
+                while start > 0 && next[start].is_continuation() {
+                    start -= 1;
+                }
+                while x < next.len() && previous.get(x) != Some(&next[x]) {
+                    x += 1;
+                }
+
+                self.emit(&next[start..x], Point::new(start as u16, y));
             }
-            if current.x >= next.len() as u16 {
-                current.y += 1;
-                current.x = 0;
+        }
+
+        &self.commands
+    }
+
+    fn emit(&mut self, span: &[crate::Cell], at: Point) {
+        self.commands.push(DrawCommand::Move(at));
+
+        // Unknown, not `Style::default()`: the first style of every span is
+        // emitted and the *encoder* elides it if the pen already matches.
+        // Starting from a default here means a span of unstyled cells emits
+        // nothing while the pen still carries the previous frame's SGR.
+        let mut style: Option<Style> = None;
+
+        for cell in span {
+            // Continuation cells carry no grapheme — the head printed them.
+            if cell.is_continuation() {
                 continue;
             }
-            let start = current.x;
-            while current.x < next.len() as u16 && prev[current.x as usize] != next[current.x as usize] {
-                current.x += 1;
+            if style != Some(cell.style()) {
+                style = Some(cell.style());
+                self.commands.push(DrawCommand::Style(cell.style()));
             }
-
-            let span = (start..current.x, current.y);
-            let cell = &next[span.0.start as usize];
-            self.scratch.push(RendererCommand::Move(Point::new(span.0.start, span.1)));
-            self.scratch.push(RendererCommand::Style(cell.style()));
-            self.scratch.push(RendererCommand::Grapheme {
+            self.commands.push(DrawCommand::Grapheme {
                 grapheme: cell.grapheme(),
-                width: cell.display_width(),
+                width: cell.display_width() as u16,
             });
         }
-        Ok(&self.scratch)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Cell;
+
+    fn buffer(width: u16, height: u16, rows: &[(u16, u16, &str)]) -> Buffer {
+        let mut buffer = Buffer::new(width, height);
+        for &(x, y, text) in rows {
+            for (offset, ch) in text.chars().enumerate() {
+                buffer[(x + offset as u16, y)] = Cell::new(ch);
+            }
+        }
+        buffer
+    }
+
+    #[test]
+    fn an_unchanged_frame_emits_nothing() {
+        let front = buffer(10, 2, &[(0, 0, "hi")]);
+        let back = front.clone();
+        assert!(Presenter::new().present(&front, &back).is_empty());
+    }
+
+    #[test]
+    fn only_the_differing_span_is_emitted() {
+        let front = buffer(10, 2, &[(0, 0, "hello")]);
+        let back = buffer(10, 2, &[(0, 0, "heXXo")]);
+
+        let mut presenter = Presenter::new();
+        let commands = presenter.present(&front, &back);
+
+        assert_eq!(commands[0], DrawCommand::Move(Point::new(2, 0)));
+        let graphemes: Vec<_> = commands
+            .iter()
+            .filter_map(|c| match c {
+                DrawCommand::Grapheme { grapheme, .. } => Some(*grapheme),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(graphemes.len(), 2, "the two changed cells, nothing else");
+    }
+
+    #[test]
+    fn a_style_is_emitted_once_per_run_that_uses_it() {
+        let front = Buffer::new(4, 1);
+        let mut back = Buffer::new(4, 1);
+        let mut styled = Cell::new('x');
+        *styled.style_mut() = Style::default().bold();
+        back[(0u16, 0u16)] = styled;
+        back[(1u16, 0u16)] = styled;
+        back[(2u16, 0u16)] = Cell::new('y');
+
+        let mut presenter = Presenter::new();
+        let styles = presenter
+            .present(&front, &back)
+            .iter()
+            .filter(|c| matches!(c, DrawCommand::Style(_)))
+            .count();
+        assert_eq!(styles, 2, "one per style change, not per cell");
+    }
+
+    #[test]
+    fn a_run_never_starts_on_a_continuation_cell() {
+        // A wide grapheme occupies two cells. When only the *continuation*
+        // differs, the run must still start at the head — the head is what
+        // prints both cells, so a run beginning on the continuation would
+        // emit nothing for that column pair.
+        let mut back = Buffer::new(4, 1);
+        back[(1u16, 0u16)] = Cell::new('世');
+        back[(2u16, 0u16)] = Cell::CONTINUATION;
+        let mut front = back.clone();
+        front[(2u16, 0u16)] = Cell::new('x');
+
+        let mut presenter = Presenter::new();
+        let commands = presenter.present(&front, &back);
+        assert_eq!(
+            commands[0],
+            DrawCommand::Move(Point::new(1, 0)),
+            "nudged left off the continuation onto the head"
+        );
+        assert!(
+            matches!(
+                commands.last(),
+                Some(DrawCommand::Grapheme { width: 2, .. })
+            ),
+            "{commands:?}"
+        );
+    }
+
+    #[test]
+    fn a_taller_back_buffer_draws_the_rows_the_front_never_had() {
+        let front = Buffer::new(4, 1);
+        let back = buffer(4, 3, &[(0, 2, "ab")]);
+
+        let mut presenter = Presenter::new();
+        let commands = presenter.present(&front, &back);
+        assert!(commands.contains(&DrawCommand::Move(Point::new(0, 2))));
     }
 }

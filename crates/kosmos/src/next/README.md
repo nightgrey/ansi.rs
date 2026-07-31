@@ -47,7 +47,9 @@ absolute vs. relative addressing. That branch is real and should be named, not h
 
 ## 2. Geometric primitives
 
-**Status: implemented and tested** — see `geometry.rs`.
+**Status: implemented and tested** — in the **`geometry` crate**, not in this
+module. (`next/geometry.rs` is the §4 solver; the appendix listing below is
+the original stand-in file, kept for its rationale and its tests.)
 
 The crate is shared between the CSS-inspired style layer and the render pipeline. Three
 value domains exist and only two belong together:
@@ -158,7 +160,10 @@ user-facing API, exclusive-max never leaks, internal representation stays free t
 
 ## 4. `Mode` and the solver
 
-**Status: proposal.**
+**Status: implemented and tested** — see `geometry.rs` (`Geometry`), with two
+divergences from the sketch below: the fields are named `external`/`internal`
+(exogenous/endogenous, mode-neutral) rather than `terminal`/`content`, and the
+enum is `Screen`, in `common.rs`. `scroll` is **not** implemented — see §12.
 
 ```rust
 pub enum Mode {
@@ -202,7 +207,11 @@ impl Geometry {
 
 ## 5. State ownership — `Tracked`, `Change`, and the death of `last_*`
 
-**Status: proposal, not yet built.** Flagged as the most likely next work item.
+**Status: implemented and tested** — `tracked.rs` (`Tracked`) and `geometry.rs`
+(`Change`). Flag names follow the field names: `Mode`, `External`, `Internal`,
+`Extent`, `Origin`. `Scroll` is absent along with the field. The
+`Origin`-dirty / `Extent`-clean case is pinned by
+`change_separates_extent_from_origin`.
 
 ### Rule
 
@@ -272,7 +281,12 @@ Collapsing this into a single `bool` costs a full repaint on every scroll.
 
 ## 6. The four stages
 
-**Status: structure agreed; field-level detail is proposal.**
+**Status: implemented** — `program.rs`, `renderer.rs`, `presenter.rs`,
+`encoder.rs`. The one structural divergence: the **double buffer lives in the
+Renderer**, not the Presenter, so the Presenter is a pure diff with no state
+but its command scratch. `DrawCommand` carries only `Move`/`Style`/`Grapheme`
+today — the byte-minimizing variants (`ClearRow`, `Scroll`, ICH/DCH/REP/ECH)
+are the old pipeline's and have not been ported.
 
 ```
 Program ──► Renderer ──► Presenter ──► Encoder ──► tty
@@ -384,7 +398,14 @@ pub mod renderer {
 
 ## 7. Layers
 
-**Status: proposal, except where noted.**
+**Status: implemented, minus buffers and blending** — `layer.rs`.
+
+Layers paint **directly into the back buffer** through a translated and
+clipped `BufferDrawingContext`, rather than owning a retained `bounds`-sized
+buffer of their own. That keeps compositing to "clip and draw" and costs
+nothing today; per-layer retained buffers are what buy skipping clean layers,
+and they are the natural next step. `Blend` is not implemented (one variant
+carries no information yet); `LayerId` is a `Vec` index.
 
 ```rust
 pub struct Layer<C> {
@@ -426,16 +447,30 @@ pub enum Node<X = Never> { Document(Document), Canvas(Canvas), Custom(X) }
 
 ## 8. The Content boundary
 
-**Status: proposal.**
+**Status: implemented as `Draw`** — `draw.rs`.
 
 ```rust
-pub trait Content {
-    fn measure(&mut self, avail: Size) -> Measure { Measure::Unknown }
-    fn paint(&mut self, surface: &mut Surface<'_>);
+pub trait Draw {
+    fn measure(&mut self, space: Space) -> Result<Size>;
+    fn paint(&mut self, ctx: &mut BufferDrawingContext<'_>) -> Result<()>;
 }
-
-pub enum Measure { Exact(Size), Unknown }
 ```
+
+Three decisions differ from the sketch and are worth knowing:
+
+- **No `Measure::Unknown`.** `Sizing` already answers "does this layer's size
+  come from its content", so the second way of saying it was redundant. A
+  layer that never asks its content never needs a variant meaning "didn't
+  ask".
+- **`measure` is also the layout pass.** `compose` calls it a second time at
+  the layer's *resolved* box before painting — "lay out in the box you were
+  given, then draw". For retained content the second pass is a cache hit. The
+  first pass exists only to feed `Geometry::fit`, and only intrinsic layers
+  run it.
+- **`paint` takes the concrete `BufferDrawingContext`, not `Surface`.**
+  `Surface` as specced below is not built; the existing drawing context
+  already owns clipping, and it is what the current `Document` paints into.
+  Automatic damage recording is the piece that is missing — see §12.
 
 `measure` is *exactly* the input to `Geometry::fit`. That's the whole reason inline mode
 composes.
@@ -527,8 +562,7 @@ translated by `compose()` into `back.damage` → Presenter diffs only those rows
 
 ## 9. Inline mode + scrolling
 
-**Status: Encoder already handles this somewhat; the named-field refactor is agreed but
-not done.**
+**Status: the named field exists; the hard half does not.**
 
 In fullscreen you use absolute `CUP`. In inline the band floats — the terminal can scroll
 it out from under you, and there's no reliable way to learn that happened. So the honest
@@ -539,17 +573,29 @@ Make that second branch explicit and named rather than scattering `if mode == In
 through the emit path:
 
 ```rust
-pub enum Addressing { Absolute, RelativeToAnchor(Point) }
+pub enum Anchor { Absolute, Origin(Point) }
 ```
 
-Currently the codebase has the `if mode == Inline` form. Replacing it with an
-`Addressing` field on `TermState` is agreed direction.
+`Encoder::reanchor` is the one place this is decided, and it is the only other
+place `Screen` is read. `Anchor::Origin` translates viewport-local points into
+screen addresses and then still emits `CUP` — which is correct **only while the
+region's absolute origin is known**. It does not yet do the genuinely hard
+thing: addressing with no absolute form at all (CR + relative planning,
+delayed-wrap recovery, `scroll_height`-forced `\n`). That machinery exists in
+the *old* `rendering/encoder.rs` and has not been ported. So inline here is
+honest about layout and provisional about addressing.
 
 ---
 
 ## 10. The style ↔ device seam
 
 **Status: partially done. Nico applied all the fixes listed under "resolved" below.**
+
+The `Length`/`Available` → `u16` conversion now exists, in `draw.rs`'s `cells`,
+at the `impl Draw for Document` boundary — nothing downstream of `measure`
+sees a `Length`. The **edge-snapping walk is still not written**: `cells`
+converts the root's already-`u16` extent, so the per-node seam problem
+described below is untouched.
 
 The single `f32` → `u16` conversion in the codebase lives in `Document::measure`:
 
@@ -642,18 +688,30 @@ behind `Canvas::auto_fit()`.
 
 ## 12. Next steps
 
-Two candidates were on the table when the session ended, in rough priority order:
+The pipeline now runs end to end: `Program::frame` does
+measure → fit → compose → diff → encode → swap → commit, and the module's tests
+assert real bytes (a clean frame costs zero, a changed word re-emits only that
+run, a resize repaints in full).
 
-1. **`Geometry` + `Tracked` + `Change` as compiling code**, with the inline-scroll case
-tested — specifically that `ORIGIN`-dirty / `EXTENT`-clean emits no redraw. This is
-the load-bearing claim of §5 and it should be a test, not a paragraph.
-2. **`Surface` with the clip stack and automatic damage**, then `compose()` and the
-damage translation into `back`.
+What it deliberately does **not** do yet, roughly in priority order:
 
-Then:
-
-3. The taffy layout walk with edge-snapping (§10).
-4. `Addressing` refactor in the Encoder (§9).
+1. **Scroll.** `Geometry::scroll` / the `offset` field / `Change::Scroll` were
+removed rather than left half-wired: applying an offset needs a negative
+translation, which the unsigned drawing context cannot express, so it wants
+the old runtime's scratch-buffer path (paint the full content, blit the
+visible window). A field that is tracked, flagged dirty and then silently
+ignored is worse than an absent one. This also gates inline overflow
+(bottom-anchored content taller than the terminal).
+2. **`Surface` with automatic damage** (§8), then per-layer retained buffers
+(§7) and the damage translation into `back`. Today's backstop is the full
+front/back cell diff, which is correct but O(cells) per frame.
+3. **Byte-minimizing `DrawCommand`s** — `ClearRow`/EL, ECH, REP, ICH/DCH,
+`Scroll`/DECSTBM. All exist in the old `rendering/` pipeline with a SimTerm
+oracle behind them; the port is mostly moving code, and the oracle should
+come with it.
+4. **Real inline addressing** in the Encoder (§9) — the CR-relative path, not
+just the anchor field.
+5. The taffy layout walk with edge-snapping (§10).
 
 ---
 

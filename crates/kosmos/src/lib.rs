@@ -25,7 +25,7 @@
 #![feature(const_result_trait_fn)]
 extern crate core;
 
-mod next;
+pub mod next;
 
 mod buffer;
 pub use buffer::*;

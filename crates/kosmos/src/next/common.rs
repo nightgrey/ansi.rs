@@ -1,6 +1,7 @@
 use ansi::Style;
 use derive_more::{Deref, DerefMut};
 use geometry::Point;
+use crate::Available;
 
 /// What we believe the terminal's cursor currently is.
 ///
@@ -29,27 +30,32 @@ impl CursorState {
 
 /// Layout policy. The only thing [`Geometry`](super::Geometry) branches on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Screen {
+pub enum Mode {
     /// The viewport is the terminal.
     #[default]
     Fullscreen,
     /// A region at the prompt whose height follows the content.
     ///
-    /// `max_rows` is a **cap**, not a height — the solved height is
-    /// `content.min(max_rows).min(terminal)`.
-    Inline { max_rows: u16 },
+    /// This is a **cap**, not a height — the solved height is
+    /// `content.min(max).min(terminal)`.
+    Inline { max: u16 },
 }
 
-impl Screen {
-    #[must_use]
+impl Mode {
+    #[inline]
     pub const fn is_inline(self) -> bool {
         matches!(self, Self::Inline { .. })
+    }
+
+    #[inline]
+    pub const fn is_fullscreen(self) -> bool {
+        matches!(self, Self::Fullscreen)
     }
 }
 
 /// How the encoder turns viewport coordinates into terminal addresses.
 ///
-/// This is the second — and only other — place `Screen` is consulted (see
+/// This is the second — and only other — place `Policy` is consulted (see
 /// README §9). Named rather than an `if mode == Inline` scattered through
 /// the emit path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

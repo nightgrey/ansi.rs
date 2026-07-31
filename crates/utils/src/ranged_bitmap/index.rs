@@ -190,6 +190,7 @@ mod tests {
     #[cfg(debug_assertions)]
     #[should_panic(expected = "starts after it ends")]
     fn backwards_range_panics_in_debug() {
+        #[allow(clippy::reversed_empty_ranges)]
         let _ = (20..10).resolve(100);
     }
 }

@@ -2,8 +2,8 @@ use std::io::Write;
 
 use crate::Graphemes;
 use ansi::{Capabilities, CursorPosition, SelectGraphicRendition, Style, Write as _};
-
-use super::{Anchor, Change, CursorState, DrawCommand, Geometry, Result, Screen};
+use geometry::Bounded;
+use super::{Anchor, Change, CursorState, DrawCommand, Geometry, Result, Mode};
 
 /// Turns [`DrawCommand`]s into bytes.
 ///
@@ -38,12 +38,6 @@ impl<W: Write> Encoder<W> {
         self.anchor
     }
 
-    /// Drops the belief about the terminal. The next move addresses
-    /// absolutely and the next span re-states its style.
-    pub fn invalidate(&mut self) {
-        self.cursor.clear();
-    }
-
     pub fn encode(
         &mut self,
         commands: &[DrawCommand],
@@ -53,7 +47,7 @@ impl<W: Write> Encoder<W> {
     ) -> Result<()> {
         self.reanchor(geometry, change);
 
-        let width = geometry.size().width;
+        let width = geometry.width();
 
         for command in commands {
             match *command {
@@ -62,7 +56,6 @@ impl<W: Write> Encoder<W> {
                         continue;
                     }
                     let at = self.anchor.resolve(to);
-                    // `CursorPosition` is row-major: `(y, x)`, not `(x, y)`.
                     self.out.write_escape(CursorPosition(at.y, at.x))?;
                     self.cursor.move_to(to);
                 }
@@ -99,9 +92,15 @@ impl<W: Write> Encoder<W> {
             self.cursor.clear();
         }
         self.anchor = match geometry.mode {
-            Screen::Fullscreen => Anchor::Absolute,
-            Screen::Inline { .. } => Anchor::Origin(geometry.viewport().origin),
+            Mode::Fullscreen => Anchor::Absolute,
+            Mode::Inline { .. } => Anchor::Origin(geometry.viewport().origin),
         };
+    }
+
+    /// Drops the belief about the terminal. The next move addresses
+    /// absolutely and the next span re-states its style.
+    pub fn invalidate(&mut self) {
+        self.cursor.clear();
     }
 
     /// Ends the frame: resets the pen if it is dirty and pushes the bytes out.
@@ -135,7 +134,7 @@ mod tests {
     #[test]
     fn a_move_is_absolute_and_row_major() {
         let mut encoder = encoder();
-        let geometry = Geometry::new(Screen::Fullscreen, Size::new(80, 24));
+        let geometry = Geometry::new(Mode::Fullscreen, Size::new(80, 24));
         encoder
             .encode(
                 &[DrawCommand::Move(Point::new(4, 2))],
@@ -151,7 +150,7 @@ mod tests {
     #[test]
     fn an_inline_move_is_offset_by_the_region_origin() {
         let mut encoder = encoder();
-        let mut geometry = Geometry::new(Screen::Inline { max_rows: 4 }, Size::new(80, 24));
+        let mut geometry = Geometry::new(Mode::Inline { max: 4 }, Size::new(80, 24));
         geometry.fit(Size::new(80, 2));
 
         encoder
@@ -169,7 +168,7 @@ mod tests {
     #[test]
     fn a_move_to_where_the_cursor_already_is_emits_nothing() {
         let mut encoder = encoder();
-        let geometry = Geometry::new(Screen::Fullscreen, Size::new(80, 24));
+        let geometry = Geometry::new(Mode::Fullscreen, Size::new(80, 24));
         let arena = Graphemes::new();
         let commands = [DrawCommand::Move(Point::new(4, 2))];
 
@@ -186,7 +185,7 @@ mod tests {
     #[test]
     fn an_extent_change_forgets_the_cursor() {
         let mut encoder = encoder();
-        let geometry = Geometry::new(Screen::Fullscreen, Size::new(80, 24));
+        let geometry = Geometry::new(Mode::Fullscreen, Size::new(80, 24));
         let arena = Graphemes::new();
         let commands = [DrawCommand::Move(Point::new(4, 2))];
 

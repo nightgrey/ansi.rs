@@ -1,5 +1,5 @@
 use crate::layout::{DEFAULT_TAB_WIDTH, TextLayout, TextWrap};
-use crate::{Border, Dirty, DrawingContext, Element, ElementId, ElementKind, Style, Layout, LayoutContext, Styled, Length, Space, MeasureFunction, from_tree, Extent, Available};
+use crate::{Border, Dirty, DrawingContext, Element, ElementId, ElementKind, Style, Layout, LayoutContext, Styled, Length, Space, MeasureFunction, from_tree, Dimensions, Available};
 use crate::{DrawingContextExt, measure_inline};
 use geometry::{Bounded, Point, Rect};
 use smallvec::SmallVec;
@@ -21,7 +21,7 @@ impl<'a> Document<'a> {
         let mut elements = Tree::default();
         let mut layouts = Secondary::default();
 
-        let root_id = elements.insert(Element::Div().size(Length::FULL, Length::FULL));
+        let root_id = elements.insert(Element::Div().size(Length::MAX, Length::MAX));
         layouts.insert(root_id, Layout::default());
 
         Self {
@@ -228,8 +228,7 @@ impl<'a> Document<'a> {
     /// independently of the base — an overlay never shifts base content —
     /// but share the viewport constraint, so they cover the same coordinate
     /// system the base does.
-    pub fn measure(&mut self, available: Space) -> Extent {
-        let space = available.into();
+    pub fn measure(&mut self, space: Space) -> Dimensions {
         // Collect the roots before borrowing `elements`/`layouts` mutably.
         let mut context = LayoutContext::new(
             &mut self.elements,
@@ -241,16 +240,16 @@ impl<'a> Document<'a> {
 
         match self.layout(self.root_id()) {
             Some(layout) => {
-                Extent::new(layout.content_bounds().width(), layout.content_bounds().height())
+                Dimensions::new(layout.content_bounds().width(), layout.content_bounds().height())
             }
-            None => Extent::new(match available.width {
+            None => Dimensions::new(match space.width {
                 Available::Value(val) => Length::Value(val),
                 Available::Min => Length::Auto,
-                Available::Max => Length::FULL,
-            }, match available.height {
+                Available::Max => Length::Auto,
+            }, match space.height {
                 Available::Value(val) => Length::Value(val),
                 Available::Min => Length::Auto,
-                Available::Max => Length::FULL,
+                Available::Max => Length::Auto,
             }),
         }
     }
@@ -590,8 +589,6 @@ impl<'a> Styled for &'a mut DocumentNode<'a> {
 mod tests {
     use super::*;
     use crate::{Buffer, BufferDrawingContext, Graphemes};
-    use geometry::Size;
-    use tree::At;
 
     /// Lays out and paints `doc` into a fresh `width × height` buffer, then
     /// returns row 0 as a string — one char per cell, blanks as spaces.

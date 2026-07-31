@@ -1,6 +1,7 @@
 use crate::escape::relative_cursor_cost;
 use crate::{CostModel, sequence};
 use derive_more::{Deref, DerefMut};
+use geometry::Point;
 
 sequence!(
     /// [DECSCUSR] - Set Cursor Style
@@ -62,6 +63,12 @@ sequence!(
         write!(w, "\x1B[{};{}H", this.0 + 1, this.1 + 1)
     }
 );
+
+impl From<Point> for CursorPosition {
+    fn from(value: Point) -> Self {
+        Self(value.y, value.x)
+    }
+}
 
 impl CostModel for CursorPosition {
     fn cost(&self) -> usize {

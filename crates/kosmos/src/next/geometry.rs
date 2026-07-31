@@ -1,9 +1,11 @@
-use geometry::{Bounded, Bounds, Point, Size};
+use std::marker::Destruct;
+use std::ops::{Mul, Sub};
+use geometry::{Bounded, Bounds, Compare, Point, Rect, Size};
 use utils::bitflags;
 
-use crate::{Available, Space};
+use crate::{Available, Dimensions, Space};
 
-use super::{Screen, Tracked};
+use super::{Mode, Tracked};
 
 /// The solved frame geometry.
 ///
@@ -12,24 +14,24 @@ use super::{Screen, Tracked};
 /// `viewport` is never assigned from outside: every mutator writes one of the
 /// *inputs* (`mode`, `external`, `internal`) and re-runs [`solve`](Self::solve).
 /// Downstream stages read the solved viewport and never re-derive it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Geometry {
     /// Layout policy.
-    pub mode: Screen,
+    pub mode: Mode,
     /// Exogenous constraint: the terminal changed under us (SIGWINCH).
-    pub external: Size,
+    pub window: Size,
     /// Endogenous constraint: the content measured itself.
-    pub internal: Size,
+    pub content: Dimensions,
     /// Solved. See [`solve`](Self::solve).
     viewport: Bounds,
 }
 
 impl Geometry {
     #[must_use]
-    pub fn new(mode: Screen, external: Size) -> Self {
+    pub fn new(mode: Mode, external: Size) -> Self {
         let mut geometry = Self {
             mode,
-            external,
+            window: external,
             ..Self::default()
         };
         geometry.solve();
@@ -56,24 +58,24 @@ impl Geometry {
     #[must_use]
     pub fn space(&self) -> Space {
         match self.mode {
-            Screen::Fullscreen => Space::new(self.external.width, self.external.height),
-            Screen::Inline { .. } => Space::new(self.external.width, Available::Max),
+            Mode::Fullscreen => Space::new(self.window.width, self.window.height),
+            Mode::Inline { .. } => Space::new(self.window.width, Available::Max),
         }
     }
 
     /// Exogenous: the terminal resized.
     pub fn resize(&mut self, external: Size) -> bool {
-        self.external = external;
+        self.window = external;
         self.solve()
     }
 
     /// Endogenous: the content measured itself.
     pub fn fit(&mut self, internal: Size) -> bool {
-        self.internal = internal;
+        self.content = Dimensions::from(internal);
         self.solve()
     }
 
-    pub fn set_mode(&mut self, mode: Screen) -> bool {
+    pub fn set_mode(&mut self, mode: Mode) -> bool {
         self.mode = mode;
         self.solve()
     }
@@ -85,33 +87,18 @@ impl Geometry {
     /// pass instead of iterating.
     pub fn solve(&mut self) -> bool {
         let next = match self.mode {
-            Screen::Fullscreen => Bounds::new(Point::ZERO, self.external),
+            Mode::Fullscreen => Bounds::new(Point::ZERO, self.window),
             // The inline region keeps its anchor — only the height follows
             // the content, capped by the mode and by the terminal.
-            Screen::Inline { max_rows } => Bounds::new(
+            Mode::Inline { max } => Bounds::new(
                 self.viewport.origin,
                 Size::new(
-                    self.external.width,
-                    self.internal.height.min(max_rows).min(self.external.height),
-                ),
+                    self.content.width.map(self.window.width),
+                    (self.content.height.map(self.window.height)).max(max)
+                )
             ),
         };
         std::mem::replace(&mut self.viewport, next) != next
-    }
-}
-
-impl Bounded<u16> for Geometry {
-    fn min_x(&self) -> u16 {
-        self.viewport.min_x()
-    }
-    fn min_y(&self) -> u16 {
-        self.viewport.min_y()
-    }
-    fn max_x(&self) -> u16 {
-        self.viewport.max_x()
-    }
-    fn max_y(&self) -> u16 {
-        self.viewport.max_y()
     }
 }
 
@@ -128,10 +115,10 @@ impl Tracked<Geometry> {
         if previous.mode != current.mode {
             change |= Change::Mode;
         }
-        if previous.external != current.external {
+        if previous.window != current.window {
             change |= Change::External;
         }
-        if previous.internal != current.internal {
+        if previous.content != current.content {
             change |= Change::Internal;
         }
         if previous.viewport.size != current.viewport.size {
@@ -142,6 +129,72 @@ impl Tracked<Geometry> {
         }
 
         change
+    }
+}
+
+impl Bounded<u16> for Geometry {
+    fn min_x(&self) -> u16 {
+        self.viewport.min_x()
+    }
+    fn min_y(&self) -> u16 {
+        self.viewport.min_y()
+    }
+    fn max_x(&self) -> u16 {
+        self.viewport.max_x()
+    }
+    fn max_y(&self) -> u16 {
+        self.viewport.max_y()
+    }
+
+
+    #[inline]
+    fn min(&self) -> Point<u16> {
+        self.viewport.min()
+    }
+
+    #[inline]
+    fn max(&self) -> Point<u16> {
+        self.viewport.max()
+    }
+
+    #[inline]
+    fn width(&self) -> u16 {
+        self.viewport.width()
+    }
+
+    #[inline]
+    fn height(&self) -> u16 {
+        self.viewport.height()
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        self.viewport.len()
+    }
+
+    #[inline]
+    fn is_empty(&self) -> bool {
+        self.viewport.is_empty()
+    }
+
+    #[inline]
+    fn rect(&self) -> Rect<u16> where u16: Ord + Destruct, Point<u16>: Compare<u16> {
+       self.viewport.rect()
+    }
+
+    #[inline]
+    fn bounds(&self) -> Bounds<u16> {
+        self.viewport.bounds()
+    }
+
+    #[inline]
+    fn origin(&self) -> Point<u16> {
+        self.viewport.origin()
+    }
+
+    #[inline]
+    fn size(&self) -> Size<u16> {
+        self.viewport.size()   
     }
 }
 
@@ -163,15 +216,10 @@ bitflags! {
 }
 
 impl Change {
-    /// The parts that invalidate the screen model: the front buffer and the
-    /// encoder's cursor belief must both be dropped.
-    pub const INVALIDATES: Self =
-        Self::from_bits_retained(Self::Mode.into_inner() | Self::Extent.into_inner());
-
     /// Whether the terminal's contents can still be believed.
     #[must_use]
     pub fn invalidates(self) -> bool {
-        self.intersects(Self::INVALIDATES)
+        self.intersects(Self::Mode | Self::Extent)
     }
 }
 
@@ -179,13 +227,9 @@ impl Change {
 mod tests {
     use super::*;
 
-    fn tracked(mode: Screen, external: Size) -> Tracked<Geometry> {
-        Tracked::new(Geometry::new(mode, external))
-    }
-
     #[test]
     fn fullscreen_viewport_is_the_terminal() {
-        let mut geometry = Geometry::new(Screen::Fullscreen, Size::new(80, 24));
+        let mut geometry = Geometry::new(Mode::Fullscreen, Size::new(80, 24));
         assert_eq!(geometry.size(), Size::new(80, 24));
 
         // Content never moves a fullscreen viewport.
@@ -198,7 +242,7 @@ mod tests {
 
     #[test]
     fn inline_height_follows_content_between_zero_and_the_caps() {
-        let mut geometry = Geometry::new(Screen::Inline { max_rows: 5 }, Size::new(80, 24));
+        let mut geometry = Geometry::new(Mode::Inline { max: 5 }, Size::new(80, 24));
         assert_eq!(geometry.size(), Size::new(80, 0));
 
         assert!(geometry.fit(Size::new(20, 3)));
@@ -213,7 +257,7 @@ mod tests {
 
     #[test]
     fn solve_is_idempotent() {
-        let mut geometry = Geometry::new(Screen::Inline { max_rows: 5 }, Size::new(80, 24));
+        let mut geometry = Geometry::new(Mode::Inline { max: 5 }, Size::new(80, 24));
         geometry.fit(Size::new(20, 3));
         // measure → fit → re-read settles in one pass; a second solve with
         // the same inputs must be a no-op or the frame loop would oscillate.
@@ -223,7 +267,7 @@ mod tests {
 
     #[test]
     fn change_separates_extent_from_origin() {
-        let mut geometry = tracked(Screen::Inline { max_rows: 8 }, Size::new(80, 24));
+        let mut geometry = Tracked::new(Geometry::new(Mode::Inline { max: 8 }, Size::new(80, 24)));
         assert!(geometry.change().is_empty(), "nothing has happened yet");
 
         geometry.fit(Size::new(20, 3));
@@ -245,7 +289,7 @@ mod tests {
 
     #[test]
     fn commit_clears_the_change() {
-        let mut geometry = tracked(Screen::Fullscreen, Size::new(80, 24));
+        let mut geometry = Tracked::new(Geometry::new(Mode::Fullscreen, Size::new(80, 24)));
         geometry.resize(Size::new(100, 30));
         assert!(!geometry.change().is_empty());
         geometry.commit();
@@ -254,10 +298,10 @@ mod tests {
 
     #[test]
     fn space_leaves_the_inline_axis_indefinite() {
-        let fullscreen = Geometry::new(Screen::Fullscreen, Size::new(80, 24));
+        let fullscreen = Geometry::new(Mode::Fullscreen, Size::new(80, 24));
         assert_eq!(fullscreen.space(), Space::new(80u16, 24u16));
 
-        let inline = Geometry::new(Screen::Inline { max_rows: 5 }, Size::new(80, 24));
+        let inline = Geometry::new(Mode::Inline { max: 5 }, Size::new(80, 24));
         assert_eq!(
             inline.space(),
             Space::new(Available::Value(80), Available::Max)

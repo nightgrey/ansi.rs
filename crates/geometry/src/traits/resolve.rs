@@ -1,5 +1,5 @@
 use crate::{Bounded, Column, Point, PointLike, Row};
-use number::{Number, Zero};
+use number::{Number, TryFromAny, Zero};
 use std::ops::{Range, RangeFrom, RangeFull, RangeInclusive, RangeTo, RangeToInclusive};
 
 /// Resolve a context-dependent value.
@@ -76,11 +76,6 @@ pub trait Resolve<T, U> {
     fn try_resolve(&self, value: T) -> Option<U>;
 }
 
-/// Narrows a value into another [`Number`], returning `None` if it doesn't fit.
-#[inline]
-fn cast<A: Number, B: Number>(value: A) -> Option<B> {
-    B::try_from(value)
-}
 
 /// The context's cell count, in `usize`.
 ///
@@ -90,8 +85,8 @@ fn cast<A: Number, B: Number>(value: A) -> Option<B> {
 /// below therefore does its arithmetic in `usize` instead.
 #[inline]
 fn cells<N: Number, B: Bounded<N> + ?Sized>(context: &B) -> Option<usize> {
-    let width: usize = cast(context.width())?;
-    let height: usize = cast(context.height())?;
+    let width: usize = usize::try_from_any(context.width())?;
+    let height: usize = usize::try_from_any(context.height())?;
     Some(width * height)
 }
 
@@ -101,7 +96,7 @@ fn cells<N: Number, B: Bounded<N> + ?Sized>(context: &B) -> Option<usize> {
 /// deliberate, exceeding the target type's *domain* is a bug.
 #[inline]
 fn narrow<A: Number, B: Number>(value: A) -> B {
-    match B::try_from(value) {
+    match B::try_from_any(value) {
         Some(narrowed) => narrowed,
         None => panic!("resolved value does not fit the target number type"),
     }
@@ -116,7 +111,7 @@ impl<N: Number, B: Bounded<N>> Resolve<usize, N> for B {
         narrow(value)
     }
     fn try_resolve(&self, value: usize) -> Option<N> {
-        if value < cells(self)? { cast(value) } else { None }
+        if value < cells(self)? { N::try_from_any(value) } else { None }
     }
 }
 impl<N: Number, B: Bounded<N>> Resolve<usize, Point<N>> for B {
@@ -126,8 +121,8 @@ impl<N: Number, B: Bounded<N>> Resolve<usize, Point<N>> for B {
     }
     fn try_resolve(&self, value: usize) -> Option<Point<N>> {
         if value < cells(self)? {
-            let width: usize = cast(self.width())?;
-            Some(Point::new(cast(value % width)?, cast(value / width)?))
+            let width: usize = self.width().try_into_usize()?;
+            Some(Point::new(N::try_from_any(value % width)?, N::try_from_any(value / width)?))
         } else {
             None
         }
@@ -139,7 +134,7 @@ impl<N: Number, B: Bounded<N>> Resolve<usize, Row<N>> for B {
     }
     fn try_resolve(&self, value: usize) -> Option<Row<N>> {
         if value < cells(self)? {
-            cast(value / cast::<_, usize>(self.width())?).map(Row)
+            N::try_from_any(value / self.width().try_into_usize()?).map(Row)
         } else {
             None
         }
@@ -151,7 +146,7 @@ impl<N: Number, B: Bounded<N>> Resolve<usize, Column<N>> for B {
     }
     fn try_resolve(&self, value: usize) -> Option<Column<N>> {
         if value < cells(self)? {
-            cast(value % cast::<_, usize>(self.width())?).map(Column)
+            N::try_from_any(value % self.width().try_into_usize()?).map(Column)
         } else {
             None
         }
@@ -172,8 +167,10 @@ impl<N1: Number, N2: Number, B: Bounded<N1>> Resolve<Point<N1>, N2> for B {
     }
     fn try_resolve(&self, value: Point<N1>) -> Option<N2> {
         if value.x < self.width() && value.y < self.height() {
-            let width: usize = cast(self.width())?;
-            cast(cast::<_, usize>(value.y)? * width + cast::<_, usize>(value.x)?)
+            let width = self.width();
+            let x = value.x;
+            let y = value.y;
+            N2::try_from_any(y * width + x)
         } else {
             None
         }
@@ -185,7 +182,7 @@ impl<N1: Number, N2: Number, B: Bounded<N1>> Resolve<Point<N1>, Row<N2>> for B {
     }
     fn try_resolve(&self, value: Point<N1>) -> Option<Row<N2>> {
         if value.y < self.height() {
-            Some(Row(cast(value.y)?))
+            Some(Row(N2::try_from_any(value.y)?))
         } else {
             None
         }
@@ -197,7 +194,7 @@ impl<N1: Number, N2: Number, B: Bounded<N1>> Resolve<Point<N1>, Column<N2>> for 
     }
     fn try_resolve(&self, value: Point<N1>) -> Option<Column<N2>> {
         if value.x < self.width() {
-            Some(Column(cast(value.x)?))
+            Some(Column(N2::try_from_any(value.x)?))
         } else {
             None
         }
@@ -218,7 +215,7 @@ impl<N1: Number, B: Bounded<N1>> Resolve<Row<N1>, usize> for B {
     }
     fn try_resolve(&self, value: Row<N1>) -> Option<usize> {
         if value.into_inner() < self.height() {
-            Some(cast::<_, usize>(value.into_inner())? * cast::<_, usize>(self.width())?)
+            (value.into_inner() * self.width()).try_into_usize()
         } else {
             None
         }
@@ -230,7 +227,7 @@ impl<N1: Number, N2: Number, B: Bounded<N1>> Resolve<Row<N1>, Point<N2>> for B {
     }
     fn try_resolve(&self, value: Row<N1>) -> Option<Point<N2>> {
         if value.into_inner() < self.height() {
-            Some(Point::new(N2::ZERO, cast(value.into_inner())?))
+            Some(Point::new(N2::ZERO, N2::try_from_any(value.into_inner())?))
         } else {
             None
         }
@@ -256,8 +253,8 @@ impl<N1: Number, B: Bounded<N1>> Resolve<Row<N1>, Range<usize>> for B {
     }
     fn try_resolve(&self, value: Row<N1>) -> Option<Range<usize>> {
         if value.into_inner() < self.height() {
-            let width: usize = cast(self.width())?;
-            let start = cast::<_, usize>(value.into_inner())? * width;
+            let width: usize = self.width().try_into_usize()?;
+            let start = value.into_inner().try_into_usize()? * width;
             Some(start..start + width)
         } else {
             None
@@ -275,7 +272,7 @@ impl<N1: Number, N2: Number, B: Bounded<N1>> Resolve<Column<N1>, N2> for B {
     }
     fn try_resolve(&self, value: Column<N1>) -> Option<N2> {
         if value.into_inner() < self.width() {
-            cast(value.into_inner())
+            N2::try_from_any(value.into_inner())
         } else {
             None
         }
@@ -287,7 +284,7 @@ impl<N1: Number, N2: Number, B: Bounded<N1>> Resolve<Column<N1>, Point<N2>> for 
     }
     fn try_resolve(&self, value: Column<N1>) -> Option<Point<N2>> {
         if value.into_inner() < self.width() {
-            Some(Point::new(cast(value.into_inner())?, N2::ZERO))
+            Some(Point::new(N2::try_from_any(value.into_inner())?, N2::ZERO))
         } else {
             None
         }

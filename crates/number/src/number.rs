@@ -17,7 +17,7 @@ pub const trait Number:
     + [const] Destruct
     + FromStr
     + Debug
-    + Conversion
+    + [const] Conversion
 
 
 {

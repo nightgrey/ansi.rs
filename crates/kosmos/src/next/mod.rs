@@ -41,10 +41,9 @@ pub use tracked::*;
 
 #[cfg(test)]
 mod tests {
-    use ::geometry::Size;
-
+    use ::geometry::{Size, Point};
     use super::*;
-    use crate::{Document, Element};
+    use crate::{Dimensions, Document, Element};
 
     fn program(width: u16, height: u16) -> Program<Document<'static>, Vec<u8>> {
         let mut program = Program::new(Document::new(), Vec::new());
@@ -112,7 +111,7 @@ mod tests {
 
     #[test]
     fn an_inline_viewport_follows_its_content() {
-        let mut program = Program::inline(Document::new(), Vec::new(), 5);
+        let mut program = Program::new(Document::new(), Vec::new()).with_mode(Mode::Inline { max: 5 });
         program.resize(Size::new(20, 10));
         let body = program.renderer.layers[0]
             .content
@@ -124,6 +123,7 @@ mod tests {
             Size::new(20, 2),
             "two hard-broken lines shrink-wrap to two rows"
         );
+
 
         program.renderer.layers[0]
             .content
@@ -143,16 +143,11 @@ mod tests {
         let mut overlay = Document::new();
         overlay.insert(Element::Span("bb"));
 
-        let renderer = Renderer::with_layers(vec![
-            Layer::new(base).with_z(0),
-            Layer::new(overlay)
-                .with_z(1)
-                .with_sizing(Sizing::Fixed(::geometry::Bounds::new(
-                    ::geometry::Point::new(1, 0),
-                    Size::new(2, 1),
-                ))),
-        ]);
-        let mut program = Program::with_renderer(renderer, Vec::new());
+        let mut program = Program::new(base, Vec::new());
+        program.renderer.push(Layer::new(overlay)
+            .with_z(1)
+            .with_dimensions(Dimensions::Value(2, 1)).with_position(Point::new(1,1)));
+
         program.resize(Size::new(8, 2));
         program.frame().unwrap();
 

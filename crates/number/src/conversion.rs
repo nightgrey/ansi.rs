@@ -33,7 +33,7 @@ use core::num::{
 /// let large_float_to_small_float: f32 = N::try_from(1.04E+17f64);
 /// assert_eq!(large_float_to_small_float, Some(f32::INFINITY));
 /// ```
-pub const trait Conversion: [const] TryIntoNumber + TryFromNumber + TryFromAny
+pub const trait Conversion: [const] TryIntoNumber + [const] TryFromNumber + [const] TryFromAny
     // + AsNumber<isize> + AsNumber<i8> + AsNumber<i16> + AsNumber<i32> + AsNumber<i64> + AsNumber<i128>
     // + AsNumber<usize> + AsNumber<u8> + AsNumber<u16> + AsNumber<u32> + AsNumber<u64> + AsNumber<u128>
     // + AsNumber<f32> + AsNumber<f64>
@@ -220,7 +220,7 @@ pub const trait TryIntoNumber: Sized + Copy {
 /// A trait for converting from a specific numeric type.
 ///
 /// See [`Conversion`] for more details.
-pub trait TryFromNumber: Sized {
+pub const trait TryFromNumber: Sized {
     /// Tries to perform the conversion from an `isize`.
     #[inline]
     fn try_from_isize(n: isize) -> Option<Self> {
@@ -246,7 +246,6 @@ pub trait TryFromNumber: Sized {
     }
 
     /// Tries to perform the conversion from an `i64`.
-    #[inline]
     fn try_from_i64(n: i64) -> Option<Self>;
 
     /// Tries to perform the conversion from an `i128`.
@@ -280,7 +279,6 @@ pub trait TryFromNumber: Sized {
     }
 
     /// Tries to perform the conversion from an `u64`.
-    #[inline]
     fn try_from_u64(n: u64) -> Option<Self>;
 
     /// Tries to perform the conversion from an `u128`.
@@ -396,11 +394,14 @@ pub trait TryFromNumber: Sized {
 /// An interface for converting from any numeric type.
 pub const trait TryFromAny: Sized + [const] TryIntoNumber {
     /// Tries to perform the conversion.
-    fn try_from<T: [const] TryIntoNumber>(n: T) -> Option<Self>;
+    fn try_from_any<N: [const] TryIntoNumber>(number: N) -> Option<Self>;
 
     /// Performs the conversion.
-    fn from<T: [const] TryIntoNumber>(n: T) -> Self {
-        Self::try_from(n).expect("Value cannot be represented by [`Self`]")
+    fn from_any<N: [const] TryIntoNumber>(number: N) -> Self {
+        match Self::try_from_any(number) {
+            Some(value) => value,
+            None => panic!("Value cannot be represented by [`Self`]"),
+        }
     }
 }
 
@@ -416,7 +417,7 @@ pub const trait TryFromAny: Sized + [const] TryIntoNumber {
 /// let three: i32 = (3.14159265f32).as_();
 /// assert_eq!(three, 3);
 /// ```
-pub trait AsNumber<T>: 'static + Copy
+pub const trait AsNumber<T>: 'static + Copy
 where
     T: 'static + Copy,
 {
@@ -627,7 +628,7 @@ macro_rules! float_to_int_unchecked {
     // SAFETY: Must not be NaN or infinite; must be representable as the integer after truncating.
     // We already checked that the float is in the exclusive range `(MIN-1, MAX+1)`.
     ($float:expr => $int:ty) => {
-        unsafe { $float.to_int_unchecked::<$int>() }
+        unsafe { $float as $int }
     };
 }
 
@@ -688,7 +689,7 @@ macro_rules! impl_try_into_number_float_to_unsigned_int {
 
 macro_rules! impl_try_into_number_float {
     ($T:ident) => {
-        impl TryIntoNumber for $T {
+        const impl TryIntoNumber for $T {
             impl_try_into_number_float_to_signed_int! { $T:
                 fn try_into_isize -> isize;
                 fn try_into_i8 -> i8;
@@ -722,7 +723,7 @@ impl_try_into_number_float!(f64);
 
 macro_rules! impl_try_from_number {
     ($T:ty, $to_ty:ident) => {
-        impl TryFromNumber for $T {
+        const impl TryFromNumber for $T {
             #[inline]
             fn try_from_isize(n: isize) -> Option<$T> {
                 n.$to_ty()
@@ -802,7 +803,7 @@ impl_try_from_number!(f64, try_into_f64);
 
 macro_rules! impl_try_from_number_nonzero {
     ($T:ty, $to_ty:ident) => {
-        impl TryFromNumber for $T {
+        const impl TryFromNumber for $T {
             #[inline]
             fn try_from_isize(n: isize) -> Option<$T> {
                 n.$to_ty().and_then(Self::new)
@@ -887,7 +888,7 @@ macro_rules! impl_try_into_number_wrapping {
     )*}
 }
 
-impl<T: TryIntoNumber> TryIntoNumber for Wrapping<T> {
+const impl<T: [const] TryIntoNumber> TryIntoNumber for Wrapping<T> {
     impl_try_into_number_wrapping! {
         fn try_into_isize -> isize;
         fn try_into_i8 -> i8;
@@ -942,10 +943,10 @@ impl<T: TryFromNumber> TryFromNumber for Wrapping<T> {
 
 macro_rules! impl_try_from {
     ($T:ty, $conv:ident) => {
-        impl TryFromAny for $T {
+        const impl TryFromAny for $T {
             #[inline]
-            fn try_from<N: TryIntoNumber>(n: N) -> Option<$T> {
-                n.$conv()
+            fn try_from_any<N: [const] TryIntoNumber>(number: N) -> Option<$T> {
+                number.$conv()
             }
         }
     };
@@ -968,10 +969,13 @@ impl_try_from!(f64, try_into_f64);
 
 macro_rules! impl_try_from_nonzero {
     ($T:ty, $conv:ident) => {
-        impl TryFromAny for $T {
+        const impl TryFromAny for $T {
             #[inline]
-            fn try_from<N: TryIntoNumber>(n: N) -> Option<$T> {
-                n.$conv().and_then(Self::new)
+            fn try_from_any<N: [const] TryIntoNumber>(number: N) -> Option<$T> {
+                match number.$conv() {
+                    Some(value) => Self::new(value),
+                    None => None,
+                }
             }
         }
     };
@@ -991,9 +995,9 @@ impl_try_from_nonzero!(NonZeroI32, try_into_i32);
 impl_try_from_nonzero!(NonZeroI64, try_into_i64);
 impl_try_from_nonzero!(NonZeroI128, try_into_i128);
 
-impl<T: TryFromAny> TryFromAny for Wrapping<T> {
-    fn try_from<U: TryIntoNumber>(n: U) -> Option<Self> {
-        T::try_from(n).map(Wrapping)
+const impl<T: [const] TryFromAny> TryFromAny for Wrapping<T> {
+    fn try_from_any<N: [const] TryIntoNumber>(number: N) -> Option<Self> {
+        T::try_from_any(number).map(Wrapping)
     }
 }
 
@@ -1001,7 +1005,7 @@ impl<T: TryFromAny> TryFromAny for Wrapping<T> {
 
 macro_rules! impl_as_number {
     (@ $T: ty =>  impl $U: ty ) => {
-        impl AsNumber<$U> for $T {
+        const impl AsNumber<$U> for $T {
             #[inline] fn as_(self) -> $U { self as $U }
         }
     };
@@ -1033,17 +1037,17 @@ impl_as_number!(char => { char });
 impl_as_number!(bool => {});
 
 
-impl Conversion for i8 {}
-impl Conversion for i16 {}
-impl Conversion for i32 {}
-impl Conversion for i64 {}
-impl Conversion for i128 {}
-impl Conversion for isize {}
-impl Conversion for u8 {}
-impl Conversion for u16 {}
-impl Conversion for u32 {}
-impl Conversion for u64 {}
-impl Conversion for u128 {}
-impl Conversion for usize {}
-impl Conversion for f32 {}
-impl Conversion for f64 {}
+const impl Conversion for i8 {}
+const impl Conversion for i16 {}
+const impl Conversion for i32 {}
+const impl Conversion for i64 {}
+const impl Conversion for i128 {}
+const impl Conversion for isize {}
+const impl Conversion for u8 {}
+const impl Conversion for u16 {}
+const impl Conversion for u32 {}
+const impl Conversion for u64 {}
+const impl Conversion for u128 {}
+const impl Conversion for usize {}
+const impl Conversion for f32 {}
+const impl Conversion for f64 {}

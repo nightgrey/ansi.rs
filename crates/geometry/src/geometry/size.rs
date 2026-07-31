@@ -278,8 +278,6 @@ impl<T: Debug> Debug for Size<T> {
     }
 }
 
-
-
 impl<T: Display> Display for Size<T> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}x{}", self.width, self.height)

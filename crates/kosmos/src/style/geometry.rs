@@ -1,7 +1,9 @@
-use std::fmt::{Debug, Formatter};
+use std::fmt::{write, Debug, Display, Formatter};
+use std::ops::{Deref, DerefMut};
 use taffy::prelude::TaffyZero;
 
 use derive_more::{Deref, DerefMut, From};
+use number::{Number, TryFromAny};
 
 /// A set of edges with a specific value for each edge.
 #[derive(Copy, Clone, PartialEq, Default, Deref, DerefMut)]
@@ -104,7 +106,7 @@ impl<T: From<Length>> From<Edges> for taffy::Rect<T> {
     }
 }
 
-#[derive(Copy, Debug, Clone, PartialEq, Deref, DerefMut, From)]
+#[derive(Copy, Debug, Clone, PartialEq, Eq, Default, Deref, DerefMut, From)]
 #[repr(transparent)]
 pub struct Space(geometry::Size<Available>);
 
@@ -114,7 +116,7 @@ impl Space {
         Available::Value(0),
     ));
     pub const MIN: Self = Self(geometry::Size::new(Available::Min, Available::Min));
-    pub const FULL: Self = Self(geometry::Size::new(Available::Max, Available::Max));
+    pub const MAX: Self = Self(geometry::Size::new(Available::Max, Available::Max));
 
     pub const fn new(
         width: impl [const] Into<Available>,
@@ -154,6 +156,9 @@ impl<T: From<Available>> From<Space> for taffy::Size<T> {
         }
     }
 }
+
+
+
 
 #[derive(Copy, Debug, Clone, PartialEq, Default, Deref, DerefMut)]
 #[repr(transparent)]
@@ -208,36 +213,85 @@ impl<T: From<Length>> From<Gap> for taffy::Size<T> {
 }
 
 /// A size with a specific value for each dimension.
-#[derive(Copy, Debug, Clone, PartialEq, Default, Deref, DerefMut)]
+#[derive(Debug, Copy, Default)]
+#[derive_const(Clone, PartialEq)]
 #[repr(transparent)]
-pub struct Extent(geometry::Size<Length>);
+pub struct Dimensions(geometry::Size<Length>);
 
-impl Extent {
+#[allow(non_snake_case)]
+impl Dimensions {
     pub const ZERO: Self = Self(geometry::Size::new(Length::Value(0), Length::Value(0)));
+    pub const MAX: Self = Self(geometry::Size::new(Length::MAX, Length::MAX));
     pub const AUTO: Self = Self(geometry::Size::new(Length::Auto, Length::Auto));
 
     #[must_use]
-    pub const fn auto() -> Self {
+    pub const fn Auto() -> Self {
         Self::AUTO
     }
 
     #[must_use]
-    pub const fn value(value: u32) -> Self {
-        Self::new(Length::Value(value), Length::Value(value))
+    pub const fn Value(width: u32, height: u32) -> Self {
+        Self::new(Length::Value(width), Length::Value(height))
     }
 
     #[must_use]
-    pub const fn percent(value: f32) -> Self {
-        Self::new(Length::Percent(value), Length::Percent(value))
+    pub const fn Percent(width: f32, height: f32) -> Self {
+        Self::new(Length::Percent(width), Length::Percent(height))
     }
 
     pub const fn new(width: impl [const] Into<Length>, height: impl [const] Into<Length>) -> Self {
         Self(geometry::Size::new(width.into(), height.into()))
     }
+    
+    pub const fn is_auto(&self) -> bool {
+        self.width == Length::Auto && self.height == Length::Auto
+    }
+    
+    pub const fn is_value(&self) -> bool {
+        matches!(self.width, Length::Value(_)) && matches!(self.height, Length::Value(_))
+    }
+    
+    pub const fn is_percent(&self) -> bool {
+        matches!(self.width, Length::Percent(_)) && matches!(self.height, Length::Percent(_))
+    }
+
+    pub const fn map<T: [const] Number>(self, value: geometry::Size<T>) -> geometry::Size<T> {
+        self.map_or(value, value)
+    }
+
+    pub const fn map_or<T: [const] Number>(self, value: geometry::Size<T>, default: geometry::Size<T>) -> geometry::Size<T> {
+        geometry::Size::new(
+            self.width.map_or(value.width, default.width),
+            self.height.map_or(value.height, default.height),
+        )
+    }
 }
 
-impl<T: From<Length>> From<Extent> for taffy::Size<T> {
-    fn from(value: Extent) -> Self {
+const impl Deref for Dimensions {
+    type Target = geometry::Size<Length>;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+const impl DerefMut for Dimensions {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl From<geometry::Size> for Dimensions {
+    fn from(value: geometry::Size) -> Self {
+        Self(geometry::Size::new(value.width.into(), value.height.into()))
+    }
+}
+
+
+impl<T: From<Length>> From<Dimensions> for taffy::Size<T> {
+    fn from(value: Dimensions) -> Self {
         taffy::Size {
             width: value.width.into(),
             height: value.height.into(),
@@ -245,10 +299,11 @@ impl<T: From<Length>> From<Extent> for taffy::Size<T> {
     }
 }
 
-#[derive(Copy, Debug, Clone, PartialEq)]
+#[derive(Copy, Debug, Clone, PartialEq, Eq, Default)]
 pub enum Available {
     /// The amount of space available is a definite number.
     Value(u32),
+    #[default]
     /// The amount of space available is indefinite and the node should be laid out under a min-content constraint
     Min,
     /// The amount of space available is indefinite and the node should be laid out under a max-content constraint
@@ -294,7 +349,8 @@ impl From<Available> for taffy::AvailableSpace {
 }
 
 // Base properties
-#[derive(Copy, Debug, Clone, PartialEq, Default)]
+#[derive(Copy, Default)]
+#[derive_const(Clone, PartialEq)]
 pub enum Length {
     #[default]
     Auto,
@@ -306,7 +362,19 @@ impl Length {
     pub const DEFAULT: Self = Self::Auto;
     pub const ZERO: Self = Self::Value(0);
     pub const MIN: Self = Self::ZERO;
-    pub const FULL: Self = Self::Percent(1.0);
+    pub const MAX: Self = Self::Percent(1.0);
+    
+    pub const fn map<T: [const] Number>(self, value: T) -> T {
+        self.map_or(value, value)
+    }
+
+    pub const fn map_or<T: [const] Number>(self, size: T, default: T) -> T {
+        match self {
+            Length::Value(value) => T::from_any(value),
+            Length::Percent(fraction) => T::from_any((size.into_f64() * fraction as f64).round()),
+            Length::Auto => default,
+        }
+    }
 }
 
 const impl From<u16> for Length {
@@ -374,6 +442,25 @@ impl From<Length> for taffy::CompactLength {
             Length::Auto => taffy::CompactLength::auto(),
             Length::Value(val) => taffy::CompactLength::length(val as f32),
             Length::Percent(val) => taffy::CompactLength::percent(val),
+        }
+    }
+}
+
+impl Display for Length {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Length::Value(n) => write!(f, "{:?}", *n),
+            Length::Percent(n) => write!(f, "{:?}%", *n * 100.0),
+            Length::Auto => write!(f, "Auto")
+        }
+    }
+}
+impl Debug for Length {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Length::Value(n) => write!(f, "{:?}", *n),
+            Length::Percent(n) => write!(f, "{:?}%", *n * 100.0),
+            Length::Auto => write!(f, "Auto")
         }
     }
 }

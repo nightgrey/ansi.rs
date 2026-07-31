@@ -2,9 +2,9 @@ use std::io::Write;
 
 use geometry::Size;
 
-use crate::Graphemes;
+use crate::{Graphemes, Dimensions};
 
-use super::{Draw, Encoder, Geometry, Layer, Presenter, Renderer, Result, Screen, Sizing, Tracked};
+use super::{Draw, Encoder, Geometry, Layer, Presenter, Renderer, Result, Mode, Tracked};
 
 /// Control messages. `Resize` and `Fit` mean the same thing here as they do
 /// on [`Geometry`] — if a verb means something different one layer down, it
@@ -12,7 +12,7 @@ use super::{Draw, Encoder, Geometry, Layer, Presenter, Renderer, Result, Screen,
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     Resize(Size),
-    SetMode(Screen),
+    SetMode(Mode),
     Redraw,
     Quit,
 }
@@ -38,34 +38,14 @@ pub struct Program<D: Draw, W: Write> {
 impl<D: Draw, W: Write> Program<D, W> {
     /// A fullscreen program with a single full-viewport layer. Zero-sized
     /// until the first [`resize`](Self::resize).
-    pub fn new(content: D, out: W) -> Self {
-        Self::with_renderer(Renderer::new(content), out)
-    }
-
-    pub fn with_renderer(renderer: Renderer<D>, out: W) -> Self {
+    pub fn new(draw: D, write: W) -> Self {
         Self {
             geometry: Tracked::default(),
-            renderer,
+            renderer: Renderer::new(draw),
             presenter: Presenter::new(),
-            encoder: Encoder::new(out),
+            encoder: Encoder::new(write),
             arena: Graphemes::new(),
         }
-    }
-
-    /// An inline program: one layer sized by its content, in a region capped
-    /// at `max_rows`. The two halves have to agree — an inline viewport is
-    /// solved from a measurement, so its content must be the thing that
-    /// measures.
-    pub fn inline(content: D, out: W, max_rows: u16) -> Self {
-        let renderer =
-            Renderer::with_layers(vec![Layer::new(content).with_sizing(Sizing::Intrinsic)]);
-        let mut program = Self::with_renderer(renderer, out);
-        program.set_mode(Screen::Inline { max_rows });
-        program
-    }
-
-    pub fn push(&mut self, layer: Layer<D>) -> usize {
-        self.renderer.push(layer)
     }
 
     /// Exogenous: the terminal changed.
@@ -73,12 +53,17 @@ impl<D: Draw, W: Write> Program<D, W> {
         self.geometry.resize(size)
     }
 
-    pub fn set_mode(&mut self, mode: Screen) -> bool {
+    pub fn set_mode(&mut self, mode: Mode) -> bool {
         self.geometry.set_mode(mode)
     }
 
+    pub fn with_mode(mut self, mode: Mode) -> Self {
+        self.set_mode(mode);
+        self
+    }
+    
     /// Drops the screen model so the next frame repaints in full.
-    pub fn redraw(&mut self) {
+    pub fn invalidate(&mut self) {
         self.renderer.buffer.front.clear();
         self.encoder.invalidate();
     }
@@ -92,7 +77,7 @@ impl<D: Draw, W: Write> Program<D, W> {
             Command::SetMode(mode) => {
                 self.set_mode(mode);
             }
-            Command::Redraw => self.redraw(),
+            Command::Redraw => self.invalidate(),
             Command::Quit => return false,
         }
         true

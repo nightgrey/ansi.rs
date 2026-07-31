@@ -8,7 +8,10 @@
 #![feature(const_option_ops)]
 #![feature(const_destruct)]
 #![feature(const_closures)]
-
+#![feature(convert_float_to_int)]
+#![feature(integer_casts)]
+#![feature(const_result_trait_fn)]
+#![feature(const_result_unwrap_unchecked)]
 pub mod consts;
 pub mod float;
 pub mod integer;

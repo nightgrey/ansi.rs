@@ -1,6 +1,6 @@
 use crate::style::{
     AlignContent, AlignItems, AlignSelf, Border, Display, Edges, FlexDirection, FlexWrap,
-    FontStyle, FontWeight, Gap, JustifyContent, JustifyItems, JustifySelf, Length, Extent, TextAlign,
+    FontStyle, FontWeight, Gap, JustifyContent, JustifyItems, JustifySelf, Length, Dimensions, TextAlign,
     TextDecoration,
 };
 use ansi::Color;
@@ -13,9 +13,9 @@ pub struct Style {
     pub display: Display,
     pub position: Position,
     pub inset: Edges,
-    pub size: Extent,
-    pub min_size: Extent,
-    pub max_size: Extent,
+    pub size: Dimensions,
+    pub min_size: Dimensions,
+    pub max_size: Dimensions,
     // Inline
 
     // This
@@ -58,9 +58,9 @@ impl Style {
         background: None,
         text_decoration: None,
         font_weight: None,
-        size: Extent::AUTO,
-        min_size: Extent::AUTO,
-        max_size: Extent::AUTO,
+        size: Dimensions::AUTO,
+        min_size: Dimensions::AUTO,
+        max_size: Dimensions::AUTO,
         gap: Gap::ZERO,
         // Alignment
         align_items: None,
@@ -473,7 +473,7 @@ pub trait Styled: Sized {
     /// Sets the width and height of the element.
     /// [Docs](https://tailwindcss.com/docs/width)
     fn size(mut self, width: impl Into<Length>, height: impl Into<Length>) -> Self {
-        self.style_mut().size = Extent::new(width.into(), height.into());
+        self.style_mut().size = Dimensions::new(width.into(), height.into());
         self
     }
 
@@ -494,7 +494,7 @@ pub trait Styled: Sized {
     /// Sets the minimum width and height of the element.
     /// [Docs](https://tailwindcss.com/docs/min-width)
     fn min_size(mut self, width: impl Into<Length>, height: impl Into<Length>) -> Self {
-        self.style_mut().min_size = Extent::new(width.into(), height.into());
+        self.style_mut().min_size = Dimensions::new(width.into(), height.into());
         self
     }
 
@@ -515,7 +515,7 @@ pub trait Styled: Sized {
     /// Sets the maximum width and height of the element.
     /// [Docs](https://tailwindcss.com/docs/max-width)
     fn max_size(mut self, width: impl Into<Length>, height: impl Into<Length>) -> Self {
-        self.style_mut().max_size = Extent::new(width.into(), height.into());
+        self.style_mut().max_size = Dimensions::new(width.into(), height.into());
         self
     }
 

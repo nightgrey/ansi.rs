@@ -1,6 +1,6 @@
 use geometry::Size;
 
-use crate::{BufferDrawingContext, Document, Length, Space};
+use crate::{BufferDrawingContext, Document, Length, Dimensions, Space};
 
 use super::Result;
 
@@ -20,7 +20,7 @@ use super::Result;
 /// downstream of `measure` ever sees a float or a `Length::Auto`.
 pub trait Draw {
     /// The size this content wants under `space`, in cells.
-    fn measure(&mut self, space: Space) -> Result<Size>;
+    fn measure(&mut self, space: Space) -> Result<Dimensions>;
 
     /// Draws into `ctx`, which is already translated and clipped to the
     /// layer's bounds.
@@ -28,12 +28,8 @@ pub trait Draw {
 }
 
 impl Draw for Document<'_> {
-    fn measure(&mut self, space: Space) -> Result<Size> {
-        let extent = Document::measure(self, space);
-        Ok(Size::new(
-            cells(extent.width, space.width),
-            cells(extent.height, space.height),
-        ))
+    fn measure(&mut self, space: Space) -> Result<Dimensions> {
+        Ok(Document::measure(self, space))
     }
 
     fn paint(&mut self, ctx: &mut BufferDrawingContext<'_>) -> Result<()> {

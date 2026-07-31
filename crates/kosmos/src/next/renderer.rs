@@ -2,7 +2,7 @@ use geometry::{Rect, Size};
 
 use crate::{Buffer, BufferDrawingContext, DoubleBuffer, DrawingContext, Graphemes, Space};
 
-use super::{Change, Draw, Geometry, Layer, Result, Sizing};
+use super::{Change, Draw, Geometry, Layer, Result};
 
 /// Composes layers into the back buffer.
 ///
@@ -20,7 +20,11 @@ pub struct Renderer<D: Draw> {
 impl<D: Draw> Renderer<D> {
     /// A renderer with one full-viewport layer.
     pub fn new(content: D) -> Self {
-        Self::with_layers(vec![Layer::new(content)])
+        Self {
+            layers: vec![Layer::new(content)],
+            buffer: DoubleBuffer::new(0, 0),
+            order: Vec::new(),
+        }
     }
 
     pub fn with_layers(layers: Vec<Layer<D>>) -> Self {
@@ -53,7 +57,7 @@ impl<D: Draw> Renderer<D> {
     pub fn is_intrinsic(&self) -> bool {
         self.layers
             .iter()
-            .any(|layer| layer.visible && layer.sizing == Sizing::Intrinsic)
+            .any(|layer| layer.visible && layer.size.is_auto())
     }
 
     /// Measures every *intrinsic* layer under the geometry's constraint and
@@ -66,12 +70,13 @@ impl<D: Draw> Renderer<D> {
     pub fn measure(&mut self, geometry: &Geometry) -> Result<Size> {
         let space = geometry.space();
         let mut measured = Size::new(0u16, 0u16);
-
         for layer in &mut self.layers {
-            if let Some(size) = layer.measure(space)? {
-                measured.width = measured.width.max(size.width);
-                measured.height = measured.height.max(size.height);
-            }
+            let size = layer.measure(space)?;
+
+            measured.width = measured.width.max(size.width.map_or(measured.width, measured.width));
+            measured.height = measured.height.max(size.height.map_or(measured.height, measured.height));
+            dbg!(size, measured);
+
         }
 
         Ok(measured)

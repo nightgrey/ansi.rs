@@ -162,25 +162,25 @@ const impl<T: [const] Max> Max for Edges<T> {
 
 const impl<T: [const] Zero> Zero for Sides<T> {
     const ZERO: Self = Self {
-        horizontal: T::ZERO,
-        vertical: T::ZERO,
+        h: T::ZERO,
+        v: T::ZERO,
     };
 }
 const impl<T: [const] One> One for Sides<T> {
     const ONE: Self = Self   {
-        horizontal: T::ONE,
-        vertical: T::ONE,
+        h: T::ONE,
+        v: T::ONE,
     };
 }
 const impl<T: [const] Min> Min for Sides<T> {
     const MIN: Self = Self {
-        horizontal: T::MIN,
-        vertical: T::MIN,
+        h: T::MIN,
+        v: T::MIN,
     };
 }
 const impl<T: [const] Max> Max for Sides<T> {
     const MAX: Self = Self {
-        horizontal: T::MAX,
-        vertical: T::MAX,
+        h: T::MAX,
+        v: T::MAX,
     };
 }

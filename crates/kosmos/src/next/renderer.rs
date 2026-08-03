@@ -1,6 +1,7 @@
-use geometry::{Rect, Size};
+use geometry::{OrdBy, Rect, Size};
+use number::{SaturatingAdd, Zero};
 
-use crate::{Buffer, BufferDrawingContext, DoubleBuffer, DrawingContext, Graphemes, Space};
+use crate::{Buffer, BufferDrawingContext, DoubleBuffer, DrawingContext, Graphemes, Sizing, Space};
 
 use super::{Change, Draw, Geometry, Layer, Result};
 
@@ -50,36 +51,29 @@ impl<D: Draw> Renderer<D> {
         &self.buffer.back
     }
 
-    /// Whether any layer's size comes from its content. When nothing is
-    /// intrinsic, [`measure`](Self::measure) has no work and the frame loop's
-    /// `measure → fit` step can be skipped entirely.
-    #[must_use]
-    pub fn is_intrinsic(&self) -> bool {
-        self.layers
-            .iter()
-            .any(|layer| layer.visible && layer.size.is_auto())
-    }
-
-    /// Measures every *intrinsic* layer under the geometry's constraint and
-    /// returns the size that covers them all — the input to
+    /// Measures every visible layer under the geometry's constraint and
+    /// returns the extent that covers them all, in cells — the input to
     /// [`Geometry::fit`].
     ///
-    /// This is the probe pass, run under an indefinite constraint so content
-    /// can shrink-wrap. [`compose`](Self::compose) lays every layer out again
-    /// at its final box; for retained content that second pass is a cache hit.
+    /// This is the probe pass, run under [`Geometry::space`], which is
+    /// indefinite on the axis the content is allowed to shape. Content is
+    /// asked only where a layer's sizing needs an answer.
+    /// [`compose`](Self::compose) resolves every layer again at its final box;
+    /// for retained content that second pass is a cache hit.
+    ///
+    /// The result is a **placed** extent (`position + size`), not a maximum of
+    /// sizes: a 3-row bar pinned at row 10 needs 13 rows of band, not 3.
     pub fn measure(&mut self, geometry: &Geometry) -> Result<Size> {
         let space = geometry.space();
-        let mut measured = Size::new(0u16, 0u16);
+        let mut size = Size::ZERO;
         for layer in &mut self.layers {
-            let size = layer.measure(space)?;
-
-            measured.width = measured.width.max(size.width.map_or(measured.width, measured.width));
-            measured.height = measured.height.max(size.height.map_or(measured.height, measured.height));
-            dbg!(size, measured);
-
+            if !layer.visible {
+                continue;
+            }
+            size = size.max_by(layer.measure(space)?.saturating_add(layer.position));
         }
 
-        Ok(measured)
+        Ok(size)
     }
 
     /// Lays out and paints every visible layer into the back buffer, in
@@ -123,7 +117,12 @@ impl<D: Draw> Renderer<D> {
                 continue;
             }
 
-            layer.content.measure(Space::from(bounds.size))?;
+            // "Lay out in the box you were given, then draw." Deliberately
+            // the content's `measure`, not the layer's: this box-constrained
+            // result must not become the layer's recorded intrinsic, or a
+            // shrink-wrapping layer would ratchet down to whatever the band
+            // was last frame.
+            layer.content.measure(Sizing::new(Space::Value(bounds.size.width), Space::Value(bounds.size.height)))?;
 
             // A fresh context per layer: translated to the layer's origin and
             // clipped to its size, so content draws in its own coordinates and

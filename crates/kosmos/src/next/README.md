@@ -1,13 +1,4 @@
-# Architecture & Design Rationale
-
-**Handoff document.** Working session between Nico and a Claude instance, sketching the
-API surface, naming, and state model for a Rust TUI library.
-
-This is a **design record, not a spec**. Most of it is agreed direction; a fair amount is
-proposal that hasn't been built yet. Status is marked per section — please don't assume
-something exists because it's written down here.
-
----
+# Draft
 
 ## 0. Who you're working with
 
@@ -42,6 +33,23 @@ something different one layer down, it's the wrong name.*
 
 There is one honest exception (§9): `Mode` branches a second time in the Encoder, for
 absolute vs. relative addressing. That branch is real and should be named, not hidden.
+
+### The companion axiom
+
+> **Intent flows down. Facts flow up. They never share a type.**
+
+Three size-shaped types exist and each has exactly one direction:
+
+| Type | Is | Direction | Can be indefinite? |
+|---|---|---|---|
+| `Dimensions` = `Size<Length>` | what an element **asks for** | down | yes (`Auto`, `Percent`) |
+| `Space` = `Space` | what a parent **offers** | down | yes (`Min`, `Max`) |
+| `Size` = `Size<u16>` | what something **measured** | up | **no** |
+
+`measure(space: Space) -> Size` is the entire seam, and its asymmetry is the point:
+possibly-indefinite in, definitely-definite out. §10 has the failure mode from getting
+this wrong, which is worth reading before touching any of it — it was a real regression,
+not a hypothetical.
 
 ---
 
@@ -160,10 +168,16 @@ user-facing API, exclusive-max never leaks, internal representation stays free t
 
 ## 4. `Mode` and the solver
 
-**Status: implemented and tested** — see `geometry.rs` (`Geometry`), with two
-divergences from the sketch below: the fields are named `external`/`internal`
-(exogenous/endogenous, mode-neutral) rather than `terminal`/`content`, and the
-enum is `Screen`, in `common.rs`. `scroll` is **not** implemented — see §12.
+**Status: implemented and tested** — see `geometry.rs` (`Geometry`), with three
+divergences from the sketch below: the exogenous field is `window` (mode-neutral,
+and it reads as the thing it is), `Mode::Inline`'s cap field is `max`, and
+`scroll` is **not** implemented — see §12.
+
+`content` is a **`Size`, not `Dimensions`** — a measurement is a fact. `Auto` here
+would mean "unmeasured" and `Percent` "a fraction of the constraint I was just
+handed"; the solver can use neither. The inline arm is
+`content.height.min(max).min(window.height)` on the height and `window.width` on
+the width: a band spans the terminal and shrink-wraps only vertically.
 
 ```rust
 pub enum Mode {
@@ -408,19 +422,53 @@ and they are the natural next step. `Blend` is not implemented (one variant
 carries no information yet); `LayerId` is a `Vec` index.
 
 ```rust
-pub struct Layer<C> {
-    pub id: LayerId,
-    pub sizing: Sizing,
+pub struct Layer<D: Draw> {
+    pub size: Dimensions,   // authored intent, per axis
+    pub position: Point,
     pub z: i16,
     pub visible: bool,
-    pub blend: Blend,
-    bounds: Bounds,   // resolved by compose()
-    buffer: Buffer,   // bounds-sized, RETAINED across frames
-    content: C,
+    pub content: D,
+    intrinsic: Size,        // last measurement, in cells: what Auto resolves to
 }
+```
 
-pub enum Sizing { Intrinsic, Fixed(Size), Fill }
-pub enum Blend  { Replace, Over, BgInherit }
+### `Sizing` is dead — `Dimensions` already said it
+
+`enum Sizing { Intrinsic, Fixed(Size), Fill }` was **three new names for
+`Length::Auto`, `Length::Value(n)` and `Length::Percent(1.0)`**. A layer's size is
+authored intent, so it should be spelled in the vocabulary the style layer already
+uses on an element. Cut it. Two things fall out for free:
+
+- **Per-axis sizing.** `Sizing` was whole-box, so `width: 100%; height: auto` — the
+  single most common terminal layout there is — was inexpressible. `Dimensions` is
+  two `Length`s, so it's just `Dimensions::new(Length::FULL, Length::Auto)`.
+- **One default, correct in both modes.** `Layer::new` is `Dimensions::FULL`
+  (`Percent(1.0)` on both axes), and *a percentage of an indefinite axis falls back
+  to auto*. Fullscreen offers a definite height, so the layer fills it; inline offers
+  an indefinite one, so the layer shrink-wraps and its measurement is what sizes the
+  band. **The layer never learns which mode it is in** — the mode branch stays in
+  `Geometry::space`, exactly where §1 says it lives.
+
+That last property is the one to protect. It's why `resolve` takes a `Space` and not
+a `Size`: with a plain `Size` basis, `Percent(1.0)` always means "the whole window",
+inline can never shrink-wrap, and you're back to a mode branch per layer.
+
+### Intent and fact are separate fields
+
+`intrinsic` is stored **beside** `size`, never written over it. An earlier revision
+did `self.size = self.content.measure(space)?` — which makes the layer definite after
+one frame, so it never shrink-wraps to grown content again. Pinned by
+`a_measurement_never_overwrites_the_sizing`.
+
+`measure(space)` refreshes `intrinsic` and returns the resolved size; `resolve(space)`
+is the pure half, callable as often as the compositor likes. The content is asked only
+where resolution is content-shaped (`Dimensions::needs_intrinsic`): an `Auto` axis, or
+a percentage of an indefinite one. A layer sized entirely by placement never touches
+its content, and `placement_sized_layers_never_ask_the_content` asserts that with a
+call counter rather than inferring it from the returned size.
+
+```rust
+pub enum Blend { Replace, Over, BgInherit }   // not implemented
 ```
 
 **Buffers are `bounds`-sized, not viewport-sized** *(agreed)*. A 3-row status bar on a
@@ -456,21 +504,33 @@ pub trait Draw {
 }
 ```
 
+The signature *is* the seam: `Space` in (possibly indefinite), `Size` in cells out
+(never). Authored intent lives on the `Layer` that places the content, never in what
+the content answers with — see §10 for what happens when `measure` is allowed to
+return `Dimensions` instead.
+
 Three decisions differ from the sketch and are worth knowing:
 
-- **No `Measure::Unknown`.** `Sizing` already answers "does this layer's size
-  come from its content", so the second way of saying it was redundant. A
-  layer that never asks its content never needs a variant meaning "didn't
-  ask".
+- **No `Measure::Unknown`.** `Layer.size` already answers "does this layer's size
+  come from its content" — and answers it *per axis*, which a whole-box variant
+  couldn't. A layer that never asks its content never needs a variant meaning
+  "didn't ask".
 - **`measure` is also the layout pass.** `compose` calls it a second time at
   the layer's *resolved* box before painting — "lay out in the box you were
-  given, then draw". For retained content the second pass is a cache hit. The
-  first pass exists only to feed `Geometry::fit`, and only intrinsic layers
-  run it.
+  given, then draw". For retained content the second pass is a cache hit. That
+  second call is deliberately `content.measure`, **not** `Layer::measure`: a
+  box-constrained result must not become the layer's recorded intrinsic, or a
+  shrink-wrapping layer ratchets down to whatever the band was last frame.
 - **`paint` takes the concrete `BufferDrawingContext`, not `Surface`.**
   `Surface` as specced below is not built; the existing drawing context
   already owns clipping, and it is what the current `Document` paints into.
   Automatic damage recording is the piece that is missing — see §12.
+
+The probe runs in **every** mode, not only inline. Only inline feeds the result into
+the viewport, but every mode needs `Layer::intrinsic` refreshed — gating the probe on
+the mode leaves an `Auto` axis resolving against a stale measurement in fullscreen.
+It buys one taffy pass that compose would pay as a cache hit anyway, and it keeps
+`Geometry::content` honest (and `Change::Internal` usable) in both modes.
 
 `measure` is *exactly* the input to `Geometry::fit`. That's the whole reason inline mode
 composes.
@@ -504,12 +564,15 @@ Over-reporting costs a few wasted cell comparisons in the Presenter, which finds
 difference and emits nothing. The `front` diff is the backstop, so damage is a *hint*,
 not a contract — strictly safer.
 
-**2. `measure` may say "I don't know", and sizing is resolved at the Layer.**
+**2. Sizing is resolved at the Layer, per axis.**
 
-Sizing is a *placement* concern, not a content concern. `Sizing::Intrinsic` asks
-`measure()` (and `Unknown` is a config error); `Fill` and `Fixed` never ask. This is what
-dissolves the "Canvas can't measure before it paints" problem — it stops being a special
-case and becomes an ordinary config choice with a clear error when you get it wrong.
+Sizing is a *placement* concern, not a content concern. The layer asks its content only
+where resolution needs an answer — `Dimensions::needs_intrinsic(space)` — and a layer
+definite on both axes never asks at all. This is what dissolves the "Canvas can't
+measure before it paints" problem: it stops being a special case and becomes an
+ordinary sizing choice. Note `measure` does **not** get a "don't know" reply channel;
+the earlier `Measure::Unknown` sketch was a second, whole-box way of saying what
+`Layer.size` says per axis.
 
 ### Document vs Canvas
 
@@ -589,23 +652,61 @@ honest about layout and provisional about addressing.
 
 ## 10. The style ↔ device seam
 
-**Status: partially done. Nico applied all the fixes listed under "resolved" below.**
+**Status: the seam is closed and has one name. The edge-snapping walk is still not
+written.**
 
-The `Length`/`Available` → `u16` conversion now exists, in `draw.rs`'s `cells`,
-at the `impl Draw for Document` boundary — nothing downstream of `measure`
-sees a `Length`. The **edge-snapping walk is still not written**: `cells`
-converts the root's already-`u16` extent, so the per-node seam problem
-described below is untouched.
+`Document::measure` returns `Size` (cells) and is the single `f32 → u16` conversion.
+Resolution of authored intent — the `Length` → `u16` conversion — happens in exactly
+one function, `Length::resolve`, reached only through `Layer::resolve`.
 
-The single `f32` → `u16` conversion in the codebase lives in `Document::measure`:
+### The regression this section exists to prevent
+
+An experiment pushed `Dimensions` *up* the pipeline: `Draw::measure -> Dimensions` and
+`Geometry.content: Dimensions`. It broke five tests, and the interesting part is *how*
+— each symptom is the type being wrong in a different place:
+
+- `Document::measure` had to wrap a concrete `u16` back up in `Length::Value`, and
+  invent `Length::Auto` when there was no root layout. **Inventing intent from a
+  failed measurement.**
+- The renderer then had to unwrap it and *couldn't*. The line it produced was
+  `size.width.map_or(measured.width, measured.width)` — the running maximum passed as
+  both the percentage basis and the auto fallback. When no sensible expression exists
+  at a seam, the type crossing it is wrong.
+- `draw.rs` grew a `cells()` helper whose whole job was undoing the wrapping, with
+  `Available::Min | Max => 0` as the basis. Dead on arrival, never called.
+- It contradicted §2's own invariant: *the pipeline must be unable to represent
+  `Length::Auto`.*
+
+**Root cause: `Length::map(v) = map_or(v, v)`.** `map_or(basis, default)` is the right
+primitive — `Value(n) → n`, `Percent(p) → basis × p`, `Auto → default` — but `map`
+collapses the two arguments into one, and *that collapse silently declares "auto means
+fill"*, which is a policy decision with no business inside an arithmetic helper. With
+the collapse in place, `Layer` read `Auto` two contradictory ways sixteen lines apart:
 
 ```rust
-fn measure(&mut self, avail: Size) -> Measure {
-    let space = Space::from(avail);
-    let out = self.taffy.compute_layout(self.root, space.into());
-    Measure::Exact(snap(out))
+if !self.size.is_auto() { … }      // measure(): Auto means "ask the content"
+self.size.map(viewport)            // bounds():  Auto means "fill the viewport"
+```
+
+Which is why `fill_takes_the_viewport` passed on the second reading while
+`placement_sized_layers_never_ask_the_content` failed on the first. That is not a test
+bug — it is a design contradiction surfacing as one.
+
+**The fix is a signature, not a patch.** `map`/`map_or` are gone; what replaced them
+cannot be called without saying what `Auto` means:
+
+```rust
+impl Length {
+    /// Value(n) → n · Percent(p) → p of basis · Auto → intrinsic
+    pub fn resolve(self, basis: Available, intrinsic: u16) -> u16;
+    pub const fn needs_intrinsic(self, basis: Available) -> bool;
 }
 ```
+
+Three variants, three different inputs, three parameters. `basis` is an `Available`
+rather than a `u16` on purpose: that is what lets a percentage of an *indefinite* axis
+fall back to `intrinsic` — taffy's own rule — which is the single property that makes
+one layer default correct in both modes (§7).
 
 ### Rounding policy: **snap edges, not sizes**
 
@@ -656,7 +757,8 @@ correct, using `ZERO` as the neutral — not `AUTO`, since `Auto` collapses to z
 padding but means *centering* for margin.
 - `impl From<i32> for Available` did `value as u32`; `-1` became ~4 billion and reached
 taffy as a definite size. Silent, surfacing three layers away.
-- `Length::MAX = Percent(1.0)` renamed → `FULL` (it means 100%; `Value(u32::MAX)` is
+- `Length::MAX = Percent(1.0)` renamed → `FULL` — **applied this session**, it had
+been recorded as done but never landed (it means 100%; `Value(u32::MAX)` is
 larger).
 - `Space::definite()` accepted the indefinite variants `Available::Min`/`Max`.
 - `Space` vs `Size` — one letter apart, both sizes, distinction invisible at the call
@@ -664,7 +766,24 @@ site.
 - **`Available::Pixel` → `Available::Definite`.** Nico's rename, and better than what was
 suggested: it matches taffy's own vocabulary, matches the rest of the enum, and stays
 unitless — so the unit is fixed by whoever calls `measure`, and aspect ratio can be
-applied contextually in the renderer.
+applied contextually in the renderer. (The variant is `Available::Value` in the tree
+today, matching `Length::Value`; `Available::is_definite()` / `definite()` carry the
+word.)
+
+### Also cut, same session
+
+- `Space::definite(impl Into<Available>)` **accepted the indefinite variants** — a
+constructor named `definite` that takes `Available::Min` is a lie the type system was
+willing to tell. Now takes a `u32`.
+- `Space::min()` / `Space::max()` / `Dimensions::Auto()` were exact duplicates of the
+`MIN` / `MAX` / `AUTO` constants. Gone.
+- `Dimensions::is_value()` / `is_percent()` were unused, and `is_auto()` was
+all-axes — the wrong question now that resolution is per axis. Replaced by
+`needs_intrinsic(space)`.
+- `impl Bounded for Geometry` was 65 lines forwarding to `self.viewport`, and its
+`size()` shadow-collided with the inherent `Geometry::size()`. `Geometry` is not a
+rectangle; it *has* one (`viewport()`). Gone — the one real consumer was
+`geometry.width()` in the encoder, now `geometry.size().width`.
 
 ---
 
@@ -678,11 +797,14 @@ condition.
 2. **`Rect::rows()` is `u16`-only** (generic ranges need `Step`). Fine today; needs a
 `Step` bound or a macro if `Rect<u32>` scrollback appears.
 3. **`Bounds` public / `Rect` `pub(crate)`?** Proposed in §3, not decided.
-4. **Canvas auto-fit.** If a Canvas layer must be `Intrinsic`, options were: (a) require
-explicit `Fixed`, (b) derive from the previous frame's damage extent — one frame of
-lag on growth, visible as a one-frame clip, (c) paint into an unbounded scratch buffer
-then measure — correct but allocates. Recommendation was (a) default, (b) opt-in
-behind `Canvas::auto_fit()`.
+4. **Canvas auto-fit.** A Canvas has nothing to measure before it paints, so an `Auto`
+axis on a Canvas layer has no honest answer. Options: (a) require a definite
+`Dimensions` (`Value`, or `Percent` against a definite axis), (b) derive from the
+previous frame's damage extent — one frame of lag on growth, visible as a one-frame
+clip, (c) paint into an unbounded scratch buffer then measure — correct but allocates.
+Recommendation is (a) default, (b) opt-in behind `Canvas::auto_fit()`. Today (a) is what
+happens silently: `Draw::measure` on a Canvas would return `Size::ZERO` and the layer
+resolves to empty. That should be a loud configuration error, not a blank region.
 
 ---
 
@@ -691,7 +813,23 @@ behind `Canvas::auto_fit()`.
 The pipeline now runs end to end: `Program::frame` does
 measure → fit → compose → diff → encode → swap → commit, and the module's tests
 assert real bytes (a clean frame costs zero, a changed word re-emits only that
-run, a resize repaints in full).
+run, a resize repaints in full). 31 tests in `next::`, all green.
+
+**Open naming question, not yet decided.** `Length` is the singular of `Dimensions`,
+which reads wrong because it *is* wrong: taffy calls this type `Dimension`, and in CSS
+a `<length>` is specifically an absolute measure — `auto` and `<percentage>` are not
+lengths. Renaming `Length` → `Dimension` makes the whole vocabulary compose and mirror
+taffy exactly:
+
+| kosmos | taffy | role |
+|---|---|---|
+| `Dimension` (was `Length`) | `Dimension` | one axis of intent |
+| `Dimensions` = `Size<Dimension>` | `Size<Dimension>` | both axes of intent |
+| `Available` | `AvailableSpace` | one axis of offer |
+| `Space` = `Space` | `Size<AvailableSpace>` | both axes of offer |
+| `Size` = `Size<u16>` | — | measured fact, in cells |
+
+~156 occurrences, concentrated in `style/geometry.rs` and `style/style.rs`; mechanical.
 
 What it deliberately does **not** do yet, roughly in priority order:
 

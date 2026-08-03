@@ -2,7 +2,6 @@ use std::io::Write;
 
 use crate::Graphemes;
 use ansi::{Capabilities, CursorPosition, SelectGraphicRendition, Style, Write as _};
-use geometry::Bounded;
 use super::{Anchor, Change, CursorState, DrawCommand, Geometry, Result, Mode};
 
 /// Turns [`DrawCommand`]s into bytes.
@@ -47,7 +46,7 @@ impl<W: Write> Encoder<W> {
     ) -> Result<()> {
         self.reanchor(geometry, change);
 
-        let width = geometry.width();
+        let width = geometry.size().width;
 
         for command in commands {
             match *command {

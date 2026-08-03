@@ -2,10 +2,10 @@ use compact_str::CompactString;
 use slotmap::Key;
 use taffy::{BlockContext, LayoutInput, LayoutOutput};
 use crate::layout::TextLayout;
-use geometry::{Bounded, Edges, Rect};
+use geometry::{Bounded, Edges, Rect, Size};
 use tree::{Id, Secondary, Tree};
 use utils::bitflags;
-use crate::{Display, Element, ElementId, ElementKind, Space, Style};
+use crate::{Display, Element, ElementId, ElementKind, Sizing, Space, Style};
 use super::measure_block;
 
 
@@ -151,9 +151,9 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
         }
     }
 
-    pub fn compute_layout(&mut self, id: ElementId, available_space: Space) {
+    pub fn compute_layout(&mut self, id: ElementId, available_space: Sizing<Space>) {
         let taffy_id = from_tree(id);
-        taffy::compute_root_layout(self, taffy_id, available_space.into());
+        taffy::compute_root_layout(self, taffy_id, taffy::Size { width: available_space.width.into(), height: available_space.height.into() });
         taffy::round_layout(self, taffy_id);
     }
 

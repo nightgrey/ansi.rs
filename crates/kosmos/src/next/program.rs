@@ -2,7 +2,7 @@ use std::io::Write;
 
 use geometry::Size;
 
-use crate::{Graphemes, Dimensions};
+use crate::{Graphemes};
 
 use super::{Draw, Encoder, Geometry, Layer, Presenter, Renderer, Result, Mode, Tracked};
 
@@ -89,15 +89,19 @@ impl<D: Draw, W: Write> Program<D, W> {
     /// measures itself, the solver folds that into the viewport, and every
     /// stage after that reads the same settled geometry.
     /// [`Geometry::solve`] is idempotent, so it settles in one pass.
+    ///
+    /// The probe runs in **every** mode, not just inline. Only inline feeds it
+    /// into the viewport, but every mode needs `Layer::intrinsic` refreshed —
+    /// gating the probe on the mode would leave an `Auto` axis resolving
+    /// against a stale measurement in fullscreen. It costs one taffy pass
+    /// which the compose-time layout would pay anyway as a cache hit.
     pub fn frame(&mut self) -> Result<()> {
-        if self.renderer.is_intrinsic() {
-            let measured = self.renderer.measure(self.geometry.get())?;
-            self.geometry.fit(measured);
-            debug_assert!(
-                !self.geometry.solve(),
-                "solve must settle in one pass or the frame loop oscillates"
-            );
-        }
+        let measured = self.renderer.measure(self.geometry.get())?;
+        self.geometry.fit(measured);
+        debug_assert!(
+            !self.geometry.solve(),
+            "solve must settle in one pass or the frame loop oscillates"
+        );
 
         let geometry = *self.geometry.get();
         let change = self.geometry.change();

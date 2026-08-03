@@ -160,7 +160,7 @@ fn build_document(document: &mut Document<'static>, rows: usize, cols: usize) ->
                     .flex()
                     .flex_col()
                     .border(Border::Solid)
-                    .padding((0, 1)),
+                    .py(1),
                 tree::At::Child(row),
             );
             let text: String = LOREM
@@ -193,7 +193,7 @@ fn bench_document(c: &mut Criterion) {
         })
     });
 
-    let space = Space::from(geometry::Size::new(120, 40));
+    let space = Sizing::new(Space::Value(120), Space::Value(40));
 
     // Cold layout: every cache cleared, full taffy pass.
     let mut document = Document::new();
@@ -235,7 +235,7 @@ fn bench_document(c: &mut Criterion) {
     let mut document = Document::new();
     build_document(&mut document, 10, 8);
     g.bench_function("layout_cold_10x8_240x80", |b| {
-        let space = Space::from(geometry::Size::new(240, 80));
+        let space = Sizing::new(Space::Value(240), Space::Value(80));
         b.iter(|| {
             document.invalidate();
             document.measure(space);
@@ -254,7 +254,7 @@ fn bench_paint(c: &mut Criterion) {
 
     let mut document = Document::new();
     build_document(&mut document, 5, 4);
-    document.measure(Space::from(geometry::Size::new(120, 40)));
+    document.measure(Sizing::new(Space::Value(120), Space::Value(40)));
 
     let mut buf = Buffer::new(120, 40);
     let mut arena = Graphemes::new();
@@ -270,7 +270,7 @@ fn bench_paint(c: &mut Criterion) {
 
     let mut document = Document::new();
     build_document(&mut document, 10, 8);
-    document.measure(Space::from(geometry::Size::new(240, 80)));
+    document.measure(Sizing::new(Space::Value(240), Space::Value(80)));
     let mut buf = Buffer::new(240, 80);
     let mut arena = Graphemes::new();
     g.bench_function("paint_10x8_240x80", |b| {

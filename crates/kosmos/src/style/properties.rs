@@ -1,7 +1,14 @@
-// Inline styling
 
+
+// Inline styling
 use ansi::Attribute;
+use geometry::Edges;
 use maybe::Maybe;
+use crate::{BorderSymbols, Dimension};
+
+pub type Sizing<T = Dimension> = ::geometry::Size<T>;
+pub type Insets<T = Dimension> = ::geometry::Edges<T>;
+pub type Gap<T = Dimension> = ::geometry::Sides<T>;
 
 /// Horizontal alignment of each line within the content box.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
@@ -106,6 +113,7 @@ pub enum Position {
     /// No space is created for the item in the page layout, and its size will not be altered.
     Absolute,
 }
+
 /// Visual style of the border that is drawn around a box or table.
 ///
 /// Each variant maps to a concrete set of Unicode (or ASCII) characters that
@@ -401,14 +409,22 @@ impl Border {
 
     /// Returns the width of the borders as [`Edges`].
     #[must_use]
-    pub fn into_edges(self) -> Edges<usize> {
+    pub fn into_edges(self) -> Edges {
         if !self.is_some() {
             return Edges::ZERO;
         }
 
         self.into_symbols().to_edges()
     }
+    
+    pub fn into_inset(self) -> Insets {
+        if !self.is_some() {
+            return Insets::ZERO;
+        }
 
+        self.into_symbols().to_inset()
+    }
+    
     /// Convert a border style into a [`BorderSymbols`].
     #[must_use]
     pub fn into_symbols(self) -> BorderSymbols {
@@ -441,8 +457,8 @@ impl From<Border> for BorderSymbols {
     }
 }
 
-pub use taffy::{FlexDirection, FlexWrap};
-use taffy::Style;
+pub type FlexDirection = taffy::FlexDirection;
+pub type FlexWrap = taffy::FlexWrap;
 
 #[derive(Default, Copy, Clone, PartialEq, Eq, Debug)]
 pub enum ItemAlignment {
@@ -508,12 +524,9 @@ impl From<ContentAlignment> for taffy::AlignContent {
     }
 }
 
-pub use AlignItems as AlignSelf;
-pub use ContentAlignment as AlignContent;
-pub use ItemAlignment as AlignItems;
-
-use crate::BorderSymbols;
-pub use ContentAlignment as JustifyContent;
-pub use ItemAlignment as JustifyItems;
-pub use JustifyItems as JustifySelf;
-use geometry::Edges;
+pub type AlignSelf = AlignItems;
+pub type AlignContent = ContentAlignment;
+pub type AlignItems = ItemAlignment;
+pub type JustifyContent = ContentAlignment;
+pub type JustifyItems = ItemAlignment;
+pub type JustifySelf = JustifyItems;

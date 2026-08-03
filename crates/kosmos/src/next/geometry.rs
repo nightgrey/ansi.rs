@@ -1,9 +1,7 @@
-use std::marker::Destruct;
-use std::ops::{Mul, Sub};
-use geometry::{Bounded, Bounds, Compare, Point, Rect, Size};
+use geometry::{Bounds, Point, Size};
 use utils::bitflags;
 
-use crate::{Available, Dimensions, Space};
+use crate::{Space, Sizing, };
 
 use super::{Mode, Tracked};
 
@@ -20,8 +18,12 @@ pub struct Geometry {
     pub mode: Mode,
     /// Exogenous constraint: the terminal changed under us (SIGWINCH).
     pub window: Size,
-    /// Endogenous constraint: the content measured itself.
-    pub content: Dimensions,
+    /// Endogenous constraint: the content measured itself, in cells.
+    ///
+    /// A `Size`, not `Dimensions` — a measurement is a fact. `Auto` here
+    /// would mean "unmeasured" and `Percent` "a fraction of the constraint I
+    /// was handed", and neither has a meaning the solver could use.
+    pub content: Size,
     /// Solved. See [`solve`](Self::solve).
     viewport: Bounds,
 }
@@ -56,10 +58,10 @@ impl Geometry {
     /// axes; inline leaves the vertical indefinite, which is what makes the
     /// content shrink-wrap and report a height worth [`fit`](Self::fit)ting.
     #[must_use]
-    pub fn space(&self) -> Space {
+    pub fn space(&self) -> Sizing<Space> {
         match self.mode {
-            Mode::Fullscreen => Space::new(self.window.width, self.window.height),
-            Mode::Inline { .. } => Space::new(self.window.width, Available::Max),
+            Mode::Fullscreen => Sizing::new(Space::Value(self.window.width), Space::Value(self.window.height)),
+            Mode::Inline { .. } => Sizing::new(Space::Value(self.window.width), Space::Max),
         }
     }
 
@@ -70,8 +72,8 @@ impl Geometry {
     }
 
     /// Endogenous: the content measured itself.
-    pub fn fit(&mut self, internal: Size) -> bool {
-        self.content = Dimensions::from(internal);
+    pub fn fit(&mut self, content: Size) -> bool {
+        self.content = content;
         self.solve()
     }
 
@@ -88,14 +90,15 @@ impl Geometry {
     pub fn solve(&mut self) -> bool {
         let next = match self.mode {
             Mode::Fullscreen => Bounds::new(Point::ZERO, self.window),
-            // The inline region keeps its anchor — only the height follows
-            // the content, capped by the mode and by the terminal.
+            // The band keeps its anchor and spans the terminal; only the
+            // height follows the content, capped by the mode and then by the
+            // terminal.
             Mode::Inline { max } => Bounds::new(
                 self.viewport.origin,
                 Size::new(
-                    self.content.width.map(self.window.width),
-                    (self.content.height.map(self.window.height)).max(max)
-                )
+                    self.window.width,
+                    self.content.height.min(max).min(self.window.height),
+                ),
             ),
         };
         std::mem::replace(&mut self.viewport, next) != next
@@ -129,72 +132,6 @@ impl Tracked<Geometry> {
         }
 
         change
-    }
-}
-
-impl Bounded<u16> for Geometry {
-    fn min_x(&self) -> u16 {
-        self.viewport.min_x()
-    }
-    fn min_y(&self) -> u16 {
-        self.viewport.min_y()
-    }
-    fn max_x(&self) -> u16 {
-        self.viewport.max_x()
-    }
-    fn max_y(&self) -> u16 {
-        self.viewport.max_y()
-    }
-
-
-    #[inline]
-    fn min(&self) -> Point<u16> {
-        self.viewport.min()
-    }
-
-    #[inline]
-    fn max(&self) -> Point<u16> {
-        self.viewport.max()
-    }
-
-    #[inline]
-    fn width(&self) -> u16 {
-        self.viewport.width()
-    }
-
-    #[inline]
-    fn height(&self) -> u16 {
-        self.viewport.height()
-    }
-
-    #[inline]
-    fn len(&self) -> usize {
-        self.viewport.len()
-    }
-
-    #[inline]
-    fn is_empty(&self) -> bool {
-        self.viewport.is_empty()
-    }
-
-    #[inline]
-    fn rect(&self) -> Rect<u16> where u16: Ord + Destruct, Point<u16>: Compare<u16> {
-       self.viewport.rect()
-    }
-
-    #[inline]
-    fn bounds(&self) -> Bounds<u16> {
-        self.viewport.bounds()
-    }
-
-    #[inline]
-    fn origin(&self) -> Point<u16> {
-        self.viewport.origin()
-    }
-
-    #[inline]
-    fn size(&self) -> Size<u16> {
-        self.viewport.size()   
     }
 }
 
@@ -299,12 +236,12 @@ mod tests {
     #[test]
     fn space_leaves_the_inline_axis_indefinite() {
         let fullscreen = Geometry::new(Mode::Fullscreen, Size::new(80, 24));
-        assert_eq!(fullscreen.space(), Space::new(80u16, 24u16));
+        assert_eq!(fullscreen.space(), Sizing::new(Space::Value(80), Space::Value(24)));
 
         let inline = Geometry::new(Mode::Inline { max: 5 }, Size::new(80, 24));
         assert_eq!(
             inline.space(),
-            Space::new(Available::Value(80), Available::Max)
+            Sizing::new(Space::Value(80), Space::Max)
         );
     }
 }

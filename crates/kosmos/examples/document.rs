@@ -22,10 +22,10 @@ fn main() -> io::Result<()> {
 
     document.insert(
         Element::Span("Mystical")
-            .margin((4, 4))
+            .m(4)
             .color(Color::Red)
             .border(Border::Solid)
-            .padding((0, 1))
+            .py(1)
             .bold(),
     );
 

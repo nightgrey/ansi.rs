@@ -1,8 +1,9 @@
 use crate::number::Number;
 use std::num::FpCategory;
 use std::ops::Neg;
+use crate::Ops;
 
-pub const trait Float: Number + Neg<Output = Self> {
+pub const trait Float:  [const] Number + [const] Ops + [const] Neg<Output = Self> {
     /// Archimedes' constant (π)
     const PI: Self;
 

@@ -1,6 +1,5 @@
 use geometry::Size;
-
-use crate::{BufferDrawingContext, Document, Length, Dimensions, Space};
+use crate::{Space, BufferDrawingContext, Document, Sizing};
 
 use super::Result;
 
@@ -16,11 +15,15 @@ use super::Result;
 ///   Content that under-reports damage produces artifacts you debug for a
 ///   week; content that cannot report it can't under-report it.
 ///
-/// The `f32 → u16` seam lives here, in the implementations — nothing
-/// downstream of `measure` ever sees a float or a `Length::Auto`.
+/// The asymmetry in the signatures is the whole style ↔ device seam:
+/// `Space` in (`Space` — what the parent *offers*, possibly
+/// indefinite), `Size` out (`Size<u16>` — a *fact*, in cells). Authored
+/// intent (`Dimensions`, i.e. `Auto`/`Percent`) belongs on the
+/// [`Layer`](super::Layer) that places this content, never in what the
+/// content answers with.
 pub trait Draw {
     /// The size this content wants under `space`, in cells.
-    fn measure(&mut self, space: Space) -> Result<Dimensions>;
+    fn measure(&mut self, space: Sizing<Space>) -> Result<Size>;
 
     /// Draws into `ctx`, which is already translated and clipped to the
     /// layer's bounds.
@@ -28,7 +31,7 @@ pub trait Draw {
 }
 
 impl Draw for Document<'_> {
-    fn measure(&mut self, space: Space) -> Result<Dimensions> {
+    fn measure(&mut self, space: Sizing<Space>) -> Result<Size> {
         Ok(Document::measure(self, space))
     }
 
@@ -37,22 +40,4 @@ impl Draw for Document<'_> {
         Document::paint(self, ctx)?;
         Ok(())
     }
-}
-
-/// Resolves a measured [`Length`] against the constraint it was measured
-/// under. `Auto` and percentages of an indefinite axis have no cell answer —
-/// they collapse to zero, which the layer's sizing policy is what protects
-/// against (a `Sizing::Intrinsic` layer whose content cannot measure is a
-/// configuration error, not a render-time one).
-fn cells(length: Length, available: crate::Available) -> u16 {
-    let basis = match available {
-        crate::Available::Value(value) => value,
-        crate::Available::Min | crate::Available::Max => 0,
-    };
-    let value = match length {
-        Length::Value(value) => value,
-        Length::Percent(fraction) => (f64::from(basis) * f64::from(fraction)).round() as u32,
-        Length::Auto => 0,
-    };
-    u16::try_from(value).unwrap_or(u16::MAX)
 }

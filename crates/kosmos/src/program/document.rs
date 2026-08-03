@@ -1,7 +1,8 @@
 use crate::layout::{DEFAULT_TAB_WIDTH, TextLayout, TextWrap};
-use crate::{Border, Dirty, DrawingContext, Element, ElementId, ElementKind, Style, Layout, LayoutContext, Styled, Length, Space, MeasureFunction, from_tree, Dimensions, Available};
+use crate::{Border, Dirty, DrawingContext, Element, ElementId, ElementKind, Style, Layout, LayoutContext, Styled, Dimension, MeasureFunction, from_tree, Space, Sizing, };
 use crate::{DrawingContextExt, measure_inline};
-use geometry::{Bounded, Point, Rect};
+use geometry::{Bounded, Point, Rect, Size};
+use number::{Max, Zero};
 use smallvec::SmallVec;
 use std::ops::{Index, IndexMut};
 use tree::{
@@ -21,7 +22,7 @@ impl<'a> Document<'a> {
         let mut elements = Tree::default();
         let mut layouts = Secondary::default();
 
-        let root_id = elements.insert(Element::Div().size(Length::MAX, Length::MAX));
+        let root_id = elements.insert(Element::Div().size(Dimension::MAX, Dimension::MAX));
         layouts.insert(root_id, Layout::default());
 
         Self {
@@ -228,7 +229,14 @@ impl<'a> Document<'a> {
     /// independently of the base — an overlay never shifts base content —
     /// but share the viewport constraint, so they cover the same coordinate
     /// system the base does.
-    pub fn measure(&mut self, space: Space) -> Dimensions {
+    /// Returns the root's measured extent **in cells**.
+    ///
+    /// A measurement is a fact, so the return type is `Size<u16>` and not
+    /// `Dimensions`: `Length::Auto` would mean "I did not measure" and
+    /// `Length::Percent` "a fraction of the constraint I was just handed",
+    /// neither of which a laid-out root can honestly report. This is the
+    /// `f32 → u16` seam — nothing downstream sees a float or a `Length`.
+    pub fn measure(&mut self, space: Sizing<Space>) -> Size {
         // Collect the roots before borrowing `elements`/`layouts` mutably.
         let mut context = LayoutContext::new(
             &mut self.elements,
@@ -238,20 +246,14 @@ impl<'a> Document<'a> {
 
         context.compute_layout(self.root_id, space);
 
-        match self.layout(self.root_id()) {
-            Some(layout) => {
-                Dimensions::new(layout.content_bounds().width(), layout.content_bounds().height())
-            }
-            None => Dimensions::new(match space.width {
-                Available::Value(val) => Length::Value(val),
-                Available::Min => Length::Auto,
-                Available::Max => Length::Auto,
-            }, match space.height {
-                Available::Value(val) => Length::Value(val),
-                Available::Min => Length::Auto,
-                Available::Max => Length::Auto,
-            }),
-        }
+        // No computed root means nothing was laid out. Zero is the honest
+        // answer; inventing the constraint back would report the *offer* as
+        // if the content had asked for it.
+        self.layout(self.root_id())
+            .map_or(geometry::Size::ZERO, |layout| {
+                let content = layout.content_bounds();
+                geometry::Size::new(content.width(), content.height())
+            })
     }
 
     /// Fills the paint-side text-layout cache: every span/paragraph whose
@@ -595,7 +597,7 @@ mod tests {
     fn render_row0(doc: &mut Document<'_>, width: u16, height: u16) -> String {
         let mut buffer = Buffer::new(width, height);
         let mut arena = Graphemes::new();
-        doc.measure(Space::new(width, height));
+        doc.measure(Sizing::new(Space::Value(width), Space::Value(height)));
         doc.prepare_paint();
         doc.paint(&mut BufferDrawingContext::new(&mut buffer, &mut arena))
             .unwrap();

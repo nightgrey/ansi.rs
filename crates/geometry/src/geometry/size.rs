@@ -2,7 +2,7 @@ use std::fmt::{Debug, Display, Formatter};
 use std::marker::Destruct;
 use crate::{Bounded, Bounds, Edges, Point, Rect};
 use std::ops::{Add, AddAssign, Div, DivAssign, Sub, SubAssign};
-use number::{SaturatingAdd, SaturatingSub};
+use number::{Max, Min, Number, One, SaturatingAdd, SaturatingSub, Zero};
 
 /// A 2D size representing width and height.
 ///
@@ -26,14 +26,7 @@ pub struct Size<T = u16> {
     /// Height in rows.
     pub height: T,
 }
-const impl<T: [const] Default> Size<T> {
-    pub fn empty() -> Self {
-        Self {
-            width: T::default(),
-            height: T::default(),
-        }
-    }
-}
+
 impl<T> Size<T> {
     /// Create a new size with the given dimensions.
     ///
@@ -44,29 +37,30 @@ impl<T> Size<T> {
     /// let size = Size::new(40, 12);
     /// ```
     pub const fn new(width: T, height: T) -> Self {
-        Self { width, height }
+        Self {
+            width,
+            height,
+        }
     }
 
     /// Create a size with equal width and height.
-    pub const fn both(value: T) -> Self
-    where
-        T: Copy,
-    {
+    pub const fn both(value: T) -> Self where T: Copy {
         Self::new(value, value)
     }
-    
-    
-    pub fn into<U>(self) -> Size<U>
-    where
-        U: From<T>,
-    {
-        Size {
-            width: self.width.into(),
-            height: self.height.into(),
+}
+const impl<T: [const] From<U>, U> From<(U, U)> for Size<T> where U: [const] Destruct {
+    fn from(value: (U, U)) -> Self {
+        Self::new(value.0.into(), value.1.into())
+    }
+}
+const impl<T: [const] Default> Size<T> {
+    pub fn empty() -> Self {
+        Self {
+            width: T::default(),
+            height: T::default(),
         }
     }
 }
-
 const impl<T: [const] Add<T, Output = T> + [const] Destruct> Add for Size<T> {
     type Output = Self;
 
@@ -122,15 +116,15 @@ const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct> Saturatin
 }
 
 
-const impl From<Rect> for Size {
-    fn from(value: Rect) -> Self {
-        Self::new(value.width(), value.height())
+const impl<T: [const] Number> From<Rect<T>> for Size<T> {
+    fn from(value: Rect<T>) -> Self {
+        value.size()
     }
 }
 
-const impl From<Bounds> for Size {
-    fn from(value: Bounds) -> Self {
-        value.size
+const impl<T: [const] Number> From<Bounds<T>> for Size<T> {
+    fn from(value: Bounds<T>) -> Self {
+        value.size()
     }
 }
 

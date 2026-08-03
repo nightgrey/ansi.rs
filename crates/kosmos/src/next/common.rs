@@ -1,7 +1,7 @@
 use ansi::Style;
 use derive_more::{Deref, DerefMut};
 use geometry::Point;
-use crate::Available;
+use crate::Space;
 
 /// What we believe the terminal's cursor currently is.
 ///

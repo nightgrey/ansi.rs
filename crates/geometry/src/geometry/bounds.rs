@@ -31,8 +31,8 @@ const impl<T> Bounds<T> {
     /// let bound2 = Bounds::new(Point::new(0, 0), Size::new(10, 10));
     /// assert_eq!(bound1, bound2);
     /// ```
-    pub fn new(origin: Point<T>, size: Size<T>) -> Self {
-        Self { origin, size }
+    pub fn new(origin: impl [const] Into<Point<T>>, size: impl [const] Into<Size<T>>) -> Self {
+        Self { origin: origin.into(), size: size.into() }
     }
 }
 

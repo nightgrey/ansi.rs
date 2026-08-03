@@ -43,7 +43,7 @@ pub use tracked::*;
 mod tests {
     use ::geometry::{Size, Point};
     use super::*;
-    use crate::{Dimensions, Document, Element};
+    use crate::{Document, Element};
 
     fn program(width: u16, height: u16) -> Program<Document<'static>, Vec<u8>> {
         let mut program = Program::new(Document::new(), Vec::new());
@@ -144,9 +144,12 @@ mod tests {
         overlay.insert(Element::Span("bb"));
 
         let mut program = Program::new(base, Vec::new());
-        program.renderer.push(Layer::new(overlay)
-            .with_z(1)
-            .with_dimensions(Dimensions::Value(2, 1)).with_position(Point::new(1,1)));
+        program.renderer.push(
+            Layer::new(overlay)
+                .with_z(1)
+                .with_size(2, 1)
+                .with_position(1, 0),
+        );
 
         program.resize(Size::new(8, 2));
         program.frame().unwrap();

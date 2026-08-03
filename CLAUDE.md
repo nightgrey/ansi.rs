@@ -555,7 +555,7 @@ strictly: anything but a print immediately before invalidates it.
 
 `Available` is a 1:1 mirror of `taffy::AvailableSpace`: `Pixel(u32)`
 (definite), `Min` (min-content), `Max` (max-content). `Space` is
-`Size<Available>` — the width/height *constraint* handed into a layout
+`Space` — the width/height *constraint* handed into a layout
 pass. Keep this distinct from `Length` (`Value`/`Percent`/`Auto`), which is
 a *style property* on an element (`size`, `width`, `height`, `min_size`,
 `max_size`). `Runtime`/`Document::compute_layout` only ever deals in

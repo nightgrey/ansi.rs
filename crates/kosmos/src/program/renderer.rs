@@ -1,9 +1,10 @@
 use crate::{
-    Available, Buffer, BufferDrawingContext, Document, DoubleBuffer, EncoderOptions, Graphemes,
-    Presenter, Space,
+    Buffer, BufferDrawingContext, Document, DoubleBuffer, EncoderOptions, Graphemes,
+    Presenter, Sizing, Space, Dimension
 };
 use geometry::{Bounded, Size};
 use std::io;
+use vt_push_parser::ascii::AsciiControl::Si;
 
 /// The state a [`Renderer`] retains for its content between frames — not the
 /// drawing context, which is a per-frame borrow of the runtime's own buffer
@@ -279,7 +280,10 @@ impl<'a, W: io::Write> Renderer<Document<'a>, W> {
 
     /// Lays out the document against the current viewport size.
     pub fn compute_layout(&mut self) {
-        self.context.measure(Space::from(self.size));
+        self.context.measure(Sizing::new(
+            Space::Value(self.size.width),
+            Space::Value(self.size.height),
+        ));
     }
 
     /// Paints the laid-out document into the back buffer, from blank.
@@ -335,7 +339,7 @@ impl<'a, W: io::Write> Renderer<Document<'a>, W> {
         self.validation();
         if self.is_inline() {
             self.context
-                .measure(Space::new(u32::from(self.size.width), Available::Max));
+                .measure(Sizing::new(Space::Value(self.size.width), Space::Max));
             let content = self
                 .context
                 .layout(self.context.root_id())

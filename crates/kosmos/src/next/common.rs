@@ -1,7 +1,21 @@
 use ansi::Style;
 use derive_more::{Deref, DerefMut};
+use thiserror::Error;
 use geometry::Point;
-use crate::Space;
+use crate::DrawingContextError;
+
+#[derive(Debug, Error)]
+pub enum Error {
+    /// A layer's `paint` failed.
+    #[error(transparent)]
+    Draw(#[from] DrawingContextError),
+
+    /// The encoder could not reach the terminal.
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
 
 /// What we believe the terminal's cursor currently is.
 ///

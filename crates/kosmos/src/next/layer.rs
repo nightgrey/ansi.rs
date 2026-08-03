@@ -1,5 +1,5 @@
 use geometry::{Bounds, OrdBy, Point, Size};
-use number::{Max, Zero};
+use number::{Max, TryFromAny, Zero};
 
 use crate::{Dimension, Space, Sizing};
 
@@ -22,16 +22,12 @@ use super::{Draw, Result};
 /// Bounds are viewport-local, so the compositor never subtracts origins, and
 /// a layer that sits off the viewport simply resolves to empty and is skipped.
 pub struct Layer<D: Draw> {
-    /// Authored sizing. Resolved per axis against whatever space the layer is
-    /// asked about — see [`resolve`](Self::resolve).
-    pub size: Sizing,
+    pub sizing: Sizing,
     pub position: Point,
     /// Paint order, low to high.
     pub z: i16,
     pub visible: bool,
     pub content: D,
-    /// The last measurement, in cells: what `Auto` resolves to.
-    intrinsic: Size,
 }
 
 impl<D: Draw> Layer<D> {
@@ -46,19 +42,18 @@ impl<D: Draw> Layer<D> {
     /// layer never learns which mode it is in.
     pub fn new(content: D) -> Self {
         Self {
-            size: Sizing::MAX,
+            sizing: Sizing::MAX,
             position: Point::ZERO,
             z: 0,
             visible: true,
             content,
-            intrinsic: Size::ZERO,
         }
     }
 
     #[must_use]
     pub fn with_size(mut self, width: impl Into<Dimension>, height: impl Into<Dimension>) -> Self {
-        self.size.width = width.into();
-        self.size.height = height.into();
+        self.sizing.width = width.into();
+        self.sizing.height = height.into();
         self
     }
 
@@ -74,7 +69,7 @@ impl<D: Draw> Layer<D> {
     #[must_use]
     pub fn with_bounds(mut self, bounds: Bounds) -> Self {
         self.position = bounds.origin;
-        self.size = Sizing::new(Dimension::Value(bounds.size.width), Dimension::Value(bounds.size.height));
+        self.sizing = Sizing::new(Dimension::Value(bounds.size.width), Dimension::Value(bounds.size.height));
         self
     }
 
@@ -84,21 +79,12 @@ impl<D: Draw> Layer<D> {
         self
     }
 
-    /// The last measurement, in cells.
-    #[must_use]
-    pub fn intrinsic(&self) -> Size {
-        self.intrinsic
-    }
-
-    /// Resolves the authored sizing against `space`, in cells.
-    ///
-    /// Pure: uses the *recorded* measurement, so it can be called as often as
-    /// the compositor likes. [`measure`](Self::measure) is what refreshes it.
+    /// Resolves the authored sizing against `space`.
     #[must_use]
     pub fn resolve(&self, space: Sizing<Space>) -> Size {
-        Size::new(
-            self.size.width.resolve_or(space.width, self.intrinsic.width),
-            self.size.height.resolve_or(space.height, self.intrinsic.height),
+        Sizing::new(
+            self.sizing.width.resolve(space.width).unwrap_or(0),
+            self.sizing.height.resolve(space.height).unwrap_or(0),
         )
     }
 
@@ -109,11 +95,7 @@ impl<D: Draw> Layer<D> {
     /// `Auto` axis, or a percentage of an indefinite one. A layer sized
     /// entirely by placement never touches its content.
     pub fn measure(&mut self, space: Sizing<Space>) -> Result<Size> {
-        if self.visible && (self.size.width.needs_intrinsic(space.width) || self.size.height.needs_intrinsic(space.height)) {
-            self.intrinsic = self.content.measure(space)?;
-        }
-
-        Ok(self.resolve(space))
+        self.content.measure(space)
     }
 
     /// Resolves this layer's bounds inside `viewport`, in viewport-local
@@ -134,7 +116,26 @@ impl<D: Draw> Layer<D> {
             viewport.width.saturating_sub(origin.x),
             viewport.height.saturating_sub(origin.y),
         );
-        Bounds::new(origin, self.resolve(Sizing::new(Space::Value(room.width), Space::Value(room.height))).min_by(room))
+
+        let resolve = |dimension: Dimension, space: Space| match dimension {
+            Dimension::Value(n) => match space {
+                Space::Value(s) => Some(n.min(s)),
+                _ => None,
+            },
+            Dimension::Percent(fraction) => match space {
+                Space::Value(basis) => u16::try_from_any((f32::from(basis) * fraction).round()),
+                _ => None,
+            },
+            Dimension::Auto => match space {
+                Space::Value(_) => None,
+                _ => None,
+            },
+        };
+
+        let w= resolve(self.sizing.width, Space::Value(room.width)).unwrap_or(viewport.width);
+        let h= resolve(self.sizing.height, Space::Value(room.height)).unwrap_or(viewport.height);
+
+        Bounds::new(origin, Size::new(w, h).min_by(room))
     }
 }
 
@@ -218,7 +219,7 @@ mod tests {
             Size::new(10, 7),
             "still Auto, so it measures again and follows the content"
         );
-        assert_eq!(layer.size, Sizing::both(Dimension::Auto));
+        assert_eq!(layer.sizing, Sizing::both(Dimension::Auto));
     }
 
     #[test]

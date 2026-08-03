@@ -17,8 +17,9 @@ impl<T> Space<T> {
     pub const fn new(value: impl [const] Into<T> + Copy) -> Self {
         Self::Value(value.into())
     }
+
     /// Whether this axis carries a number. The indefinite variants are what
-    /// make a percentage fall back to auto — see [`Dimension::needs_intrinsic`].
+    /// make a percentage fall back to auto — see [`Dimension::is_resolveable`].
     #[inline]
     #[must_use]
     pub const fn is_definite(&self) -> bool where Self: [const] Destruct {

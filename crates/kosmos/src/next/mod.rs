@@ -20,7 +20,6 @@
 mod common;
 mod draw;
 mod encoder;
-mod error;
 mod geometry;
 mod layer;
 mod presenter;
@@ -31,7 +30,6 @@ mod tracked;
 pub use common::*;
 pub use draw::*;
 pub use encoder::*;
-pub use error::*;
 pub use geometry::*;
 pub use layer::*;
 pub use presenter::*;

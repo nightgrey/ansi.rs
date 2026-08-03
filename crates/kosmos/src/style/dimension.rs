@@ -27,10 +27,10 @@ const impl<T> Dimension<T> {
     /// **indefinite** basis has no arithmetic answer and falls back to auto,
     /// exactly as taffy does. That fallback is what makes the stock
     /// `Percent(1.0)` root shrink-wrap in inline mode with zero configuration.
-    pub fn needs_intrinsic(self, available: Space) -> bool where Self: [const] Destruct {
+    pub fn is_resolveable(self, space: Space) -> bool where Self: [const] Destruct {
         match self {
             Self::Auto => true,
-            Self::Percent(_) => !available.is_definite(),
+            Self::Percent(_) => !space.is_definite(),
             Self::Value(_) => false,
         }
     }
@@ -40,22 +40,23 @@ const impl<T> Dimension<T> {
     /// - `Value(n)` → `n`
     /// - `Percent(p)` → `basis * p`
     /// - `Auto` → `None`
-    pub fn try_resolve(self, basis: Space<T>) -> Option<T> where
+    pub fn resolve(self, space: Space<T>) -> Option<T> where
         T: [const] Number
     {
-        match (self, basis) {
-            (Self::Value(value), _) => Some(value),
-            (Self::Percent(fraction), Space::Value(basis)) => {
-                T::try_from_any((f32::from_any(basis) * fraction).round())
-            }
-            (Self::Percent(_) | Self::Auto, _) => None,
+        match self {
+            Self::Value(value) => match space {
+                Space::Value(_) => Some(value),
+                _ => None,
+            },
+            Self::Percent(fraction) => match space {
+                Space::Value(basis) => T::try_from_any((f32::from_any(basis) * fraction).round()),
+                _ => None,
+            },
+            Self::Auto => match space {
+                Space::Value(_) => None,
+                _ => Some(T::ZERO),
+            },
         }
-    }
-
-    pub fn resolve_or(self, basis: Space<T>, default: T) -> T where
-        T: [const] Destruct + [const] Number,
-    {
-        self.try_resolve(basis).unwrap_or(default)
     }
 }
 

@@ -27,15 +27,7 @@ impl<D: Draw> Renderer<D> {
             order: Vec::new(),
         }
     }
-
-    pub fn with_layers(layers: Vec<Layer<D>>) -> Self {
-        Self {
-            layers,
-            buffer: DoubleBuffer::new(0, 0),
-            order: Vec::new(),
-        }
-    }
-
+    
     pub fn push(&mut self, layer: Layer<D>) -> usize {
         self.layers.push(layer);
         self.layers.len() - 1

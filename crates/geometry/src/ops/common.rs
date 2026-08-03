@@ -221,7 +221,7 @@ const impl<T: [const] SaturatingAdd<T, Output = T> + [const] SaturatingSub<T, Ou
         let max_x = self.max.x.saturating_add(other.right);
         let max_y = self.max.y.saturating_add(other.bottom);
 
-        
+
         Rect {
             min: Point { x: min_x, y: min_y },
             max: Point { x: max_x, y: max_y },

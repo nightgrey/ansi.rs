@@ -1,6 +1,6 @@
 use std::fmt;
 use std::fmt::{Debug, Formatter};
-use number::{Number, One, Zero};
+use number::{Number, One, SaturatingAdd, Zero};
 use std::ops::Add;
 use crate::{Rect, Size};
 
@@ -137,6 +137,14 @@ impl<T> Edges<T> {
         self.left + self.right
     }
 
+    /// Calculate total horizontal spacing (left + right) saturating on overflow.
+    pub fn saturating_horizontal(&self) -> T
+    where
+        T: Copy + SaturatingAdd<T, Output = T>,
+    {
+        self.left.saturating_add(self.right)
+    }
+
     /// Calculate total vertical spacing (top + bottom).
     ///
     /// # Example
@@ -151,6 +159,14 @@ impl<T> Edges<T> {
         T: Copy + Add<Output = T>,
     {
         self.top + self.bottom
+    }
+
+    /// Calculate total vertical spacing (top + bottom) saturating on overflow.
+    pub fn saturating_vertical(&self) -> T
+    where
+        T: Copy + SaturatingAdd<T, Output = T>,
+    {
+        self.top.saturating_add(self.bottom)
     }
 }
 

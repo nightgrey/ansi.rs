@@ -1,7 +1,7 @@
 use std::marker::Destruct;
 use std::ops::{Mul, Range};
 use number::{Number, TryIntoNumber};
-use crate::{Bounds, Compare, Point, Rect, Size};
+use crate::{Bounds, OrdBy, Point, Rect, Size};
 
 /// Bounded
 ///
@@ -59,7 +59,7 @@ pub const trait Bounded<T: [const] Number = u16>  {
     }
 
     #[inline]
-    fn rect(&self) -> Rect<T> where T: [const] Ord + [const] Destruct, Point<T>: [const] Compare<T> {
+    fn rect(&self) -> Rect<T> where T: [const] Ord + [const] Destruct, Point<T>: [const] OrdBy<T> {
         Rect::new(self.min(), self.max())
     }
 

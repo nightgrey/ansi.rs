@@ -1,13 +1,13 @@
 mod translate;
 mod inset;
 mod map;
-mod compare;
+mod ord;
 mod bool;
-mod math;
+mod common;
 
 pub use translate::*;
 pub use inset::*;
 pub use map::*;
-pub use compare::*;
+pub use ord::*;
 pub use bool::*;
-pub use math::*;
+pub use common::*;

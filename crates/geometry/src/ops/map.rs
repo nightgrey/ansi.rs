@@ -1,5 +1,5 @@
 use std::marker::Destruct;
-use crate::{Edges, Point, Rect, Size};
+use crate::{Bounds, Edges, Point, Rect, Size};
 
 pub const trait Map<T, U> {
     type Output;
@@ -55,7 +55,6 @@ const impl<T, U> Map<T, U> for Point<T> {
         }
     }
 }
-
 const impl<T, U> Map<T, U> for Edges<T> {
     type Output = Edges<U>;
 

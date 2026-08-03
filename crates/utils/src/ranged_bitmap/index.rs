@@ -68,7 +68,11 @@ pub trait BitIndex {
 const fn normalize(start: usize, end: usize) -> Range<usize> {
     debug_assert!(start <= end, "bit range starts after it ends");
 
-    if start > end { start..start } else { start..end }
+    if start > end {
+        start..start
+    } else {
+        start..end
+    }
 }
 
 impl BitIndex for usize {

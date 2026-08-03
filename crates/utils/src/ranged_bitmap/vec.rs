@@ -165,7 +165,10 @@ impl BitmapVec {
     /// ```
     #[inline]
     pub fn new() -> Self {
-        Self { data: Vec::new().into_boxed_slice(), len: 0 }
+        Self {
+            data: Vec::new().into_boxed_slice(),
+            len: 0,
+        }
     }
 
     /// Creates an empty bitmap with room for at least `bits` bits.
@@ -287,7 +290,10 @@ impl IntoIterator for BitmapVec {
     type IntoIter = IntoIter;
 
     fn into_iter(self) -> Self::IntoIter {
-        IntoIter { pos: 0, bitmap: self }
+        IntoIter {
+            pos: 0,
+            bitmap: self,
+        }
     }
 }
 

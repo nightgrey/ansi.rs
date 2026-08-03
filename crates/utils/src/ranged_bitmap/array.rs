@@ -10,9 +10,9 @@
 //! - No heap allocation; the blocks are an inline array
 //! - Range operations work a `usize` at a time rather than bit by bit
 
+use super::base::USIZE_BITS;
+use crate::{SmallBitmapVec, base};
 use smallvec::SmallVec;
-use crate::{base, SmallBitmapVec};
-use super::base::{USIZE_BITS};
 
 /// A fixed-size bitmap with range operations.
 ///
@@ -84,7 +84,9 @@ impl<const N: usize> BitmapArray<N> {
     /// assert!(bitmap.is_set(..));
     /// ```
     pub const fn filled() -> Self {
-        Self { blocks: [usize::MAX; N] }
+        Self {
+            blocks: [usize::MAX; N],
+        }
     }
 
     /// Returns the number of bits in the bitmap.

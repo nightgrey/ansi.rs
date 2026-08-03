@@ -20,9 +20,9 @@
 //! assert!(bitmap.get(125));
 //! ```
 
-use smallvec::SmallVec;
-use crate::BitmapVec;
 use super::base::calculate_capacity;
+use crate::BitmapVec;
+use smallvec::SmallVec;
 
 /// A bitmap that stores its first `N` `usize` blocks inline.
 ///
@@ -82,7 +82,10 @@ impl<const N: usize> SmallBitmapVec<N> {
     /// ```
     #[inline]
     pub const fn new() -> Self {
-        Self { data: SmallVec::new(), len: 0 }
+        Self {
+            data: SmallVec::new(),
+            len: 0,
+        }
     }
 
     /// Creates an empty bitmap with room for at least `bits` bits.
@@ -192,7 +195,10 @@ impl<const N: usize> IntoIterator for SmallBitmapVec<N> {
     type IntoIter = IntoIter<N>;
 
     fn into_iter(self) -> Self::IntoIter {
-        IntoIter { pos: 0, bitmap: self }
+        IntoIter {
+            pos: 0,
+            bitmap: self,
+        }
     }
 }
 

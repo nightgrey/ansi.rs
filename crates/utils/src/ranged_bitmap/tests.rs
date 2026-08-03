@@ -10,7 +10,7 @@
 //! `Vec<bool>` model through the same random operations and compare every
 //! observable after each one.
 
-use super::bits::{Bits};
+use super::bits::Bits;
 use super::{BitmapArray, BitmapVec, SmallBitmapVec};
 
 /// The ranges every suite probes: single bits, exact blocks, block-straddling
@@ -864,7 +864,11 @@ shared_suite!(shared_array, BitmapArray::<8>::new());
 growable_suite!(growable_vec, BitmapVec);
 growable_suite!(growable_smallvec, SmallBitmapVec<4>);
 
-fixed_suite!(fixed_array, BitmapArray::<8>::new(), 8 * usize::BITS as usize);
+fixed_suite!(
+    fixed_array,
+    BitmapArray::<8>::new(),
+    8 * usize::BITS as usize
+);
 
 /// `BitmapArray::filled` is the one constructor the suites do not exercise.
 #[test]
@@ -1154,7 +1158,8 @@ impl Naive {
 
     /// The first clear bit, or the first bit past the end if all are set.
     fn next_free(&self) -> usize {
-        self.first_unset(0, self.bits.len()).unwrap_or(self.bits.len())
+        self.first_unset(0, self.bits.len())
+            .unwrap_or(self.bits.len())
     }
 
     fn iter_ones(&self) -> Vec<usize> {
@@ -1162,7 +1167,9 @@ impl Naive {
     }
 
     fn iter_zeros(&self) -> Vec<usize> {
-        (0..self.bits.len()).filter(|bit| !self.bits[*bit]).collect()
+        (0..self.bits.len())
+            .filter(|bit| !self.bits[*bit])
+            .collect()
     }
 
     fn is_disjoint(&self, other: &Self) -> bool {
@@ -1184,7 +1191,9 @@ impl Naive {
     /// left-hand length.
     fn combine(&self, other: &Self, len: usize, op: fn(bool, bool) -> bool) -> Self {
         Self {
-            bits: (0..len).map(|bit| op(self.get(bit), other.get(bit))).collect(),
+            bits: (0..len)
+                .map(|bit| op(self.get(bit), other.get(bit)))
+                .collect(),
         }
     }
 
@@ -1305,11 +1314,23 @@ macro_rules! oracle {
 
                     // Counts. `count_ones` reads the raw blocks, so this also
                     // checks that no stale bit survives past `len`.
-                    assert_eq!(real.count_ones(), model.count_ones(), "count_ones: {context}");
-                    assert_eq!(real.count_zeros(), model.count_zeros(), "count_zeros: {context}");
+                    assert_eq!(
+                        real.count_ones(),
+                        model.count_ones(),
+                        "count_ones: {context}"
+                    );
+                    assert_eq!(
+                        real.count_zeros(),
+                        model.count_zeros(),
+                        "count_zeros: {context}"
+                    );
 
                     // Contents
-                    assert_eq!(real.iter().collect::<Vec<_>>(), model.bits, "iter: {context}");
+                    assert_eq!(
+                        real.iter().collect::<Vec<_>>(),
+                        model.bits,
+                        "iter: {context}"
+                    );
                     assert_eq!(
                         real.ranges().collect::<Vec<_>>(),
                         model.ranges(),
@@ -1412,8 +1433,16 @@ macro_rules! oracle {
 
                     for (name, got, want) in [
                         ("union", real.union(&other), model.union(&other_model)),
-                        ("intersection", real.intersection(&other), model.intersection(&other_model)),
-                        ("difference", real.difference(&other), model.difference(&other_model)),
+                        (
+                            "intersection",
+                            real.intersection(&other),
+                            model.intersection(&other_model),
+                        ),
+                        (
+                            "difference",
+                            real.difference(&other),
+                            model.difference(&other_model),
+                        ),
                         (
                             "symmetric_difference",
                             real.symmetric_difference(&other),
@@ -1428,13 +1457,21 @@ macro_rules! oracle {
                         );
                         // The invariant must survive: `count_ones` reads raw
                         // blocks, so a stale bit past `len` shows up here.
-                        assert_eq!(got.count_ones(), want.count_ones(), "{name} count_ones: {context}");
+                        assert_eq!(
+                            got.count_ones(),
+                            want.count_ones(),
+                            "{name} count_ones: {context}"
+                        );
                     }
 
                     // The operators must agree with the inherent methods
                     assert_eq!(&real | &other, real.union(&other), "|: {context}");
                     assert_eq!(&real & &other, real.intersection(&other), "&: {context}");
-                    assert_eq!(&real ^ &other, real.symmetric_difference(&other), "^: {context}");
+                    assert_eq!(
+                        &real ^ &other,
+                        real.symmetric_difference(&other),
+                        "^: {context}"
+                    );
                     assert_eq!(&real - &other, real.difference(&other), "-: {context}");
 
                     // ...and the assigning forms with the owning ones

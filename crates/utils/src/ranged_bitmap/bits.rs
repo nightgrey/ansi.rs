@@ -24,10 +24,10 @@
 //! assert_eq!(view.ranges().collect::<Vec<_>>(), vec![10..15]);
 //! ```
 
+use super::base::calculate_bits;
+use crate::{BitmapArray, BitmapVec, SmallBitmapVec};
 use std::borrow::{Borrow, BorrowMut};
 use std::ops::{Deref, DerefMut};
-use crate::{BitmapArray, BitmapVec, SmallBitmapVec};
-use super::base::calculate_bits;
 
 /// An immutable bitmap view over a slice of blocks.
 ///

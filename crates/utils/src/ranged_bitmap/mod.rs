@@ -23,16 +23,16 @@
 #[macro_use]
 
 pub mod base;
+mod array;
 pub mod bits;
 pub mod index;
-mod array;
 mod smallvec;
 mod vec;
 
-pub use base::{calculate_bits, calculate_capacity, BitError, Iter, Ones, Ranges, Zeros};
-pub use index::BitIndex;
 pub use array::BitmapArray;
-pub use bits::{Bits};
+pub use base::{BitError, Iter, Ones, Ranges, Zeros, calculate_bits, calculate_capacity};
+pub use bits::Bits;
+pub use index::BitIndex;
 pub use smallvec::SmallBitmapVec;
 pub use vec::BitmapVec;
 
@@ -100,7 +100,6 @@ macro_rules! small_bitmap {
         }
     };
 }
-
 
 /// Generate a named [`BitmapArray`] wrapper sized in **bits**.
 ///

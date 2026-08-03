@@ -4,6 +4,8 @@ pub use style::*;
 mod properties;
 pub use properties::*;
 
-mod values;
-pub use values::*;
+mod space;
+mod dimension;
 
+pub use space::*;
+pub use dimension::*;

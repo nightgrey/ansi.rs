@@ -116,7 +116,7 @@ pub struct BufferIndexRectIter {
 }
 impl BufferIndexRectIter {
     pub fn new(rect: Rect) -> Self {
-        BufferIndexRectIter { context: rect, front: 0, back: rect.len() }
+        BufferIndexRectIter { context: rect, front: 0, back: rect.len() as usize }
     }
     pub fn point(&mut self, i: usize) -> Point {
         Point::new((i % self.context.width() as usize) as u16, (i / self.context.width() as usize) as u16)

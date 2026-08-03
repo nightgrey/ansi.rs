@@ -37,7 +37,7 @@ pub const trait Source {
 }
 
 pub const trait SourceWidth: [const] Source {
-    fn measure(&self) -> Option<usize>;
+    fn source_width(&self) -> Option<usize>;
 }
 
 const impl Source for Grapheme {
@@ -50,7 +50,7 @@ const impl Source for Grapheme {
 }
 
 impl SourceWidth for Grapheme {
-    fn measure(&self) -> Option<usize> {
+    fn source_width(&self) -> Option<usize> {
         Grapheme::width(self)
     }
 }
@@ -72,7 +72,7 @@ const impl Source for char {
 }
 
 impl SourceWidth for char {
-    fn measure(&self) -> Option<usize> {
+    fn source_width(&self) -> Option<usize> {
         UnicodeWidthChar::width(*self)
     }
 }
@@ -99,7 +99,7 @@ const impl Source for &str {
 }
 
 impl SourceWidth for &str {
-    fn measure(&self) -> Option<usize> {
+    fn source_width(&self) -> Option<usize> {
         Some(UnicodeWidthStr::width(*self))
     }
 }
@@ -127,7 +127,7 @@ impl Source for Extended<'_> {
 }
 
 impl SourceWidth for Extended<'_> {
-    fn measure(&self) -> Option<usize> {
+    fn source_width(&self) -> Option<usize> {
         let (str, _) = self;
         Some(UnicodeWidthStr::width(*str))
     }

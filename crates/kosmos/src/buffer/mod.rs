@@ -78,3 +78,5 @@ pub use diff::*;
 
 mod debug;
 pub use debug::*;
+mod damage;
+pub use damage::*;

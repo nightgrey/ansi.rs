@@ -1,10 +1,11 @@
 use geometry::Contains;
-use crate::{Border, Buffer, BufferIndexMany, Cells, DrawingContext, DrawingContextError, DrawingContextExt, DrawingContextState, FontStyle, FontWeight, Grapheme, Graphemes, Source, SourceWidth, TextDecoration};
+use crate::{Border, Buffer, DrawingContext, DrawingContextError, DrawingContextExt, DrawingContextState, FontStyle, FontWeight, Grapheme, Graphemes, SourceWidth, TextDecoration};
 use ansi::{Attribute, Color, Style};
-use geometry::{Bounded, Intersect, Outer, Point, Rect, Size, Translate};
+use geometry::{Bounded, Intersect, Outer, Point, Rect, Size};
 use maybe::Maybe;
 use smallvec::SmallVec;
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::UnicodeWidthChar;
+use geometry::Translate;
 
 /// 2D drawing context for terminal buffers.
 ///
@@ -22,7 +23,7 @@ pub struct BufferDrawingContext<'a> {
 impl<'buf> BufferDrawingContext<'buf> {
     /// Create a new context spanning the full buffer.
     pub fn new(buffer: &'buf mut Buffer, arena: &'buf mut Graphemes) -> Self {
-        let clip = buffer.bounds(); // full buffer rect
+        let clip = buffer.rect(); // full buffer rect
         Self {
             buffer,
             arena,
@@ -61,7 +62,8 @@ impl<'buf> BufferDrawingContext<'buf> {
 impl<'a> DrawingContext for BufferDrawingContext<'a> {
     type Error = DrawingContextError;
     type State = BufferDrawingContextState;
-
+    type Stacks = SmallVec<BufferDrawingContextState, 16>;
+    
     fn state(&self) -> &Self::State {
         &self.state
     }
@@ -69,11 +71,11 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
         &mut self.state
     }
 
-    fn stacks(&self) -> &[Self::State] {
+    fn stacks(&self) -> &Self::Stacks {
         &self.stacks
     }
 
-    fn stacks_mut(&mut self) -> &mut SmallVec<Self::State, 16> {
+    fn stacks_mut(&mut self) -> &mut Self::Stacks {
         &mut self.stacks
     }
 
@@ -193,21 +195,31 @@ impl<'a> DrawingContext for BufferDrawingContext<'a> {
     // SmallVec's *length* — zero spare capacity, so the first `save` panics.
     // Push/pop the SmallVec directly.
     fn save(&mut self) -> &mut Self {
-        self.stacks.push(self.state);
+        let state = self.state().clone();
+        self.stacks_mut().push(state);
         self
     }
 
+    /// Restore the previous drawing state from the stack.
+    ///
+    /// Pops the most recently saved state from the stack and replaces the current
+    /// state with it. This undoes all changes made since the corresponding `save`.
+    ///
+    /// If the stack is empty, this method does nothing.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
     fn restore(&mut self) -> &mut Self {
-        if let Some(previous) = self.stacks.pop() {
-            self.state = previous;
+        if let Some(previous) = self.stacks_mut().pop() {
+            *self.state_mut() = previous;
         }
         self
     }
 
-
     fn resize(&mut self, size: Size) -> Result<&mut Self, Self::Error> {
         self.buffer.resize(size.width, size.height);
-        self.state.clip = self.buffer.bounds();
+        self.state.clip = self.buffer.rect();
         Ok(self)
     }
 

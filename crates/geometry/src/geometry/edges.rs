@@ -1,5 +1,9 @@
-use number::{One, Zero};
+use std::fmt;
+use std::fmt::{Debug, Formatter};
+use std::marker::Destruct;
+use number::{Max, Number, One, SaturatingAdd, Zero};
 use std::ops::Add;
+use crate::{Rect, Size};
 
 /// Edge insets for padding or margins.
 ///
@@ -14,7 +18,7 @@ use std::ops::Add;
 /// assert_eq!(edges.horizontal(), 4);  // left + right
 /// assert_eq!(edges.vertical(), 2);     // top + bottom
 /// ```
-#[derive(Copy, Debug)]
+#[derive(Copy)]
 #[derive_const(Clone, Default, PartialEq, Eq)]
 pub struct Edges<T = u16> {
     /// Spacing from the top edge.
@@ -29,15 +33,7 @@ pub struct Edges<T = u16> {
     /// Spacing from the left edge.
     pub left: T,
 }
-
-impl<T: Zero> Edges<T> {
-    pub const ZERO: Self = Self::new(T::ZERO, T::ZERO, T::ZERO, T::ZERO);
-}
-
-impl<T: One> Edges<T> {
-    pub const ONE: Self = Self::new(T::ONE, T::ONE, T::ONE, T::ONE);
-}
-impl<T> Edges<T> {
+const impl<T> Edges<T> {
     /// Create edges with individual values for each side.
     ///
     /// # Example
@@ -48,12 +44,102 @@ impl<T> Edges<T> {
     /// assert_eq!(edges.top, 1);
     /// assert_eq!(edges.right, 2);
     /// ```
-    pub const fn new(top: T, right: T, bottom: T, left: T) -> Self {
+    pub fn new(top: T, right: T, bottom: T, left: T) -> Self {
         Self {
             top,
             right,
             bottom,
             left,
+        }
+    }
+
+
+
+    /// Calculate total horizontal spacing (left + right).
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// # use geometry::Edges;
+    /// let edges = Edges::new(1, 2, 1, 3);
+    /// assert_eq!(edges.horizontal(), 5);  // 3 + 2
+    /// ```
+    pub fn horizontal(&self) -> T
+    where
+        T:  Copy + [const] Add<Output = T>,
+    {
+        self.left + self.right
+    }
+
+    /// Calculate total horizontal spacing (left + right) saturating on overflow.
+    pub fn saturating_horizontal(&self) -> T
+    where
+        T: Copy + [const] SaturatingAdd<T, Output = T>,
+    {
+        self.left.saturating_add(self.right)
+    }
+
+    /// Calculate total vertical spacing (top + bottom).
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// # use geometry::Edges;
+    /// let edges = Edges::new(2, 1, 3, 1);
+    /// assert_eq!(edges.vertical(), 5);  // 2 + 3
+    /// ```
+    pub fn vertical(&self) -> T
+    where
+        T: Copy + [const] Add<Output = T>,
+    {
+        self.top + self.bottom
+    }
+
+    /// Calculate total vertical spacing (top + bottom) saturating on overflow.
+    pub fn saturating_vertical(&self) -> T
+    where
+        T: Copy + [const] SaturatingAdd<T, Output = T>,
+    {
+        self.top.saturating_add(self.bottom)
+    }
+}
+const impl<T: Copy> Edges<T> {
+
+    /// Create edges with horizontal spacing only.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// # use geometry::Edges;
+    /// let edges = Edges::new_horizontal(2);  // 2 on left/right
+    /// assert_eq!(edges.left, 2);
+    /// assert_eq!(edges.right, 2);
+    /// ```
+    pub fn new_horizontal(value: T) -> Self where T: [const] Default {
+        Self {
+            top: Default::default(),
+            right: value,
+            bottom: Default::default(),
+            left: value,
+        }
+    }
+
+    /// Create edges with vertical spacing only.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// # use geometry::Edges;
+    /// let edges = Edges::new_vertical(2);  // 2 on top/bottom
+    /// assert_eq!(edges.top, 2);
+    /// assert_eq!(edges.bottom, 2);
+    /// ```
+    pub fn new_vertical(value:T) -> Self where T: [const] Default {
+        Self {
+            top: value,
+            right: Default::default(),
+            bottom: value,
+            left: Default::default(),
         }
     }
 
@@ -74,10 +160,7 @@ impl<T> Edges<T> {
     /// assert_eq!(edges.top, 1);
     /// assert_eq!(edges.bottom, 1);
     /// ```
-    pub const fn sides(x: T, y: T) -> Self
-    where
-        T: Copy,
-    {
+    pub fn sides(x: T, y: T) -> Self {
         Self {
             top: y,
             right: x,
@@ -96,10 +179,7 @@ impl<T> Edges<T> {
     /// assert_eq!(edges.horizontal(), 4);
     /// assert_eq!(edges.vertical(), 4);
     /// ```
-    pub const fn all(n: T) -> Self
-    where
-        T: Copy,
-    {
+    pub fn all(n:T) -> Self {
         Self {
             top: n,
             right: n,
@@ -107,36 +187,70 @@ impl<T> Edges<T> {
             left: n,
         }
     }
+}
 
-    /// Calculate total horizontal spacing (left + right).
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// # use geometry::Edges;
-    /// let edges = Edges::new(1, 2, 1, 3);
-    /// assert_eq!(edges.horizontal(), 5);  // 3 + 2
-    /// ```
-    pub fn horizontal(&self) -> T
-    where
-        T: Copy + Add<Output = T>,
-    {
-        self.left + self.right
+const impl<T: [const] Default> Edges<T> {
+    pub fn empty() -> Self {
+        Self {
+            top: T::default(),
+            right: T::default(),
+            bottom: T::default(),
+            left: T::default(),
+        }
     }
+}
 
-    /// Calculate total vertical spacing (top + bottom).
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// # use geometry::Edges;
-    /// let edges = Edges::new(2, 1, 3, 1);
-    /// assert_eq!(edges.vertical(), 5);  // 2 + 3
-    /// ```
-    pub fn vertical(&self) -> T
-    where
-        T: Copy + Add<Output = T>,
-    {
-        self.top + self.bottom
+const impl<T: [const] Zero> Edges<T> {
+    pub const ZERO: Self = Self::new(T::ZERO, T::ZERO, T::ZERO, T::ZERO);
+}
+
+const impl<T: [const] One> Edges<T> {
+    pub const ONE: Self = Self::new(T::ONE, T::ONE, T::ONE, T::ONE);
+}
+
+const impl<T: [const] Max> Edges<T> {
+    pub const MAX: Self = Self::new(T::MAX, T::MAX, T::MAX, T::MAX);
+}
+
+const impl<T: Copy> From<T> for Edges<T> {
+    fn from(value: T) -> Self {
+        Self::all(value)
+    }
+}
+
+const impl<T> From<(T, T)> for Edges<T> where T: [const] Destruct, T: std::marker::Copy {
+    fn from(value: (T, T)) -> Self {
+        Self::sides(value.0, value.1)
+    }
+}
+
+const impl<T> From<(T, T, T)> for Edges<T> where T: [const] Destruct, T: std::marker::Copy {
+    fn from(value: (T, T, T)) -> Self {
+        Self::new(value.0, value.1, value.2, value.0)
+    }
+}
+
+const impl<T> From<(T, T, T, T)> for Edges<T> where T: [const] Destruct {
+    fn from(value: (T, T, T, T)) -> Self {
+        Self::new(
+            value.0,
+            value.1,
+            value.2,
+            value.3,
+        )
+    }
+}
+impl<T: Debug + Zero + PartialEq> Debug for Edges<T> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match (self.top != T::ZERO, self.bottom != T::ZERO, self.right != T::ZERO, self.left != T::ZERO) {
+            (false, false, false, false) => write!(f, "Edges::ZERO"),
+            (false, false, false, true) => f.debug_tuple("Edges::Left").field(&self.left).finish(),
+            (false, false, true, false) => f.debug_tuple("Edges::Right").field(&self.right).finish(),
+            (false, true, false, false) => f.debug_tuple("Edges::Top").field(&self.top).finish(),
+            (true, false, false, false) => f.debug_tuple("Edges::Bottom").field(&self.bottom).finish(),
+            (true, true, false, false) => f.debug_tuple("Edges::Vertical").field(&self.top).field(&self.bottom).finish(),
+            (false, false, true, true) => f.debug_tuple("Edges::Horizontal").field(&self.left).field(&self.right).finish(),
+            (_, _, _, _) => f.debug_struct("Edges").field("top", &self.top).field("bottom", &self.bottom).field("left", &self.left).field("right", &self.right).finish(),
+        }
     }
 }

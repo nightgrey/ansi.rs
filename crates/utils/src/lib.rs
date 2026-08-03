@@ -28,6 +28,10 @@
 #![feature(slice_index_methods)]
 #![feature(never_type)]
 #![feature(trusted_len)]
+#![feature(range_bounds_is_empty)]
+#![feature(slice_range)]
+#![feature(box_vec_non_null)]
+#![feature(str_as_str)]
 extern crate core;
 #[macro_use]
 mod slot;
@@ -49,6 +53,8 @@ pub mod escape_ansi;
 pub mod incremental;
 pub mod itoa;
 pub mod utf8_machine;
+pub mod ranged_bitmap;
+pub use ranged_bitmap::*;
 
 pub use incremental::*;
 

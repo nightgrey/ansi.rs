@@ -2,10 +2,10 @@ use compact_str::CompactString;
 use slotmap::Key;
 use taffy::{BlockContext, LayoutInput, LayoutOutput};
 use crate::layout::TextLayout;
-use geometry::{Bounded, Edges, Rect};
+use geometry::{Bounded, Edges, Rect, Size};
 use tree::{Id, Secondary, Tree};
 use utils::bitflags;
-use crate::{Display, Element, ElementId, ElementKind, Space, Style};
+use crate::{Display, Element, ElementId, ElementKind, Sizing, Space, Style};
 use super::measure_block;
 
 
@@ -56,7 +56,7 @@ impl Layout {
     /// Returns the outer bounds of the node, the "border box".
     #[must_use]
     pub fn border_bounds(&self) -> Rect {
-        self.bounds()
+        self.rect()
     }
 
     /// Returns the inner bounds of the node, the "content box".
@@ -64,7 +64,7 @@ impl Layout {
     pub fn content_bounds(&self) -> Rect {
         let layout = &self.finalized;
 
-        Rect::new(
+        Rect::bounds(
             layout.content_box_x() as u16,
             layout.content_box_y() as u16,
             layout.content_box_width() as u16,
@@ -89,7 +89,7 @@ impl Layout {
     }
 }
 
-impl Bounded for Layout {
+impl Bounded<u16> for Layout {
     fn min_x(&self) -> u16 {
         self.finalized.location.x.max(0.0) as u16
     }
@@ -151,9 +151,9 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
         }
     }
 
-    pub fn compute_layout(&mut self, id: ElementId, available_space: Space) {
+    pub fn compute_layout(&mut self, id: ElementId, available_space: Sizing<Space>) {
         let taffy_id = from_tree(id);
-        taffy::compute_root_layout(self, taffy_id, available_space.into());
+        taffy::compute_root_layout(self, taffy_id, taffy::Size { width: available_space.width.into(), height: available_space.height.into() });
         taffy::round_layout(self, taffy_id);
     }
 

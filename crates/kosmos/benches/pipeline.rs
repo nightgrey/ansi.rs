@@ -125,7 +125,7 @@ fn bench_drawing(c: &mut Criterion) {
     let mut arena = Graphemes::new();
     g.bench_function("rect_fill_120x40", |b| {
         let mut ctx = BufferDrawingContext::new(&mut buf, &mut arena);
-        b.iter(|| ctx.rect(black_box(Rect::new(0, 0, 120, 40))).map(|_| ()).unwrap())
+        b.iter(|| ctx.rect(black_box(Rect::bounds(0, 0, 120, 40))).map(|_| ()).unwrap())
     });
 
     // Full screen of text through the drawing context, 40 rows.
@@ -148,7 +148,7 @@ fn bench_drawing(c: &mut Criterion) {
 /// A dashboard-ish document: `rows` flex rows, each with `cols` bordered
 /// cells containing a short paragraph. Returns the ids of every span.
 fn build_document(document: &mut Document<'static>, rows: usize, cols: usize) -> Vec<ElementId> {
-    let root = document.root();
+    let root = document.root_id();
     document.map(root, |root| root.flex().flex_col());
     let mut spans = Vec::new();
 
@@ -160,7 +160,7 @@ fn build_document(document: &mut Document<'static>, rows: usize, cols: usize) ->
                     .flex()
                     .flex_col()
                     .border(Border::Solid)
-                    .padding((0, 1)),
+                    .py(1),
                 tree::At::Child(row),
             );
             let text: String = LOREM
@@ -193,7 +193,7 @@ fn bench_document(c: &mut Criterion) {
         })
     });
 
-    let space = Space::from(geometry::Size::new(120, 40));
+    let space = Sizing::new(Space::Value(120), Space::Value(40));
 
     // Cold layout: every cache cleared, full taffy pass.
     let mut document = Document::new();
@@ -201,22 +201,22 @@ fn bench_document(c: &mut Criterion) {
     g.bench_function("layout_cold_5x4_120x40", |b| {
         b.iter(|| {
             document.invalidate();
-            document.compute_layout(space);
+            document.measure(space);
         })
     });
 
     // Warm layout: nothing dirty — pure cache-hit traversal.
     let mut document = Document::new();
     build_document(&mut document, 5, 4);
-    document.compute_layout(space);
+    document.measure(space);
     g.bench_function("layout_warm_5x4_120x40", |b| {
-        b.iter(|| document.compute_layout(black_box(space)))
+        b.iter(|| document.measure(black_box(space)))
     });
 
     // Incremental: dirty one span (ancestor chain invalidated), relayout.
     let mut document = Document::new();
     let spans = build_document(&mut document, 5, 4);
-    document.compute_layout(space);
+    document.measure(space);
     let target = spans[spans.len() / 2];
     g.bench_function("layout_incremental_one_span_5x4", |b| {
         let mut flip = false;
@@ -227,7 +227,7 @@ fn bench_document(c: &mut Criterion) {
                 Element::Span(if flip { "changed text here" } else { "other text now" })
                     .color(ansi::Color::White),
             );
-            document.compute_layout(space);
+            document.measure(space);
         })
     });
 
@@ -235,10 +235,10 @@ fn bench_document(c: &mut Criterion) {
     let mut document = Document::new();
     build_document(&mut document, 10, 8);
     g.bench_function("layout_cold_10x8_240x80", |b| {
-        let space = Space::from(geometry::Size::new(240, 80));
+        let space = Sizing::new(Space::Value(240), Space::Value(80));
         b.iter(|| {
             document.invalidate();
-            document.compute_layout(space);
+            document.measure(space);
         })
     });
 
@@ -254,7 +254,7 @@ fn bench_paint(c: &mut Criterion) {
 
     let mut document = Document::new();
     build_document(&mut document, 5, 4);
-    document.compute_layout(Space::from(geometry::Size::new(120, 40)));
+    document.measure(Sizing::new(Space::Value(120), Space::Value(40)));
 
     let mut buf = Buffer::new(120, 40);
     let mut arena = Graphemes::new();
@@ -270,7 +270,7 @@ fn bench_paint(c: &mut Criterion) {
 
     let mut document = Document::new();
     build_document(&mut document, 10, 8);
-    document.compute_layout(Space::from(geometry::Size::new(240, 80)));
+    document.measure(Sizing::new(Space::Value(240), Space::Value(80)));
     let mut buf = Buffer::new(240, 80);
     let mut arena = Graphemes::new();
     g.bench_function("paint_10x8_240x80", |b| {

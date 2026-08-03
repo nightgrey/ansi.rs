@@ -27,13 +27,22 @@
 #![feature(const_trait_impl)]
 #![feature(const_ops)]
 #![feature(const_destruct)]
+#![feature(const_convert)]
+#![feature(const_try)]
+#![feature(const_bool)]
+#![feature(const_option_ops)]
+#![feature(step_trait)]
+#![feature(const_closures)]
 
+#![feature(const_result_trait_fn)]
 mod geometry;
 mod index;
 mod macros;
 pub mod prelude;
 mod traits;
+mod ops;
 
 pub use geometry::*;
 pub use index::*;
 pub use traits::*;
+pub use ops::*;

@@ -60,7 +60,7 @@ impl Cell {
     }
     #[inline]
     pub fn try_new<T: SourceWidth>(value: T) -> Result<Self, GraphemesError> {
-        let width = value.measure().unwrap_or(1);
+        let width = value.source_width().unwrap_or(1);
         Self::try_new_measured(value, width)
     }
 

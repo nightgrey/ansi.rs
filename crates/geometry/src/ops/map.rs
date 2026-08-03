@@ -1,19 +1,23 @@
-use crate::{Edges, Point, Rect, Size};
+use std::marker::Destruct;
+use crate::{Bounds, Edges, Point, Rect, Size};
 
-pub trait Map<T, U> {
+pub const trait Map<T, U> {
     type Output;
 
     fn map<F>(self, f: F) -> Self::Output
     where
-        F: Fn(T) -> U;
+        F: [const] Fn(T) -> U + [const] Destruct,
+        Self: [const] Destruct,
+    ;
 }
 
-impl<T, U> Map<T, U> for Rect<T> {
+const impl<T, U> Map<Point<T>, Point<U>> for Rect<T> {
     type Output = Rect<U>;
 
     fn map<F>(self, f: F) -> Self::Output
     where
-        F: Fn(T) -> U,
+        F: [const] Fn(Point<T>) -> Point<U> + [const] Destruct,
+        Self: [const] Destruct,
     {
         Rect {
             min: f(self.min),
@@ -22,12 +26,13 @@ impl<T, U> Map<T, U> for Rect<T> {
     }
 }
 
-impl<T, U> Map<T, U> for Size<T> {
+const impl<T, U> Map<T, U> for Size<T> {
     type Output = Size<U>;
 
     fn map<F>(self, f: F) -> Self::Output
     where
-        F: Fn(T) -> U,
+        F: [const] Fn(T) -> U + [const] Destruct,
+        Self: [const] Destruct,
     {
         Size {
             width: f(self.width),
@@ -36,12 +41,13 @@ impl<T, U> Map<T, U> for Size<T> {
     }
 }
 
-impl<T, U> Map<T, U> for Point<T> {
+const impl<T, U> Map<T, U> for Point<T> {
     type Output = Point<U>;
 
     fn map<F>(self, f: F) -> Self::Output
     where
-        F: Fn(T) -> U,
+        F: [const] Fn(T) -> U + [const] Destruct,
+        Self: [const] Destruct,
     {
         Point {
             x: f(self.x),
@@ -49,13 +55,13 @@ impl<T, U> Map<T, U> for Point<T> {
         }
     }
 }
-
-impl<T, U> Map<T, U> for Edges<T> {
+const impl<T, U> Map<T, U> for Edges<T> {
     type Output = Edges<U>;
 
     fn map<F>(self, f: F) -> Self::Output
     where
-        F: Fn(T) -> U,
+        F: [const] Fn(T) -> U + [const] Destruct,
+        Self: [const] Destruct,
     {
         Edges {
             top: f(self.top),

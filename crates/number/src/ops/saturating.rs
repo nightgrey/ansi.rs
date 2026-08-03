@@ -11,26 +11,26 @@ pub const trait SaturatingOps<Rhs = Self>:
 
 pub const trait SaturatingAdd<Rhs = Self>: Sized + [const] Add<Rhs, Output = Self> {
     #[must_use]
-    fn saturating_add(self, other: Rhs) -> Self;
+    fn saturating_add(self, rhs: Rhs) -> Self;
 }
 pub const trait SaturatingSub<Rhs = Self>: Sized + [const] Sub<Self, Output = Self> {
     #[must_use]
-    fn saturating_sub(self, other: Rhs) -> Self;
+    fn saturating_sub(self, rhs: Rhs) -> Self;
 }
 
 pub const trait SaturatingMul<Rhs = Self>: Sized + [const] Mul<Self, Output = Self> {
     #[must_use]
-    fn saturating_mul(self, other: Rhs) -> Self;
+    fn saturating_mul(self, rhs: Rhs) -> Self;
 }
 
 pub const trait SaturatingDiv<Rhs = Self>: Sized + [const] Div<Self, Output = Self> {
     #[must_use]
-    fn saturating_div(self, other: Rhs) -> Self;
+    fn saturating_div(self, rhs: Rhs) -> Self;
 }
 
 pub const trait SaturatingRem<Rhs = Self>: Sized + [const] Rem<Self, Output = Self> {
     #[must_use]
-    fn saturating_rem(self, other: Rhs) -> Self;
+    fn saturating_rem(self, rhs: Rhs) -> Self;
 }
 
 macro_rules! saturating_impl {

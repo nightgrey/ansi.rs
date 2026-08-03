@@ -18,10 +18,10 @@ fn main() -> io::Result<()> {
 
     let mut engine = DocumentRuntime::new(44, 18, &mut stdout);
     let document = engine.document_mut();
-    let root = document.get_root_mut().padding((1, 2)).color(Color::White);
+    let root = document.root_mut().px(1).py(2).color(Color::White);
 
     // Mixed-style runs wrap as one flowing text, not as separate boxes.
-    let flowing = document.insert(Element::Paragraph().border(Border::Solid).padding((0, 1)));
+    let flowing = document.insert(Element::Paragraph().border(Border::Solid).py(1));
     document.insert_at(
         Element::Span("The quick brown fox jumps over "),
         At::Child(flowing),

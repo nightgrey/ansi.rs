@@ -1,13 +1,14 @@
 mod buffer;
+
 pub use buffer::*;
 
-use crate::{Border, FontStyle, FontWeight, Style, Source, SourceWidth, TextDecoration};
+use crate::{Border, FontStyle, FontWeight, Source, SourceWidth, Style, TextDecoration};
 use ansi::Color;
-use geometry::{Bounded, Intersect, Outer, Point, Rect, Size, Translate};
+use geometry::{Bounded, Intersect, Outer, Point, Rect, Size};
 use maybe::Maybe;
-use smallvec::SmallVec;
 use std::io;
 use thiserror::Error;
+use geometry::Translate;
 use utils::NestedInfallibleMut;
 
 #[derive(Debug, Error)]
@@ -80,12 +81,14 @@ pub trait DrawingContextState: Clone + Default {
 ///     Ok(())
 /// }
 /// ```
-pub trait DrawingContext<const N: usize = 16> {
+pub trait DrawingContext {
     /// The error type returned by fallible drawing operations.
     type Error;
 
     /// The concrete type that holds the current drawing state (clip, color, fonts, etc.).
     type State: DrawingContextState;
+
+    type Stacks;
 
     /// Returns an immutable reference to the current drawing state.
     fn state(&self) -> &Self::State;
@@ -94,12 +97,12 @@ pub trait DrawingContext<const N: usize = 16> {
     fn state_mut(&mut self) -> &mut Self::State;
 
     /// Returns a slice of all saved states (the stack).
-    fn stacks(&self) -> &[Self::State];
+    fn stacks(&self) -> &Self::Stacks;
 
     /// Returns a mutable reference to a `SmallVec` of saved states.
     ///
     /// This is used internally by `save`/`restore` to push and pop states.
-    fn stacks_mut(&mut self) -> &mut SmallVec<Self::State, N>;
+    fn stacks_mut(&mut self) -> &mut Self::Stacks;
 
     /// Intersect the current clipping rectangle with the given rectangle.
     ///
@@ -257,11 +260,7 @@ pub trait DrawingContext<const N: usize = 16> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn save(&mut self) -> &mut Self {
-        let state = self.state().clone();
-        self.stacks_mut().push(state);
-        self
-    }
+    fn save(&mut self) -> &mut Self;
 
     /// Restore the previous drawing state from the stack.
     ///
@@ -273,12 +272,7 @@ pub trait DrawingContext<const N: usize = 16> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn restore(&mut self) -> &mut Self {
-        if let Some(previous) = self.stacks_mut().pop() {
-            *self.state_mut() = previous;
-        }
-        self
-    }
+    fn restore(&mut self) -> &mut Self;
 
     /// Resize the drawing surface to the given size.
     ///
@@ -349,7 +343,7 @@ pub trait DrawingContextExt: DrawingContext {
     /// # Returns
     ///
     /// The converted value.
-    fn to_local<T: Into<U>, U: Translate<Point>>(&self, value: T) -> U::Output {
+    fn to_local<T: Translate<Point>, I: Into<T>>(&self, value: I) -> T {
         value.into().translate(&self.state().origin())
     }
 
@@ -555,7 +549,7 @@ pub trait DrawingContextExt: DrawingContext {
         n: u16,
     ) -> Result<&mut Self, Self::Error> {
         let position = position.into();
-        self.rect(Rect::new(position.x, position.y, n, 1))
+        self.rect(Rect::bounds(position.x, position.y, n, 1))
     }
 
     /// Draw a vertical line from `position` downwards, `n` characters long.
@@ -580,7 +574,7 @@ pub trait DrawingContextExt: DrawingContext {
         n: u16,
     ) -> Result<&mut Self, Self::Error> {
         let position = position.into();
-        self.rect(Rect::new(position.x, position.y, 1, n))
+        self.rect(Rect::bounds(position.x, position.y, 1, n))
     }
 
     /// Fill an area with the current background color.

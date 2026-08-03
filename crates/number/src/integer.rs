@@ -20,6 +20,7 @@ pub const trait Integer:
     + [const] ConditionalOps
     + [const] WrappingOps
 {
+
     /// Convert from a string and radix (typically `2..=36`).
     ///
     /// # Examples
@@ -365,11 +366,16 @@ pub const trait Integer:
     fn pow(self, exp: u32) -> Self;
 }
 
-pub const trait Unsigned: [const] Integer + [const] BitOps {}
-pub const trait Signed: [const] Integer {}
+pub const trait Unsigned: [const] Integer + [const] BitOps {
+    type Signed: Signed<Unsigned = Self>;
+
+}
+pub const trait Signed: [const] Integer {
+    type Unsigned: Unsigned<Signed = Self>;
+}
 
 macro_rules! impl_integer {
-    ($integer:ty, $signed:ty, $unsigned:ty) => {
+    (@ $integer: ident, $unsigned: ident, $signed: ident) => {
         const impl Integer for $integer {
             #[inline]
             fn from_str_radix(s: &str, radix: u32) -> Result<Self, ParseIntError> {
@@ -472,31 +478,23 @@ macro_rules! impl_integer {
             }
         }
     };
+    ($unsigned: ident, $signed: ident) => {
+        impl_integer!(@ $unsigned, $unsigned, $signed);
+        impl_integer!(@ $signed, $unsigned, $signed);
+
+        const impl Unsigned for $unsigned {
+            type Signed = $signed;
+        }
+
+        const impl Signed for $signed {
+            type Unsigned = $unsigned;
+        }
+    };
 }
 
-impl_integer!(u8, i8, u8);
-impl_integer!(u16, i16, u16);
-impl_integer!(u32, i32, u32);
-impl_integer!(u64, i64, u64);
-impl_integer!(u128, i128, u128);
-impl_integer!(usize, isize, usize);
-impl_integer!(i8, i8, u8);
-impl_integer!(i16, i16, u16);
-impl_integer!(i32, i32, u32);
-impl_integer!(i64, i64, u64);
-impl_integer!(i128, i128, u128);
-impl_integer!(isize, isize, usize);
-
-const impl Unsigned for u8 {}
-const impl Unsigned for u16 {}
-const impl Unsigned for u32 {}
-const impl Unsigned for u64 {}
-const impl Unsigned for u128 {}
-const impl Unsigned for usize {}
-
-const impl Signed for i8 {}
-const impl Signed for i16 {}
-const impl Signed for i32 {}
-const impl Signed for i64 {}
-const impl Signed for i128 {}
-const impl Signed for isize {}
+impl_integer!(u8, i8);
+impl_integer!(u16, i16);
+impl_integer!(u32, i32);
+impl_integer!(u64, i64);
+impl_integer!(u128, i128);
+impl_integer!(usize, isize);

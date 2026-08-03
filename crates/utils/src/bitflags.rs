@@ -179,6 +179,11 @@ macro_rules! bitflags {
             }
 
             #[inline]
+            $vis const fn is_some(self) -> bool {
+                !self.is_empty()
+            }
+
+            #[inline]
             $vis const fn is_all(self) -> bool {
                 self.0 == Self::All.into_inner()
             }

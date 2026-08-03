@@ -1,6 +1,7 @@
 use super::ops::{AssignOps, Ops};
-use crate::{One, Zero};
+use crate::{Conversion, One, Zero};
 use std::fmt::Debug;
+use std::marker::Destruct;
 use std::str::FromStr;
 
 pub const trait Number:
@@ -13,8 +14,13 @@ pub const trait Number:
     + [const] One
     + [const] Ops
     + [const] AssignOps
+    + [const] Destruct
     + FromStr
     + Debug
+    + [const] Conversion
++ [const] Destruct
+
+
 {
 }
 

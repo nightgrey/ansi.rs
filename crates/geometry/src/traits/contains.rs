@@ -1,12 +1,13 @@
+use number::Number;
 use crate::{Bounded, Point};
 
 /// Tests if a geometry is completely contained within another geometry.
-pub trait Contains<Rhs = Self> {
+pub const trait Contains<Rhs = Self> {
     fn contains(&self, rhs: &Rhs) -> bool;
 }
 
-impl<B: Bounded> Contains<Point> for B {
-    fn contains(&self, rhs: &Point) -> bool {
+const impl<B: [const] Bounded<T>, T: [const] Number> Contains<Point<T>> for B {
+    fn contains(&self, rhs: &Point<T>) -> bool {
         rhs.x >= self.min_x()
             && rhs.x < self.max_x()
             && rhs.y >= self.min_y()

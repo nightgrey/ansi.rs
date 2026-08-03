@@ -1,32 +1,33 @@
-use crate::style::{
-    AlignContent, AlignItems, AlignSelf, Border, Display, Edges, FlexDirection, FlexWrap,
-    FontStyle, FontWeight, Gap, JustifyContent, JustifyItems, JustifySelf, Length, Size, TextAlign,
-    TextDecoration,
-};
 use ansi::Color;
 use compact_str::CompactString;
-use crate::Position;
+use taffy::prelude::*;
+use number::Zero;
+use crate::{Sizing, Space};
+use super::{AlignContent, AlignItems, AlignSelf, Border, Display, FlexDirection, FlexWrap,
+            FontStyle, FontWeight, JustifyContent, JustifyItems, JustifySelf, Dimension, TextAlign,
+            TextDecoration, Position, Gap, Insets};
+
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Style {
     // Block
     pub display: Display,
     pub position: Position,
-    pub inset: Edges,
-    pub size: Size,
-    pub min_size: Size,
-    pub max_size: Size,
+    pub inset: Insets,
+    pub size: Sizing,
+    pub min_size: Sizing,
+    pub max_size: Sizing,
     // Inline
 
     // This
-    pub padding: Edges,
-    pub margin: Edges,
+    pub padding: Insets,
+    pub margin: Insets,
     pub border: Border,
 
     // Flex
     pub flex_direction: FlexDirection,
     pub flex_wrap: FlexWrap,
-    pub flex_basis: Length,
+    pub flex_basis: Dimension,
     pub flex_grow: f32,
     pub flex_shrink: f32,
     pub gap: Gap,
@@ -51,16 +52,16 @@ impl Style {
     pub const DEFAULT: Style = Style {
         display: Display::Block,
         position: Position::Static,
-        margin: Edges::ZERO,
-        padding: Edges::ZERO,
+        margin: Insets::ZERO,
+        padding: Insets::ZERO,
         border: Border::None,
         color: None,
         background: None,
         text_decoration: None,
         font_weight: None,
-        size: Size::AUTO,
-        min_size: Size::AUTO,
-        max_size: Size::AUTO,
+        size: Sizing::both(Dimension::Auto),
+        min_size: Sizing::both(Dimension::Auto),
+        max_size: Sizing::both(Dimension::Auto),
         gap: Gap::ZERO,
         // Alignment
         align_items: None,
@@ -73,10 +74,10 @@ impl Style {
         flex_wrap: FlexWrap::NoWrap,
         flex_grow: 0.0,
         flex_shrink: 1.0,
-        flex_basis: Length::Auto,
+        flex_basis: Dimension::Auto,
         font_style: None,
         text_align: None,
-        inset: Edges::ZERO,
+        inset: Insets::ZERO,
     };
 
     #[must_use]
@@ -183,6 +184,56 @@ impl Styled for Style {
     }
 }
 
+
+impl<T: Into<f32>> From<Space<T>> for taffy::AvailableSpace {
+    fn from(value: Space<T>) -> Self {
+        match value {
+            Space::Value(val) => taffy::AvailableSpace::Definite(val.into()),
+            Space::Min => taffy::AvailableSpace::MinContent,
+            Space::Max => taffy::AvailableSpace::MaxContent,
+        }
+    }
+}
+
+impl<T: Into<f32>> From<Dimension<T>> for taffy::LengthPercentage {
+    fn from(dim: Dimension<T>) -> Self {
+        match dim {
+            Dimension::Auto => taffy::LengthPercentage::ZERO,
+            Dimension::Value(val) => taffy::LengthPercentage::length(val.into()),
+            Dimension::Percent(val) => taffy::LengthPercentage::percent(val),
+        }
+    }
+}
+
+impl<T: Into<f32>> From<Dimension<T>> for taffy::LengthPercentageAuto {
+    fn from(dim: Dimension<T>) -> Self {
+        match dim {
+            Dimension::Auto => taffy::LengthPercentageAuto::auto(),
+            Dimension::Value(val) => taffy::LengthPercentageAuto::length(val.into()),
+            Dimension::Percent(val) => taffy::LengthPercentageAuto::percent(val),
+        }
+    }
+}
+
+impl<T: Into<f32>> From<Dimension<T>> for taffy::Dimension {
+    fn from(dim: Dimension<T>) -> Self {
+        match dim {
+            Dimension::Auto => taffy::Dimension::auto(),
+            Dimension::Value(val) => taffy::Dimension::length(val.into()),
+            Dimension::Percent(val) => taffy::Dimension::percent(val),
+        }
+    }
+}
+
+impl<T: Into<f32>> From<Dimension<T>> for taffy::CompactLength {
+    fn from(dim: Dimension<T>) -> Self {
+        match dim {
+            Dimension::Auto => taffy::CompactLength::auto(),
+            Dimension::Value(val) => taffy::CompactLength::length(val.into()),
+            Dimension::Percent(val) => taffy::CompactLength::percent(val),
+        }
+    }
+}
 impl taffy::CoreStyle for Style {
     type CustomIdent = CompactString;
 
@@ -196,20 +247,6 @@ impl taffy::CoreStyle for Style {
     }
 
     #[inline(always)]
-    fn size(&self) -> taffy::Size<taffy::Dimension> {
-        self.size.into()
-    }
-    #[inline(always)]
-    fn min_size(&self) -> taffy::Size<taffy::Dimension> {
-        self.min_size.into()
-    }
-    #[inline(always)]
-    fn max_size(&self) -> taffy::Size<taffy::Dimension> {
-        self.max_size.into()
-    }
-
-
-    #[inline(always)]
     fn position(&self) -> taffy::Position {
         match self.position {
             Position::Static => taffy::Position::Relative,
@@ -218,17 +255,55 @@ impl taffy::CoreStyle for Style {
     }
     #[inline(always)]
     fn inset(&self) -> taffy::Rect<taffy::LengthPercentageAuto> {
-        self.inset.into()
+        taffy::Rect {
+            left: self.inset.left.into(),
+            right: self.inset.right.into(),
+            top: self.inset.top.into(),
+            bottom: self.inset.bottom.into(),
+        }
+    }
+    #[inline(always)]
+    fn size(&self) -> taffy::Size<taffy::Dimension> {
+        taffy::Size {
+            width: self.size.width.into(),
+            height: self.size.height.into(),
+        }
+    }
+
+
+    #[inline(always)]
+    fn min_size(&self) -> taffy::Size<taffy::Dimension> {
+        taffy::Size {
+            width: self.min_size.width.into(),
+            height: self.min_size.height.into(),
+        }
+    }
+    #[inline(always)]
+    fn max_size(&self) -> taffy::Size<taffy::Dimension> {
+        taffy::Size {
+            width: self.max_size.width.into(),
+            height: self.max_size.height.into(),
+        }
     }
     
 
     #[inline(always)]
     fn margin(&self) -> taffy::Rect<taffy::LengthPercentageAuto> {
-        self.margin.into()
+        taffy::Rect {
+            left: self.margin.left.into(),
+            right: self.margin.right.into(),
+            top: self.margin.top.into(),
+            bottom: self.margin.bottom.into(),
+        }
     }
     #[inline(always)]
     fn padding(&self) -> taffy::Rect<taffy::LengthPercentage> {
-        self.padding.into()
+        taffy::Rect {
+            left: self.padding.left.into(),
+            right: self.padding.right.into(),
+            top: self.padding.top.into(),
+            bottom: self.padding.bottom.into(),
+        }
     }
     #[inline(always)]
     fn border(&self) -> taffy::Rect<taffy::LengthPercentage> {
@@ -258,7 +333,10 @@ impl taffy::FlexboxContainerStyle for Style {
     }
     #[inline(always)]
     fn gap(&self) -> taffy::Size<taffy::LengthPercentage> {
-        self.gap.into()
+        taffy::Size {
+            width: self.gap.h.into(),
+            height: self.gap.v.into(),
+        }
     }
     #[inline(always)]
     fn align_content(&self) -> Option<taffy::AlignContent> {
@@ -293,145 +371,183 @@ impl taffy::FlexboxItemStyle for Style {
     }
 }
 
-pub trait Styled: Sized {
+
+struct InsetsValue(Dimension, Dimension, Dimension, Dimension);
+
+impl From<(u16, u16, u16, u16)> for InsetsValue {
+    fn from((top, right, bottom, left): (u16, u16, u16, u16)) -> Self {
+        Self(Dimension::Value(top), Dimension::Value(right), Dimension::Value(bottom), Dimension::Value(left))
+    }
+}
+
+impl From<(u16, u16, u16)> for InsetsValue {
+    fn from((top, right, bottom): (u16, u16, u16)) -> Self {
+        Self(Dimension::Value(top), Dimension::Value(right), Dimension::Value(bottom), Dimension::Auto)
+    }
+}
+
+impl From<(u16, u16)> for InsetsValue {
+    fn from((v, h): (u16, u16)) -> Self {
+        Self(Dimension::Value(v), Dimension::Value(h), Dimension::Value(v), Dimension::Value(h))
+    }
+}
+
+impl From<u16> for InsetsValue {
+    fn from(value: u16) -> Self {
+        Self(Dimension::Value(value), Dimension::Value(value), Dimension::Value(value), Dimension::Value(value))
+    }
+}
+
+pub const trait Styled: Sized {
     /// Returns a reference to the layout.
     fn style(&self) -> &Style;
     /// Returns a mutable reference to the layout.
     fn style_mut(&mut self) -> &mut Style;
 
-    fn padding(mut self, padding: impl Into<Edges>) -> Self {
+    fn padding(mut self, padding: impl [const] Into<Insets>) -> Self {
         self.style_mut().padding = padding.into();
         self
     }
 
-    fn padding_left(mut self, padding: impl Into<Length>) -> Self {
+    fn padding_left(mut self, padding: impl [const] Into<Dimension>) -> Self {
         self.style_mut().padding.left = padding.into();
         self
     }
 
-    fn padding_right(mut self, padding: impl Into<Length>) -> Self {
+    fn padding_right(mut self, padding: impl [const] Into<Dimension>) -> Self {
         self.style_mut().padding.right = padding.into();
         self
     }
 
-    fn padding_top(mut self, padding: impl Into<Length>) -> Self {
+    fn padding_top(mut self, padding: impl [const] Into<Dimension>) -> Self {
         self.style_mut().padding.top = padding.into();
         self
     }
 
-    fn padding_bottom(mut self, padding: impl Into<Length>) -> Self {
+    fn padding_bottom(mut self, padding: impl [const] Into<Dimension>) -> Self {
         self.style_mut().padding.bottom = padding.into();
         self
     }
 
-    fn padding_horizontal(mut self, padding: impl Into<Length> + Copy) -> Self {
-        self.style_mut().padding.left = padding.into();
-        self.style_mut().padding.right = padding.into();
-        self
-    }
-
-    fn padding_vertical(mut self, padding: impl Into<Length> + Copy) -> Self {
-        self.style_mut().padding.top = padding.into();
-        self.style_mut().padding.bottom = padding.into();
-        self
-    }
-
-    fn pl(mut self, padding: impl Into<Length>) -> Self {
-        self.style_mut().padding.left = padding.into();
-        self
-    }
-
-    fn pr(mut self, padding: impl Into<Length>) -> Self {
-        self.style_mut().padding.right = padding.into();
-        self
-    }
-
-    fn pt(mut self, padding: impl Into<Length>) -> Self {
-        self.style_mut().padding.top = padding.into();
-        self
-    }
-
-    fn pb(mut self, padding: impl Into<Length>) -> Self {
-        self.style_mut().padding.bottom = padding.into();
-        self
-    }
-
-    fn px(mut self, padding: impl Into<Length> + Copy) -> Self {
+    fn padding_horizontal(mut self, padding: impl [const] Into<Dimension> + Copy) -> Self {
         self.style_mut().padding.left = padding.into();
         self.style_mut().padding.right = padding.into();
         self
     }
 
-    fn py(mut self, padding: impl Into<Length> + Copy) -> Self {
+    fn padding_vertical(mut self, padding: impl [const] Into<Dimension> + Copy) -> Self {
+        self.style_mut().padding.top = padding.into();
+        self.style_mut().padding.bottom = padding.into();
+        self
+    }
+    
+    fn p(mut self, padding: impl [const] Into<Dimension>) -> Self {
+        let value = padding.into();
+        self.style_mut().padding = Insets::new(value, value, value, value);
+        self
+    }
+
+    fn pl(mut self, padding: impl [const] Into<Dimension>) -> Self {
+        self.style_mut().padding.left = padding.into();
+        self
+    }
+
+    fn pr(mut self, padding: impl [const] Into<Dimension>) -> Self {
+        self.style_mut().padding.right = padding.into();
+        self
+    }
+
+    fn pt(mut self, padding: impl [const] Into<Dimension>) -> Self {
+        self.style_mut().padding.top = padding.into();
+        self
+    }
+
+    fn pb(mut self, padding: impl [const] Into<Dimension>) -> Self {
+        self.style_mut().padding.bottom = padding.into();
+        self
+    }
+
+    fn px(mut self, padding: impl [const] Into<Dimension> + Copy) -> Self {
+        self.style_mut().padding.left = padding.into();
+        self.style_mut().padding.right = padding.into();
+        self
+    }
+
+    fn py(mut self, padding: impl [const] Into<Dimension> + Copy) -> Self {
         self.style_mut().padding.top = padding.into();
         self.style_mut().padding.bottom = padding.into();
         self
     }
 
-    fn margin(mut self, margin: impl Into<Edges>) -> Self {
+    fn margin(mut self, margin: impl [const] Into<Insets>) -> Self {
         self.style_mut().margin = margin.into();
         self
     }
 
-    fn margin_left(mut self, margin: impl Into<Length>) -> Self {
+    fn margin_left(mut self, margin: impl [const] Into<Dimension>) -> Self {
         self.style_mut().margin.left = margin.into();
         self
     }
 
-    fn margin_right(mut self, margin: impl Into<Length>) -> Self {
+    fn margin_right(mut self, margin: impl [const] Into<Dimension>) -> Self {
         self.style_mut().margin.right = margin.into();
         self
     }
 
-    fn margin_top(mut self, margin: impl Into<Length>) -> Self {
+    fn margin_top(mut self, margin: impl [const] Into<Dimension>) -> Self {
         self.style_mut().margin.top = margin.into();
         self
     }
 
-    fn margin_bottom(mut self, margin: impl Into<Length>) -> Self {
+    fn margin_bottom(mut self, margin: impl [const] Into<Dimension>) -> Self {
         self.style_mut().margin.bottom = margin.into();
         self
     }
 
-    fn margin_horizontal(mut self, margin: impl Into<Length> + Copy) -> Self {
+    fn margin_horizontal(mut self, margin: impl [const] Into<Dimension> + Copy) -> Self {
         self.style_mut().margin.left = margin.into();
         self.style_mut().margin.right = margin.into();
         self
     }
 
-    fn margin_vertical(mut self, margin: impl Into<Length> + Copy) -> Self {
+    fn margin_vertical(mut self, margin: impl [const] Into<Dimension> + Copy) -> Self {
         self.style_mut().margin.top = margin.into();
         self.style_mut().margin.bottom = margin.into();
         self
     }
 
-    fn ml(mut self, margin: impl Into<Length>) -> Self {
+    fn m(mut self, margin: impl [const] Into<Dimension>) -> Self {
+        let value = margin.into();
+        self.style_mut().margin = Insets::new(value, value, value, value);
+        self
+    }
+    fn ml(mut self, margin: impl [const] Into<Dimension>) -> Self {
         self.style_mut().margin.left = margin.into();
         self
     }
 
-    fn mr(mut self, margin: impl Into<Length>) -> Self {
+    fn mr(mut self, margin: impl [const] Into<Dimension>) -> Self {
         self.style_mut().margin.right = margin.into();
         self
     }
 
-    fn mt(mut self, margin: impl Into<Length>) -> Self {
+    fn mt(mut self, margin: impl [const] Into<Dimension>) -> Self {
         self.style_mut().margin.top = margin.into();
         self
     }
 
-    fn mb(mut self, margin: impl Into<Length>) -> Self {
+    fn mb(mut self, margin: impl [const] Into<Dimension>) -> Self {
         self.style_mut().margin.bottom = margin.into();
         self
     }
 
-    fn mx(mut self, margin: impl Into<Length> + Copy) -> Self {
+    fn mx(mut self, margin: impl [const] Into<Dimension> + Copy) -> Self {
         self.style_mut().margin.left = margin.into();
         self.style_mut().margin.right = margin.into();
         self
     }
 
-    fn my(mut self, margin: impl Into<Length> + Copy) -> Self {
+    fn my(mut self, margin: impl [const] Into<Dimension> + Copy) -> Self {
         self.style_mut().margin.top = margin.into();
         self.style_mut().margin.bottom = margin.into();
         self
@@ -444,78 +560,88 @@ pub trait Styled: Sized {
 
     /// Sets the width of the element.
     /// [Docs](https://tailwindcss.com/docs/width)
-    fn width(mut self, width: impl Into<Length>) -> Self {
+    fn width(mut self, width: impl [const] Into<Dimension>) -> Self {
         self.style_mut().size.width = width.into();
         self
     }
 
     /// Sets the height of the element.
     /// [Docs](https://tailwindcss.com/docs/height)
-    fn height(mut self, height: impl Into<Length>) -> Self {
+    fn height(mut self, height: impl [const] Into<Dimension>) -> Self {
         self.style_mut().size.height = height.into();
         self
     }
 
     /// Sets the width of the element.
     /// [Docs](https://tailwindcss.com/docs/width)
-    fn w(mut self, width: impl Into<Length>) -> Self {
+    fn w(mut self, width: impl [const] Into<Dimension>) -> Self {
         self.style_mut().size.width = width.into();
         self
     }
 
     /// Sets the height of the element.
     /// [Docs](https://tailwindcss.com/docs/height)
-    fn h(mut self, height: impl Into<Length>) -> Self {
+    fn h(mut self, height: impl [const] Into<Dimension>) -> Self {
         self.style_mut().size.height = height.into();
         self
     }
 
     /// Sets the width and height of the element.
     /// [Docs](https://tailwindcss.com/docs/width)
-    fn size(mut self, width: impl Into<Length>, height: impl Into<Length>) -> Self {
-        self.style_mut().size = Size::new(width.into(), height.into());
+    fn size(mut self, width: impl [const] Into<Dimension>, height: impl [const] Into<Dimension>) -> Self {
+        let size = &mut self.style_mut().size;
+
+        size.width = width.into();
+        size.height = height.into();
+
         self
     }
 
     /// Sets the minimum width of the element.
     /// [Docs](https://tailwindcss.com/docs/min-width)
-    fn min_w(mut self, width: impl Into<Length>) -> Self {
+    fn min_w(mut self, width: impl [const] Into<Dimension>) -> Self {
         self.style_mut().min_size.width = width.into();
         self
     }
 
     /// Sets the minimum height of the element.
     /// [Docs](https://tailwindcss.com/docs/min-height)
-    fn min_h(mut self, height: impl Into<Length>) -> Self {
+    fn min_h(mut self, height: impl [const] Into<Dimension>) -> Self {
         self.style_mut().min_size.height = height.into();
         self
     }
 
     /// Sets the minimum width and height of the element.
     /// [Docs](https://tailwindcss.com/docs/min-width)
-    fn min_size(mut self, width: impl Into<Length>, height: impl Into<Length>) -> Self {
-        self.style_mut().min_size = Size::new(width.into(), height.into());
+    fn min_size(mut self, width: impl [const] Into<Dimension>, height: impl [const] Into<Dimension>) -> Self {
+        let size = &mut self.style_mut().min_size;
+
+        size.width = width.into();
+        size.height = height.into();
         self
     }
 
     /// Sets the maximum width of the element.
     /// [Docs](https://tailwindcss.com/docs/max-width)
-    fn max_w(mut self, width: impl Into<Length>) -> Self {
+    fn max_w(mut self, width: impl [const] Into<Dimension>) -> Self {
         self.style_mut().max_size.width = width.into();
         self
     }
 
     /// Sets the maximum height of the element.
     /// [Docs](https://tailwindcss.com/docs/max-height)
-    fn max_h(mut self, height: impl Into<Length>) -> Self {
+    fn max_h(mut self, height: impl [const] Into<Dimension>) -> Self {
         self.style_mut().max_size.height = height.into();
         self
     }
 
     /// Sets the maximum width and height of the element.
     /// [Docs](https://tailwindcss.com/docs/max-width)
-    fn max_size(mut self, width: impl Into<Length>, height: impl Into<Length>) -> Self {
-        self.style_mut().max_size = Size::new(width.into(), height.into());
+    fn max_size(mut self, width: impl [const] Into<Dimension>, height: impl [const] Into<Dimension>) -> Self {
+        let max_size = &mut self.style_mut().max_size;
+
+        max_size.width = width.into();
+        max_size.height = height.into();
         self
     }
 
@@ -578,7 +704,7 @@ pub trait Styled: Sized {
     fn flex_1(mut self) -> Self {
         self.style_mut().flex_grow = 1.;
         self.style_mut().flex_shrink = 1.;
-        self.style_mut().flex_basis = Length::Percent(0.);
+        self.style_mut().flex_basis = Dimension::Percent(0.);
         self
     }
 
@@ -587,7 +713,7 @@ pub trait Styled: Sized {
     fn flex_auto(mut self) -> Self {
         self.style_mut().flex_grow = 1.;
         self.style_mut().flex_shrink = 1.;
-        self.style_mut().flex_basis = Length::Auto;
+        self.style_mut().flex_basis = Dimension::Auto;
         self
     }
 
@@ -596,7 +722,7 @@ pub trait Styled: Sized {
     fn flex_initial(mut self) -> Self {
         self.style_mut().flex_grow = 0.;
         self.style_mut().flex_shrink = 1.;
-        self.style_mut().flex_basis = Length::Auto;
+        self.style_mut().flex_basis = Dimension::Auto;
         self
     }
 
@@ -610,7 +736,7 @@ pub trait Styled: Sized {
 
     /// Sets the initial size of flex items for this element.
     /// [Docs](https://tailwindcss.com/docs/flex-basis)
-    fn flex_basis(mut self, basis: impl Into<Length>) -> Self {
+    fn flex_basis(mut self, basis: impl [const] Into<Dimension>) -> Self {
         self.style_mut().flex_basis = basis.into();
         self
     }
@@ -666,22 +792,24 @@ pub trait Styled: Sized {
 
     /// Sets the gap between rows and columns of items.
     /// [Docs](https://tailwindcss.com/docs/gap)
-    fn gap(mut self, gap: impl Into<Length>) -> Self {
-        self.style_mut().gap = Gap::both(gap.into());
+    fn gap(mut self, gap: impl [const] Into<Dimension>) -> Self {
+        let dimension = gap.into();
+        self.style_mut().gap.h = dimension;
+        self.style_mut().gap.v = dimension;
         self
     }
 
     /// Sets the gap between columns of items.
     /// [Docs](https://tailwindcss.com/docs/gap#columns)
-    fn gap_x(mut self, gap: impl Into<Length>) -> Self {
-        self.style_mut().gap.horizontal = gap.into();
+    fn gap_x(mut self, horizontal: impl [const] Into<Dimension>) -> Self {
+        self.style_mut().gap.h = horizontal.into();
         self
     }
 
     /// Sets the gap between rows of items.
     /// [Docs](https://tailwindcss.com/docs/gap#rows)
-    fn gap_y(mut self, gap: impl Into<Length>) -> Self {
-        self.style_mut().gap.vertical = gap.into();
+    fn gap_y(mut self, vertical: impl [const] Into<Dimension>) -> Self {
+        self.style_mut().gap.v = vertical.into();
         self
     }
 
@@ -941,7 +1069,7 @@ pub trait Styled: Sized {
     /// Sets the background color of the element.
     fn bg<F>(mut self, color: F) -> Self
     where
-        F: Into<Color>,
+        F: [const] Into<Color>,
         Self: Sized,
     {
         self.style_mut().background = Some(color.into());
@@ -962,7 +1090,7 @@ pub trait Styled: Sized {
     /// Sets the background color of this element.
     ///
     /// This value cascades to its child elements.
-    fn background(mut self, bg: impl Into<Color>) -> Self {
+    fn background(mut self, bg: impl [const] Into<Color>) -> Self {
         self.style_mut().background = Some(bg.into());
         self
     }
@@ -970,7 +1098,7 @@ pub trait Styled: Sized {
     /// Sets the text color of this element.
     ///
     /// This value cascades to its child elements.
-    fn color(mut self, color: impl Into<Color>) -> Self {
+    fn color(mut self, color: impl [const] Into<Color>) -> Self {
         self.style_mut().color = Some(color.into());
         self
     }
@@ -1056,7 +1184,7 @@ pub trait Styled: Sized {
     //     self.style().debug = Some(true);
     //     self
     // }
-
+    //
     // /// Draws a debug border on all conforming elements below this element.
     // #[cfg(debug_assertions)]
     // fn debug_below(mut self) -> Self {

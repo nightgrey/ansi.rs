@@ -52,8 +52,8 @@ mod counting_writer;
 pub mod escape_ansi;
 pub mod incremental;
 pub mod itoa;
-pub mod utf8_machine;
 pub mod ranged_bitmap;
+pub mod utf8_machine;
 pub use ranged_bitmap::*;
 
 pub use incremental::*;
@@ -64,3 +64,5 @@ pub use itoa::*;
 pub use counting_writer::*;
 
 pub use utils_derive::*;
+mod delta;
+pub use delta::*;

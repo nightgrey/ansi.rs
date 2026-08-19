@@ -19,7 +19,7 @@ Terminal *input*: bytes → `Event` decoding plus the TTY/signal listener.
 
 ## `terminal`
 
-### `terminal.rs` (`TerminalSession`, `SessionOptions`)
+### `ops` (`TerminalSession`, `SessionOptions`)
 
 The terminal *session*: `TerminalSession::new(options)` applies raw mode +
 the mode stack (alt screen 1049, cursor visibility, mouse 1002+1006, focus
@@ -69,13 +69,13 @@ consumes-and-drops under `@RESTORE`).
 `make_raw()` — fixed; if raw mode "suddenly" changes behavior somewhere,
 that's why.
 
-## `program` (`Program<Context>`, `Tick`, `Render`)
+## `program` (`Program<Context>`, `Tick`, `Draw`)
 
-The composition layer above `kosmos::Runtime`: `Program` owns `TerminalSession`
+The composition layer above `kosmos::Runtime`: `App` owns `TerminalSession`
 (session) + `Listener` (events) + `ProgramRuntime<Context>`
 (= `Runtime<Context, BufWriter<File>>`). Field order **is** drop order:
 runtime (flushes its writer) before terminal (leaves the alt screen), or a
-buffered frame splatters onto the primary screen. `Program` also has an
+buffered frame splatters onto the primary screen. `App` also has an
 explicit `Drop`: it calls `runtime.finish()` (inline park-below-content;
 fullscreen no-op) *before* the fields drop, while the writer is alive and
 the session hasn't restored its modes yet.
@@ -91,9 +91,9 @@ sections for the machinery).
 burst through `update` (a paste is one frame, not hundreds), render once
 if any event returned `Tick::Draw`, exit on `Tick::Quit`. `Resize` is
 applied to the runtime *before* the app sees the event and always redraws
-(`dispatch` merges an implicit `Tick::Draw`). The `Render` trait exists only
+(`dispatch` merges an implicit `Tick::Draw`). The `Draw` trait exists only
 because each mode's `render()` is an inherent method on a concrete
-`Runtime` impl — a program-local trait keeps `Program` generic over
+`Runtime` impl — a program-local trait keeps `App` generic over
 `RuntimeContext`. `wait()` + `waker()` are the manual-loop/injection seam
 (app-level messages, and later the Elm-style command executor).
 
@@ -116,6 +116,85 @@ formerly `Layouted`. `Element.style` is the field; `Document::layout(id)`/
 property set. `ansi::Style` (the SGR cell style) stays distinct and is
 spelled "sgr" in kosmos API names where both appear:
 `DrawingContext::apply_style(&kosmos::Style)` vs `apply_sgr(ansi::Style)`.
+
+### `kosmos::next` — the display-list pipeline (`RenderSource`, `RenderCommand`, `RenderCommand`)
+
+The `next/` rewrite of the frame pipeline. It runs:
+
+```
+Draw::measure(space) -> Size          // also the layout pass; mutates
+Draw::paint(viewport) -> impl Iterator<Item = DrawCommand>
+        │  rasterize()
+   back: Buffer
+        │  Presenter::present(&mut front, &back) -> &[PresentCommand]
+   Encoder::encode -> bytes
+```
+
+**Two command streams, deliberately.** `RenderCommand`
+(`next/renderer/command.rs`) is the *display list*: `Style(Option<ansi::Style>)`,
+`Put { at, grapheme, width }`, `Fill { rect, grapheme }`. It describes content,
+feeds the rasterizer, and never reaches the wire. `RenderCommand`
+(`next/renderer/presenter/command.rs`) is the wire stream the diff produces:
+`Move`/`Style`/`Grapheme`/`Scroll`/IL/DL/ICH/DCH. One shared enum was tried
+first and it forced `_ => {}` into `Encoder::encode`, which silently dropped
+every variant only the draw side produces — the reason nothing painted. Both
+matches are now exhaustive; keep them that way.
+
+**The display list is post-transform and post-clip.** `translate`, `intersect`,
+`save`, `restore` are recorder *state* and never appear as commands, so a list
+is flat, absolute, replayable, and (when damage lands) its rects are the damage.
+
+**No lifetimes anywhere in the pipeline**, and this is load-bearing rather than
+cosmetic. `ElementKind::Span` holds a `Cow<'_, str>` that may be `Owned`, so a
+command buffer living across frames provably *cannot* borrow document text.
+Hence `DrawingContext::text(&mut self, position, text: &str)` — it borrows for
+the call only, and the recorder segments into per-cluster `Put`s immediately.
+The previous shape, `fn text(&'a mut self, .., &'a str)` against the *trait's*
+lifetime, made the method callable exactly once per context; it is why
+`Document::paint_runs` was commented out and why `Render<'a>`, `Presenter<'a>`,
+`Renderer<'a, ..>` and `App<'a, ..>` all carried an unsatisfiable parameter.
+
+**One content trait.** `RenderSource` absorbed `Draw`; `RenderCommands`,
+`DocumentRenderer` and `CanvasRenderer` are gone. `paint` returns
+`impl Iterator + '_` so laziness is a per-type choice: `Document` records into a
+`Vec` field it `clear()`s rather than drops (zero steady-state allocation) and
+could become a lazy `tree.traverse()` walk without touching the seam; `Canvas`
+is push-shaped and always needs the buffer. `paint` is **infallible** — commands
+are data. `Renderer::render` must call `measure` first: it *is* the layout pass,
+so skipping it paints an unlaid-out tree, which is to say nothing.
+
+**`Presenter::present` takes `front: &mut Buffer`** and applies each detected
+scroll to it (`Scroll::apply` → `Buffer::scroll_region`) before diffing. `front`
+is the model of the screen; if it does not move with the terminal, the cell diff
+repaints every scrolled row and the scroll command is pure added cost. Spans are
+**re-derived after** the apply — `Spans`/`Coalescing` are `Copy` and capture
+`&Buffer`, so spans taken earlier describe a screen that no longer exists.
+
+Gotchas paid for once:
+
+- **`ansi::CursorPosition(a, b)` is `(x, y)`** here — it emits `ESC[b+1;a+1H`.
+  (The old `rendering/` pipeline's is row-major; they are different types.)
+- **A scroll must set DECSTBM.** Without the region, IL/DL act on every row below
+  the cursor and `bottom` means nothing. It also BCE-resets the background, routes
+  both margins through `Anchor` (an inline region's rows are not screen rows), and
+  **forgets the pen** — DECSTBM homes the cursor on some terminals and not others,
+  so a stale pen made the next `Move` wrongly elided.
+- **`back.clear()` before rasterizing.** After the swap, `back` holds the frame
+  from *two* frames ago; without the clear a shrinking element leaves its tail.
+- `ChangeSet::Mode` and `ChangeSet::Size` invalidate as **siblings**. Nested, a
+  mode switch at constant size never dropped the screen model.
+- `BufferDrawingContext::new` computed the full-buffer clip and then built its
+  state with `default()`, whose clip is `Rect::ZERO` — so it clipped every draw
+  away and painted nothing. Caught by `recording_and_direct_painting_agree`,
+  which runs `Document::paint_into` down both the buffer and the recorder path
+  and requires the buffers to match cell-for-cell. That test is the standing
+  guard against the two paths drifting, and it needs no text engine.
+
+Out of the tree, deliberately: **text rendering** (`layout/measure/inline.rs`
+deleted, `paint_runs` commented, paragraph measure hard-coded to `0.0`,
+`layout/parley.rs` not wired into `layout/mod.rs`) — the in-house vs. parley
+decision is open, and the tests that need text are `#[ignore]`d with that
+reason. Inline `fit` is also out, being reworked separately.
 
 ### `runtime` (`Runtime`, `Document`)
 
@@ -201,7 +280,7 @@ buffer, so presenter/encoder never learn the content was taller. The
 offset is re-derived every `render()` (bottom-anchored policy lives in
 `render`, not in paint — user-controlled scrolling is a NEXT.md item).
 Canvas runtimes still clamp (also NEXT.md).
-`Runtime::finish` (inline only; `Program` calls it unconditionally on
+`Runtime::finish` (inline only; `App` calls it unconditionally on
 drop) parks the cursor on a fresh line below the content — Move to the
 bottom row, SGR reset, `\r\n` — so the shell resumes *under* the UI and
 the frames stay in the scrollback. Inline `resize()`: width change or a
@@ -217,7 +296,110 @@ IL dance on insert_above, final `\r\n`).
 `render()` picks it up — no separate "did you remember to relayout"
 bookkeeping needed at call sites.
 
-### `buffer::index` (`BufferIndex` + `Ext`/`Many`/`Iter`)
+### `layout::layers` (`Layers`, `Layer`, `LayerId`)
+
+Paint order decoupled from tree order. A **layer** owns no elements: elements
+*join* one (`Document::assign(element, layer)`) and the join is **inherited by
+the subtree** until a descendant joins another — so you tag the node that opens
+an overlay, not every node inside it. `Layers::resolve` turns those sparse
+assignments into a dense `tree::Partition<ElementId, LayerId>` in one O(n)
+`traverse` (an explicit `stack` restores the ancestor's layer on `NodeEdge::End`);
+everything downstream is O(1). It runs from `Document::prepare_paint`, i.e. once
+per frame before paint.
+
+Layers reorder **painting only** — geometry still comes from the ordinary
+layout pass, so an overlay that must also leave the flow needs
+`position: Absolute` (the `absolute()`/`top`/`right`/`bottom`/`left` builders
+on `Styled`, added with this). `Layer` carries the policy the tree can't
+imply: `z` (paint order, `Layers::order()` sorts stably so equal `z` keeps
+creation order), `visible` (a paint-time switch, *not* `Display::None` — the
+box still occupies its space), `focus: FocusMode`, and `bounds`.
+
+`Document::paint` runs **one full tree walk per visible layer**, drawing only
+the elements resolved into that layer but always descending (a child can be in
+a layer its parent isn't). It is deliberately not a walk of the layer's flat
+element list: translation, clipping and inherited style all accumulate down the
+tree, so a flat list would need a precomputed copy of all three per element and
+three more things to keep in sync. Documents that never created a layer take
+the old single walk with no per-element lookup at all — which is also what
+keeps a bare `paint()` correct when `measure` was never called (nothing
+is resolved, so every lookup would miss and nothing would draw). A paragraph
+paints entirely in its own layer: an inline formatting context is one thing to
+lay out, so splitting its runs across strata has no meaning.
+
+`Layer::bounds` is in **absolute** terminal coordinates (see the `Layout`
+frames section below) and is filled by `resolve_layers`. It's what input
+routing will hit-test against.
+
+Two gotchas that cost real time:
+
+- **`LayerId` is a slotmap key used as a dense group index**, which only works
+  because `tree`'s `id!` macro now returns the *slot index* from
+  `Into<usize>`. It used to return `as_ffi()` whole, which packs the version
+  into the high 32 bits — so `Id::from(i).into() != i` and `Partition`/
+  `Buckets` would `resize` to four billion on the first non-null key. Related:
+  `LayerId::none()`'s slot index is `u32::MAX`, so **null is never a valid
+  layer** — the base layer is `Layers::base()` = `LayerId::from(0usize)`, and
+  the dead `Layout.layer` field (which defaulted to `none()`) is gone; the
+  partition is the single source of truth.
+- **`Style::DEFAULT.inset` is now `auto`, not zero** (the CSS default). With
+  zero, the *opposite* edge of an absolutely-positioned box is pinned to its
+  container, so `.absolute().top(3).left(36)` on an auto-sized element
+  stretched it to the container's bottom-right corner instead of
+  shrink-wrapping — which, on a span with a background, painted a huge
+  rectangle over everything below and right of it. `Position::Static` is
+  unaffected: taffy resolves an auto inset to zero for in-flow boxes.
+
+`examples/document.rs` is the demo: three strata over one tree, where the modal
+is the *first* child inserted and still paints *last*, and a `z: 20` badge cuts
+through the `z: 10` modal's border. Tests live in `document.rs`.
+
+### `Layout`'s two frames of reference (absolute vs. local)
+
+taffy reports a node's location **relative to its parent**. That is the right
+frame for the layout algorithms and the wrong one for everybody else — hit
+testing, layer clips and input routing all answer "where *on screen* is this?".
+So `Document::place` accumulates the origin down the tree once, at the end of
+`measure()` (the moment geometry becomes valid, **not** lazily from paint), and
+stores it as `Layout::origin`. `Document::resolve_layers` runs right after it,
+unioning each layer's bounds out of those origins.
+
+**Don't try to fold either into `LayoutContext::compute`.** That was attempted
+and reverted: `compute` is re-entered recursively by taffy, so there is no
+subtree *exit* at which to unwind an origin stack — its `origins` stack was
+never pushed or popped, and the guard keyed off `NodePosition::Start`, which is
+about sibling order rather than depth, so every node but a first child kept a
+default origin. Layer bounds went the same way via a `measure_and` callback that
+fires once, for the root, making a layer's bounds only ever the root's box.
+Accumulation down a tree wants a traversal; that is what these two passes are.
+
+**Absolute is the unqualified name.** `Layout::{origin, border_bounds,
+content_bounds}` and — importantly — `impl Bounded<u16> for Layout` are all
+absolute. `Bounded` is the trait generic geometry code reaches for, and
+`Contains<Point>` is blanket-implemented over it, so `layout.contains(&point)`
+is a correct hit-test with no caller-side accumulation. Against a
+parent-relative box that method is silently wrong for every node but the root,
+which is exactly the class of bug the flip exists to prevent.
+
+The relative frame survives under names that say so: `local_origin`,
+`local_border_bounds`, `local_content_bounds`. There is exactly **one**
+consumer — `Document::paint`'s recursive walk, which nests `ctx.translate` so
+each node is placed inside the frame its parent established. Both frames are
+generated by one private `border_box(origin)` / `content_box(origin)` pair, so
+they cannot drift into disagreeing about a size or an edge; the tests pin that
+(`local_and_absolute_differ_only_by_the_origin`) alongside the accumulation
+invariant (`absolute_origin_is_the_accumulated_local_origin`).
+
+Gotcha: `content_box` is spelled with the rounded `u16` border/padding edges
+rather than taffy's `content_box_x()`, so the content box starts on the same
+cell the border and padding were actually drawn at.
+
+Worth knowing before trusting it: **`Dirty` is write-only.** `Layout::dirty` is
+maintained by every mutation and its sole reader, `is_dirty()`, has no call
+sites; `Layer::dirty` likewise. Deliberately kicked rather than deleted —
+rationale and the conditions for resolving it in `NEXT.md`.
+
+### `buffer::index` (`BufferIndex` + `Ext`/`Sources`/`Iter`)
 
 One trait family maps every index shape (`usize`, `Point`, `(x, y)` tuples,
 `Row`, all `Range` kinds) onto the flat `Vec<Cell>`. Bounds rule (enforced by
@@ -235,6 +417,238 @@ is `(199, 99)`); `Point{0,0}..Point{200,0}` is row 0. `PointLike<i32>`/
 (always out of bounds since bounds are exclusive) — they used to truncate
 with `as u16`, so `(65_536, 0)` wrapped to `(0, 0)` and read a real cell.
 Tests live inline in `index.rs`.
+
+### `buffer::graphemes` (`Grapheme`, `Arena`, `Cluster`, `Source`)
+
+**The pivotal fact: an inline `Grapheme` is one Unicode *scalar*, not "≤4 UTF-8
+bytes."** The handle is one `u32` — bit 31 extended tag, bits 29..31 width
+(`0..=2`), bits 26..29 [`GraphemeClass`], bits 0..26 payload. A `char` is at
+most 21 bits so it fits with room to spare; four arbitrary UTF-8 bytes would
+need all 32 and leave nowhere for the tags. So `"e\u{0301}"` (3 bytes, two
+scalars) **interns**, and a `[u8; 4]` handle was rejected separately — a 3-byte
+payload loses the astral plane, i.e. most emoji and half of Nerd Fonts.
+
+An earlier revision had both models at once and it was wholesale broken:
+`as_str` did `cast_ref::<u32, [u8;4]>` + `from_utf8_unchecked` over a *scalar*
+payload (UB, and it read the tag bits as text), `try_from_str` called
+`copy_from_slice` on mismatched lengths (panics for any length but 4), and
+`from_le_bytes` let a 4-byte sequence's `0xF0` lead byte collide with
+`EXTENDED_TAG`. All three are gone.
+
+The payoff of packing width/class into the handle: `width()` and `class()` are
+inherent, `const`, infallible and **context-free**, so layout, diffing, damage
+and compositing are pure `u32` work. The arena is needed at exactly two
+boundaries — intern on the way in, `Cluster` resolution on the way out.
+
+**`is_empty()` is `is_inline() && payload == 0`**, not `bits == 0`. With tag
+bits populated, `Grapheme::EMPTY` and `CONTINUATION` are both non-zero words,
+so the old `self.0 == 0` answered `false` for the two constants named after
+emptiness. Extended slot 0 is a real cluster and is never empty.
+
+**`Cluster` exists because nothing can return `&str` for both kinds.** An
+extended handle borrows from the arena; an inline one has no bytes stored
+anywhere and must materialise its scalar. So `GraphemeContext::get` returns
+`Option<Cluster<'_>>`, which derefs to `str`. Its repr is **private** —
+that is what makes `as_str`'s `from_utf8_unchecked` sound, since `Inline` bytes
+can only come from `char::encode_utf8`. `EMPTY`/`CONTINUATION` resolve to
+`Cluster::EMPTY`, so writing one emits nothing rather than a stray NUL. Equality
+and `Hash` are by *content*, never representation.
+
+**One classification policy, in `class.rs`.** `classify_char` /
+`cluster` are the only places width and class are decided, and
+`cluster` delegates to `classify_char` for single-scalar input — the
+invariant being that the same text must mint the same handle whether it went
+inline or through the arena. It previously did not: `from_char` and the arena's
+private `classify_char` disagreed about `Combining`, which silently broke
+`PartialEq` on handles (and with it cell diffing). `Grapheme::from_ascii` is the
+one duplicate, because it must be `const` and `unicode_width` isn't;
+`ascii_agrees_with_classify_char` pins the two together over all 128 bytes.
+Control is tested **before** whitespace — `'\t'`/`'\n'` are both, and a cell
+holding one is a bug that should render as a replacement. `GraphemeClass::Emoji`
+is only set from ZWJ/VS16 evidence (no emoji-property table in-tree), so a bare
+`'🎉'` is `Text` with width 2; nothing branches on the variant.
+
+It drifted a **second** time and in exactly the predicted way: `cluster`
+had migrated into `<str as Source>::classify` and `<char as Source>::classify`
+grew its own copy of the scalar rules that tested whitespace *before* control.
+So `'\n'` classified `(1, Whitespace)` through the `Source` seam while the same
+`'\n'` minted through `Grapheme::from_ascii` came out `(0, Control)` — two
+handles for one scalar, which is the `PartialEq` break the single-policy rule
+exists to prevent (`a_single_scalar_cluster_matches_the_scalar` was failing
+in-tree). Both functions are back in `class.rs` and **every `Source::classify`
+impl is now a one-line delegation**; the trait's doc says that is all it may
+ever be. Two related fixes in the same pass: `<Grapheme as Source>::classify`
+re-derived from the payload instead of reading the tag bits, so an interned ZWJ
+sequence round-tripped as `Text` (losing `Emoji`) and an extended handle had no
+scalar to re-derive from at all — it is now `(self.width(), self.class())`,
+which is the entire point of packing them into the handle. And
+`<str as Source>::is_control` scanned the whole cluster; a control is always its
+own cluster, so only the base scalar can decide, which makes the
+`Sources::sources` filter O(1) per cluster.
+
+`cluster` also stops scanning the moment it sees ZWJ or VS16 (nothing
+later can change a `(2, Emoji)` answer) and short-circuits single-scalar input
+to `classify_char`. That fast path existed before but was dead: it read
+`self.floor_char_boundary(0) == self.len()`, which is `0 == len` — true only for
+the empty string, already handled. The `VS15` match arm was also duplicated.
+
+**DRY split, the `io::Read` shape.** `Arena`'s inherent methods are the
+primitives (`get`, `intern`, `len`) plus the generic conveniences a
+`dyn`-compatible trait can't express (`insert`/`try_insert`, `width`).
+Everything derivable — `get_or`, `contains`, `is_empty` — is a **provided
+method on `GraphemeContext`/`GraphemeContextMut`**, written once. Bring the
+trait into scope to use them. Likewise `try_insert`'s inline-or-intern policy
+lives on the trait, so no implementor can disagree about where the boundary
+sits; `intern` is the unconditional primitive underneath. The two `Index` impls
+were deleted: `Index` must return a reference, which inline handles cannot
+provide, so it could never express the whole API.
+
+The arena is **append-only** and interning. A free list implies refcounting
+(dedup + free means one holder's release dangles another's handle) with an
+unclosable ABA hole (no spare bits for a generation counter), and the deciding
+argument was propagation cost — refcounts mean every cell overwrite, everywhere,
+forever, must release what it replaced. Growth is bounded by cluster *diversity*,
+not text volume; `clear()` is the pressure valve. `Arena::MAX_LEN` (256 bytes)
+is the ZWJ-bomb guard.
+
+`Source` is the "anything that becomes one grapheme" seam (`char`, `u8`, `&str`,
+`String`, `Grapheme` itself) with `try_inline` / `grapheme(ctx)` / `width`;
+`InlineSource` is the sub-trait that never needs an arena, which is what makes
+`Cell::new('a')` infallible. `width` is spelled that way, not `width`, so it
+can never be ambiguous with `UnicodeWidthStr::width`, which is in scope wherever
+text is measured. `&str` is deliberately an `InlineSource` that *panics* on
+multi-scalar input, for the ergonomics of literals (`Cell::new("a")`) — in a
+const context that panic is a compile error. Gotchas fixed: `Source for String`
+and `for &S` both called `Source::try_inline(self)`, which re-resolved to
+themselves (infinite recursion), and `char::source_width` returned `Some(1)`
+unconditionally — wrong for every CJK character. There is deliberately **no**
+blanket `impl<I: IntoIterator> Sources for I`: it conflicts with the `char` impl
+on the grounds that std could add `IntoIterator for char` later, hence the
+concrete per-container impls.
+
+**`Sources`' primitive is `into_sources()`, not `iter()`** — and the rename is a
+bug fix, not taste. The method takes `self` **by value**, while every container
+it's implemented for has an inherent `iter` taking `&self`; for a receiver like
+`&Vec<S>` the by-value trait method is therefore the *better* match, so
+`self.iter()` inside `impl Sources for &Vec<S>` resolved back to itself. Three
+impls (`&Vec<S>`, `&SmallVec<S, N>`, `&Cow<[S]>`) recursed until the stack died —
+`unconditional_recursion` flagged all three, invisibly, because `mise.toml` sets
+`RUSTFLAGS=-Awarnings` for the whole workspace. `&[S]` escaped only by luck
+(autoderef finds the inherent slice method first); a minimal repro confirms the
+split. The three now call `<[S]>::iter(self)` explicitly, and
+`every_container_yields_its_sources` calls every impl so a re-break aborts the
+test run.
+
+**The three `Sources` tiers, and where controls are dropped.**
+`into_sources()` is the raw primitive (nothing filtered — and named that way for
+the resolution reason above, since nothing shadows it). `sources()` drops
+controls at the *source* level, one `Source::class` per item, for callers that
+want the text back. `inlined()` / `interned(ctx)` mint handles and drop controls
+by testing the minted handle's **class tag** — free, since the mint already
+classified. Two check points rather than one because the cheap test differs by
+shape, and the render path is the one that must not classify twice. A revision
+that renamed the primitive to `sources()` lost the filter entirely (two tests
+failed in-tree); `interned` was `extended`, and takes any
+`&mut impl GraphemeContextMut` rather than `&mut Arena`.
+
+**`Cells::write` could not write an extended cluster at all**, and worse,
+stopped the row when it met one: it resolved handles with no context, so the
+first multi-scalar cluster returned `AllocationRequested` and `write` returned
+early — a paragraph containing one family emoji silently lost everything after
+it. It now takes a `&mut impl GraphemeContextMut` and interns
+(`Buffer::set_string`/`set_line`/`set_string_unchecked` gained the same
+parameter; `BufferDrawingContext::text` and `Canvas::text` already held an
+arena). `Cells::write_inline` is the arena-less tier for the `Buffer::from_*`
+constructors, and substitutes `Grapheme::REPLACEMENT` — which keeps the row's
+*columns* right, unlike dropping the cluster (shifts the rest left) or
+truncating (loses the tail). Tests in `cells.rs`.
+
+Three more in the same area. `Cells::last` is documented as the last cell that
+must be **drawn** but was `rposition(Cell::is_empty)` — it returned the last
+*blank*, the opposite answer, everywhere it matters (it has no callers yet,
+which is why nothing caught it). `Cells::write_cells` passed the caller's
+`style` straight through, dropping every cell's own style, when cells' styles
+*are* content. And `BufferDrawingContext::text` ran to `buffer.width` rather
+than `clip.right()`, so text escaped every clip rect narrower than the buffer,
+i.e. every nested element — `Canvas::text`'s doc comment already described this
+bug in the old path. `BufferDrawingContext::put` also had no width guard while
+calling `set_grapheme_unchecked`, which slices `index..index + width` through
+`get_many_unchecked_mut`: a wide grapheme in the last column spilled into the
+next row, and in the buffer's final cell, out of the allocation.
+
+Two more in the same sweep. `<Grapheme as Source>::len_utf8` called
+`Grapheme::len_utf8(self)` — there is **no** inherent method of that name (an
+earlier one was deleted), so it resolved to the trait method and recursed; it
+now resolves through `as_cluster()`, reporting 0 for extended handles, whose
+bytes need an arena this method has no access to. And `Cluster::from_byte` built
+a `Repr::Inline` from *any* byte, so `<u8 as Source>::as_cluster` on a byte
+`>= 0x80` produced a `Cluster` whose `as_str` — `from_utf8_unchecked` over
+invalid UTF-8 — was **UB**, not merely a wrong glyph. It now asserts ASCII in
+`const`, matching `Grapheme::from_ascii`'s existing contract.
+
+`GraphemeKind` (`Inline`/`Extended`) was deleted — it duplicated
+`is_inline()`/`is_extended()` as an enum, and its only consumer had an
+`_ => unreachable!()` arm on a two-variant match.
+
+#### The text→cells pipeline, measured (`benches/graphemes.rs`, `benches/pipeline.rs`)
+
+Two criterion suites: `graphemes` covers per-cluster costs (classify / mint /
+segment / intern), `pipeline` covers per-frame ones (buffer writes, drawing
+context, document measure + paint). `graphemes` is where to look first — a
+120×40 frame is 4800 cells, so a nanosecond per cluster is 5µs a frame.
+**Measured noise floor is ±1.2% for a re-run of the same binary**, and a few
+percent more build-to-build from code layout, so read anything under ~5% as
+nothing.
+
+What the first run found, and what changed:
+
+- **UAX #29 segmentation was 82% of the whole stage.** Segmenting a 130-column
+  ASCII row cost 1.31µs while *classifying every character in it* cost 56ns.
+  `<&str as Sources>::Iter` is now `Clusters`, an enum with an ASCII fast path
+  (`sources.rs`): all-ASCII text has one cluster per byte, so it skips the
+  segmenter entirely — 1.31µs → 133ns (−90%), and a full row of handles
+  1.59µs → 222ns (−86%). The `\r` check is the load-bearing part: GB3 joins
+  CRLF into *one* cluster, so ASCII alone does not license one-byte-per-cluster.
+  `the_ascii_fast_path_agrees_with_segmentation` pins both directions against
+  `graphemes(true)`. Non-ASCII pays ~1% for the probe.
+- **ASCII classification paid for a `LazyLock`.** The ASCII table is a
+  compile-time `const`, but it lived as a *field* on the lazily-initialised
+  `GraphemeClassifier`, so every classify did an acquire load plus a branch plus
+  a pointer hop to read it. It is now the free `classifier::ASCII` const, and
+  `from_ascii`/`from_char`/`from_cluster` all test ASCII *before* touching
+  `global()` — 912ps → 204ps (−78%) per byte, and the ICU data is never
+  initialised for pure-ASCII workloads.
+- **`Grapheme::try_from_str` decoded UTF-8 twice** (`chars().next()` twice) to
+  establish what a length check settles; a one-ASCII-byte short-circuit took
+  `set_line_ascii_120` 523ns → 447ns (−15%).
+- **A dedup hit reclassified the cluster it had already classified.** ~29ns of a
+  41ns hit was re-deriving a ZWJ family's width and class, which the stored
+  handle's tag bits already held. `Arena.spans: Vec<(u32,u32)>` became
+  `slots: Vec<Slot>` carrying the minted `handle` alongside the span, and only a
+  *miss* classifies — 41ns → 12ns (−70%) on the path every repaint takes.
+  (`count()` therefore reports 12 bytes a slot, not 8.)
+- **`#[cold]` on `Arena::intern_cluster` is measured, not decorative.** Splitting
+  the interning body out of `try_insert` is what lets the inline-or-intern
+  dispatch inline into callers; the attribute choice then matters, against a
+  120-column ASCII `set_line` where the branch never runs: `#[cold]` 497ns,
+  nothing 526ns, `#[inline(never)]` 559ns. Forbidding the inline is the *worst*
+  option — the caller sets up a real call it almost never takes.
+- **`DrawingContext::rect` filled cell-by-cell.** 4800 cells through
+  `set_grapheme` cost 3.8µs against 0.9µs for the memset `Buffer::clear` does
+  over the same cells. It now takes one row slice at a time (`fill` when the
+  style is definite, one pass when it must preserve existing styles) —
+  3.77µs → 918ns (−76%).
+- **`rect_border` re-classified its box-drawing chars per cell.** A border is
+  O(perimeter) `put`s and each `put` interned a `char`, meaning five ICU trie
+  lookups to re-derive that `'─'` is one cell of `Text`. The eight symbols are
+  now minted once before the edge loops; since `Grapheme` is itself a `Source`
+  whose `classify` reads its own tag bits, hoisting is the whole fix. Paint
+  −7%. (Both `put` impls also classified *twice* — `display_width()` then
+  `arena.insert()` — now once, reading the width off the handle.)
+
+Not touched, and the biggest number in either suite: **`document/measure_cold_5x4`
+is ~105µs**, 14× a full paint of the same tree. That is taffy plus the layout
+pass, not the text pipeline.
 
 The shared text engine (`layout/text/mod.rs`): *both* measurement
 (`measure_runs`, called under taffy) and paint (`Document::paint_runs`)
@@ -283,7 +697,7 @@ and any display-based dispatch. Symptom: a child element "mysteriously"
 laid out as if its display were Block (caught because paragraph children
 kept getting real boxes despite the paragraph branch never running).
 
-## `kosmos::presenter` (`Presenter`, `Encoder`, `Commands`, `Scroll`, `Screen`)
+## `kosmos::presenter` (`Presenter`, `Encoder`, `Commands`, `Scroll`, `Geometry`)
 
 Frame pipeline: `DirtySpans` (cell-level diff) → `Coalesce` (merge small
 gaps) → `Commands` (buffer diff → semantic `Command`s: `MoveTo`, `Style`,
@@ -298,22 +712,22 @@ produces the exposed-row residue for free), encodes the coalesced diff, and
 swaps after `present` returns. `prev` is genuinely the caller's screen
 model; `next` is read-only.
 
-`Command::Scroll(Scroll)` wraps `Scroll` (`scroll_detection.rs`) rather
+`Command::Scroll(Scroll)` wraps `Scroll` (`scroll_detector`) rather
 than duplicating its fields — `ScrollDetection::detect` produces a `Scroll`
 as a plain fact (top/bottom/by) before it becomes a wire command, since the
 presenter also needs it as a model operation (`Scroll::apply`, which
 delegates to `Buffer::scroll_region`; `Buffer` also has whole-buffer
 `scroll_up(n)`/`scroll_down(n)` built on the same helper).
 
-**`Screen`** (`encoder.rs`) is the one mode switch the pipeline consults:
+**`Geometry`** (`encoder.rs`) is the one mode switch the pipeline consults:
 `Alternate` (alt screen — absolute addressing, every row exists),
 `Primary` (absolute addressing, but rows below `scroll_height` must be
-created by `\n`), `Inline` (relative-only — no CUP/VPA/HPA at all).
+created by `\n`), `InlineSource` (relative-only — no CUP/VPA/HPA at all).
 `EncoderOptions { screen, onlcr, capabilities }` replaced the old
 `relative_cursor`/`alt_screen` bool pair; gates read as
 `screen.is_alternate()` (insert-above queue, `\n`-forcing arm),
 `screen.is_inline()` (origin park, first-move CR), `screen.is_absolute()`
-(scroll detection, CUP recovery). `Program` maps `SessionOptions.
+(scroll detection, CUP recovery). `App` maps `SessionOptions.
 alternate_screen` → `Screen::Alternate`/`Screen::Inline`; `Screen::Primary`
 is the default (both old flags false).
 
@@ -390,7 +804,7 @@ resets the planned column to 0, so the x-axis step re-reaches the target.
 Deliberately not translated: hard tabs (needs a TabStops model +
 capability gating) and the reference's `overwrite` mode (print-through is
 upstream Coalesce's call — two cost models would fight). `EncoderOptions
-{screen, onlcr, capabilities}` is pub; `Program` sets `screen` from
+{screen, onlcr, capabilities}` is pub; `App` sets `screen` from
 `SessionOptions` and leaves `onlcr` false (raw mode disables ONLCR). While
 wiring this up: `relative_cursor_cost` in `ansi` counted digits of `n + 1`
 (CUU/CUD/CUF/CUB write `n` verbatim) — costs were off by one byte at every
@@ -429,7 +843,7 @@ Gotchas worth knowing before touching this again:
   `SelectGraphicRendition::Diff(from, to)` like every other style change, or
   you emit a bare `"49"` with no `ESC[...m` wrapper.
 - The presenter's arena is threaded in from the caller (`Runtime` owns one
-  `Graphemes` and passes `&arena` down through `Commands`/`Encoder`) —
+  `Arena` and passes `&arena` down through `Commands`/`Encoder`) —
   never construct a throwaway `Graphemes::new()` mid-pipeline, or any
   cluster too large for `Grapheme`'s inline storage silently resolves to
   `""`.
@@ -704,7 +1118,7 @@ Canonical vocabulary (was: `clear(bit)` meaning unset-one-bit on
 `first_set`; `iter_in` vs `iter_range`): `set`/`unset`/`get`,
 `is_set`/`is_unset`, `first_set`/`first_unset`/`next_free`,
 `count_ones`/`count_zeros`, `iter`/`iter_range`/`iter_ones`/`iter_zeros`/
-`ranges`, `union`/`intersection`/`difference`/`symmetric_difference` (+
+`ranges`, `union`/`intersection`/`diff`/`symmetric_difference` (+
 `_with` and operators), `is_disjoint`/`is_subset`/`is_superset`,
 `len`/`is_empty`/`capacity`/`blocks`. In `base`: `clear_range` →
 `unset_range`, `count_zeroes` → `count_zeros`.

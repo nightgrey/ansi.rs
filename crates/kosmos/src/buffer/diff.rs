@@ -145,8 +145,8 @@ impl<'next> Iterator for BufferDiff<'_, 'next> {
             if cell_width > 1 {
                 self.pos += cell_width.saturating_sub(1);
             } else if previous_width > cell_width
-                && (previous.style().background != Color::None
-                    || previous.style().attributes.intersects(VISIBLE_ON_BLANK))
+                && (previous.as_style().background != Color::None
+                    || previous.as_style().attributes.intersects(VISIBLE_ON_BLANK))
             {
                 // The previous wide character's style is visible on blank cells, so the
                 // terminal may still show it on the trailing columns even after the
@@ -172,10 +172,7 @@ impl<'next> Iterator for BufferDiff<'_, 'next> {
 mod tests {
     use super::*;
     use crate::buffer::Buffer;
-    use crate::{Graphemes, Routine};
-    use ansi::Style;
-    use core::num::NonZeroU16;
-    use geometry::Rect;
+    use crate::{Arena, Routine};
 
     #[test]
     fn empty_buffers_yield_no_diffs() {
@@ -186,35 +183,35 @@ mod tests {
 
     #[test]
     fn identical_buffers_yield_no_diffs() {
-        let buf = Buffer::from_lines(["hello"], &mut Graphemes::new());
+        let buf = Buffer::from_lines(["hello"]);
         let diff: Vec<_> = BufferDiff::new(&buf, &buf).collect();
         assert!(diff.is_empty());
     }
 
     #[test]
     fn single_cell_change() {
-        let graphemes = &mut Graphemes::new();
-        let prev = Buffer::from_lines(["hello"], graphemes);
-        let next = Buffer::from_lines(["hallo"], graphemes);
+        let arena = &mut Arena::new();
+        let prev = Buffer::from_lines(["hello"]);
+        let next = Buffer::from_lines(["hallo"]);
         let diff: Vec<_> = BufferDiff::new(&prev, &next).collect();
         assert_eq!(diff.len(), 1);
         assert_eq!(diff[0].0.x, 1); // x
         assert_eq!(diff[0].0.y, 0); // y
-        assert_eq!(diff[0].1.as_str(graphemes), "a");
+        assert_eq!(diff[0].1.as_char(), Some('a'));
     }
 
     #[test]
     fn all_cells_changed() {
-        let graphemes = &mut Graphemes::new();
-        let prev = Buffer::from_lines(["aaa"], graphemes);
-        let next = Buffer::from_lines(["bbb"], graphemes);
+        let arena = &mut Arena::new();
+        let prev = Buffer::from_lines(["aaa"]);
+        let next = Buffer::from_lines(["bbb"]);
         let diff: Vec<_> = BufferDiff::new(&prev, &next).collect();
         assert_eq!(diff.len(), 3);
     }
 
     #[test]
     fn test() {
-        let graphemes = &mut Graphemes::new();
+        let arena = &mut Arena::new();
         let prev = Buffer::from_procedural(
             Routine::Diagonals {
                 foreground: Some(Color::Red),

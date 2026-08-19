@@ -1,5 +1,5 @@
-use number::Number;
 use crate::{Bounded, Point};
+use number::Number;
 
 /// Tests if a geometry is completely contained within another geometry.
 pub const trait Contains<Rhs = Self> {

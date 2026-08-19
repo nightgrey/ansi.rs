@@ -1,6 +1,6 @@
 use super::{Mode, ModeSetting};
 use derive_more::{From, IntoIterator};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// Modes
 ///
@@ -23,9 +23,12 @@ impl Modes {
     pub fn with_capacity(capacity: usize) -> Self {
         Self(HashMap::with_capacity(capacity))
     }
-    
+
     pub fn insert(&mut self, mode: Mode, setting: ModeSetting) -> &mut ModeSetting {
-        self.0.entry(mode).and_modify(|s| *s = setting).or_insert(setting)
+        self.0
+            .entry(mode)
+            .and_modify(|s| *s = setting)
+            .or_insert(setting)
     }
 
     #[inline]

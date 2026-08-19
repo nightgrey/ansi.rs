@@ -1,7 +1,7 @@
 //! Benchmarks for `InlineParser` — the VT state machine driven one byte at
 //! a time, yielding a `Transition` (prev/next state + action) per byte.
 
-use ansi::parser::{Action, InlineParser, State};
+use ansi::parser::{Action, InlineParser};
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::time::Duration;

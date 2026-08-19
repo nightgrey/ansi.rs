@@ -1,5 +1,5 @@
 use crate::{AnsiChars, Final, Inter, Intermediates};
-use crate::{control::*, Escape};
+use crate::{Escape, control::*};
 use crate::{SequenceKind, SequenceLike};
 use maybe::Maybe;
 

@@ -1,12 +1,12 @@
-use crate::Graphemes;
-use crate::rendering::pen::Pen;
+use crate::Arena;
 use crate::rendering::Command;
+use crate::rendering::pen::Pen;
 use ansi::{
-    Capabilities, Color, control::*, CostModel, CursorBackward, CursorDown, CursorForward,
-    CursorPosition, CursorUp, DECSTBM, DeleteCharacter, EraseCharacter, EraseDisplayToEnd,
-    EraseLineToEnd, EraseLineToStart, Escape, Home, HorizontalPositionAbsolute, InsertCharacter,
-    InsertLine, Repeat, ReverseIndex, ScrollDown, ScrollUp, SelectGraphicRendition, Style,
-    VerticalPositionAbsolute,
+    Capabilities, Color, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition,
+    CursorUp, DECSTBM, DeleteCharacter, EraseCharacter, EraseDisplayToEnd, EraseLineToEnd,
+    EraseLineToStart, Escape, Home, HorizontalPositionAbsolute, InsertCharacter, InsertLine,
+    Repeat, ReverseIndex, ScrollDown, ScrollUp, SelectGraphicRendition, Style,
+    VerticalPositionAbsolute, control::*,
 };
 use geometry::Point;
 use maybe::Maybe;
@@ -154,10 +154,10 @@ impl Encoder {
     /// is cleared: a later frame re-anchors wherever the cursor then is.
     pub(crate) fn finish(
         &mut self,
-        arena: &Graphemes,
+        arena: &Arena,
         w: &mut (impl io::Write + ansi::Write),
     ) -> io::Result<()> {
-        if self.pen.point().is_some() && self.height > 0 {
+        if self.pen.is_known() && self.height > 0 {
             self.encode(
                 Command::Move {
                     x: 0,
@@ -181,14 +181,14 @@ impl Encoder {
     pub fn encode(
         &mut self,
         cmd: Command,
-        arena: &Graphemes,
+        arena: &Arena,
         w: &mut (impl io::Write + ansi::Write),
     ) -> io::Result<()> {
         match cmd {
             Command::Move { x, y } => {
                 let to = Point { x, y };
 
-                let Some(mut from) = self.pen.point() else {
+                let Some(mut from) = self.pen.point else {
                     if self.options.screen.is_inline() {
                         // Relative/inline mode has no absolute addressing
                         // to recover with. The reference's first-move
@@ -202,7 +202,7 @@ impl Encoder {
                         }
                     } else {
                         // NB: CUP is row;column — y first.
-                        w.write_escape(CursorPosition(to.y, to.x))?;
+                        w.write_escape(CursorPosition(to.x, to.y))?;
                     }
                     self.pen.point = Some(to);
                     return Ok(());
@@ -232,7 +232,7 @@ impl Encoder {
                 }
             }
             Command::Grapheme { grapheme, width } => {
-                w.write_all(grapheme.as_str(arena).as_bytes())?;
+                w.write_all(arena.get(grapheme).unwrap().as_bytes())?;
                 if let Some(c) = self.pen.as_mut() {
                     // `x == width` marks the delayed-wrap state; the next
                     // `Move` CRs out of it. Spans never print past their
@@ -276,10 +276,10 @@ impl Encoder {
                 // not per cluster — xterm and friends disagree) and held
                 // away from the wrap column, where the repeat interacts
                 // with delayed-wrap in terminal-specific ways.
-                let s = grapheme.as_str(arena);
+                let s = arena.get(grapheme).unwrap();
                 let total = width * n;
                 let rep = Repeat(usize::from(n) - 1);
-                let fits = self.pen.point().is_some_and(|c| {
+                let fits = self.pen.is_some_and(|c| {
                     usize::from(c.x) + usize::from(total) < usize::from(self.width)
                 });
                 if self.options.capabilities.contains(Capabilities::REP)
@@ -384,7 +384,7 @@ impl Encoder {
     ) -> io::Result<()> {
         // Method #0: absolute CUP. For long hops relative planning can't
         // realistically win — don't bother.
-        let cup = CursorPosition(to.y, to.x);
+        let cup = CursorPosition(to.x, to.y);
         if self.options.screen.is_absolute() && not_local(self.width, from, to) {
             return w.write_escape(cup);
         }
@@ -401,7 +401,10 @@ impl Encoder {
         let cr = self.move_to_relative(Point { x: 0, y: from.y }, to);
 
         // Method #3: Home, then relative movement from the origin.
-        let home = self.options.screen.is_absolute()
+        let home = self
+            .options
+            .screen
+            .is_absolute()
             .then(|| self.move_to_relative(Point { x: 0, y: 0 }, to));
 
         let rel_cost = rel.0.cost() + rel.1.cost();
@@ -462,7 +465,8 @@ impl Encoder {
                 }
                 // `\n` is one byte per line — and in inline mode the only way
                 // to *create* rows below everything drawn so far.
-                let should_scroll = !self.options.screen.is_alternate() && to.y >= self.scroll_height;
+                let should_scroll =
+                    !self.options.screen.is_alternate() && to.y >= self.scroll_height;
                 if should_scroll || (to.y < self.height && usize::from(n) < y_step.cost()) {
                     // TODO: Ensure we're not unintentionally scrolling the screen down.
                     y_step = Plan::Newlines(n);
@@ -536,7 +540,7 @@ impl Encoder {
     pub(crate) fn insert_above(
         &mut self,
         lines: &[String],
-        arena: &Graphemes,
+        arena: &Arena,
         w: &mut (impl io::Write + ansi::Write),
     ) -> io::Result<()> {
         if lines.is_empty() || self.height == 0 {
@@ -565,7 +569,7 @@ impl Encoder {
             w.write_all(&[LF])?;
         }
         w.write_escape(CursorUp((self.height - 1).saturating_add(k)))?;
-        w.write_escape(InsertLine(usize::from(k)))?;
+        w.write_escape(InsertLine(k))?;
         for line in lines {
             w.write_all(line.as_bytes())?;
             w.write_all(b"\r\n")?;
@@ -734,10 +738,10 @@ mod tests {
 
     fn moved(e: &mut Encoder, to: (u16, u16)) -> String {
         let mut w = Vec::new();
-        let arena = Graphemes::new();
+        let arena = Arena::new();
         e.encode(Command::Move { x: to.0, y: to.1 }, &arena, &mut w)
             .unwrap();
-        assert_eq!(e.pen.point(), Some(Point { x: to.0, y: to.1 }));
+        assert_eq!(e.pen, Some(Point { x: to.0, y: to.1 }));
         String::from_utf8(w).unwrap()
     }
 
@@ -849,7 +853,7 @@ mod tests {
         // delayed-wrap state; the next move CRs out of it and plans
         // relatively — the row survived, no CUP needed.
         let mut e = encoder((79, 0));
-        let arena = Graphemes::new();
+        let arena = Arena::new();
         let mut w = Vec::new();
         let g = crate::Cell::new('a').grapheme();
         e.encode(
@@ -861,11 +865,11 @@ mod tests {
             &mut w,
         )
         .unwrap();
-        assert_eq!(e.pen.point(), Some(Point { x: 80, y: 0 }));
+        assert_eq!(e.pen, Some(Point { x: 80, y: 0 }));
         e.encode(Command::Move { x: 0, y: 1 }, &arena, &mut w)
             .unwrap();
         assert_eq!(String::from_utf8(w).unwrap(), "a\r\n");
-        assert_eq!(e.pen.point(), Some(Point { x: 0, y: 1 }));
+        assert_eq!(e.pen, Some(Point { x: 0, y: 1 }));
     }
 
     #[test]

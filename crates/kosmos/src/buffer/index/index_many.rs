@@ -8,8 +8,8 @@
 //!
 //! The trait mirrors [`BufferIndex`]'s access pattern — checked, unchecked,
 //! and panicking — but returns `&[Cell]` instead of `&Self::Output`.
-use crate::{Buffer, BufferIndex, BufferIndexExt, Cell};
-use geometry::{Point, PointLike, Resolve, Row};
+use crate::{Buffer, BufferIndex, Cell};
+use geometry::{Point, PointLike, Row};
 use std::ops;
 use std::slice::SliceIndex;
 

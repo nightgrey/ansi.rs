@@ -33,16 +33,15 @@
 #![feature(const_option_ops)]
 #![feature(step_trait)]
 #![feature(const_closures)]
-
 #![feature(const_result_trait_fn)]
 mod geometry;
 mod index;
 mod macros;
+mod ops;
 pub mod prelude;
 mod traits;
-mod ops;
 
 pub use geometry::*;
 pub use index::*;
-pub use traits::*;
 pub use ops::*;
+pub use traits::*;

@@ -1,6 +1,6 @@
-use crate::{Bounded, Bounds, OrdBy, Edges, Point, Size, Steps};
-use number::{CheckedAdd, Number, Ops, SaturatingAdd, SaturatingOps, SaturatingSub, Zero};
-use std::fmt::{from_fn, Debug, Formatter};
+use crate::{Bounded, Bounds, OrdBy, Point, Size};
+use number::{CheckedAdd, Number, SaturatingAdd, SaturatingSub, Zero};
+use std::fmt::{Debug, Formatter, from_fn};
 use std::marker::Destruct;
 use std::ops::{Add, AddAssign, Sub, SubAssign};
 
@@ -33,16 +33,22 @@ const impl<T: Copy> Rect<T> {
     /// let invalid = Rect::try_new(Point::new(10, 10), Point::new(0, 0));
     /// assert!(invalid.is_none());
     /// ```
-    pub fn try_new(min: Point<T>, max: Point<T>) -> Option<Self> where T: [const] PartialOrd {
+    pub fn try_new(min: Point<T>, max: Point<T>) -> Option<Self>
+    where
+        T: [const] PartialOrd,
+    {
         if min.x <= max.x && min.y <= max.y {
             Some(Self { min, max })
         } else {
             None
         }
     }
-    
+
     /// Create a new rectangle from min and max points, or return the given value if invalid.
-    pub fn try_new_or(min: Point<T>, max: Point<T>, default: Self) -> Self where T: [const] PartialOrd + [const] Destruct {
+    pub fn try_new_or(min: Point<T>, max: Point<T>, default: Self) -> Self
+    where
+        T: [const] PartialOrd + [const] Destruct,
+    {
         Self::try_new(min, max).unwrap_or(default)
     }
 
@@ -58,19 +64,25 @@ const impl<T: Copy> Rect<T> {
     /// assert_eq!(rect.min, Point::new(0, 0));
     /// assert_eq!(rect.max, Point::new(10, 10));
     /// ```
-    pub fn new(min: impl [const] Into<Point<T>>, max: impl [const] Into<Point<T>>) -> Self where Point<T>: [const] OrdBy<T> {
+    pub fn new(min: impl [const] Into<Point<T>>, max: impl [const] Into<Point<T>>) -> Self
+    where
+        Point<T>: [const] OrdBy<T>,
+    {
         let min = min.into();
         let max = max.into();
         Self {
-            min: min.min_by(max),
-            max: min.max_by(max),
+            min: min.min_component(max),
+            max: min.max_component(max),
         }
     }
 
     /// Tries to create a new rectangle from its x, y, width, and height.
     ///
     /// Returns `None` on overflow, or if width or height are negative.
-    pub fn try_bounds(x: T, y: T, width: T, height: T) -> Option<Self> where T: [const] CheckedAdd + [const] PartialOrd {
+    pub fn try_bounds(x: T, y: T, width: T, height: T) -> Option<Self>
+    where
+        T: [const] CheckedAdd + [const] PartialOrd,
+    {
         let min = Point::new(x, y);
         let max = Point::new(x.checked_add(width)?, y.checked_add(height)?);
         Rect::try_new(min, max)
@@ -81,7 +93,11 @@ const impl<T: Copy> Rect<T> {
     /// Saturates on overflow.
     #[inline]
     #[must_use]
-    pub fn bounds(x: T, y: T, width: T, height: T) -> Self where Point<T>: [const] OrdBy<T>, T: [const] SaturatingAdd<T, Output = T> {
+    pub fn bounds(x: T, y: T, width: T, height: T) -> Self
+    where
+        Point<T>: [const] OrdBy<T>,
+        T: [const] SaturatingAdd<T, Output = T>,
+    {
         Self::new(
             Point::new(x, y),
             Point::new(x.saturating_add(width), y.saturating_add(height)),
@@ -97,15 +113,26 @@ const impl<T: [const] Default> Rect<T> {
         }
     }
 }
-const impl<T: Zero + Copy> From<Size<T>> for Rect<T> where Point<T>: [const] OrdBy<T> {
+const impl<T: Zero + Copy> From<Size<T>> for Rect<T>
+where
+    Point<T>: [const] OrdBy<T>,
+{
     fn from(value: Size<T>) -> Self {
         Self::new(Point::ZERO, Point::new(value.width, value.height))
     }
 }
 
-const impl<T: [const] SaturatingAdd<T, Output = T> + Copy> From<Bounds<T>> for Rect<T> where Point<T>: [const] OrdBy<T> {
+const impl<T: [const] SaturatingAdd<T, Output = T> + Copy> From<Bounds<T>> for Rect<T>
+where
+    Point<T>: [const] OrdBy<T>,
+{
     fn from(value: Bounds<T>) -> Self {
-        Self::bounds(value.origin.x, value.origin.y, value.size.width, value.size.height)
+        Self::bounds(
+            value.origin.x,
+            value.origin.y,
+            value.size.width,
+            value.size.height,
+        )
     }
 }
 
@@ -166,9 +193,7 @@ const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct> Saturatin
 impl<T: Number> Debug for Rect<T> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         f.debug_tuple("Rect")
-            .field(&from_fn(|f2| {
-                write!(f2, "{:?}..{:?}", self.min, self.max)
-            }))
+            .field(&from_fn(|f2| write!(f2, "{:?}..{:?}", self.min, self.max)))
             .field(&self.size())
             .finish()
     }

@@ -30,37 +30,36 @@ impl<'a, K: 'a + Id, V: 'a> DoubleEndedIter<'a, K, V> {
     }
 }
 impl<'a, K: 'a + Id, V: 'a> DoubleEndedIter<'a, K, V> {
-    fn next_head(&mut self, advance: impl FnOnce(&Tree<K, V>, K) -> K) -> Option<K> {
+    fn next_head(&mut self, advance: impl FnOnce(&Tree<K, V>, K) -> Option<K>) -> Option<K> {
         match (self.head.maybe(), self.tail.maybe()) {
             (Some(head), Some(tail)) if head == tail => {
                 self.head = K::null();
                 self.tail = K::null();
                 Some(head)
             }
-            (Some(h), _) => {
-                self.head = advance(self.tree, h);
-                Some(h)
+            (Some(head), _) => {
+                self.head = advance(self.tree, head).unwrap_or_else(K::null);
+                Some(head)
             }
             _ => None,
         }
     }
 
-    fn next_tail(&mut self, advance: impl FnOnce(&Tree<K, V>, K) -> K) -> Option<K> {
+    fn next_tail(&mut self, advance: impl FnOnce(&Tree<K, V>, K) -> Option<K>) -> Option<K> {
         match (self.head.maybe(), self.tail.maybe()) {
-            (Some(h), Some(t)) if h == t => {
+            (Some(head), Some(tail)) if head == tail => {
                 self.head = K::null();
                 self.tail = K::null();
-                Some(h)
+                Some(head)
             }
-            (_, Some(t)) => {
-                self.tail = advance(self.tree, t);
-                Some(t)
+            (_, Some(tail)) => {
+                self.tail = advance(self.tree, tail).unwrap_or_else(K::null);
+                Some(tail)
             }
             _ => None,
         }
     }
 }
-
 /// Iterates upward from a node through its ancestors toward the root.
 ///
 /// Does **not** include the starting node itself — only its parent, grandparent, etc.
@@ -113,16 +112,14 @@ impl<'a, K: 'a + Id, V: 'a> Iterator for Predecessors<'a, K, V> {
     type Item = K;
 
     fn next(&mut self) -> Option<K> {
-        let key = self.0.node;
-        if key.is_null() {
-            return None;
-        }
+        let key = self.0.node.maybe()?;
 
         self.0.node = self
             .0
             .tree
             .prev_sibling(key)
-            .or_else(|| self.0.tree.parent(key))?;
+            .or_else(|| self.0.tree.parent(key))
+            .unwrap_or_else(K::null);
 
         Some(key)
     }
@@ -151,31 +148,16 @@ impl<'a, K: 'a + Id, V: 'a> Children<'a, K, V> {
 
 impl<'a, K: 'a + Id, V: 'a> Iterator for Children<'a, K, V> {
     type Item = K;
-
     fn next(&mut self) -> Option<K> {
-        self.0
-            .next_head(|tree, node| tree.next_sibling(node).unwrap_or_default())
+        self.0.next_head(Tree::next_sibling)
     }
 }
 
 impl<'a, K: 'a + Id, V: 'a> DoubleEndedIterator for Children<'a, K, V> {
-    fn next_back(&mut self) -> Option<Self::Item> {
-        match (self.0.head.maybe(), self.0.tail.maybe()) {
-            (Some(head), Some(tail)) if head == tail => {
-                let result = head;
-                self.0.head = K::null();
-                self.0.tail = K::null();
-                Some(result)
-            }
-            (None | Some(_), Some(tail)) => {
-                self.0.tail = self.0.tree.prev_sibling(tail).unwrap_or_default();
-                Some(tail)
-            }
-            (Some(_) | None, None) => None,
-        }
+    fn next_back(&mut self) -> Option<K> {
+        self.0.next_tail(Tree::prev_sibling)
     }
 }
-
 /// A double-ended iterator over a node and its preceding (older) siblings.
 ///
 /// Starts at the given node and walks backward toward the first child.
@@ -202,15 +184,13 @@ impl<'a, K: 'a + Id, V: 'a> Iterator for PrecedingSiblings<'a, K, V> {
     type Item = K;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.0
-            .next_head(|tree, node| tree.prev_sibling(node).unwrap_or_default())
+        self.0.next_head(Tree::prev_sibling)
     }
 }
 
 impl<'a, K: 'a + Id, V: 'a> DoubleEndedIterator for PrecedingSiblings<'a, K, V> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.0
-            .next_tail(|tree, node| tree.next_sibling(node).unwrap_or_default())
+        self.0.next_tail(Tree::next_sibling)
     }
 }
 
@@ -240,15 +220,13 @@ impl<'a, K: 'a + Id, V: 'a> Iterator for FollowingSiblings<'a, K, V> {
     type Item = K;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.0
-            .next_head(|tree, node| tree.next_sibling(node).unwrap_or_default())
+        self.0.next_head(Tree::next_sibling)
     }
 }
 
 impl<'a, K: 'a + Id, V: 'a> DoubleEndedIterator for FollowingSiblings<'a, K, V> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.0
-            .next_tail(|tree, node| tree.prev_sibling(node).unwrap_or_default())
+        self.0.next_tail(Tree::prev_sibling)
     }
 }
 
@@ -342,13 +320,17 @@ impl<K: Id, V> Iterator for ReverseTraverse<'_, K, V> {
         // Next of next
         self.next = match next {
             NodeEdge::Start(id) if id == self.root => None,
-            NodeEdge::End(id) => match self.tree.last_child(id)?.maybe() {
+
+            NodeEdge::End(id) => match self.tree.last_child(id) {
                 Some(last_child) => Some(NodeEdge::End(last_child)),
                 None => Some(NodeEdge::Start(id)),
             },
+
+            // `parent` here can only be `None` if the tree was modified during
+            // iteration; stopping is saner than panicking. (Mirrors `Traverse`.)
             NodeEdge::Start(id) => self.tree.prev_sibling(id).map_or_else(
                 || self.tree.parent(id).map(NodeEdge::Start),
-                |id| Some(NodeEdge::End(id)),
+                |prev| Some(NodeEdge::End(prev)),
             ),
         };
 
@@ -365,7 +347,7 @@ impl<K: Id, V> FusedIterator for ReverseTraverse<'_, K, V> {}
 /// `Start` keys.
 ///
 /// Created by [`Tree::descendants`](crate::Tree::descendants).
-#[derive(Clone, Deref, DerefMut)]
+#[derive(Clone)]
 pub struct Descendants<'a, K: 'a + Id, V: 'a>(Traverse<'a, K, V>);
 
 impl<'a, K: 'a + Id, V: 'a> Descendants<'a, K, V> {

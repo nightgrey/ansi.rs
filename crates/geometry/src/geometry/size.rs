@@ -1,8 +1,8 @@
+use crate::{Bounded, Bounds, Rect};
+use number::{Number, SaturatingAdd, SaturatingSub};
 use std::fmt::{Debug, Display, Formatter};
 use std::marker::Destruct;
-use crate::{Bounded, Bounds, Edges, Point, Rect};
-use std::ops::{Add, AddAssign, Div, DivAssign, Sub, SubAssign};
-use number::{Max, Min, Number, One, SaturatingAdd, SaturatingSub, Zero};
+use std::ops::{Add, AddAssign, Sub, SubAssign};
 
 /// A 2D size representing width and height.
 ///
@@ -37,18 +37,37 @@ impl<T> Size<T> {
     /// let size = Size::new(40, 12);
     /// ```
     pub const fn new(width: T, height: T) -> Self {
-        Self {
-            width,
-            height,
-        }
+        Self { width, height }
     }
 
     /// Create a size with equal width and height.
-    pub const fn both(value: T) -> Self where T: Copy {
+    pub const fn both(value: T) -> Self
+    where
+        T: Copy,
+    {
         Self::new(value, value)
     }
+
+    pub const fn from<U>(value: Size<U>) -> Self
+    where
+        U: Copy + [const] Into<T>,
+        Self: [const] Destruct,
+    {
+        Self::new(value.width.into(), value.height.into())
+    }
+
+    pub const fn into<U>(self) -> Size<U>
+    where
+        U: Copy + [const] From<T>,
+        Self: [const] Destruct,
+    {
+        Size::new(U::from(self.width), U::from(self.height))
+    }
 }
-const impl<T: [const] From<U>, U> From<(U, U)> for Size<T> where U: [const] Destruct {
+const impl<T: [const] From<U>, U> From<(U, U)> for Size<T>
+where
+    U: [const] Destruct,
+{
     fn from(value: (U, U)) -> Self {
         Self::new(value.0.into(), value.1.into())
     }
@@ -114,7 +133,6 @@ const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct> Saturatin
         }
     }
 }
-
 
 const impl<T: [const] Number> From<Rect<T>> for Size<T> {
     fn from(value: Rect<T>) -> Self {

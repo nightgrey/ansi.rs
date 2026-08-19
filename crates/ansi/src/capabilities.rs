@@ -6,27 +6,27 @@ bitflags!(
     /// Everything else this crate emits (CUP, CUU/CUD/CUF/CUB, EL, SGR, …)
     /// is core ECMA-48/VT100 and needs no gating; these are the sequences
     /// that actually differ across the terminals people run today.
-    pub struct Capabilities(u16) {
+    pub struct Capabilities: u16 {
         /// Vertical Position Absolute (`CSI Pn d`).
-        VPA = 0,
+        const VPA = 0;
         /// Horizontal Position Absolute (`CSI Pn \``).
-        HPA = 1,
+        const HPA = 1;
         /// Cursor Horizontal Forward Tab (`CSI Pn I`).
-        CHT = 2,
+        const CHT = 2;
         /// Cursor Backward Tab (`CSI Pn Z`). VT100 has no backward tabs.
-        CBT = 3,
+        const CBT = 3;
         /// Repeat Previous Character (`CSI Pn b`).
-        REP = 4,
+        const REP = 4;
         /// Erase Character (`CSI Pn X`).
-        ECH = 5,
+        const ECH = 5;
         /// Insert Character (`CSI Pn @`).
-        ICH = 6,
+        const ICH = 6;
         /// Scroll Down (`CSI Pn T`).
-        SD = 7,
+        const SD = 7;
         /// Scroll Up (`CSI Pn S`).
-        SU = 8,
+        const SU = 8;
         /// Delete Character (`CSI Pn P`).
-        DCH = 9,
+        const DCH = 9;
     }
 );
 

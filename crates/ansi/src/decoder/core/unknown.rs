@@ -15,8 +15,6 @@ pub fn unknown(_b: &[u8]) -> Event {
 
 pub use unknown as unknown_csi;
 pub use unknown as unknown_ss3;
-pub use unknown as unknown_osc;
-pub use unknown as unknown_dcs;
 
 /// A cancelled/aborted sequence (CAN/SUB, or a dangling ESC that isn't an
 /// ST): its bytes are consumed, but it produces nothing meaningful.

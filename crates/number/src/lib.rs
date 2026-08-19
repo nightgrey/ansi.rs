@@ -13,15 +13,15 @@
 #![feature(const_result_trait_fn)]
 #![feature(const_result_unwrap_unchecked)]
 pub mod consts;
+mod conversion;
 pub mod float;
 pub mod integer;
 pub mod number;
 pub mod ops;
-mod conversion;
 
 pub use consts::*;
+pub use conversion::*;
 pub use float::*;
 pub use integer::*;
 pub use number::*;
 pub use ops::*;
-pub use conversion::*;

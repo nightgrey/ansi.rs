@@ -1,4 +1,4 @@
-use crate::{Escape};
+use crate::Escape;
 use std::io::Write;
 use utils::bitflags;
 
@@ -11,7 +11,7 @@ bitflags! {
     ///
     /// [`Kitty keyboard protocol`]: https://sw.kovidgoyal.net/kitty/keyboard-protocol/
     /// [`Kitty keyboard protocol flags`]: https://sw.kovidgoyal.net/kitty/keyboard-protocol/#progressive-enhancement
-    pub struct Kitty(u32) {
+    pub struct Kitty: u32 {
         /// [`Disambiguate escape codes`]
         ///
         /// When active, distinguishes Esc key from escape sequences,
@@ -20,7 +20,7 @@ bitflags! {
         /// for shell usability).
         ///
         /// [`Disambiguate escape codes`]: https://sw.kovidgoyal.net/kitty/keyboard-protocol/#disambiguate-escape-codes
-        EscapeCodes = 0,
+        const EscapeCodes = 0;
 
         /// [`Report event types`]
         ///
@@ -28,7 +28,7 @@ bitflags! {
         /// Default mode only reports press (treating repeat as press).
         ///
         /// [`Report event types`]: https://sw.kovidgoyal.net/kitty/keyboard-protocol/#report-event-types
-        EventTypes = 1,
+        const EventTypes = 1;
 
         /// [`Report alternate keys`]
         ///
@@ -36,7 +36,7 @@ bitflags! {
         /// Only affects keys already represented as escape codes due to other flags.
         ///
         /// [`Report alternate keys`]: https://sw.kovidgoyal.net/kitty/keyboard-protocol/#report-alternate-keys
-        AlternateKeys = 2  ,
+        const AlternateKeys = 2  ;
 
         /// [`Report all keys as escape codes`]
         ///
@@ -48,7 +48,7 @@ bitflags! {
         /// Use with [`Self::AllKeysAsEscapeCodes`] if you need both events *and* text.
         ///
         /// [`Report all keys as escape codes`]: https://sw.kovidgoyal.net/kitty/keyboard-protocol/#report-all-keys-as-escape-codes
-        AllKeysAsEscapeCodes =  3,
+        const AllKeysAsEscapeCodes =  3;
 
         /// [`Report associated text`]
         ///
@@ -58,7 +58,7 @@ bitflags! {
         ///
         /// [`Report associated text`]: https://sw.kovidgoyal.net/kitty/keyboard-protocol/#report-associated-text
         /// [`Report all keys as escape codes`]: KeyboardProtocol::AllKeysAsEscapeCodes
-        AssociatedText = 4,
+        const AssociatedText = 4;
     }
 }
 
@@ -147,7 +147,13 @@ impl Escape for KittyKeyboardProtocol {
     fn escape(&self, w: &mut dyn Write) -> std::io::Result<()> {
         match self {
             Self::Push(flag) => write!(w, "\x1b[>{}u", flag.into_inner()),
-            Self::Pop(n) => if *n > 1 { write!(w, "\x1b[<{}u", n) } else { write!(w, "\x1b[<u") },
+            Self::Pop(n) => {
+                if *n > 1 {
+                    write!(w, "\x1b[<{}u", n)
+                } else {
+                    write!(w, "\x1b[<u")
+                }
+            }
             Self::Request => write!(w, "\x1b[?u"),
             Self::Report(flag) => write!(w, "\x1b[?{}u", flag.into_inner()),
         }

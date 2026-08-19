@@ -1,8 +1,8 @@
 use core::mem::size_of;
 use core::num::Wrapping;
 use core::num::{
-    NonZeroI128, NonZeroI16, NonZeroI32, NonZeroI64, NonZeroI8, NonZeroIsize, NonZeroU128,
-    NonZeroU16, NonZeroU32, NonZeroU64, NonZeroU8, NonZeroUsize,
+    NonZeroI8, NonZeroI16, NonZeroI32, NonZeroI64, NonZeroI128, NonZeroIsize, NonZeroU8,
+    NonZeroU16, NonZeroU32, NonZeroU64, NonZeroU128, NonZeroUsize,
 };
 
 /// Provides various conversion traits for numeric types.
@@ -33,25 +33,27 @@ use core::num::{
 /// let large_float_to_small_float: f32 = N::try_from(1.04E+17f64);
 /// assert_eq!(large_float_to_small_float, Some(f32::INFINITY));
 /// ```
-pub const trait Conversion: [const] TryIntoNumber + [const] TryFromNumber + [const] TryFromAny
-    // + AsNumber<isize> + AsNumber<i8> + AsNumber<i16> + AsNumber<i32> + AsNumber<i64> + AsNumber<i128>
-    // + AsNumber<usize> + AsNumber<u8> + AsNumber<u16> + AsNumber<u32> + AsNumber<u64> + AsNumber<u128>
-    // + AsNumber<f32> + AsNumber<f64>
-    // + AsNumber<Self>
-    // where 
-    //     isize: AsNumber<Self>,
-    //     i8: AsNumber<Self>,
-    //     i16: AsNumber<Self>,
-    //     i32: AsNumber<Self>,
-    //     i64: AsNumber<Self>,
-    //     i128: AsNumber<Self>,
-    //     usize: AsNumber<Self>,
-    //     u8: AsNumber<Self>,
-    //     u16: AsNumber<Self>,
-    //     u32: AsNumber<Self>,
-    //     u64: AsNumber<Self>,
-    //     u128: AsNumber<Self>,
-{}
+pub const trait Conversion:
+    [const] TryIntoNumber + [const] TryFromNumber + [const] TryFromAny
+// + AsNumber<isize> + AsNumber<i8> + AsNumber<i16> + AsNumber<i32> + AsNumber<i64> + AsNumber<i128>
+// + AsNumber<usize> + AsNumber<u8> + AsNumber<u16> + AsNumber<u32> + AsNumber<u64> + AsNumber<u128>
+// + AsNumber<f32> + AsNumber<f64>
+// + AsNumber<Self>
+// where
+//     isize: AsNumber<Self>,
+//     i8: AsNumber<Self>,
+//     i16: AsNumber<Self>,
+//     i32: AsNumber<Self>,
+//     i64: AsNumber<Self>,
+//     i128: AsNumber<Self>,
+//     usize: AsNumber<Self>,
+//     u8: AsNumber<Self>,
+//     u16: AsNumber<Self>,
+//     u32: AsNumber<Self>,
+//     u64: AsNumber<Self>,
+//     u128: AsNumber<Self>,
+{
+}
 
 /// A trait for converting into a specific numeric type.
 ///
@@ -128,7 +130,7 @@ pub const trait TryIntoNumber: Sized + Copy {
     fn try_into_f32(self) -> Option<f32> {
         match self.try_into_i64() {
             Some(i64) => TryIntoNumber::try_into_f32(i64),
-            None => None
+            None => None,
         }
     }
 
@@ -390,7 +392,6 @@ pub const trait TryFromNumber: Sized {
     }
 }
 
-
 /// An interface for converting from any numeric type.
 pub const trait TryFromAny: Sized + [const] TryIntoNumber {
     /// Tries to perform the conversion.
@@ -424,7 +425,6 @@ where
     /// Performs the conversion using `as`.
     fn as_(self) -> T;
 }
-
 
 // TryIntoNumber
 
@@ -1035,7 +1035,6 @@ impl_as_number!(f32 => { f32, f64 });
 impl_as_number!(f64 => { f32, f64 });
 impl_as_number!(char => { char });
 impl_as_number!(bool => {});
-
 
 const impl Conversion for i8 {}
 const impl Conversion for i16 {}

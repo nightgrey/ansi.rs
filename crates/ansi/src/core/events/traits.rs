@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use crate::Meta;
 
 pub trait EventLike {}
@@ -65,7 +64,7 @@ pub trait WithMeta: EventLike + Sized {
 
 pub trait WithButton: EventLike + Sized {
     type Button;
-    
+
     fn button(&self) -> &Self::Button;
     fn button_mut(&mut self) -> &mut Self::Button;
 

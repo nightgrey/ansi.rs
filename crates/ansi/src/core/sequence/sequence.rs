@@ -1,4 +1,3 @@
-use std::fmt::Debug;
 use super::SequenceLike;
 use super::{Csi, CsiSequence};
 use super::{Dcs, DcsSequence};
@@ -7,6 +6,7 @@ use super::{Osc, OscSequence};
 use crate::Inter;
 use crate::{Escape, Final, Params};
 use derive_more::From;
+use std::fmt::Debug;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SequenceKind {
     Esc,

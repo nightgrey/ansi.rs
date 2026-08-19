@@ -1,6 +1,6 @@
+use crate::Id;
 use std::fmt;
 use std::fmt::Debug;
-use crate::{DefaultId, Id};
 
 /// Represents the entry or exit of a node during tree traversal.
 ///

@@ -21,7 +21,6 @@
 //! ```
 
 use super::base::calculate_capacity;
-use crate::BitmapVec;
 use smallvec::SmallVec;
 
 /// A bitmap that stores its first `N` `usize` blocks inline.

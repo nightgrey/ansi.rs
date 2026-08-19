@@ -129,7 +129,7 @@ impl Buffer {
                                 Color::Rgb(240, 240, 240)
                             };
                             let mut cell =
-                                Cell::new(ch).replaced(Style::None.foreground(piece_color));
+                                Cell::new(ch).styled(Style::None.foreground(piece_color));
                             // Apply square background
                             if is_light {
                                 cell = cell.background(Color::Rgb(245, 245, 220));
@@ -310,7 +310,7 @@ impl Buffer {
                             let gi = weighted_pick(&mut state, GLYPH_WEIGHTS, glyph_total);
                             let fg = random_fg_color(&mut state);
                             let sty = random_style(&mut state, Style::None.foreground(fg));
-                            Cell::new(GLYPHS[gi]).replaced(sty)
+                            Cell::new(GLYPHS[gi]).styled(sty)
                         }
                         1 => {
                             // Tinted empty cell

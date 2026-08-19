@@ -1,6 +1,6 @@
-use crate::{control::*};
+use crate::control::*;
 use crate::decoder::{DecoderOptions, canceled_aborted, parse_alt, unknown};
-use crate::events::{Event, WithMeta, Key, KeyEvent, Meta};
+use crate::events::{Event, Key, KeyEvent, Meta, WithMeta};
 use crate::parser::skip::skip_osc_data;
 use crate::{DataString, Final, OscSequence, Sequence};
 use utils::Incremental;

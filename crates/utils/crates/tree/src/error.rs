@@ -16,4 +16,8 @@ pub enum Error<K> {
     /// descendant of the node being moved).
     #[error("Cycle detected: node {node} would be its own ancestor")]
     Cycle { node: K, target: K },
+
+    /// The root node cannot be moved.
+    #[error("Cannot move root node")]
+    Root,
 }

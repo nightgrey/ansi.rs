@@ -1,6 +1,4 @@
-use crate::{
-    AnsiChars, control::*, DataString, Escape, Final, Params, SequenceKind, SequenceLike,
-};
+use crate::{AnsiChars, DataString, Escape, Final, Params, SequenceKind, SequenceLike, control::*};
 use maybe::Maybe;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

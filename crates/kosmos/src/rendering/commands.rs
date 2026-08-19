@@ -1,4 +1,4 @@
-use super::{Coalesced, Spans, RangedCursor, Span};
+use super::{Coalescing, RangedCursor, Span, Spans};
 use crate::{Buffer, Cell, Grapheme};
 use ansi::{Style, Styled};
 
@@ -98,8 +98,8 @@ impl fmt::Display for Command {
                 write!(f, ")")
             }
             Self::Grapheme { grapheme, width } => {
-                match grapheme.try_as_inline_str() {
-                    Some(s) => write!(f, "{s:?}")?,
+                match grapheme.as_cluster() {
+                    Some(cluster) => write!(f, "{:?}", cluster.as_str())?,
                     // Arena-backed clusters can't be resolved without the
                     // arena — show the raw handle.
                     None => write!(f, "{grapheme:?}")?,
@@ -113,8 +113,8 @@ impl fmt::Display for Command {
                 write!(f, "Erase({n}{})", if *to_eol { ", to eol" } else { "" })
             }
             Self::Repeat { grapheme, width, n } => {
-                match grapheme.try_as_inline_str() {
-                    Some(s) => write!(f, "{s:?}")?,
+                match grapheme.as_cluster() {
+                    Some(cluster) => write!(f, "{:?}", cluster.as_str())?,
                     None => write!(f, "{grapheme:?}")?,
                 }
                 write!(f, " ×{n}")?;
@@ -167,7 +167,9 @@ impl<'a, I: Iterator<Item = Span>> Commands<'a, I> {
 /// blanks) and no foreground (invisible, but the screen model compares
 /// cells exactly). The background is free: EL fills with the pen's.
 fn erase_blank(cell: &Cell) -> bool {
-    cell.is_blank() && cell.style().attributes.is_none() && cell.style().foreground.is_none()
+    cell.is_whitespace()
+        && cell.as_style().attributes.is_none()
+        && cell.as_style().foreground.is_none()
 }
 
 /// The column where `span`'s erasable suffix starts, if EL could realize
@@ -187,10 +189,10 @@ fn erase_from(row: &[Cell], span: &Span) -> Option<u16> {
     (from < end).then_some(from as u16)
 }
 
-impl<'a> Commands<'a, Coalesced<Spans<'a>>> {
+impl<'a> Commands<'a, Coalescing<Spans<'a>>> {
     #[must_use]
-    pub fn from_coalesced_spans(prev: &'a Buffer, next: &'a Buffer) -> Self {
-        Self::new(next, Coalesced::new(Spans::new(prev, next)))
+    pub fn from_spans(prev: &'a Buffer, next: &'a Buffer) -> Self {
+        Self::new(next, Spans::new(prev, next).coalescing())
     }
 
     #[must_use]
@@ -209,7 +211,7 @@ impl<'a, I: Iterator<Item = Span>> Iterator for Commands<'a, I> {
                 None => {
                     let span = self.spans.next()?;
                     self.cursor.span = Some(span);
-                    self.erase_from = erase_from(self.buf.get_row(span.y), &span);
+                    self.erase_from = erase_from(self.buf.row(span.y), &span);
                     // Emitted unconditionally; the *encoder* elides it when
                     // its tracked cursor already matches. Cost knowledge
                     // stays in one place.
@@ -225,7 +227,7 @@ impl<'a, I: Iterator<Item = Span>> Iterator for Commands<'a, I> {
                     }
 
                     let buf: &'a Buffer = self.buf;
-                    let row: &'a [Cell] = buf.get_row(span.y);
+                    let row: &'a [Cell] = buf.row(span.y);
                     let cell: &'a Cell = &row[span.x.start as usize];
                     // Snapping guarantees spans never start mid-cluster; tripwire
                     // for stage-1 invariant violations:
@@ -237,7 +239,7 @@ impl<'a, I: Iterator<Item = Span>> Iterator for Commands<'a, I> {
                     // The first style of the stream is always emitted (the
                     // tracker starts unknown); the encoder elides it when its
                     // pen already matches.
-                    let style = cell.style();
+                    let style = cell.as_style();
                     if self.cursor.style != Some(style) {
                         self.cursor.style = Some(style);
                         return Some(Command::Style(style));
@@ -308,7 +310,7 @@ mod tests {
         assert_eq!(Command::Move { x: 4, y: 0 }.to_string(), "MoveTo(4, 0)");
         assert_eq!(
             Command::Grapheme {
-                grapheme: Grapheme::new("X"),
+                grapheme: Grapheme::inline("X"),
                 width: 1
             }
             .to_string(),
@@ -316,7 +318,7 @@ mod tests {
         );
         assert_eq!(
             Command::Grapheme {
-                grapheme: Grapheme::new("世"),
+                grapheme: Grapheme::inline("世"),
                 width: 2
             }
             .to_string(),

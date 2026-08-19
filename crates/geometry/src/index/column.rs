@@ -1,10 +1,10 @@
+use derive_more::{Deref, DerefMut};
+use number::Number;
 use std::fmt::{Debug, Display, Formatter};
 use std::hash::{Hash, Hasher};
 use std::marker::Destruct;
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Sub, SubAssign};
 use std::str::FromStr;
-use derive_more::{Deref, DerefMut};
-use number::{Number, Zero};
 
 /// A column in index coordinates.
 #[derive_const(Deref, DerefMut)]

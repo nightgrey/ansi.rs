@@ -13,7 +13,7 @@
 //! | [`Buffer`] | Owned 2D cell grid; derefs to `Vec<Cell>` for slice-based access. |
 //! | [`Cell`]   | A single grid cell: grapheme, display width, and [`Style`]. |
 //! | [`Grapheme`] | 4-byte niche-packed handle: inline UTF-8 or arena slot. |
-//! | [`Graphemes`] | Arena for extended grapheme clusters (>4 bytes). |
+//! | [`Arena`] | Arena for extended grapheme clusters (>4 bytes). |
 //! | [`Cells`] | Row-writing helpers and cell iteration. |
 //!
 //! ## Indexing
@@ -34,7 +34,7 @@
 //!
 //! Short graphemes (≤4 UTF-8 bytes) are stored directly inside [`Grapheme`] —
 //! zero allocation, zero indirection. Longer sequences (ZWJ emoji, complex
-//! scripts) spill into a [`Graphemes`] arena. The arena uses best-fit reuse,
+//! scripts) spill into a [`Arena`] arena. The arena uses best-fit reuse,
 //! coalescing, and tail-truncation to stay compact across cell-level churn.
 //!
 //! # Example
@@ -79,4 +79,5 @@ pub use diff::*;
 mod debug;
 pub use debug::*;
 mod damage;
+
 pub use damage::*;

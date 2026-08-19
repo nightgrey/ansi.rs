@@ -24,7 +24,7 @@
 //!   UnderlineCurly (and its cousins with ambiguous codes).
 
 use crate::rendering::{EncoderOptions, Presenter, Screen};
-use crate::{Buffer, Cell, Graphemes};
+use crate::{Arena, Buffer, Cell};
 use ansi::{Attribute, Capabilities, Color, Style, Styled};
 use std::cell::RefCell;
 use std::io;
@@ -123,8 +123,8 @@ impl Oracle {
             !self.phantom,
             "print in the delayed-wrap state — the encoder must CUP after a full-width row"
         );
-        let cell = Cell::new(grapheme).replaced(self.style);
-        let w = cell.display_width();
+        let cell = Cell::new(grapheme).styled(self.style);
+        let w = cell.width();
         assert!(w >= 1, "printing a zero-width cluster");
         assert!(
             self.x + w <= self.width,
@@ -137,14 +137,14 @@ impl Oracle {
         // (keeping its style), like real terminals do.
         if self.grid[self.y][self.x].is_continuation() {
             let head = &mut self.grid[self.y][self.x - 1];
-            *head = Cell::EMPTY.replaced(head.style());
+            *head = Cell::EMPTY.styled(head.as_style());
         }
         let last = self.x + w - 1;
-        if self.grid[self.y][last].display_width() == 2 && last + 1 < self.width {
-            let head_style = self.grid[self.y][last].style();
+        if self.grid[self.y][last].width() == 2 && last + 1 < self.width {
+            let head_style = self.grid[self.y][last].as_style();
             let cont = &mut self.grid[self.y][last + 1];
             if cont.is_continuation() {
-                *cont = Cell::EMPTY.replaced(head_style);
+                *cont = Cell::EMPTY.styled(head_style);
             }
         }
 
@@ -182,7 +182,7 @@ impl Oracle {
 
     /// The BCE blank: erased cells take the *current* background.
     fn blank(&self) -> Cell {
-        Cell::EMPTY.replaced(Style {
+        Cell::EMPTY.styled(Style {
             background: self.style.background,
             ..Style::None
         })
@@ -508,7 +508,7 @@ struct Rig {
     term: Oracle,
     front: Buffer,
     back: Buffer,
-    arena: Graphemes,
+    arena: Arena,
 }
 
 impl Rig {
@@ -524,7 +524,7 @@ impl Rig {
             term: Oracle::new(width, height),
             front: Buffer::new(width, height),
             back: Buffer::new(width, height),
-            arena: Graphemes::new(),
+            arena: Arena::new(),
         }
     }
 
@@ -544,7 +544,7 @@ impl Rig {
         if got != self.front {
             let mut diff = String::new();
             for y in 0..self.front.height() {
-                for (x, (t, e)) in got.get_row(y).iter().zip(self.front.get_row(y)).enumerate() {
+                for (x, (t, e)) in got.row(y).iter().zip(self.front.row(y)).enumerate() {
                     if t != e {
                         diff += &format!("({x}, {y}): terminal {t:?} ≠ expected {e:?}\n");
                     }
@@ -614,11 +614,11 @@ fn rand_single(rng: &mut Rng) -> Cell {
         0..35 => Cell::EMPTY,
         // styled blank — erasable only when bg-only; fg/attrs must
         // disqualify EL and go through the space-printing path
-        35..45 => Cell::EMPTY.replaced(rand_style(rng)),
+        35..45 => Cell::EMPTY.styled(rand_style(rng)),
         _ => {
             let cell = Cell::new(CHARS[rng.below(8)]);
             if rng.below(2) == 0 {
-                cell.replaced(rand_style(rng))
+                cell.styled(rand_style(rng))
             } else {
                 cell
             }
@@ -630,7 +630,7 @@ fn rand_wide(rng: &mut Rng) -> Cell {
     const WIDE: [char; 3] = ['世', '界', '語'];
     let cell = Cell::new(WIDE[rng.below(3)]);
     if rng.below(2) == 0 {
-        cell.replaced(rand_style(rng))
+        cell.styled(rand_style(rng))
     } else {
         cell
     }
@@ -663,7 +663,7 @@ fn rand_rows(rng: &mut Rng, width: usize, height: usize) -> Vec<Vec<Cell>> {
 fn clear_pair(rows: &mut [Vec<Cell>], x: usize, y: usize) {
     if rows[y][x].is_continuation() {
         rows[y][x - 1] = Cell::EMPTY;
-    } else if rows[y][x].display_width() == 2 {
+    } else if rows[y][x].width() == 2 {
         rows[y][x + 1] = Cell::EMPTY;
     }
     rows[y][x] = Cell::EMPTY;

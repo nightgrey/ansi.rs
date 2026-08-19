@@ -16,7 +16,7 @@
 //! # Text writing
 //!
 //! [`set_string`](Self::set_string) and [`set_line`](Self::set_line) accept any
-//! index type, delegate grapheme measurement and writing to [`Cells::write_string`],
+//! index type, delegate grapheme measurement and writing to [`Cells::write`],
 //! and handle clipped strings gracefully.
 //!
 //! # Resize
@@ -26,14 +26,15 @@
 //! fall outside the new bounds are dropped; new cells are initialised to
 //! [`Cell::EMPTY`].
 
-use super::{BufferIndex, BufferIndexExt, BufferIndexMany, Cell, Cells, Graphemes};
-use crate::{GraphemeKind, Source, SourceWidth};
+use super::{Arena, BufferIndex, BufferIndexExt, BufferIndexMany, Cell, Cells};
+use crate::{Grapheme, GraphemeContextMut, GraphemeError, Source, Sourced, Sources};
 use ansi::{Style, Styled};
 use derive_more::{Deref, DerefMut, IntoIterator};
-use geometry::{Bounded, Contains, Point, Row};
+use geometry::{Bounded, Contains, Point, Row, Size};
 use std::borrow::{Borrow, BorrowMut};
 use std::fmt::{Debug, Display, Formatter, Write};
 use std::ops;
+use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 #[derive(Deref, DerefMut, IntoIterator, Clone, PartialEq)]
@@ -97,15 +98,15 @@ impl Buffer {
     /// a region.
     ///
     /// Mostly used for constructing expected buffers in tests.
-    pub fn from_elements<I: BufferIndexExt>(
+    pub fn from_elements<I: BufferIndexExt<Output = Cell>, const N: usize>(
         width: u16,
         height: u16,
-        elements: &[(I, char, Style)],
+        elements: [(I, impl TryInto<Grapheme, Error = GraphemeError>, Style); N],
     ) -> Self {
         let mut buffer = Self::new(width, height);
-        for (index, ch, style) in elements {
-            for cell in buffer.get_iter_mut(index.clone()) {
-                *cell = Cell::new(*ch).replaced(*style);
+        for (index, source, style) in elements {
+            if let Some(cell) = buffer.get_mut(index) {
+                cell.set(source.try_into().unwrap()).styled(style);
             }
         }
         buffer
@@ -119,18 +120,79 @@ impl Buffer {
     /// so wide characters and style handling go through the normal path.
     ///
     /// Empty input produces a zero-sized buffer.
+    pub fn from_strings<'a>(
+        width: u16,
+        height: u16,
+        text: impl IntoIterator<Item = &'a str>,
+    ) -> Self {
+        let mut buffer = Self::new(width, height);
+        for (y, line) in text.into_iter().enumerate() {
+            Cells::write_inline(
+                unsafe { buffer.get_many_unchecked_mut(Row(y as u16)) },
+                line,
+                None,
+            );
+        }
+        buffer
+    }
+
+    /// Create a buffer from an iterator of iterators of grapheme sources, one per row.
+    ///
+    /// The buffer's width is the display width of the longest line;
+    /// its height is the number of lines. Shorter lines are padded with
+    /// empty cells. Every line is written via [`set_line`](Self::set_line),
+    /// so wide characters and style handling go through the normal path.
+    ///
+    /// Empty input produces a zero-sized buffer.
     #[must_use]
-    pub fn from_lines<'a>(lines: impl IntoIterator<Item = &'a str>, arena: &mut Graphemes) -> Self {
-        let lines = lines.into_iter().collect::<Vec<_>>();
-        let height = lines.len();
-        let width = lines
-            .iter()
-            .map(|line| line.width())
-            .max()
-            .unwrap_or_default();
+    pub fn from_lines<'a, I: IntoIterator<Item = &'a str>>(iter: I) -> Self
+    where
+        I::IntoIter: Clone,
+    {
+        let mut lines = iter.into_iter();
+        let (width, height) = lines.clone().fold((0, 0), |(width, height), line| {
+            (width.max(UnicodeWidthStr::width(line)), height + 1)
+        });
         let mut buffer = Self::new(width as u16, height as u16);
-        for (y, line) in lines.iter().enumerate() {
-            buffer.set_line((0, y as u16), line, None, arena);
+        for (y, line) in lines.enumerate() {
+            Cells::write_inline(
+                unsafe { buffer.get_many_unchecked_mut(Row(y as u16)) },
+                line,
+                None,
+            );
+        }
+        buffer
+    }
+
+    /// Create a buffer from an iterator of cell iterators, one per row.
+    ///
+    /// The buffer's width is the display width of the longest line;
+    /// its height is the number of lines. Shorter lines are padded with
+    /// empty cells. Every line is written via [`set_line`](Self::set_line),
+    /// so wide characters and style handling go through the normal path.
+    ///
+    /// Empty input produces a zero-sized buffer.
+    #[must_use]
+    pub fn from_cells<'a, I: IntoIterator<Item = impl IntoIterator<Item = impl Into<Cell>>>>(
+        iter: I,
+    ) -> Self
+    where
+        I::IntoIter: Clone,
+    {
+        let mut lines = iter.into_iter().map(|i| i.into_iter().map(Into::into));
+        let (width, height) = lines.clone().fold((0, 0), |(width, height), line| {
+            (
+                width.max(line.map(|cell| cell.width()).max().unwrap_or_default()),
+                height + 1,
+            )
+        });
+        let mut buffer = Self::new(width as u16, height as u16);
+        for (y, line) in lines.enumerate() {
+            Cells::write_inline(
+                unsafe { buffer.get_many_unchecked_mut(Row(y as u16)) },
+                Sourced(line.into_iter().map(|cell| cell.grapheme)),
+                None,
+            );
         }
         buffer
     }
@@ -157,10 +219,13 @@ impl Buffer {
 
     /// Create a buffer from an iterator of cells.
     pub fn from_iter(width: u16, height: u16, iter: impl IntoIterator<Item = Cell>) -> Self {
-        let mut inner = Vec::with_capacity(width as usize * height as usize);
-        inner.extend(iter);
         Self {
-            inner,
+            inner: Vec::from_iter(
+                iter.into_iter()
+                    .chain(std::iter::repeat(Cell::EMPTY))
+                    // `usize`, not `u16`: 65536 cells is an ordinary terminal.
+                    .take(width as usize * height as usize),
+            ),
             width,
             height,
         }
@@ -237,12 +302,12 @@ impl Buffer {
 
     #[inline]
     #[must_use]
-    pub fn get_row(&self, y: u16) -> &[Cell] {
+    pub fn row(&self, y: u16) -> &[Cell] {
         &self[Row(y)]
     }
 
     #[inline]
-    pub fn get_col(&self, x: u16) -> impl Iterator<Item = &Cell> {
+    pub fn col(&self, x: u16) -> impl Iterator<Item = &Cell> {
         self.inner[x as usize..].iter().step_by(self.width as usize)
     }
 
@@ -280,8 +345,8 @@ impl Buffer {
     ///
     /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
     #[inline]
-    pub unsafe fn get_unchecked<I: BufferIndex>(&self, index: I) -> *const I::Output {
-        unsafe { index.get_unchecked(self) }
+    pub unsafe fn get_unchecked<I: BufferIndex>(&self, index: I) -> &I::Output {
+        index.get_unchecked(self).as_ref_unchecked()
     }
 
     /// Returns a slice of pointers to the output at this location, without
@@ -292,8 +357,8 @@ impl Buffer {
     ///
     /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
     #[inline]
-    pub unsafe fn get_many_unchecked<I: BufferIndexMany>(&self, index: I) -> *const [Cell] {
-        index.get_many_unchecked(self)
+    pub unsafe fn get_many_unchecked<I: BufferIndexMany>(&self, index: I) -> &[Cell] {
+        index.get_many_unchecked(self).as_ref_unchecked()
     }
 
     /// Returns a mutable pointer to the output at this location, without
@@ -304,8 +369,8 @@ impl Buffer {
     ///
     /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
     #[inline]
-    pub unsafe fn get_unchecked_mut<I: BufferIndex>(&mut self, index: I) -> *mut I::Output {
-        unsafe { index.get_unchecked_mut(self) }
+    pub unsafe fn get_unchecked_mut<I: BufferIndex>(&mut self, index: I) -> &mut I::Output {
+        index.get_unchecked_mut(self).as_mut_unchecked()
     }
 
     /// Returns a slice of mutable pointers to the output at this location, without
@@ -316,8 +381,8 @@ impl Buffer {
     ///
     /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
     #[inline]
-    pub unsafe fn get_many_unchecked_mut<I: BufferIndexMany>(&mut self, index: I) -> *mut [Cell] {
-        index.get_many_unchecked_mut(self)
+    pub unsafe fn get_many_unchecked_mut<I: BufferIndexMany>(&mut self, index: I) -> &mut [Cell] {
+        index.get_many_unchecked_mut(self).as_mut_unchecked()
     }
 
     /// Returns `true` if `index` lies within the buffer's bounds.
@@ -376,63 +441,28 @@ impl Buffer {
     ///
     /// ```
     /// # use geometry::Point;
-    /// # use kosmos::{Cell, SourceWidth, Graphemes, Source, Buffer, BufferIndexExt};
+    /// # use kosmos::{Arena, Buffer, Cell};
     ///
     /// let mut buf = Buffer::new(10, 5);
-    /// let mut arena = Graphemes::new();
-    /// let written = buf.set_grapheme((0, 0), ("👴🏿", &mut arena), None);
+    /// let mut arena = Arena::new();
+    /// // A skin-tone sequence is multi-scalar, so it interns.
+    /// let grapheme = arena.insert("👴🏿");
+    /// let written = buf.set_grapheme((0, 0), grapheme, None);
     /// assert_eq!(written, Some(2));
-    /// assert_eq!(arena.get(&buf[Point::ZERO].grapheme()), Some("👴🏿"));
-    /// assert_eq!(buf[(1, 0)], Cell::CONTINUATION);
+    /// assert_eq!(arena.get(buf[Point::ZERO].grapheme()).unwrap(), "👴🏿");
+    /// assert_eq!(buf[(1u16, 0u16)], Cell::CONTINUATION);
     /// ```
     pub fn set_grapheme(
         &mut self,
         index: impl BufferIndexExt<Output = Cell>,
-        grapheme: impl SourceWidth,
+        grapheme: Grapheme,
         style: Option<Style>,
     ) -> Option<usize> {
-        let width = grapheme.source_width().unwrap_or(1);
-        self.set_grapheme_measured(index, grapheme, width, style)
-    }
-
-    /// Write a grapheme at the given index
-    ///
-    /// Returns the number of cells written.
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// # use geometry::Point;
-    /// # use kosmos::{Cell, SourceWidth, Graphemes, Source, Buffer, BufferIndexExt};
-    ///
-    /// let mut buf = Buffer::new(10, 5);
-    /// let mut arena = Graphemes::new();
-    /// let written = buf.set_grapheme_measured((0, 0), ("👴🏿", &mut arena), 2, None);
-    /// assert_eq!(written, Some(2));
-    /// assert_eq!(arena.get(&buf[Point::ZERO].grapheme()), Some("👴🏿"));
-    /// assert_eq!(buf[(1, 0)], Cell::CONTINUATION);
-    /// ```
-    pub fn set_grapheme_measured(
-        &mut self,
-        index: impl BufferIndexExt<Output = Cell>,
-        grapheme: impl Source,
-        width: usize,
-        style: Option<Style>,
-    ) -> Option<usize> {
-        match grapheme.kind() {
-            GraphemeKind::Empty => None,
-            GraphemeKind::Extended | GraphemeKind::Inline => {
-
-                let grapheme = grapheme.try_into().expect("invalid grapheme");
-                let index = self.index_of(&index);
-
-                if !self.contains(&(index..index + width)) {
-                    return None;
-                }
-
-                Some(self.set_grapheme_measured_unchecked(index, grapheme, width, style))
-            }
+        if self.x_of(&index) + grapheme.column_width() as u16 > self.width {
+            return None;
         }
+
+        Some(self.set_grapheme_unchecked(index, grapheme, style))
     }
 
     /// Write a grapheme at the given index
@@ -443,56 +473,31 @@ impl Buffer {
     ///
     /// ```
     /// # use geometry::Point;
-    /// # use kosmos::{Cell, SourceWidth, Graphemes, Source, Buffer, BufferIndexExt};
+    /// # use kosmos::{Arena, Buffer, Cell};
     ///
     /// let mut buf = Buffer::new(10, 5);
-    /// let mut arena = Graphemes::new();
-    /// let written = buf.set_grapheme_unchecked((0, 0), ("👴🏿", &mut arena), None);
+    /// let mut arena = Arena::new();
+    /// let grapheme = arena.insert("👴🏿");
+    /// let written = buf.set_grapheme_unchecked((0, 0), grapheme, None);
     /// assert_eq!(written, 2);
-    /// assert_eq!(arena.get(&buf[Point::ZERO].grapheme()), Some("👴🏿"));
-    /// assert_eq!(buf[(1, 0)], Cell::CONTINUATION);
+    /// assert_eq!(arena.get(buf[Point::ZERO].grapheme()).unwrap(), "👴🏿");
+    /// assert_eq!(buf[(1u16, 0u16)], Cell::CONTINUATION);
     /// ```
     pub fn set_grapheme_unchecked(
         &mut self,
         index: impl BufferIndexExt<Output = Cell>,
-        grapheme: impl SourceWidth,
+        grapheme: Grapheme,
         style: Option<Style>,
     ) -> usize {
-        let width = grapheme.source_width().unwrap_or(1);
-        self.set_grapheme_measured_unchecked(index, grapheme, width, style)
-    }
-
-
-    /// Write a grapheme at the given index
-    ///
-    /// Returns the number of cells written.
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// # use geometry::Point;
-    /// # use kosmos::{Cell, SourceWidth, Graphemes, Source, Buffer, BufferIndexExt};
-    ///
-    /// let mut buf = Buffer::new(10, 5);
-    /// let mut arena = Graphemes::new();
-    /// let written = buf.set_grapheme_measured_unchecked((0, 0), ("👴🏿", &mut arena), 2, None);
-    /// assert_eq!(written, 2);
-    /// assert_eq!(arena.get(&buf[Point::ZERO].grapheme()), Some("👴🏿"));
-    /// assert_eq!(buf[(1, 0)], Cell::CONTINUATION);
-    /// ```
-    pub fn set_grapheme_measured_unchecked(
-        &mut self,
-        index: impl BufferIndexExt<Output = Cell>,
-        grapheme: impl Source,
-        width: usize,
-        style: Option<Style>,
-    ) -> usize {
-        let width = width.max(1);
-
+        let width = grapheme.column_width() as usize;
         let index = self.index_of(&index);
-        if let Some((cell, rest)) = unsafe { self.get_many_unchecked_mut(index..index + width).as_mut_unchecked() }.split_first_mut() {
-            cell.set(grapheme, width);
-            if let Some(style) = style { cell.replace(style); }
+        if let Some((cell, rest)) =
+            unsafe { self.get_many_unchecked_mut(index..index + width) }.split_first_mut()
+        {
+            cell.set(grapheme);
+            if let Some(style) = style {
+                cell.style = style;
+            }
             for cell in rest.iter_mut().take(width - 1) {
                 *cell = Cell::CONTINUATION;
             }
@@ -500,8 +505,6 @@ impl Buffer {
 
         width
     }
-
-
 
     /// Set the given string until the end of the given index.
     ///
@@ -511,27 +514,27 @@ impl Buffer {
     ///
     /// ```
     /// # use geometry::Point;
-    /// # use kosmos::{Cell, SourceWidth, Graphemes, Source, Buffer, BufferIndex, BufferIndexExt};
+    /// # use kosmos::{Arena, Buffer, Cell};
     ///
     /// let mut buf = Buffer::new(20, 2);
-    /// let mut arena = Graphemes::new();
+    /// let mut arena = Arena::new();
     /// let written = buf.set_string(0.., "Hello World", None, &mut arena);
-    /// assert_eq!(written, Some(11))   ;
-    /// assert_eq!(buf[0], Cell::inline("H"));
-    /// assert_eq!(buf[1], Cell::inline("e"));
+    /// assert_eq!(written, Some(11));
+    /// assert_eq!(buf[0], Cell::new("H"));
+    /// assert_eq!(buf[1], Cell::new("e"));
     /// ```
     pub fn set_string(
         &mut self,
         index: impl BufferIndexExt,
         str: &str,
         style: Option<Style>,
-        arena: &mut Graphemes,
+        ctx: &mut impl GraphemeContextMut,
     ) -> Option<usize> {
         if !self.contains(&index) {
             return None;
         }
 
-        Some(self.set_string_unchecked(index, str, style, arena))
+        Some(self.set_string_unchecked(index, str, style, ctx))
     }
 
     pub fn set_string_unchecked(
@@ -539,42 +542,30 @@ impl Buffer {
         index: impl BufferIndexExt,
         str: &str,
         style: Option<Style>,
-        arena: &mut Graphemes,
+        ctx: &mut impl GraphemeContextMut,
     ) -> usize {
-        Cells::write_string(
-            unsafe { self.get_many_unchecked_mut(index).as_mut_unchecked() },
+        Cells::write(
+            unsafe { self.get_many_unchecked_mut(index) },
             str,
             style,
-            arena,
+            ctx,
         )
     }
 
     /// Set the given string until the end of the row of the given index.
     pub fn set_line(
         &mut self,
-        index: impl BufferIndexExt<Output = Cell>,
-        str: &str,
+        y: usize,
+        sources: impl Sources,
         style: Option<Style>,
-        arena: &mut Graphemes,
+        ctx: &mut impl GraphemeContextMut,
     ) -> Option<usize> {
-
-        Some(self.set_line_unchecked(index, str, style, arena))
-    }
-
-    pub fn set_line_unchecked(
-        &mut self,
-        index: impl BufferIndexExt<Output = Cell>,
-        str: &str,
-        style: Option<Style>,
-        arena: &mut Graphemes,
-    ) -> usize {
-        let point = self.point_of(&index);
-        Cells::write_string(
-            unsafe { self.get_many_unchecked_mut(point..Point::new(self.width(), point.y)).as_mut_unchecked() },
-            str,
+        Some(Cells::write(
+            unsafe { self.get_many_unchecked_mut(Row(y as u16)) },
+            sources,
             style,
-            arena,
-        )
+            ctx,
+        ))
     }
 
     /// Resize the buffer to new dimensions, preserving existing content.
@@ -590,50 +581,54 @@ impl Buffer {
     ///
     /// This is O(n) in the total number of cells. It does **not** interact
     /// with the grapheme arena — release arena storage separately if needed.
-    pub fn resize(&mut self, width: u16, height: u16) {
-        let (current_width, current_height) = (self.width as usize, self.height as usize);
-        let (width, height) = (width as usize, height as usize);
-        if current_width == width && current_height == height {
+    pub fn resize(&mut self, next: Size) {
+        let current = self.size();
+
+        if current == next {
             return;
         }
 
-        if width != current_width {
-            let copy_w = width.min(current_width);
+        if next.width != current.width {
+            // Row offsets are *cell* counts, so every stride here must be
+            // computed in `usize`. Multiplying two `u16`s overflows at 65536
+            // cells — a 500x150 buffer, which is an ordinary terminal.
+            let copy_w = next.width.min(self.width) as usize;
+            let (old_w, new_w) = (current.width as usize, next.width as usize);
 
-            if width > current_width {
+            if next.width > current.width {
                 // Growing: extend first, then shift rows back-to-front
-                self.inner.resize(width * current_height, Cell::EMPTY);
-                for y in (1..current_height).rev() {
-                    let src = y * current_width;
-                    let dst = y * width;
+                self.inner
+                    .resize(new_w * current.height as usize, Cell::EMPTY);
+                for y in (1..current.height as usize).rev() {
+                    let (src, dst) = (y * old_w, y * new_w);
                     self.inner.copy_within(src..src + copy_w, dst);
                     // Fill the new columns
-                    self.inner[dst + copy_w..dst + width].fill(Cell::EMPTY);
+                    self.inner[(dst + copy_w)..(dst + new_w)].fill(Cell::EMPTY);
                 }
                 // Row 0: just fill the tail (a zero-height buffer has no
                 // row 0 — nothing to fill, the height pass allocates).
-                if current_height > 0 {
-                    self.inner[copy_w..width].fill(Cell::EMPTY);
+                if current.height > 0 {
+                    self.inner[copy_w..new_w].fill(Cell::EMPTY);
                 }
             } else {
                 // Shrinking: shift rows front-to-back, then truncate
-                for y in 1..current_height {
-                    let src = y * current_width;
-                    let dst = y * width;
+                for y in 1..current.height as usize {
+                    let (src, dst) = (y * old_w, y * new_w);
                     self.inner.copy_within(src..src + copy_w, dst);
                 }
-                self.inner.truncate(width * current_height);
+                self.inner.truncate(new_w * current.height as usize);
             }
 
-            self.width = width as u16;
+            self.width = next.width;
         }
 
-        if height > current_height {
-            self.inner.resize(width * height, Cell::EMPTY);
-        } else if height < current_height {
-            self.inner.truncate(width * height);
+        if next.height > current.height {
+            self.inner.resize(next.len(), Cell::EMPTY);
+        } else if next.height < current.height {
+            self.inner.truncate(next.len());
         }
-        self.height = height as u16;
+
+        self.height = next.height;
     }
 
     /// Iterate over each row, yielding an iterator over the row's cells.
@@ -734,6 +729,12 @@ impl Buffer {
         }
     }
 
+    pub fn scroll_by(&mut self, n: i16) {
+        if self.height > 0 {
+            self.scroll_region(0, self.height - 1, n.min(self.height as i16));
+        }
+    }
+
     /// Scroll rows `top..=bottom` by `by` rows (positive = up, toward the
     /// top; negative = down), the way a terminal scrolls a DECSTBM region:
     /// rows leave through the moving edge and the exposed rows are blank
@@ -760,16 +761,28 @@ impl Buffer {
         }
     }
 
+    pub fn as_slice(&self) -> &[Cell] {
+        &self.inner
+    }
+
+    pub fn as_mut_slice(&mut self) -> &mut [Cell] {
+        &mut self.inner
+    }
+
     /// Reset every cell in the buffer to [`Cell::EMPTY`].
     ///
     /// This is O(n) in the number of cells. It does **not** release the
     /// allocation — capacity is preserved for reuse. If you also need to
-    /// reclaim grapheme arena storage, call [`Graphemes::clear`] separately.
+    /// reclaim grapheme arena storage, call [`Arena::clear`] separately.
     pub fn clear(&mut self) {
         self.inner.fill(Cell::EMPTY);
     }
 }
-
+const impl Default for Buffer {
+    fn default() -> Self {
+        Self::EMPTY
+    }
+}
 const impl AsRef<[Cell]> for Buffer {
     fn as_ref(&self) -> &[Cell] {
         &self.inner
@@ -884,8 +897,7 @@ mod tests {
     use super::*;
 
     fn buf(rows: [&str; 4]) -> Buffer {
-        let mut arena = Graphemes::new();
-        Buffer::from_lines(rows, &mut arena)
+        Buffer::from_lines(rows)
     }
 
     #[test]

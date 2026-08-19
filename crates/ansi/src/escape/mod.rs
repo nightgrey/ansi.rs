@@ -6,11 +6,11 @@ mod area;
 mod cost;
 mod edit;
 mod erasure;
+mod kitty;
 mod misc;
 mod mode;
 mod scroll;
 mod sgr;
-mod kitty;
 
 pub use area::*;
 pub use cost::*;

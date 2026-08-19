@@ -284,15 +284,13 @@ pub mod debug {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ascii;
 
     use crate::core::{CsiSequence, DcsSequence, Parameterized};
     use crate::{EscSequence, OscSequence, SequenceLike};
-    use crate::{Final, Fmt, Inter, Intermediates, Param, Parameters, Params, Prefix, St};
+    use crate::{Final, Fmt, Intermediates, Param, Params, Prefix, St};
     use derive_more::{Deref, DerefMut};
     use maybe::Maybe;
     use std::fmt::{Debug, Display};
-    use std::ops::Range;
     use utils::EscapeAnsi;
 
     #[derive(Clone, PartialEq, Eq)]
@@ -370,7 +368,7 @@ mod tests {
 
         fn esc(&mut self, intermediates: &[u8], final_byte: u8) {
             self.push(Record::Esc(EscSequence {
-                intermediates: Intermediates::from_iter(intermediates.iter().copied())  ,
+                intermediates: Intermediates::from_iter(intermediates.iter().copied()),
                 final_char: Final::new(final_byte),
             }));
         }
@@ -466,8 +464,7 @@ mod tests {
     // ---- OSC ------------------------------------------------------------
     mod osc {
         use super::*;
-        use crate::{DataString, assert_parser};
-        use vte::{Params, Perform};
+        use crate::assert_parser;
 
         /// vte: `parse_osc`. Payload is emitted as a single verbatim run (no
         /// `;`-splitting into params).
@@ -626,8 +623,7 @@ mod tests {
     // ---- CSI ------------------------------------------------------------
     mod csi {
         use super::*;
-        use crate::core::{ParameterizedMut, SequenceLike};
-        use crate::params;
+        use crate::core::ParameterizedMut;
 
         /// vte: `parse_csi_params_trailing_semicolon` — but unlike vte, a
         /// trailing `;` yields an *omitted* param, not an implicit `0`
@@ -807,7 +803,6 @@ mod tests {
     // ---- ESC ------------------------------------------------------------
     mod esc {
         use super::*;
-        use crate::params;
 
         /// vte: `esc_reset`. An in-flight CSI is abandoned by ESC, and the
         /// following ESC-with-intermediate dispatches cleanly.
@@ -849,7 +844,6 @@ mod tests {
     // ---- DCS ------------------------------------------------------------
     mod dcs {
         use super::*;
-        use crate::params;
 
         /// vte: `parse_dcs`. `vte`'s per-byte `put` becomes a single batched
         /// `DcsData` run; ST is reported as `DcsEnd` + a following `Esc`.

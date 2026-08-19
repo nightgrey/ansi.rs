@@ -1,4 +1,5 @@
 #![feature(const_trait_impl)]
+#![feature(const_convert)]
 //! A generic, slotmap-backed tree data structure.
 //!
 //! This crate provides [`Tree`], an arena-allocated tree where every node is
@@ -38,18 +39,23 @@
 //! ```
 
 mod at;
+mod bidirectional;
 mod error;
 mod id;
 pub mod iter;
 mod node;
 mod secondary;
-mod traits;
 mod tree;
+// wip
 
 pub use at::*;
+pub use bidirectional::*;
 pub use error::*;
 pub use id::*;
 pub use iter::*;
 pub use node::*;
 pub use secondary::*;
 pub use tree::*;
+
+// WIP/Maybe later
+mod root_tree;

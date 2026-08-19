@@ -60,13 +60,13 @@ sequence!(
     ///
     /// [`CUB`]: https://vt100.net/docs/vt510-rm/CUB.html
     pub struct CursorPosition(pub u16, pub u16) => |this, w| {
-        write!(w, "\x1B[{};{}H", this.0 + 1, this.1 + 1)
+        write!(w, "\x1B[{};{}H", this.1 + 1, this.0 + 1)
     }
 );
 
 impl From<Point> for CursorPosition {
     fn from(value: Point) -> Self {
-        Self(value.y, value.x)
+        Self(value.x, value.y)
     }
 }
 

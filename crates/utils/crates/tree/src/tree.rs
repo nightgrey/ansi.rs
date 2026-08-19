@@ -1,5 +1,5 @@
 use crate::{
-    At, Error, Id, Node,
+    At, Error, Id, Node, NodePosition,
     iter::{
         Ancestors, Children, Descendants, Drain, FollowingSiblings, Iter, IterMut, Keys, Nodes,
         NodesMut, PrecedingSiblings, Predecessors, ReverseTraverse, Traverse,
@@ -38,6 +38,7 @@ use std::ops::{Deref, Index, IndexMut};
 pub struct Tree<K: Id, V> {
     pub(crate) inner: slotmap::SlotMap<K, Node<K, V>>,
 }
+
 impl<K: Id, V> Tree<K, V> {
     /// Creates a new tree with a default capacity of 16 nodes.
     #[must_use]
@@ -58,12 +59,13 @@ impl<K: Id, V> Tree<K, V> {
         self.inner.contains_key(key)
     }
 
-    pub fn get_node(&self, key: K) -> Option<&Node<K, V>> {
-        self.inner.contains_key(key).then_some(&self.inner[key])
+    #[must_use]
+    pub fn node(&self, key: K) -> Option<&Node<K, V>> {
+        self.inner.get(key)
     }
 
-    pub fn get_node_mut(&mut self, key: K) -> Option<&mut Node<K, V>> {
-        self.inner.contains_key(key).then_some(&mut self.inner[key])
+    pub fn node_mut(&mut self, key: K) -> Option<&mut Node<K, V>> {
+        self.inner.get_mut(key)
     }
 
     pub fn get(&self, key: K) -> Option<&V> {
@@ -74,74 +76,24 @@ impl<K: Id, V> Tree<K, V> {
         self.inner.get_mut(key).map(|n| &mut n.value)
     }
 
-    /// Resolves an [`At`] position relative to `key`, returning the
-    /// target node id if one exists.
-    pub fn get_at(&self, key: K, at: At<K>) -> Option<K> {
+    /// Returns the node currently occupying the position described by `at`,
+    /// if any. [`At::Detached`] has no occupant.
+    #[must_use]
+    pub fn resolve(&self, at: At<K>) -> Option<K> {
         match at {
-            At::Detached => Some(key),
-            At::FirstChild(n) => self.next_sibling(n),
-            At::Child(n) => self.parent(n),
-            At::Before(n) => self.prev_sibling(n),
-            At::After(n) => self.next_sibling(n),
+            At::Detached => None,
+            At::FirstChild(parent) => self.first_child(parent),
+            At::Child(parent) => self.last_child(parent),
+            At::Before(sibling) => self.prev_sibling(sibling),
+            At::After(sibling) => self.next_sibling(sibling),
         }
     }
 
-    /// Inserts a node at the specified position, returning an error on failure.
-    pub fn try_insert_at(&mut self, value: V, at: At<K>) -> Result<K, Error<K>> {
-        let id = self.insert(value);
-        if let Err(e) = match at {
-            At::Detached => Ok(()),
-            At::FirstChild(parent) => {
-                self.ensure_exists(parent)?;
-                self.ensure_no_cycle(id, parent)?;
-                self.link_as_first_child(parent, id);
-                Ok(())
-            }
-
-            At::Child(parent) => {
-                self.ensure_exists(parent)?;
-                self.ensure_no_cycle(id, parent)?;
-                self.link_as_last_child(parent, id);
-                Ok(())
-            }
-
-            At::Before(before) => {
-                self.ensure_exists(before)?;
-                if id == before {
-                    Ok(())
-                } else {
-                    let parent = self.inner[before].parent();
-                    if parent.is_null() {
-                        Err(Error::NoParent(before))
-                    } else {
-                        self.ensure_no_cycle(id, parent)?;
-                        self.link_before(id, before, parent);
-                        Ok(())
-                    }
-                }
-            }
-
-            At::After(after) => {
-                self.ensure_exists(after)?;
-                if id == after {
-                    Ok(())
-                } else {
-                    let parent = self.inner[after].parent();
-                    if parent.is_null() {
-                        Err(Error::NoParent(after))
-                    } else {
-                        self.ensure_no_cycle(id, parent)?;
-                        self.link_after(id, after, parent);
-                        Ok(())
-                    }
-                }
-            }
-        } {
-            let _ = self.inner.remove(id);
-            return Err(e);
-        }
-
-        Ok(id)
+    pub fn try_insert_keyed<F>(&mut self, f: F) -> Result<K, Error<K>>
+    where
+        F: FnOnce(K) -> Result<V, Error<K>>,
+    {
+        self.inner.try_insert_with_key(|k| f(k).map(Node::new))
     }
 
     /// Inserts a new detached node and returns its key.
@@ -149,17 +101,19 @@ impl<K: Id, V> Tree<K, V> {
         self.inner.insert(Node::new(value))
     }
 
-    /// Replaces an existing node with a new value.
-    ///
-    /// Returns the previous value, if any.
-    pub fn set(&mut self, key: K, value: V) -> Option<V> {
-        if !self.inner.contains_key(key) {
-            return None;
-        }
+    /// Inserts multiple new detached nodes and returns their keys.
+    pub fn insert_many(&mut self, values: impl IntoIterator<Item = V>) -> impl Iterator<Item = K> {
+        values.into_iter().map(|v| self.insert(v))
+    }
 
-        self.inner
-            .get_mut(key)
-            .map(|n| std::mem::replace(&mut n.value, value))
+    /// Inserts a node at the specified position, returning an error on failure.
+    ///
+    /// The tree is left untouched if `at` is invalid.
+    pub fn try_insert_at(&mut self, value: V, at: At<K>) -> Result<K, Error<K>> {
+        let parent = self.resolve_at(None, at)?;
+        let id = self.insert(value);
+        self.link_at(id, at, parent);
+        Ok(id)
     }
 
     /// Inserts a node at the specified position.
@@ -172,7 +126,34 @@ impl<K: Id, V> Tree<K, V> {
         self.try_insert_at(value, at).unwrap()
     }
 
+    /// Replaces an existing node's value, returning the previous one.
+    pub fn set(&mut self, key: K, value: V) -> Option<V> {
+        self.inner
+            .get_mut(key)
+            .map(|n| std::mem::replace(&mut n.value, value))
+    }
+
     // --- Mutation ----------------------------------------------------------
+
+    /// Fallible version of [`move_to`](Self::move_to).
+    ///
+    /// Returns an error if the source or target node is missing, the target
+    /// sibling has no parent, or the move would create a cycle. On error the
+    /// node is left where it was.
+    pub fn try_move_to(&mut self, id: K, at: At<K>) -> Result<(), Error<K>> {
+        self.ensure_exists(id)?;
+
+        // Moving a node next to itself is a no-op, not an error.
+        if matches!(at, At::Before(s) | At::After(s) if s == id) {
+            return Ok(());
+        }
+
+        let parent = self.resolve_at(Some(id), at)?;
+        self.try_detach(id)?;
+        self.link_at(id, at, parent);
+
+        Ok(())
+    }
 
     /// Moves an existing node to a new position in the tree.
     ///
@@ -180,64 +161,6 @@ impl<K: Id, V> Tree<K, V> {
     /// re-linked at `to`. Panics on error — see [`try_move_to`](Self::try_move_to).
     pub fn move_to(&mut self, id: K, to: At<K>) {
         self.try_move_to(id, to).unwrap();
-    }
-
-    /// Fallible version of [`move_to`](Self::move_to).
-    ///
-    /// Returns an error if the source or target node is missing, the target
-    /// sibling has no parent, or the move would create a cycle.
-    pub fn try_move_to(&mut self, id: K, to: At<K>) -> Result<(), Error<K>> {
-        self.ensure_exists(id)?;
-
-        match to {
-            At::Detached => self.try_detach(id),
-
-            At::FirstChild(parent) => {
-                self.ensure_exists(parent)?;
-                self.ensure_no_cycle(id, parent)?;
-                self.try_detach(id)?;
-                self.link_as_first_child(parent, id);
-                Ok(())
-            }
-
-            At::Child(parent) => {
-                self.ensure_exists(parent)?;
-                self.ensure_no_cycle(id, parent)?;
-                self.try_detach(id)?;
-                self.link_as_last_child(parent, id);
-                Ok(())
-            }
-
-            At::Before(before) => {
-                self.ensure_exists(before)?;
-                if id == before {
-                    return Ok(());
-                }
-                let parent = self.inner[before].parent();
-                if parent.is_null() {
-                    return Err(Error::NoParent(before));
-                }
-                self.ensure_no_cycle(id, parent)?;
-                self.try_detach(id)?;
-                self.link_before(id, before, parent);
-                Ok(())
-            }
-
-            At::After(after) => {
-                self.ensure_exists(after)?;
-                if id == after {
-                    return Ok(());
-                }
-                let parent = self.inner[after].parent();
-                if parent.is_null() {
-                    return Err(Error::NoParent(after));
-                }
-                self.ensure_no_cycle(id, parent)?;
-                self.try_detach(id)?;
-                self.link_after(id, after, parent);
-                Ok(())
-            }
-        }
     }
 
     /// Fallible version of [`detach`](Self::detach).
@@ -281,46 +204,62 @@ impl<K: Id, V> Tree<K, V> {
         self.try_detach(id).unwrap();
     }
 
-    pub fn try_replace_children(&mut self, id: K, children: &[K]) -> Result<(), Error<K>> {
-        let current: Vec<_> = self.children(id).collect();
-
-        for &child in &current {
-            self.try_detach(child)?;
+    /// Replaces the children of `id` with `children`, in order.
+    ///
+    /// Nodes in `children` that currently have a parent are moved. The
+    /// previous children are detached and returned; they remain in the tree
+    /// as roots, so the caller must [`remove`](Self::remove) them if they are
+    /// no longer wanted.
+    ///
+    /// Validation happens up front: if any entry is missing or would create a
+    /// cycle, the tree is left untouched.
+    pub fn try_replace(&mut self, id: K, children: &[K]) -> Result<SmallVec<K, 4>, Error<K>> {
+        self.ensure_exists(id)?;
+        for &child in children {
+            self.ensure_exists(child)?;
+            self.ensure_no_cycle(child, id)?;
         }
 
+        let previous: SmallVec<K, 4> = self.children(id).collect();
+        for &child in &previous {
+            self.detach(child);
+        }
         for &child in children {
+            self.detach(child); // may still be parented elsewhere
             self.link_as_last_child(id, child);
         }
 
-        Ok(())
+        Ok(previous)
     }
 
-    pub fn replace_children(&mut self, id: K, children: &[K]) {
-        self.try_replace_children(id, children).unwrap();
+    /// Panicking version of [`try_replace_children`](Self::try_replace).
+    pub fn replace(&mut self, id: K, children: &[K]) -> SmallVec<K, 4> {
+        self.try_replace(id, children).unwrap()
     }
 
     /// Removes a node **and all of its descendants** from the tree.
     ///
-    /// Returns the removed keys of the node and its descendants.
-    /// The node is first detached from its parent so sibling links are
-    /// kept consistent.
+    /// Returns the removed keys.
+    pub fn try_remove(&mut self, id: K) -> Result<SmallVec<K, 4>, Error<K>> {
+        self.ensure_exists(id)?;
+        self.try_detach(id)?;
+
+        Ok(self.descendants(id).collect())
+    }
+
+    /// Removes a node **and all of its descendants** from the tree.
+    ///
+    /// Returns the removed keys.
     pub fn remove(&mut self, id: K) -> Option<SmallVec<K, 4>> {
-        if !self.contains(id) {
-            return None;
-        }
+        self.try_remove(id).ok()
+    }
 
-        // Detach root of subtree from parent first.
-        self.detach(id);
-
-        // Remove itself and all descendants
-        let descendants = Descendants::new(self, id)
-            .chain(std::iter::once(id))
-            .collect::<SmallVec<_, 4>>();
-        for k in &descendants {
-            self.inner.remove(*k);
-        }
-
-        Some(descendants)
+    /// Retains only the nodes specified by the predicate.
+    pub fn retain<F>(&mut self, f: F)
+    where
+        F: FnMut(K, &mut Node<K, V>) -> bool,
+    {
+        self.inner.retain(f);
     }
 
     // --- Navigation --------------------------------------------------------
@@ -350,9 +289,11 @@ impl<K: Id, V> Tree<K, V> {
         self.inner.get(id)?.prev_sibling().maybe()
     }
 
-    /// Returns `true` if the node has no children.
+    /// Returns `true` if the node exists and has no children.
     pub fn is_leaf(&self, id: K) -> bool {
-        self.inner.get(id).is_none_or(|n| n.first_child().is_none())
+        self.inner
+            .get(id)
+            .is_some_and(|n| n.first_child().is_none())
     }
 
     /// Returns `true` if the node has no parent.
@@ -374,6 +315,23 @@ impl<K: Id, V> Tree<K, V> {
         self.inner.is_empty()
     }
 
+    /// Returns the position of a node in its parent's children.
+    pub fn position(&self, id: K) -> Option<NodePosition> {
+        let node = self.parent(id)?;
+        let first = self.first_child(node)?;
+        let last = self.last_child(node)?;
+
+        if id == first && id == last {
+            // Only child – map to Start (you could also choose End)
+            Some(NodePosition::Alone)
+        } else if id == first {
+            Some(NodePosition::Start)
+        } else if id == last {
+            Some(NodePosition::End)
+        } else {
+            Some(NodePosition::Inbetween)
+        }
+    }
     // --- Iteration ---------------------------------------------------------
 
     /// Iterates over all `(key, node)` pairs in insertion order.
@@ -485,6 +443,53 @@ impl<K: Id, V> Tree<K, V> {
         false
     }
 
+    /// Validates `at` and returns the parent the node would end up under.
+    ///
+    /// Returns a null key for [`At::Detached`]. `moving` is `Some(id)` only
+    /// when relocating a node already in the tree — a freshly inserted node
+    /// cannot close a cycle, so the check is skipped.
+    fn resolve_at(&self, moving: Option<K>, at: At<K>) -> Result<K, Error<K>> {
+        let parent = match at {
+            At::Detached => return Ok(K::null()),
+            At::FirstChild(parent) | At::Child(parent) => {
+                self.ensure_exists(parent)?;
+                parent
+            }
+            At::Before(sibling) | At::After(sibling) => {
+                self.ensure_exists(sibling)?;
+                let parent = self.inner[sibling].parent();
+                if parent.is_null() {
+                    return Err(Error::NoParent(sibling));
+                }
+                parent
+            }
+        };
+
+        if let Some(id) = moving {
+            self.ensure_no_cycle(id, parent)?;
+        }
+
+        Ok(parent)
+    }
+
+    /// Links a **detached** `id` into the position described by `at`.
+    ///
+    /// Infallible: `at` must already have been validated by
+    /// [`resolve_at`](Self::resolve_at), which yields `parent`.
+    fn link_at(&mut self, id: K, at: At<K>, parent: K) {
+        debug_assert!(
+            self.inner[id].parent().is_null(),
+            "link_at requires a detached node",
+        );
+
+        match at {
+            At::Detached => {}
+            At::FirstChild(p) => self.link_as_first_child(p, id),
+            At::Child(p) => self.link_as_last_child(p, id),
+            At::Before(s) => self.link_before(id, s, parent),
+            At::After(s) => self.link_after(id, s, parent),
+        }
+    }
     fn link_as_last_child(&mut self, parent: K, child: K) {
         let old_tail = self.inner[parent].last_child;
 
@@ -558,7 +563,7 @@ impl<K: Id, V> Index<K> for Tree<K, V> {
     type Output = V;
 
     fn index(&self, index: K) -> &Self::Output {
-        self.inner[index].value()
+        &self.inner[index]
     }
 }
 
@@ -600,7 +605,7 @@ mod tests {
     use derive_more::{Index, IndexMut};
 
     // Setup
-    crate::id!(pub struct Id);
+    crate::id!(Id);
     #[derive(Debug, derive_more::Deref, derive_more::DerefMut, IndexMut, Index)]
     pub struct Test {
         pub root: Id,
@@ -806,6 +811,147 @@ mod tests {
         assert_eq!(tree.last_child(leaf), None);
         assert_eq!(tree.children(leaf).next(), None);
     }
+    #[test]
+    fn replace_children_unlinks_from_old_parent() {
+        let Test {
+            root,
+            a,
+            b,
+            c,
+            mut tree,
+        } = Test::default();
+        let other = tree.insert("other");
+
+        let previous = tree.replace(other, &[a, b]);
+
+        assert!(previous.is_empty());
+        assert_eq!(tree.children(other).collect::<Vec<_>>(), vec![a, b]);
+
+        // root's list must no longer reference a or b
+        assert_eq!(tree.children(root).collect::<Vec<_>>(), vec![c]);
+        assert_eq!(tree.first_child(root), Some(c));
+        assert_eq!(tree.last_child(root), Some(c));
+        assert_eq!(tree.prev_sibling(c), None);
+        assert_eq!(tree.next_sibling(c), None);
+    }
+
+    #[test]
+    fn replace_children_returns_previous_detached() {
+        let Test {
+            root,
+            a,
+            b,
+            c,
+            mut tree,
+        } = Test::default();
+        let d = tree.insert_at("d", At::Child(a));
+
+        let previous = tree.replace(root, &[c]);
+
+        assert_eq!(previous.into_vec(), vec![a, b, c]);
+        assert_eq!(tree.children(root).collect::<Vec<_>>(), vec![c]);
+
+        // detached, not removed — subtrees intact
+        assert!(tree.contains(a) && tree.contains(d));
+        assert_eq!(tree.parent(a), None);
+        assert_eq!(tree.parent(d), Some(a));
+    }
+
+    #[test]
+    fn replace_children_rejects_cycles_without_mutating() {
+        let Test {
+            root,
+            a,
+            b,
+            c,
+            mut tree,
+        } = Test::default();
+
+        assert!(matches!(
+            tree.try_replace(a, &[root]),
+            Err(Error::Cycle { .. })
+        ));
+        assert!(matches!(
+            tree.try_replace(a, &[a]),
+            Err(Error::Cycle { .. })
+        ));
+
+        assert_eq!(tree.children(root).collect::<Vec<_>>(), vec![a, b, c]);
+        assert!(tree.is_leaf(a));
+    }
+
+    #[test]
+    fn remove_yields_each_key_once() {
+        let Test { b, mut tree, .. } = Test::default();
+        let d = tree.insert_at("d", At::Child(b));
+        let e = tree.insert_at("e", At::Child(d));
+
+        let removed = tree.remove(b).unwrap();
+
+        assert_eq!(removed.len(), 3, "keys must not be yielded twice");
+        assert!(removed.contains(&b) && removed.contains(&d) && removed.contains(&e));
+    }
+
+    #[test]
+    fn stale_keys_return_none_not_panic() {
+        let Test { a, mut tree, .. } = Test::default();
+        tree.remove(a).unwrap();
+
+        assert!(tree.node(a).is_none());
+        assert!(tree.node_mut(a).is_none());
+        assert!(tree.get(a).is_none());
+        assert!(!tree.is_leaf(a));
+        assert!(!tree.is_top_level(a));
+    }
+
+    #[test]
+    fn failed_insert_allocates_nothing() {
+        let Test { root, mut tree, .. } = Test::default();
+        let len = tree.len();
+
+        assert!(matches!(
+            tree.try_insert_at("x", At::Before(root)),
+            Err(Error::NoParent(_))
+        ));
+        assert_eq!(tree.len(), len);
+    }
+
+    #[test]
+    fn move_next_to_self_is_noop() {
+        let Test {
+            root,
+            a,
+            b,
+            c,
+            mut tree,
+        } = Test::default();
+
+        tree.move_to(b, At::Before(b));
+        tree.move_to(b, At::After(b));
+
+        assert_eq!(tree.children(root).collect::<Vec<_>>(), vec![a, b, c]);
+    }
+
+    #[test]
+    fn move_into_own_descendant_is_rejected() {
+        let Test {
+            root, b, mut tree, ..
+        } = Test::default();
+        let d = tree.insert_at("d", At::Child(b));
+
+        assert!(matches!(
+            tree.try_move_to(b, At::Child(d)),
+            Err(Error::Cycle { .. })
+        ));
+        assert!(matches!(
+            tree.try_move_to(b, At::After(d)),
+            Err(Error::Cycle { .. })
+        ));
+
+        // failed move must not have left b detached
+        assert_eq!(tree.parent(b), Some(root));
+        assert_eq!(tree.parent(d), Some(b));
+    }
 
     mod iter {
         use super::*;
@@ -925,21 +1071,97 @@ mod tests {
         }
 
         #[test]
-        fn reverse_traverse() {
+        fn reverse_traverse_mirrors_traverse() {
+            let Test {
+                root, b, mut tree, ..
+            } = Test::default();
+            let _d = tree.insert_at("d", At::Child(b));
+
+            let forward: Vec<_> = tree.traverse(root).collect();
+            let mut backward: Vec<_> = tree.reverse_traverse(root).collect();
+            backward.reverse();
+
+            assert_eq!(backward, forward);
+            assert_eq!(forward.len(), tree.len() * 2, "every node opens and closes");
+        }
+
+        #[test]
+        fn reverse_traverse_visits_leaves() {
             let Test {
                 root,
                 a,
                 b,
                 c,
-                mut tree,
+                tree,
             } = Test::default();
+            let edges: Vec<_> = tree.reverse_traverse(root).collect();
 
+            assert_eq!(
+                edges,
+                vec![
+                    NodeEdge::End(root),
+                    NodeEdge::End(c),
+                    NodeEdge::Start(c),
+                    NodeEdge::End(b),
+                    NodeEdge::Start(b),
+                    NodeEdge::End(a),
+                    NodeEdge::Start(a),
+                    NodeEdge::Start(root),
+                ]
+            );
+        }
 
-            let mut iter = tree.reverse_traverse(root);
+        #[test]
+        fn predecessors_reaches_the_root() {
+            let Test {
+                root,
+                a,
+                b,
+                mut tree,
+                ..
+            } = Test::default();
+            let d = tree.insert_at("d", At::Child(b));
 
-            dbg!(tree.reverse_traverse(root).collect::<Vec<_>>());
-            assert_eq!(iter.next().unwrap(), NodeEdge::End(root));
-            assert_eq!(iter.next(), None);
+            assert_eq!(tree.predecessors(b).collect::<Vec<_>>(), vec![b, a, root]);
+            assert_eq!(
+                tree.predecessors(d).collect::<Vec<_>>(),
+                vec![d, b, a, root]
+            );
+            assert_eq!(tree.predecessors(root).collect::<Vec<_>>(), vec![root]);
+        }
+
+        #[test]
+        fn children_mixed_ends_meet_once() {
+            let Test {
+                root,
+                a,
+                b,
+                c,
+                tree,
+            } = Test::default();
+            let mut kids = tree.children(root);
+
+            assert_eq!(kids.next(), Some(a));
+            assert_eq!(kids.next_back(), Some(c));
+            assert_eq!(kids.next(), Some(b));
+            assert_eq!(kids.next(), None);
+            assert_eq!(kids.next_back(), None, "must stay fused");
+        }
+
+        #[test]
+        fn sibling_iters_on_a_root() {
+            let mut tree = Tree::<Id, &str>::new();
+            let lone = tree.insert("lone");
+
+            assert_eq!(
+                tree.following_siblings(lone).collect::<Vec<_>>(),
+                vec![lone]
+            );
+            assert_eq!(
+                tree.preceding_siblings(lone).collect::<Vec<_>>(),
+                vec![lone]
+            );
+            assert_eq!(tree.ancestors(lone).next(), None);
         }
     }
 }

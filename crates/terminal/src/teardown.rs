@@ -1,7 +1,7 @@
 use std::io;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::panic;
 use std::sync::Once;
+use std::sync::atomic::{AtomicBool, Ordering};
 use thiserror::Error;
 use utils::slot;
 
@@ -19,7 +19,8 @@ impl Latch {
     /// Claims the latch, or `Err` if it's already held.
     pub fn try_new(flag: &'static AtomicBool) -> Result<Self, io::Error> {
         flag.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .map(|_| Latch(flag)).map_err(|_| io::ErrorKind::AlreadyExists.into())
+            .map(|_| Latch(flag))
+            .map_err(|_| io::ErrorKind::AlreadyExists.into())
     }
 }
 
@@ -51,7 +52,6 @@ impl TeardownAction {
         }
     }
 }
-
 
 /// Teardown
 ///
@@ -90,12 +90,16 @@ impl Teardown {
     }
 }
 
+impl Default for Teardown {
+    fn default() -> Self {
+        Self::new(|| Ok(()))
+    }
+}
 impl Drop for Teardown {
     fn drop(&mut self) {
         let _ = TeardownAction::try_run();
     }
 }
-
 
 #[derive(Debug, Error)]
 pub enum TeardownError {

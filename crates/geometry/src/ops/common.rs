@@ -1,7 +1,7 @@
+use crate::{Bounds, Edges, Point, Rect, Size};
+use number::{SaturatingAdd, SaturatingSub};
 use std::marker::Destruct;
 use std::ops::{Add, AddAssign, Sub, SubAssign};
-use number::{SaturatingAdd, SaturatingSub};
-use crate::{Bounds, Edges, Point, Rect, Size};
 
 // Bounds + Point
 const impl<T: [const] Add<T, Output = T> + [const] Destruct + Copy> Add<Point<T>> for Bounds<T> {
@@ -41,7 +41,9 @@ const impl<T: [const] SubAssign<T> + [const] Destruct + Copy> SubAssign<Point<T>
     }
 }
 
-const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy> SaturatingAdd<Point<T>> for Bounds<T> {
+const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy>
+    SaturatingAdd<Point<T>> for Bounds<T>
+{
     fn saturating_add(self, rhs: Point<T>) -> Self {
         Self {
             origin: self.origin.saturating_add(rhs),
@@ -50,7 +52,9 @@ const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy> Sa
     }
 }
 
-const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> SaturatingSub<Point<T>> for Bounds<T> {
+const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy>
+    SaturatingSub<Point<T>> for Bounds<T>
+{
     fn saturating_sub(self, rhs: Point<T>) -> Self {
         Self {
             origin: self.origin.saturating_sub(rhs),
@@ -61,7 +65,9 @@ const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> Sa
 
 // Bounds + Edges
 
-const impl<T: [const] Add<T, Output = T> + [const] Sub<T, Output = T> + [const] Destruct + Copy> Add<Edges<T>> for Bounds<T> {
+const impl<T: [const] Add<T, Output = T> + [const] Sub<T, Output = T> + [const] Destruct + Copy>
+    Add<Edges<T>> for Bounds<T>
+{
     type Output = Self;
 
     fn add(self, rhs: Edges<T>) -> Self::Output {
@@ -71,13 +77,21 @@ const impl<T: [const] Add<T, Output = T> + [const] Sub<T, Output = T> + [const] 
         let size_h = self.size.height + rhs.bottom;
 
         Bounds {
-            origin: Point { x: origin_x, y: origin_y },
-            size: Size { width: size_w, height: size_h },
+            origin: Point {
+                x: origin_x,
+                y: origin_y,
+            },
+            size: Size {
+                width: size_w,
+                height: size_h,
+            },
         }
     }
 }
 
-const impl<T: [const] Add<T, Output = T> + [const] Sub<T, Output = T> + [const] Destruct + Copy> Sub<Edges<T>> for Bounds<T> {
+const impl<T: [const] Add<T, Output = T> + [const] Sub<T, Output = T> + [const] Destruct + Copy>
+    Sub<Edges<T>> for Bounds<T>
+{
     type Output = Self;
 
     fn sub(self, rhs: Edges<T>) -> Self {
@@ -87,14 +101,25 @@ const impl<T: [const] Add<T, Output = T> + [const] Sub<T, Output = T> + [const] 
         let size_h = self.size.height - rhs.bottom;
 
         Bounds {
-            origin: Point { x: origin_x, y: origin_y },
-            size: Size { width: size_w, height: size_h },
+            origin: Point {
+                x: origin_x,
+                y: origin_y,
+            },
+            size: Size {
+                width: size_w,
+                height: size_h,
+            },
         }
     }
 }
 
-
-const impl<T: [const] SaturatingAdd<T, Output = T> + [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> SaturatingAdd<Edges<T>> for Bounds<T> {
+const impl<
+    T: [const] SaturatingAdd<T, Output = T>
+        + [const] SaturatingSub<T, Output = T>
+        + [const] Destruct
+        + Copy,
+> SaturatingAdd<Edges<T>> for Bounds<T>
+{
     fn saturating_add(self, rhs: Edges<T>) -> Self {
         let origin_x = self.origin.x.saturating_sub(rhs.left);
         let origin_y = self.origin.y.saturating_sub(rhs.top);
@@ -102,13 +127,25 @@ const impl<T: [const] SaturatingAdd<T, Output = T> + [const] SaturatingSub<T, Ou
         let size_h = self.size.height.saturating_add(rhs.bottom);
 
         Bounds {
-            origin: Point { x: origin_x, y: origin_y },
-            size: Size { width: size_w, height: size_h },
+            origin: Point {
+                x: origin_x,
+                y: origin_y,
+            },
+            size: Size {
+                width: size_w,
+                height: size_h,
+            },
         }
     }
 }
 
-const impl<T: [const] SaturatingAdd<T, Output = T> + [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> SaturatingSub<Edges<T>> for Bounds<T> {
+const impl<
+    T: [const] SaturatingAdd<T, Output = T>
+        + [const] SaturatingSub<T, Output = T>
+        + [const] Destruct
+        + Copy,
+> SaturatingSub<Edges<T>> for Bounds<T>
+{
     fn saturating_sub(self, other: Edges<T>) -> Self {
         let origin_x = self.origin.x.saturating_add(other.left);
         let origin_y = self.origin.y.saturating_add(other.top);
@@ -116,14 +153,19 @@ const impl<T: [const] SaturatingAdd<T, Output = T> + [const] SaturatingSub<T, Ou
         let size_h = self.size.height.saturating_sub(other.bottom);
 
         Bounds {
-            origin: Point { x: origin_x, y: origin_y },
-            size: Size { width: size_w, height: size_h },
+            origin: Point {
+                x: origin_x,
+                y: origin_y,
+            },
+            size: Size {
+                width: size_w,
+                height: size_h,
+            },
         }
     }
 }
 
 // Rect + Point
-
 
 const impl<T: [const] Add<T, Output = T> + [const] Destruct + Copy> Add<Point<T>> for Rect<T> {
     type Output = Self;
@@ -162,7 +204,9 @@ const impl<T: [const] SubAssign<T> + [const] Destruct + Copy> SubAssign<Point<T>
     }
 }
 
-const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy> SaturatingAdd<Point<T>> for Rect<T> {
+const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy>
+    SaturatingAdd<Point<T>> for Rect<T>
+{
     fn saturating_add(self, rhs: Point<T>) -> Self {
         Self {
             min: self.min.saturating_add(rhs),
@@ -171,7 +215,9 @@ const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy> Sa
     }
 }
 
-const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> SaturatingSub<Point<T>> for Rect<T> {
+const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy>
+    SaturatingSub<Point<T>> for Rect<T>
+{
     fn saturating_sub(self, rhs: Point<T>) -> Self {
         Self {
             min: self.min.saturating_sub(rhs),
@@ -182,7 +228,9 @@ const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> Sa
 
 // Rect + Edges
 
-const impl<T: [const] Add<T, Output = T> + [const] Sub<T, Output = T> + [const] Destruct + Copy> Add<Edges<T>> for Rect<T> {
+const impl<T: [const] Add<T, Output = T> + [const] Sub<T, Output = T> + [const] Destruct + Copy>
+    Add<Edges<T>> for Rect<T>
+{
     type Output = Self;
 
     fn add(self, rhs: Edges<T>) -> Self::Output {
@@ -198,7 +246,9 @@ const impl<T: [const] Add<T, Output = T> + [const] Sub<T, Output = T> + [const] 
     }
 }
 
-const impl<T: [const] Add<T, Output = T> + [const] Sub<T, Output = T> + [const] Destruct + Copy> Sub<Edges<T>> for Rect<T> {
+const impl<T: [const] Add<T, Output = T> + [const] Sub<T, Output = T> + [const] Destruct + Copy>
+    Sub<Edges<T>> for Rect<T>
+{
     type Output = Self;
 
     fn sub(self, rhs: Edges<T>) -> Self {
@@ -214,23 +264,33 @@ const impl<T: [const] Add<T, Output = T> + [const] Sub<T, Output = T> + [const] 
     }
 }
 
-const impl<T: [const] SaturatingAdd<T, Output = T> + [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> SaturatingAdd<Edges<T>> for Rect<T> {
+const impl<
+    T: [const] SaturatingAdd<T, Output = T>
+        + [const] SaturatingSub<T, Output = T>
+        + [const] Destruct
+        + Copy,
+> SaturatingAdd<Edges<T>> for Rect<T>
+{
     fn saturating_add(self, other: Edges<T>) -> Self {
         let min_x = self.min.x.saturating_sub(other.left);
         let min_y = self.min.y.saturating_sub(other.top);
         let max_x = self.max.x.saturating_add(other.right);
         let max_y = self.max.y.saturating_add(other.bottom);
 
-
         Rect {
             min: Point { x: min_x, y: min_y },
             max: Point { x: max_x, y: max_y },
         }
-
     }
 }
 
-const impl<T: [const] SaturatingAdd<T, Output = T> + [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> SaturatingSub<Edges<T>> for Rect<T> {
+const impl<
+    T: [const] SaturatingAdd<T, Output = T>
+        + [const] SaturatingSub<T, Output = T>
+        + [const] Destruct
+        + Copy,
+> SaturatingSub<Edges<T>> for Rect<T>
+{
     fn saturating_sub(self, other: Edges<T>) -> Self {
         let min_x = self.min.x.saturating_add(other.left);
         let min_y = self.min.y.saturating_add(other.top);
@@ -241,10 +301,8 @@ const impl<T: [const] SaturatingAdd<T, Output = T> + [const] SaturatingSub<T, Ou
             min: Point { x: min_x, y: min_y },
             max: Point { x: max_x, y: max_y },
         }
-
     }
 }
-
 
 // Size + Point
 
@@ -285,7 +343,9 @@ const impl<T: [const] SubAssign<T> + [const] Destruct + Copy> SubAssign<Point<T>
     }
 }
 
-const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy> SaturatingAdd<Point<T>> for Size<T> {
+const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy>
+    SaturatingAdd<Point<T>> for Size<T>
+{
     fn saturating_add(self, rhs: Point<T>) -> Self {
         Self {
             width: self.width.saturating_add(rhs.x),
@@ -294,7 +354,9 @@ const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy> Sa
     }
 }
 
-const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> SaturatingSub<Point<T>> for Size<T> {
+const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy>
+    SaturatingSub<Point<T>> for Size<T>
+{
     fn saturating_sub(self, rhs: Point<T>) -> Self {
         Self {
             width: self.width.saturating_sub(rhs.x),
@@ -344,7 +406,9 @@ const impl<T: [const] SubAssign<T> + [const] Destruct + Copy> SubAssign<T> for S
     }
 }
 
-const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy> SaturatingAdd<T> for Size<T> {
+const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy> SaturatingAdd<T>
+    for Size<T>
+{
     fn saturating_add(self, rhs: T) -> Self {
         Self {
             width: self.width.saturating_add(rhs),
@@ -352,7 +416,9 @@ const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy> Sa
         }
     }
 }
-const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> SaturatingSub<T> for Size<T> {
+const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> SaturatingSub<T>
+    for Size<T>
+{
     fn saturating_sub(self, rhs: T) -> Self {
         Self {
             width: self.width.saturating_sub(rhs),
@@ -360,7 +426,6 @@ const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> Sa
         }
     }
 }
-
 
 // Size + Edges
 
@@ -371,13 +436,10 @@ const impl<T: [const] Add<T, Output = T> + [const] Destruct + Copy> Add<Edges<T>
         let width = self.width + rhs.left + rhs.right;
         let height = self.height + rhs.top + rhs.bottom;
 
-        Size {
-            width,
-            height,
-        }
+        Size { width, height }
     }
 }
- 
+
 const impl<T: [const] AddAssign<T> + [const] Destruct + Copy> AddAssign<Edges<T>> for Size<T> {
     #[inline]
     fn add_assign(&mut self, rhs: Edges<T>) {
@@ -388,7 +450,7 @@ const impl<T: [const] AddAssign<T> + [const] Destruct + Copy> AddAssign<Edges<T>
     }
 }
 
-const impl<T: [const] Sub<T, Output = T> +[const] Destruct + Copy> Sub<Edges<T>> for Size<T> {
+const impl<T: [const] Sub<T, Output = T> + [const] Destruct + Copy> Sub<Edges<T>> for Size<T> {
     type Output = Self;
 
     fn sub(self, rhs: Edges<T>) -> Self {
@@ -399,21 +461,36 @@ const impl<T: [const] Sub<T, Output = T> +[const] Destruct + Copy> Sub<Edges<T>>
     }
 }
 
-
-const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy> SaturatingAdd<Edges<T>> for Size<T> {
+const impl<T: [const] SaturatingAdd<T, Output = T> + [const] Destruct + Copy>
+    SaturatingAdd<Edges<T>> for Size<T>
+{
     fn saturating_add(self, other: Edges<T>) -> Self {
         Size {
-            width: self.width.saturating_add(other.left).saturating_add(other.right),
-            height: self.height.saturating_add(other.top).saturating_add(other.bottom)
+            width: self
+                .width
+                .saturating_add(other.left)
+                .saturating_add(other.right),
+            height: self
+                .height
+                .saturating_add(other.top)
+                .saturating_add(other.bottom),
         }
     }
 }
 
-const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy> SaturatingSub<Edges<T>> for Size<T> {
+const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct + Copy>
+    SaturatingSub<Edges<T>> for Size<T>
+{
     fn saturating_sub(self, other: Edges<T>) -> Self {
         Size {
-            width: self.width.saturating_sub(other.left).saturating_sub(other.right),
-            height: self.height.saturating_sub(other.top).saturating_sub(other.bottom)
+            width: self
+                .width
+                .saturating_sub(other.left)
+                .saturating_sub(other.right),
+            height: self
+                .height
+                .saturating_sub(other.top)
+                .saturating_sub(other.bottom),
         }
     }
 }

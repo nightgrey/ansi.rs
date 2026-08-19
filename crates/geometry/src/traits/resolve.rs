@@ -76,7 +76,6 @@ pub trait Resolve<T, U> {
     fn try_resolve(&self, value: T) -> Option<U>;
 }
 
-
 /// The context's cell count, in `usize`.
 ///
 /// [`Bounded::len`] computes `width * height` in the context's *own* unit,
@@ -111,7 +110,11 @@ impl<N: Number, B: Bounded<N>> Resolve<usize, N> for B {
         narrow(value)
     }
     fn try_resolve(&self, value: usize) -> Option<N> {
-        if value < cells(self)? { N::try_from_any(value) } else { None }
+        if value < cells(self)? {
+            N::try_from_any(value)
+        } else {
+            None
+        }
     }
 }
 impl<N: Number, B: Bounded<N>> Resolve<usize, Point<N>> for B {
@@ -122,7 +125,10 @@ impl<N: Number, B: Bounded<N>> Resolve<usize, Point<N>> for B {
     fn try_resolve(&self, value: usize) -> Option<Point<N>> {
         if value < cells(self)? {
             let width: usize = self.width().try_into_usize()?;
-            Some(Point::new(N::try_from_any(value % width)?, N::try_from_any(value / width)?))
+            Some(Point::new(
+                N::try_from_any(value % width)?,
+                N::try_from_any(value / width)?,
+            ))
         } else {
             None
         }
@@ -253,8 +259,10 @@ impl<N1: Number, B: Bounded<N1>> Resolve<Row<N1>, Range<usize>> for B {
     }
     fn try_resolve(&self, value: Row<N1>) -> Option<Range<usize>> {
         if value.into_inner() < self.height() {
-            let width: usize = self.width().try_into_usize()?;
-            let start = value.into_inner().try_into_usize()? * width;
+            let width = self.width().into_usize();
+            let start = (value.into_inner().into_usize() * width);
+
+            dbg!(start, width);
             Some(start..start + width)
         } else {
             None
@@ -393,7 +401,7 @@ impl<N: Number, B: Bounded<N>> Resolve<RangeFull, Range<N>> for B {
         N::ZERO..N::from_usize(self.len())
     }
     fn try_resolve(&self, _: RangeFull) -> Option<Range<N>> {
-            Some(N::ZERO..N::from_usize(self.len()))
+        Some(N::ZERO..N::from_usize(self.len()))
     }
 }
 

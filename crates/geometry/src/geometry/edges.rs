@@ -1,9 +1,7 @@
-use std::fmt;
+use number::{Max, One, SaturatingAdd, Zero};
 use std::fmt::{Debug, Formatter};
 use std::marker::Destruct;
-use number::{Max, Number, One, SaturatingAdd, Zero};
 use std::ops::Add;
-use crate::{Rect, Size};
 
 /// Edge insets for padding or margins.
 ///
@@ -53,8 +51,6 @@ const impl<T> Edges<T> {
         }
     }
 
-
-
     /// Calculate total horizontal spacing (left + right).
     ///
     /// # Example
@@ -66,7 +62,7 @@ const impl<T> Edges<T> {
     /// ```
     pub fn horizontal(&self) -> T
     where
-        T:  Copy + [const] Add<Output = T>,
+        T: Copy + [const] Add<Output = T>,
     {
         self.left + self.right
     }
@@ -104,7 +100,6 @@ const impl<T> Edges<T> {
     }
 }
 const impl<T: Copy> Edges<T> {
-
     /// Create edges with horizontal spacing only.
     ///
     /// # Example
@@ -115,7 +110,10 @@ const impl<T: Copy> Edges<T> {
     /// assert_eq!(edges.left, 2);
     /// assert_eq!(edges.right, 2);
     /// ```
-    pub fn new_horizontal(value: T) -> Self where T: [const] Default {
+    pub fn new_horizontal(value: T) -> Self
+    where
+        T: [const] Default,
+    {
         Self {
             top: Default::default(),
             right: value,
@@ -134,7 +132,10 @@ const impl<T: Copy> Edges<T> {
     /// assert_eq!(edges.top, 2);
     /// assert_eq!(edges.bottom, 2);
     /// ```
-    pub fn new_vertical(value:T) -> Self where T: [const] Default {
+    pub fn new_vertical(value: T) -> Self
+    where
+        T: [const] Default,
+    {
         Self {
             top: value,
             right: Default::default(),
@@ -179,7 +180,7 @@ const impl<T: Copy> Edges<T> {
     /// assert_eq!(edges.horizontal(), 4);
     /// assert_eq!(edges.vertical(), 4);
     /// ```
-    pub fn all(n:T) -> Self {
+    pub fn all(n: T) -> Self {
         Self {
             top: n,
             right: n,
@@ -218,39 +219,68 @@ const impl<T: Copy> From<T> for Edges<T> {
     }
 }
 
-const impl<T> From<(T, T)> for Edges<T> where T: [const] Destruct, T: std::marker::Copy {
+const impl<T> From<(T, T)> for Edges<T>
+where
+    T: [const] Destruct,
+    T: std::marker::Copy,
+{
     fn from(value: (T, T)) -> Self {
         Self::sides(value.0, value.1)
     }
 }
 
-const impl<T> From<(T, T, T)> for Edges<T> where T: [const] Destruct, T: std::marker::Copy {
+const impl<T> From<(T, T, T)> for Edges<T>
+where
+    T: [const] Destruct,
+    T: std::marker::Copy,
+{
     fn from(value: (T, T, T)) -> Self {
         Self::new(value.0, value.1, value.2, value.0)
     }
 }
 
-const impl<T> From<(T, T, T, T)> for Edges<T> where T: [const] Destruct {
+const impl<T> From<(T, T, T, T)> for Edges<T>
+where
+    T: [const] Destruct,
+{
     fn from(value: (T, T, T, T)) -> Self {
-        Self::new(
-            value.0,
-            value.1,
-            value.2,
-            value.3,
-        )
+        Self::new(value.0, value.1, value.2, value.3)
     }
 }
 impl<T: Debug + Zero + PartialEq> Debug for Edges<T> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        match (self.top != T::ZERO, self.bottom != T::ZERO, self.right != T::ZERO, self.left != T::ZERO) {
+        match (
+            self.top != T::ZERO,
+            self.bottom != T::ZERO,
+            self.right != T::ZERO,
+            self.left != T::ZERO,
+        ) {
             (false, false, false, false) => write!(f, "Edges::ZERO"),
             (false, false, false, true) => f.debug_tuple("Edges::Left").field(&self.left).finish(),
-            (false, false, true, false) => f.debug_tuple("Edges::Right").field(&self.right).finish(),
+            (false, false, true, false) => {
+                f.debug_tuple("Edges::Right").field(&self.right).finish()
+            }
             (false, true, false, false) => f.debug_tuple("Edges::Top").field(&self.top).finish(),
-            (true, false, false, false) => f.debug_tuple("Edges::Bottom").field(&self.bottom).finish(),
-            (true, true, false, false) => f.debug_tuple("Edges::Vertical").field(&self.top).field(&self.bottom).finish(),
-            (false, false, true, true) => f.debug_tuple("Edges::Horizontal").field(&self.left).field(&self.right).finish(),
-            (_, _, _, _) => f.debug_struct("Edges").field("top", &self.top).field("bottom", &self.bottom).field("left", &self.left).field("right", &self.right).finish(),
+            (true, false, false, false) => {
+                f.debug_tuple("Edges::Bottom").field(&self.bottom).finish()
+            }
+            (true, true, false, false) => f
+                .debug_tuple("Edges::Vertical")
+                .field(&self.top)
+                .field(&self.bottom)
+                .finish(),
+            (false, false, true, true) => f
+                .debug_tuple("Edges::Horizontal")
+                .field(&self.left)
+                .field(&self.right)
+                .finish(),
+            (_, _, _, _) => f
+                .debug_struct("Edges")
+                .field("top", &self.top)
+                .field("bottom", &self.bottom)
+                .field("left", &self.left)
+                .field("right", &self.right)
+                .finish(),
         }
     }
 }

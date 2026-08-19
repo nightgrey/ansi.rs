@@ -78,7 +78,7 @@ const impl<T: [const] Number + Max> Max for Rect<T> {
 }
 
 const impl<T: [const] Zero> Zero for Bounds<T> {
-    const ZERO: Self = Self  {
+    const ZERO: Self = Self {
         origin: Point::ZERO,
         size: Size::ZERO,
     };
@@ -96,7 +96,7 @@ const impl<T: [const] Min> Min for Bounds<T> {
     };
 }
 const impl<T: [const] Max> Max for Bounds<T> {
-    const MAX: Self = Self   {
+    const MAX: Self = Self {
         origin: Point::MAX,
         size: Size::MAX,
     };
@@ -109,7 +109,7 @@ const impl<T: [const] Zero> Zero for Size<T> {
     };
 }
 const impl<T: [const] One> One for Size<T> {
-    const ONE: Self = Self   {
+    const ONE: Self = Self {
         width: T::ONE,
         height: T::ONE,
     };
@@ -167,7 +167,7 @@ const impl<T: [const] Zero> Zero for Sides<T> {
     };
 }
 const impl<T: [const] One> One for Sides<T> {
-    const ONE: Self = Self   {
+    const ONE: Self = Self {
         h: T::ONE,
         v: T::ONE,
     };

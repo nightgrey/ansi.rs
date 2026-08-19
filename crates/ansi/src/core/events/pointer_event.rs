@@ -1,8 +1,8 @@
+use crate::{EventLike, Meta, WithButton, WithMeta};
+use geometry::Point;
 use std::borrow::Cow;
 use std::fmt;
 use std::fmt::{Display, Formatter};
-use crate::{EventLike, WithMeta, Meta, WithButton, KeyEvent, Key, KeyEventKind};
-use geometry::Point;
 
 #[derive(Debug, Copy)]
 #[derive_const(Clone, PartialEq, Eq)]
@@ -108,7 +108,6 @@ const impl PointerEvent {
     pub fn is_up(&self) -> bool {
         self.kind == PointerEventKind::Up
     }
-
 
     #[inline]
     pub fn is_cancel(&self) -> bool {
@@ -228,7 +227,6 @@ pub enum PointerEventKind {
     Cancel,
 }
 
-
 const impl PointerEventKind {
     pub fn label(&self) -> Cow<'_, str> {
         match self {
@@ -243,7 +241,7 @@ const impl PointerEventKind {
         }
     }
 
-    pub fn icon(&self) -> Option<Cow<str>> {
+    pub fn icon(&self) -> Option<Cow<'_, str>> {
         match self {
             PointerEventKind::Up => Some(Cow::Borrowed("↑")),
             PointerEventKind::Down => Some(Cow::Borrowed("↓")),

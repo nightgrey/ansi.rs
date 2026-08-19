@@ -1,8 +1,8 @@
-use crate::{control::*, Param, Parameterized};
 use crate::Params;
 use crate::events::{
-    Event, WithMeta, Key, KeyEvent, KeyEventKind, MediaKey, Meta, ModifierKey, NumpadKey,
+    Event, Key, KeyEvent, KeyEventKind, MediaKey, Meta, ModifierKey, NumpadKey, WithMeta,
 };
+use crate::{Parameterized, control::*};
 
 pub fn parse_alt(b: &[u8], more: bool) -> Option<bool> {
     if b.len() == 2 && b[0] == ESC {
@@ -42,7 +42,6 @@ pub fn parse_legacy_key(final_byte: u8, params: Params) -> Option<Event> {
         // CSI 1 ; <modifiers> <cmd>
         k.meta |= parse_xterm_meta(params.main_or(1, 1) - 1);
     }
-
 
     // Don't forget to handle Kitty keyboard protocol.
     Some(parse_kitty_key_ext(params, k))
@@ -172,8 +171,7 @@ pub fn parse_kitty_key(pa: Params) -> Event {
                         event.meta = meta;
                     }
                     None => {
-                        event.key =
-                            Key::from_u32(code);
+                        event.key = Key::from_u32(code);
                     }
                 }
 
@@ -195,7 +193,7 @@ pub fn parse_kitty_key(pa: Params) -> Event {
                 }
             }
             1 => {
-                let meta = group.get(0).map_or(1, |p| p.get_or(1));
+                let meta = group.first().map_or(1, |p| p.get_or(1));
                 let kind = group.get(1).map(|p| p.get_or(1));
                 if meta > 1 {
                     event.meta = parse_kitty_meta(meta - 1);

@@ -1,4 +1,3 @@
-
 #[derive(Copy, Debug)]
 #[derive_const(Clone, Default, PartialEq, Eq)]
 pub struct Sides<T = u16> {
@@ -9,20 +8,14 @@ pub struct Sides<T = u16> {
 impl<T> Sides<T> {
     /// Create a new axis.
     pub const fn new(h: T, v: T) -> Self {
-        Self {
-            h,
-            v,
-        }
+        Self { h, v }
     }
 
     pub const fn both(value: T) -> Self
     where
         T: Copy,
     {
-        Self {
-            h: value,
-            v: value,
-        }
+        Self { h: value, v: value }
     }
 
     pub fn transpose(self) -> Self {

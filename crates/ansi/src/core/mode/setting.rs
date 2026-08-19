@@ -63,11 +63,7 @@ const impl ModeSetting {
 
 impl From<bool> for ModeSetting {
     fn from(value: bool) -> Self {
-        if value {
-            Self::Set
-        } else {
-            Self::Reset
-        }
+        if value { Self::Set } else { Self::Reset }
     }
 }
 

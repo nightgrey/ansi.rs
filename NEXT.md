@@ -21,7 +21,7 @@ the primitive several features currently work around by copying:
 
 Waits on: deciding whether `BufferIndex`'s flat-slice model (rows are
 contiguous) can be generalized to strided views without slowing the hot
-diff path. Rows of a view are *not* contiguous in the parent, so `get_row`
+diff path. Rows of a view are *not* contiguous in the parent, so `row`
 stays cheap but flat ranges don't exist — the diff (`DirtySpans`) walks
 rows anyway, so this is likely fine.
 
@@ -88,7 +88,7 @@ The `Program::runtime() → runtime.document_mut() → document.insert(...)`
 chain is three hops before an app touches its UI. Options considered:
 
 - `Program::document_mut()` passthrough (cheap, worth doing when it hurts).
-- Fold `Runtime` into `Program` entirely — rejected for now: headless/test
+- Fold `Runtime` into `App` entirely — rejected for now: headless/test
   callers use `Runtime` without a session, and the split (session+events vs
   frame pipeline) has pulled its weight in tests (`Rig`, PTY harnesses).
 - An Elm-ish `App` trait (`fn view(&self, doc: &mut Document)`) on top of
@@ -108,6 +108,43 @@ wired (`Capabilities::from_term`). See the presenter roadmap in CLAUDE.md.
 TabStops model + literal `\t` forward / CBT back as extra `Step` candidates
 in `relative_move`, gated on `Capabilities::CHT`/`CBT`. See the presenter
 roadmap in CLAUDE.md.
+
+## `Dirty` — decide it, don't maintain it
+
+`Layout::dirty` is written by every mutation (`mark`/`mark_all`/`invalidate`)
+and read by nobody: the sole reader, `is_dirty()`, has no call sites.
+`Layer::dirty` is the same. Three bits of bookkeeping maintained per node per
+frame that nothing branches on.
+
+Deliberately left in place rather than deleted, because the deletion and the
+implementation both wait on the same thing. What `Dirty` would buy is skipping
+*paint* for clean subtrees (or clean layers, now that `Document::paint` walks
+the tree once per layer) — but `paint` clears the back buffer every frame, so
+there is nothing preserved to skip *to*. The wire cost is already handled a
+stage later by the presenter's cell diff, which is where it belongs.
+
+So it only becomes real once a layer has a retained surface, i.e. composition
+layers. Resolve it in that pass: either it starts paying, or it comes out. In
+the meantime don't trust it — it has never been read, so it has never been
+tested, and it is exactly the sort of state that is quietly wrong by the time
+someone first branches on it.
+
+## Layer clip / containing block
+
+`Layer::clip` is declared and unimplemented. It names a real gap: because
+`Document::paint` is still a recursive walk, an overlay nested deep in the tree
+is clipped by its ancestors' content boxes. The fix is to reset the clip rather
+than intersect it when a pass crosses a layer boundary — pure paint, no layout
+or cache involvement (see the `Layout` frames section in CLAUDE.md; absolute
+geometry, the prerequisite, is now in place).
+
+Decide the *containing block* question at the same time and separately: taffy
+has no `static`, so `Position::Static → taffy::Position::Relative` makes every
+box a containing block, and an absolute overlay resolves against its immediate
+parent rather than the viewport. Once an overlay escapes its ancestor's clip it
+will be painting outside a box it is still positioned against, which reads as a
+bug. Answering "a layer establishes a containing block" is a *layout* change
+(reparent, or lay the layer out against its own space), not a clip change.
 
 ## Presenter `is_some` pattern audit
 

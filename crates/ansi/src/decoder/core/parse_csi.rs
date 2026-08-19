@@ -1,10 +1,13 @@
-use crate::decoder::core::{parse_xterm_meta, parse_sgr_mouse_fast};
+use crate::decoder::core::{parse_sgr_mouse_fast, parse_xterm_meta};
 use crate::decoder::{
     DecoderOptions, parse_kitty_key, parse_kitty_key_ext, parse_legacy_key, parse_sgr_mouse,
     parse_x10_mouse, parse_xterm_modify_other_keys, sequence, unknown_csi,
 };
-use crate::events::{ColorScheme, Event, WithMeta, Key, KeyEvent, Meta};
-use crate::{Accumulating, control::*, CsiSequence, Intermediates, Mode, ModeSetting, Parameterized, ParametersArray, Resize, Sequence};
+use crate::events::{ColorScheme, Event, Key, KeyEvent, Meta, WithMeta};
+use crate::{
+    Accumulating, CsiSequence, Intermediates, Mode, ModeSetting, Parameterized, ParametersArray,
+    Resize, Sequence, control::*,
+};
 use utils::Incremental;
 
 pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Event> {
@@ -33,12 +36,13 @@ pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Eve
         intro += 1;
     }
     if b.get(intro) == Some(&b'<')
-        && let Some(result) = parse_sgr_mouse_fast(b, intro, more) {
-            return result;
-        }
+        && let Some(result) = parse_sgr_mouse_fast(b, intro, more)
+    {
+        return result;
+    }
 
     let mut accumulator = Accumulating::new(ParametersArray::<32>::new());
-    let (sequence, mut i) = match sequence(b, more, &mut accumulator) {
+    let (sequence, i) = match sequence(b, more, &mut accumulator) {
         Incremental::Advance(len) => return Incremental::Advance(len),
         Incremental::Ok(sequence, len) => (sequence, len),
     };
@@ -95,7 +99,6 @@ pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Eve
         (0, 0, b'I') => Some(Event::Focus),
         (0, 0, b'O') => Some(Event::Blur),
         (0, 0, final_byte @ b'R') => 'arm: {
-
             // Cursor position report OR modified F3.
             if params.count() == 2 {
                 let row = params.main_or(0, 1);
@@ -123,9 +126,12 @@ pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Eve
             // Unmodified F3 key (CSI R)
             parse_legacy_key(final_byte, params.as_params())
         }
-        (0, 0, final_byte @ (b'a' | b'b' | b'c' | b'd' | b'A' | b'B' | b'C' | b'D' | b'E' | b'F' | b'H' | b'P' | b'Q' | b'S' | b'Z')) => {
-            parse_legacy_key(final_byte, params.as_params())
-        }
+        (
+            0,
+            0,
+            final_byte @ (b'a' | b'b' | b'c' | b'd' | b'A' | b'B' | b'C' | b'D' | b'E' | b'F'
+            | b'H' | b'P' | b'Q' | b'S' | b'Z'),
+        ) => parse_legacy_key(final_byte, params.as_params()),
         (0, 0, b'M') => {
             // X10 mouse encoding: CSI M followed by three raw payload
             // bytes (Cb Cx Cy).
@@ -229,7 +235,6 @@ pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Eve
                 break 'arm None;
             }
 
-
             match (params.main_or(0, 0), params.count()) {
                 // Report terminal window size in pixels.
                 (4, 3) => {
@@ -254,7 +259,10 @@ pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Eve
                     // pixel part has no Event variant and is dropped.
                     let cell_height = params.main_or(1, 0);
                     let cell_width = params.main_or(2, 0);
-                    break 'arm Some(Event::Resize(Resize::Pixel { width: cell_width, height: cell_height }));
+                    break 'arm Some(Event::Resize(Resize::Pixel {
+                        width: cell_width,
+                        height: cell_height,
+                    }));
                 }
                 _ => {}
             }
@@ -264,7 +272,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Eve
             // let args = params.groups_or(0).skip(1).map(|mut g| g.next().unwrap_or(0)).collect();
             // Some(Event::WindowOp { op: param, args })
             None
-        },
+        }
         _ => None,
     };
     match event {

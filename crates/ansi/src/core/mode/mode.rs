@@ -2,7 +2,6 @@ use crate::{Escape, ModeSetting, ReportMode, ResetMode, SetMode};
 use std::fmt;
 use std::fmt::Display;
 
-
 pub type ModeAndSetting = (Mode, ModeSetting);
 
 /// Mode type
@@ -389,7 +388,7 @@ const impl Mode {
             _ => None,
         }
     }
-    
+
     #[allow(non_snake_case)]
     pub fn Dec(value: u16) -> Option<Self> {
         match value {

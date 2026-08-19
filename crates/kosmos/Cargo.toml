@@ -44,11 +44,21 @@ similar = "3.1.1"
 parking_lot = "0.12.5"
 flume = "0.12.0"
 kanal = "0.1.1"
+rustc-hash = "2.1.3"
+tachyonfx = "0.25.1"
+bytemuck = "1.25.0"
+unicode-properties = "0.1.4"
+icu_properties = "2.2.0"
+icu = { version = "2.3.0", features = ["compiled_data"] }
 [dev-dependencies]
 criterion = "0.8.2"
 
 [[bench]]
 name = "pipeline"
+harness = false
+
+[[bench]]
+name = "graphemes"
 harness = false
 
 [lints]

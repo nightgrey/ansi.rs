@@ -2,6 +2,14 @@ use crate::Id;
 use derive_more::{AsMut, AsRef, Deref, DerefMut};
 use std::ops::{Deref, DerefMut};
 
+/// Describes the position of a node in its parent's children.
+pub enum NodePosition {
+    Start,
+    Inbetween,
+    End,
+    Alone,
+}
+
 /// A tree node that stores a value alongside embedded structural links.
 ///
 /// `Node<K, V>` wraps an inner value of type `V` and maintains parent, child,

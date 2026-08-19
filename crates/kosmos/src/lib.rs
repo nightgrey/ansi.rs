@@ -5,6 +5,7 @@
 #![feature(const_option_ops)]
 #![feature(slice_index_methods)]
 #![feature(iter_intersperse)]
+#![feature(pattern)]
 #![feature(exact_size_is_empty)]
 #![feature(slice_range)]
 #![feature(const_ops)]
@@ -23,6 +24,9 @@
 #![feature(const_destruct)]
 #![feature(const_iter)]
 #![feature(const_result_trait_fn)]
+#![feature(iter_collect_into)]
+#![feature(once_cell_get_mut)]
+#![feature(const_closures)]
 extern crate core;
 
 pub mod next;
@@ -30,11 +34,8 @@ pub mod next;
 mod buffer;
 pub use buffer::*;
 
-mod program;
-pub use program::*;
-
-mod elements;
-pub use elements::*;
+mod document;
+pub use document::*;
 
 mod style;
 pub use style::*;
@@ -44,7 +45,9 @@ pub use rendering::*;
 
 mod layout;
 pub mod symbols;
+
 pub use symbols::*;
 
 pub use layout::*;
-pub use program::program::*;
+
+mod drawing;

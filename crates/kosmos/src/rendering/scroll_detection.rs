@@ -3,7 +3,7 @@
 // ═══════════════════════════════════════════════════════════════════════
 
 use crate::{Buffer, Cell};
-use ansi::{Styled};
+use ansi::Styled;
 use std::collections::HashMap;
 use std::hash::Hasher;
 use std::iter;
@@ -33,7 +33,7 @@ impl ScrollDetection<'_> {
         // buffers (which dominated the no-change present at ~77%).
         let mut changed = 0;
         for y in 0..next.height {
-            if prev.get_row(y) != next.get_row(y) {
+            if prev.row(y) != next.row(y) {
                 changed += 1;
                 if changed >= ScrollDetection::MIN_VOTES {
                     break;
@@ -64,7 +64,7 @@ impl ScrollDetection<'_> {
             let py = y as i16 + k;
             (0..h as i16).contains(&py)
                 && nh[y as usize] == ph[py as usize] // cheap gate
-                && next.get_row(y) == prev.get_row(py as u16) // truth
+                && next.row(y) == prev.row(py as u16) // truth
         })?;
 
         // Cost guard: a scroll costs ~DECSTBM + SU/SD + reset (~20 bytes)
@@ -116,9 +116,9 @@ impl ScrollDetection<'_> {
     fn hash<'a>(cells: impl IntoIterator<Item = &'a Cell>) -> u64 {
         let mut hasher = rapidhash::fast::RapidHasher::default();
         for c in cells {
-            let style = c.style();
-            let glyph = u64::from(u32::from_ne_bytes(*c.grapheme().as_inner()))
-                | (c.display_width() as u64) << 32
+            let style = c.as_style();
+            let glyph = u64::from(c.grapheme.to_bits())
+                | (c.width() as u64) << 32
                 | u64::from(style.attributes.into_inner()) << 40;
             let colors = u64::from(ScrollDetection::color_bits(style.foreground))
                 | u64::from(ScrollDetection::color_bits(style.background)) << 32;
@@ -130,7 +130,7 @@ impl ScrollDetection<'_> {
 
     fn hash_buffer(buf: &Buffer) -> Vec<u64> {
         (0..buf.height)
-            .map(|y| ScrollDetection::hash(buf.get_row(y)))
+            .map(|y| ScrollDetection::hash(buf.row(y)))
             .collect()
     }
 

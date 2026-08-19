@@ -1,3 +1,5 @@
+pub use slotmap::Key as SlotmapId;
+use slotmap::KeyData;
 use std::fmt::Debug;
 
 /// Creates a new node-identifier type that implements [`Id`].
@@ -15,22 +17,43 @@ use std::fmt::Debug;
 /// ```
 #[macro_export]
 macro_rules! id {
-    ( $(#[$outer:meta])* $vis:vis struct $name:ident) => {
-        use slotmap::Key as _;
-        use $crate::Id as _;
-
+    ( $(#[$outer:meta])* $name:ident) => {
+        use $crate::{Id as _, SlotmapId as _};
 
         slotmap::new_key_type! {
             $(#[$outer])*
-            $vis struct $name;
+            pub struct $name;
         }
 
         impl $crate::Id for $name { }
-    };
-    ($name:ident) => {
+        impl From<usize> for $name {
+            fn from(value: usize) -> Self {
+                Self::new(value as u64)
+            }
+        }
 
-        id!(#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct $name);
-    }
+        impl From<u64> for $name {
+            fn from(value: u64) -> Self {
+                Self::new(value)
+            }
+        }
+        impl Into<u64> for $name {
+            fn into(self) -> u64 {
+                self.data().as_ffi() as u64
+            }
+        }
+        impl Into<usize> for $name {
+            fn into(self) -> usize {
+                // The slot index *only*. `as_ffi` packs the version into the
+                // high 32 bits, so returning it whole would break the
+                // `from(i).into() == i` round-trip that the index-keyed
+                // consumers ([`Partition`], [`Buckets`]) rely on — and their
+                // first `resize` on a version-1 key would ask for four
+                // billion slots.
+                (self.data().as_ffi() & 0xffff_ffff) as usize
+            }
+        }
+    };
 }
 
 /// A node identifier with `Option`-like semantics.
@@ -43,7 +66,12 @@ macro_rules! id {
 ///
 /// You rarely need to implement this trait by hand; use the [`id!`] macro
 /// instead.
-pub trait Id: slotmap::Key {
+pub trait Id: slotmap::Key + From<KeyData> + From<usize> + Into<usize> {
+    /// Creates a new ID from a raw value.
+    fn new(value: u64) -> Self {
+        Self::from(KeyData::from_ffi(value))
+    }
+
     /// Returns the null (absent) sentinel for this key type.
     #[inline]
     #[must_use]
@@ -57,134 +85,13 @@ pub trait Id: slotmap::Key {
         self.is_null()
     }
 
-    /// Returns `true` if this id points to a valid slot.
-    #[inline]
-    fn is_some(self) -> bool {
-        !self.is_none()
-    }
-
-    /// Converts to `Option<Self>`, returning `None` for the null sentinel.
-    #[inline]
     fn maybe(self) -> Option<Self> {
         if self.is_none() { None } else { Some(self) }
     }
 
-    /// Unconditionally overwrites this id with `value`, returning `&mut Self`.
-    #[inline]
-    fn insert(&mut self, value: Self) -> &mut Self {
-        *self = value;
-
-        self
-    }
-
-    /// Applies `f` if non-null, returning `Some(f(self))`, or `None` otherwise.
-    #[inline]
-    fn map<U, F>(self, f: F) -> Option<U>
-    where
-        F: FnOnce(Self) -> U,
-    {
-        if self.is_some() { Some(f(self)) } else { None }
-    }
-
-    /// Applies `f` if non-null, or returns `default`.
-    #[inline]
-    fn map_or<U, F>(self, default: U, f: F) -> U
-    where
-        F: FnOnce(Self) -> U,
-    {
-        if self.is_some() { f(self) } else { default }
-    }
-
-    /// Applies `f` if non-null, or lazily evaluates `default`.
-    #[inline]
-    fn map_or_else<U, D, F>(self, default: D, f: F) -> U
-    where
-        D: FnOnce() -> U,
-        F: FnOnce(Self) -> U,
-    {
-        if self.is_some() { f(self) } else { default() }
-    }
-
-    /// Applies `f` if non-null, or returns `U::default()`.
-    #[inline]
-    fn map_or_default<U, F>(self, f: F) -> U
-    where
-        U: Default,
-        F: FnOnce(Self) -> U,
-    {
-        if self.is_some() {
-            f(self)
-        } else {
-            U::default()
-        }
-    }
-
-    /// Sets `self` to `value` if it is currently null, then returns `&mut Self`.
-    #[inline]
-    fn get_or_insert(&mut self, value: Self) -> &mut Self {
-        self.get_or_insert_with(|| value)
-    }
-
-    /// Sets `self` to `Self::default()` if it is currently null.
-    #[inline]
-    fn get_or_insert_default(&mut self) -> &mut Self
-    where
-        Self: Default,
-    {
-        self.get_or_insert_with(Self::default)
-    }
-
-    /// Sets `self` to `f()` if it is currently null, then returns `&mut Self`.
-    #[inline]
-    fn get_or_insert_with<F>(&mut self, f: F) -> &mut Self
-    where
-        F: FnOnce() -> Self,
-    {
-        if self.is_none() {
-            *self = f();
-        }
-
-        self
-    }
-
-    /// Returns `f(self)` if non-null, or the null sentinel otherwise.
-    #[inline]
-    fn and_then<F: FnOnce(Self) -> Self>(self, f: F) -> Self {
-        if self.is_none() {
-            Self::none()
-        } else {
-            f(self)
-        }
-    }
-
-    /// Returns `self` if non-null, or `default`.
-    #[inline]
-    fn or(self, default: Self) -> Self {
-        if self.is_none() { default } else { self }
-    }
-
-    /// Returns `self` if non-null, or lazily evaluates `f`.
-    #[inline]
-    #[track_caller]
-    fn or_else<F>(self, f: F) -> Self
-    where
-        F: FnOnce() -> Self,
-    {
-        if self.is_some() { self } else { f() }
-    }
-
-    /// Returns `self` if non-null, or `Self::default()`.
-    #[inline]
-    fn or_none(self) -> Self
-    where
-        Self: Default,
-    {
-        if self.is_some() {
-            self
-        } else {
-            Self::default()
-        }
+    fn index(self) -> usize {
+        Self::into(self)
     }
 }
 /// A general-purpose default id type for trees that don't need a custom key.
-id!(pub struct DefaultId);
+id!(DefaultId);

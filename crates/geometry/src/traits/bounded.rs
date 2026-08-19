@@ -1,7 +1,7 @@
+use crate::{Bounds, OrdBy, Point, Rect, Size};
+use number::{Number, TryIntoNumber};
 use std::marker::Destruct;
 use std::ops::{Mul, Range};
-use number::{Number, TryIntoNumber};
-use crate::{Bounds, OrdBy, Point, Rect, Size};
 
 /// Bounded
 ///
@@ -14,7 +14,7 @@ use crate::{Bounds, OrdBy, Point, Rect, Size};
 /// min_y └──────────────┘ max_y
 /// ```
 ///
-pub const trait Bounded<T: [const] Number = u16>  {
+pub const trait Bounded<T: [const] Number = u16> {
     /// Returns the minimum horizontal point of the bounding rectangle.
     fn min_x(&self) -> T;
     /// Returns the minimum vertical point of the bounding rectangle.
@@ -47,7 +47,10 @@ pub const trait Bounded<T: [const] Number = u16>  {
 
     /// The number of cells the bounds cover.
     #[inline]
-    fn len(&self) -> usize where T: [const] TryIntoNumber {
+    fn len(&self) -> usize
+    where
+        T: [const] TryIntoNumber,
+    {
         let width = self.width().into_usize();
         let height = self.height().into_usize();
         width.mul(height)
@@ -59,7 +62,11 @@ pub const trait Bounded<T: [const] Number = u16>  {
     }
 
     #[inline]
-    fn rect(&self) -> Rect<T> where T: [const] Ord + [const] Destruct, Point<T>: [const] OrdBy<T> {
+    fn rect(&self) -> Rect<T>
+    where
+        T: [const] Ord + [const] Destruct,
+        Point<T>: [const] OrdBy<T>,
+    {
         Rect::new(self.min(), self.max())
     }
 
@@ -87,7 +94,7 @@ pub const trait Bounded<T: [const] Number = u16>  {
 /// Implements methods for retrieving corners, ranges, and diagonals of a bounded geometry.
 ///
 /// Automatically implemented for [`Bounded`].
-pub const trait Outer<T: [const] Number >: Bounded<T> {
+pub const trait Outer<T: [const] Number>: Bounded<T> {
     /// Returns the top-left corner.
     fn top_left(&self) -> Point<T>;
     /// Returns the top-right corner.
@@ -116,7 +123,6 @@ pub const trait Outer<T: [const] Number >: Bounded<T> {
         self.top()..self.bottom()
     }
 }
-
 
 const impl<T: [const] Number> Bounded<T> for Rect<T> {
     fn min_x(&self) -> T {
@@ -207,7 +213,6 @@ const impl<T: [const] Number> Bounded<T> for Size<T> {
         self.height
     }
 }
-
 
 const impl<T: [const] Number, B: [const] Bounded<T>> Outer<T> for B {
     fn top_left(&self) -> Point<T> {

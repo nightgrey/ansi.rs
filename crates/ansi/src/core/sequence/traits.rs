@@ -1,4 +1,4 @@
-use crate::{control::*, Escape, Inter, SequenceKind};
+use crate::{Escape, Inter, SequenceKind, control::*};
 use crate::{Final, Params, Prefix};
 
 pub const trait SequenceLike: Escape {

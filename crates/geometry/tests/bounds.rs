@@ -1,4 +1,3 @@
-
 use geometry::*;
 
 type Delta = Point<i16>;
@@ -14,9 +13,21 @@ fn max_is_exclusive() {
 
 #[test]
 fn touching_rects_do_not_intersect() {
-    assert_eq!(Rect::new(Point::new(0, 0), Point::new(2, 2)).try_intersect(&Rect::new(Point::new(2, 0), Point::new(4, 2))), None);
-    assert_eq!(Rect::new(Point::new(0, 0), Point::new(4, 4)).try_intersect(&Rect::new(Point::new(2, 2), Point::new(6, 6))), Some(Rect::new(Point::new(2, 2), Point::new(4, 4))));
-    assert_eq!(Rect::new(Point::new(0, 0), Point::new(1, 1)).try_intersect(&Rect::new(Point::new(9, 9), Point::new(10, 10))), None);
+    assert_eq!(
+        Rect::new(Point::new(0, 0), Point::new(2, 2))
+            .try_intersect(&Rect::new(Point::new(2, 0), Point::new(4, 2))),
+        None
+    );
+    assert_eq!(
+        Rect::new(Point::new(0, 0), Point::new(4, 4))
+            .try_intersect(&Rect::new(Point::new(2, 2), Point::new(6, 6))),
+        Some(Rect::new(Point::new(2, 2), Point::new(4, 4)))
+    );
+    assert_eq!(
+        Rect::new(Point::new(0, 0), Point::new(1, 1))
+            .try_intersect(&Rect::new(Point::new(9, 9), Point::new(10, 10))),
+        None
+    );
 }
 
 #[test]
@@ -29,7 +40,10 @@ fn disjoint_intersection_never_wraps() {
 
 #[test]
 fn constructor_normalizes_inverted_corners() {
-    assert_eq!(Rect::new(Point::new(9, 9), Point::new(3, 3)), Rect::new(Point::new(9, 9), Point::new(3, 3)));
+    assert_eq!(
+        Rect::new(Point::new(9, 9), Point::new(3, 3)),
+        Rect::new(Point::new(9, 9), Point::new(3, 3))
+    );
 }
 
 #[test]
@@ -41,9 +55,12 @@ fn union_treats_empty_as_identity() {
     assert_eq!(a.union(&empty), a);
 
     // Folding a damage set from an empty seed.
-    let damage = [Rect::new(Point::new(1, 1), Point::new(2, 2)), Rect::new(Point::new(8, 8), Point::new(9, 9))]
-        .into_iter()
-        .fold(empty, |acc, rect| acc.union(&rect));
+    let damage = [
+        Rect::new(Point::new(1, 1), Point::new(2, 2)),
+        Rect::new(Point::new(8, 8), Point::new(9, 9)),
+    ]
+    .into_iter()
+    .fold(empty, |acc, rect| acc.union(&rect));
     assert_eq!(damage, Rect::new(Point::new(1, 1), Point::new(9, 9)));
 }
 
@@ -51,7 +68,11 @@ fn union_treats_empty_as_identity() {
 fn bounds_translate_preserves_size_at_the_edge() {
     let bounds = Bounds::new(Point::new(u16::MAX - 4, 0), Size::new(8u16, 3u16));
     let translated = bounds.saturating_translate_signed(&Delta::new(10, 0));
-    assert_eq!(translated.size, Size::new(8u16, 3u16), "size must survive clamping");
+    assert_eq!(
+        translated.size,
+        Size::new(8u16, 3u16),
+        "size must survive clamping"
+    );
     assert_eq!(translated.origin.x, u16::MAX);
 
     // The same move expressed as min/max silently shrinks to nothing —
@@ -59,7 +80,6 @@ fn bounds_translate_preserves_size_at_the_edge() {
     let rect = Rect::from(bounds);
     let naive = rect.saturating_translate_signed(&Delta::new(10, 0));
     assert_eq!(naive.size(), Size::new(0u16, 3u16));
-
 }
 
 #[test]
@@ -71,7 +91,10 @@ fn roundtrip_is_identity_away_from_saturation() {
 #[test]
 fn inset_saturates_to_empty() {
     let b = Bounds::new(Point::new(0, 0), Size::new(4u16, 4u16));
-    assert_eq!(b.inset(Edges::all(1u16)), Bounds::new(Point::new(1, 1), Size::new(2u16, 2u16)));
+    assert_eq!(
+        b.inset(Edges::all(1u16)),
+        Bounds::new(Point::new(1, 1), Size::new(2u16, 2u16))
+    );
 
     let crushed = b.inset(Edges::all(9u16));
     assert!(crushed.is_empty());
@@ -93,7 +116,10 @@ fn local_global_reframing() {
     // Clipped against the layer, then folded into the back buffer.
     let visible = global.try_intersect(&layer.rect()).unwrap();
     assert_eq!(visible, Rect::new(Point::new(10, 5), Point::new(14, 7)));
-    assert_eq!(visible.saturating_translate_signed(&Delta::new(-10, -5)), local_damage);
+    assert_eq!(
+        visible.saturating_translate_signed(&Delta::new(-10, -5)),
+        local_damage
+    );
 }
 
 #[test]
@@ -116,5 +142,3 @@ fn signed_scalars_work() {
     assert_eq!(d.size(), Size::new(8, 8));
     assert!(d.contains(&Point::new(-1, 0)));
 }
-
-

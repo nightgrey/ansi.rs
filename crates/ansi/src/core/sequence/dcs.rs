@@ -1,8 +1,8 @@
 use crate::core::Parameterized;
 use crate::{AnsiChars, DataString, Inter, Intermediates, Prefix, St};
-use crate::{control::*, Escape};
-use crate::{SequenceKind, SequenceLike};
+use crate::{Escape, control::*};
 use crate::{Final, Param, Parameters, Params};
+use crate::{SequenceKind, SequenceLike};
 use maybe::Maybe;
 use std::io::Write;
 use utils::NestedInfallibleMut;

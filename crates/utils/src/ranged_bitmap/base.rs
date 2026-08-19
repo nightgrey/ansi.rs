@@ -75,7 +75,6 @@
 //! lookup tables.
 
 use crate::Bits;
-use orengine_utils::hints::{likely, unlikely};
 use std::ops::Range;
 use std::slice::SliceIndex;
 use thiserror::Error;
@@ -119,7 +118,7 @@ macro_rules! bitmap_read {
         /// [`is_set`](Self::is_set).
         #[inline]
         pub const fn get(&self, bit: usize) -> bool {
-            let (block, slot) = crate::ranged_bitmap::base::block_and_slot(bit);
+            let (block, slot) = $crate::ranged_bitmap::base::block_and_slot(bit);
             match self.$blocks.as_slice().get(block) {
                 Some(block) => (*block & (1 << slot)) != 0,
                 None => false,
@@ -877,7 +876,6 @@ macro_rules! bitmap_write_variable {
 /// The container invariant makes these correct without masking: past the
 /// shorter operand's length every bit is already zero, so `&` and `-` cannot
 /// produce a set bit out there in the first place.
-#[macro_export]
 #[doc(hidden)]
 macro_rules! bitmap_ops {
     // Implement operations as methods.

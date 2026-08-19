@@ -5,9 +5,7 @@ use std::fmt;
 use std::ops::{Index, IndexMut};
 use std::slice::SliceIndex;
 use std::str::FromStr;
-use utils::{
-    Nested, NestedFrom, NestedInfallibleMut, NestedIter, NestedVariableMut, NestedVec,
-};
+use utils::{Nested, NestedFrom, NestedInfallibleMut, NestedIter, NestedVariableMut, NestedVec};
 
 /// Owned, growable parameters of a CSI/DCS control sequence.
 ///
@@ -193,7 +191,6 @@ impl<const N: usize> FromStr for Parameters<N> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use itertools::Itertools;
 
     #[test]
     fn parses_mains_and_subs() {

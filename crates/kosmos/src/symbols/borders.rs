@@ -1,7 +1,7 @@
 use super::{Block, LineSymbols};
+use crate::{Insets, Length};
 use geometry::Edges;
 use unicode_width::UnicodeWidthChar;
-use crate::{Dimension, Insets};
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct BorderSymbols {
@@ -103,16 +103,16 @@ impl BorderSymbols {
             self.left_width() as u16,
         )
     }
-    
+
     pub fn to_inset(self) -> Insets {
         Insets::new(
-            Dimension::Value(self.top_width() as u16),
-            Dimension::Value(self.right_width() as u16),
-            Dimension::Value(self.bottom_width() as u16),
-            Dimension::Value(self.left_width() as u16),
+            Length::Value(self.top_width() as u16),
+            Length::Value(self.right_width() as u16),
+            Length::Value(self.bottom_width() as u16),
+            Length::Value(self.left_width() as u16),
         )
     }
-    
+
     #[must_use]
     pub const fn from_line(line: LineSymbols) -> Self {
         Self {

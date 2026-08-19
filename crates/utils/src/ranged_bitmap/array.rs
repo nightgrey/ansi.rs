@@ -11,8 +11,6 @@
 //! - Range operations work a `usize` at a time rather than bit by bit
 
 use super::base::USIZE_BITS;
-use crate::{SmallBitmapVec, base};
-use smallvec::SmallVec;
 
 /// A fixed-size bitmap with range operations.
 ///

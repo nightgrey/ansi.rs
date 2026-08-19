@@ -1,14 +1,30 @@
 use ansi::Style;
+use derive_more::{Deref, DerefMut};
 use geometry::Point;
 use std::ops;
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Deref, DerefMut)]
 pub struct Pen {
+    #[deref]
+    #[deref_mut]
     pub point: Option<Point>,
     pub style: Style,
 }
 
 impl Pen {
+    pub fn move_to(&mut self, to: Point) {
+        self.point = Some(to);
+    }
+
+    pub fn move_by(&mut self, by: Point) {
+        *self.point.get_or_insert_default() += by;
+    }
+
+    #[inline]
+    pub fn home(&mut self) {
+        self.point = None;
+    }
+
     #[inline]
     #[must_use]
     pub fn is_known(&self) -> bool {
@@ -22,31 +38,39 @@ impl Pen {
     }
 
     #[inline]
-    #[must_use]
-    pub fn point(&self) -> Option<Point> {
-        self.point
-    }
-
-    #[inline]
-    pub fn home(&mut self) {
-        self.point = None;
-    }
-
-    #[inline]
     pub fn clear(&mut self) {
         self.point = None;
         self.style = Style::default();
     }
 }
+const impl PartialEq<Option<Point>> for Pen {
+    #[inline]
+    fn eq(&self, other: &Option<Point>) -> bool {
+        PartialEq::eq(&self.point, other)
+    }
+}
 
-impl AsMut<Option<Point>> for Pen {
+const impl PartialEq<Point> for Pen {
+    #[inline]
+    fn eq(&self, other: &Point) -> bool {
+        PartialEq::eq(&self.point, &Some(*other))
+    }
+}
+const impl PartialEq<Style> for Pen {
+    #[inline]
+    fn eq(&self, other: &Style) -> bool {
+        PartialEq::eq(&self.style, other)
+    }
+}
+
+const impl AsMut<Option<Point>> for Pen {
     #[inline]
     fn as_mut(&mut self) -> &mut Option<Point> {
         &mut self.point
     }
 }
 
-impl AsRef<Option<Point>> for Pen {
+const impl AsRef<Option<Point>> for Pen {
     #[inline]
     fn as_ref(&self) -> &Option<Point> {
         &self.point

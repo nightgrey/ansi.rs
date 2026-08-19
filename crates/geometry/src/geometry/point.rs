@@ -1,8 +1,8 @@
-use number::{AssignOps, One, Ops, SaturatingAdd, SaturatingOps, SaturatingSub, Zero};
+use number::saturating_extra::SaturatingSigned;
+use number::{One, SaturatingAdd, SaturatingSub, Zero};
 use std::fmt::{Debug, Display, Formatter};
 use std::marker::Destruct;
 use std::ops::{Add, AddAssign, Sub, SubAssign};
-use number::saturating_extra::SaturatingSigned;
 
 /// Type alias for tuple-based points: `(x, y)`.
 pub type PointLike<T = u16> = (T, T);
@@ -62,14 +62,13 @@ impl<T: SaturatingSigned> Point<T> {
         }
     }
 
-
     fn saturating_sub_signed(self, rhs: T::Signed) -> Self {
         Self {
             x: self.x.saturating_sub_signed(rhs),
             y: self.y.saturating_sub_signed(rhs),
         }
     }
-    
+
     fn saturating_cast_signed(self) -> Point<T::Signed> {
         Point {
             x: self.x.saturating_cast_signed(),
@@ -145,8 +144,6 @@ const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct> Saturatin
     }
 }
 
-
-
 const impl<T: [const] PartialOrd> PartialOrd for Point<T> {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         match self.y.partial_cmp(&other.y) {
@@ -155,7 +152,6 @@ const impl<T: [const] PartialOrd> PartialOrd for Point<T> {
         }
     }
 }
-
 
 impl<T: Display> Display for Point<T> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {

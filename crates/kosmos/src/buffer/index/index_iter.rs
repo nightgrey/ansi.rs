@@ -13,9 +13,9 @@
 //! - **Slice indices** (`Row`, `Range`, `RangeFull`) fall back to `&[]` on
 //!   out-of-bounds, then iterate the resulting (possibly empty) slice.
 
-use std::iter::FusedIterator;
 use crate::{Buffer, BufferIndex, Cell};
-use geometry::{Bounded, Point, PointLike, Rect, Resolve, Row, Step, Steps};
+use geometry::{Bounded, Point, PointLike, Rect, Resolve, Row, Step};
+use std::iter::FusedIterator;
 use std::ops;
 
 /// A trait returning an iterator over cells.
@@ -88,7 +88,15 @@ macro_rules! impl_slice_generic {
     )*};
 }
 
-impl_single!(usize, i32,  u16, Point, PointLike, PointLike<usize>, PointLike<i32>);
+impl_single!(
+    usize,
+    i32,
+    u16,
+    Point,
+    PointLike,
+    PointLike<usize>,
+    PointLike<i32>
+);
 impl_slice!(Row, ops::RangeFull);
 impl_slice_generic!(
     ops::Range<T>,
@@ -104,8 +112,8 @@ impl BufferIndexIter for Rect {
     }
 
     #[inline]
-    fn iter_mut(self, context: &mut Buffer) -> impl ExactSizeIterator<Item = &mut Cell> {
-        BufferIndexRectIter::new(self).map(|p| panic!("TODO"))
+    fn iter_mut(self, _context: &mut Buffer) -> impl ExactSizeIterator<Item = &mut Cell> {
+        BufferIndexRectIter::new(self).map(|_p| panic!("TODO"))
     }
 }
 
@@ -116,10 +124,17 @@ pub struct BufferIndexRectIter {
 }
 impl BufferIndexRectIter {
     pub fn new(rect: Rect) -> Self {
-        BufferIndexRectIter { context: rect, front: 0, back: rect.len() as usize }
+        BufferIndexRectIter {
+            context: rect,
+            front: 0,
+            back: rect.len(),
+        }
     }
     pub fn point(&mut self, i: usize) -> Point {
-        Point::new((i % self.context.width() as usize) as u16, (i / self.context.width() as usize) as u16)
+        Point::new(
+            (i % self.context.width() as usize) as u16,
+            (i / self.context.width() as usize) as u16,
+        )
     }
 }
 impl Iterator for BufferIndexRectIter {
@@ -131,7 +146,7 @@ impl Iterator for BufferIndexRectIter {
         }
         let i = self.front;
         self.front += 1;
-        Some(self.point(i)) 
+        Some(self.point(i))
     }
 
     #[inline]

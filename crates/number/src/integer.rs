@@ -20,7 +20,6 @@ pub const trait Integer:
     + [const] ConditionalOps
     + [const] WrappingOps
 {
-
     /// Convert from a string and radix (typically `2..=36`).
     ///
     /// # Examples
@@ -368,7 +367,6 @@ pub const trait Integer:
 
 pub const trait Unsigned: [const] Integer + [const] BitOps {
     type Signed: Signed<Unsigned = Self>;
-
 }
 pub const trait Signed: [const] Integer {
     type Unsigned: Unsigned<Signed = Self>;

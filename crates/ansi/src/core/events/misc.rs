@@ -1,5 +1,5 @@
-use std::fmt;
 use geometry::Size;
+use std::fmt;
 use utils::bitflags;
 
 #[derive(Copy, Debug, Clone, PartialEq, Eq)]
@@ -15,19 +15,25 @@ pub enum Resize {
 impl Resize {
     pub fn width(&self) -> u16 {
         match self {
-            Resize::Pixel { width, .. } | Resize::Cell { width, .. } | Resize::CellSize { width, .. } => *width,
+            Resize::Pixel { width, .. }
+            | Resize::Cell { width, .. }
+            | Resize::CellSize { width, .. } => *width,
         }
     }
-    
+
     pub fn height(&self) -> u16 {
         match self {
-            Resize::Pixel { height, .. } | Resize::Cell { height, .. } | Resize::CellSize { height, .. } => *height,
+            Resize::Pixel { height, .. }
+            | Resize::Cell { height, .. }
+            | Resize::CellSize { height, .. } => *height,
         }
     }
-    
+
     pub fn size(&self) -> Size {
         match self {
-            Resize::Pixel { width, height } | Resize::Cell { width, height } | Resize::CellSize { width, height } => Size::new(*width, *height),
+            Resize::Pixel { width, height }
+            | Resize::Cell { width, height }
+            | Resize::CellSize { width, height } => Size::new(*width, *height),
         }
     }
 }
@@ -52,17 +58,17 @@ pub enum ColorScheme {
 }
 
 bitflags!(
-    pub struct Meta(u16) {
-        Shift = 0,
-        Ctrl = 1,
-        Alt = 2,
-        Super = 3,
-        Hyper = 4,
-        Meta = 5,
-        CapsLock = 6,
-        NumLock = 7,
-        ScrollLock = 8,
-        Keypad = 9,
+    pub struct Meta: u16 {
+        const Shift = 0;
+        const Ctrl = 1;
+        const Alt = 2;
+        const Super = 3;
+        const Hyper = 4;
+        const Meta = 5;
+        const CapsLock = 6;
+        const NumLock = 7;
+        const ScrollLock = 8;
+        const Keypad = 9;
     }
 );
 

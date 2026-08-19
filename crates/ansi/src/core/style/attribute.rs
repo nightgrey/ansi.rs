@@ -2,22 +2,24 @@ use crate::Escape;
 use maybe::Maybe;
 use utils::{bitflags, separate_by};
 
-bitflags!(pub struct Attribute(u16) {
-    Bold = 0,
-    Faint = 1,
-    Italic = 2,
-    Underline = 3,
-    Blink = 4,
-    RapidBlink = 5,
-    Inverse = 6,
-    Invisible = 7,
-    Strikethrough = 8,
-    UnderlineDouble = 9,
-    UnderlineCurly = 10,
-    Frame = 11,
-    Encircle = 12,
-    Overline = 13,
-});
+bitflags! {
+    pub struct Attribute: u16 {
+        const Bold = 0;
+        const Faint = 1;
+        const Italic = 2;
+        const Underline = 3;
+        const Blink = 4;
+        const RapidBlink = 5;
+        const Inverse = 6;
+        const Invisible = 7;
+        const Strikethrough = 8;
+        const UnderlineDouble = 9;
+        const UnderlineCurly = 10;
+        const Frame = 11;
+        const Encircle = 12;
+        const Overline = 13;
+    }
+}
 
 macro_rules! sgr {
     (
@@ -213,7 +215,10 @@ mod tests {
     fn debug() {
         assert_eq!(format!("{:?}", Attribute::None), "Attribute::None");
         assert_eq!(format!("{:?}", Attribute::Bold), "Attribute(Bold)");
-        assert_eq!(format!("{:?}", Attribute::Italic | Attribute::Bold), "Attribute(Bold | Italic)");
+        assert_eq!(
+            format!("{:?}", Attribute::Italic | Attribute::Bold),
+            "Attribute(Bold | Italic)"
+        );
     }
 
     #[test]

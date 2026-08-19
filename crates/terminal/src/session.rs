@@ -3,16 +3,17 @@
 //! Sets up and tears down a terminal session, ensuring the terminal is
 //! restored to its original state.
 
+use crate::ops::TerminalOps;
+use crate::{Latch, Teardown, Tty, TtyRaw, tty};
+use ansi::{Kitty, KittyKeyboardProtocol, Mode, ModeSetting, Modes, Write as _};
+use derive_more::Deref;
+use geometry::Size;
+use rustix::termios::Termios;
+use smallvec::SmallVec;
 use std::io;
-use std::io::{BufWriter, Read, Write};
+use std::io::{Read, Write};
 use std::os::fd::*;
 use std::sync::atomic::AtomicBool;
-use derive_more::{Deref, DerefMut};
-use rustix::termios::{Termios};
-use smallvec::SmallVec;
-use ansi::{KittyKeyboardProtocol, Kitty, Mode, ModeSetting, Modes, Write as _};
-use geometry::Size;
-use crate::{tty, Latch, Teardown, Tty, TtyLock, TtyRaw};
 
 static SESSION_LOCKED: AtomicBool = AtomicBool::new(false);
 
@@ -35,14 +36,16 @@ impl Session {
             // hook with no access to `self`. The only fallible step that must
             // precede arming is this dup; if it fails, raw mode is the sole change
             // applied, so undo exactly that.
-            let mut tty = tty.try_clone().map_err(|e| {
+            let mut tty = tty.try_clone().inspect_err(|e| {
                 let _ = tty.set(&original);
-                e
             })?;
             let modes = modes.clone();
 
             Teardown::new(move || {
-                modes.teardown(&mut tty).and(tty.flush()).and(tty.set(&original))
+                modes
+                    .teardown(&mut tty)
+                    .and(tty.flush())
+                    .and(tty.set(&original))
             })
         };
 
@@ -53,7 +56,11 @@ impl Session {
             return Err(e);
         }
 
-        Ok(Session { tty, teardown, latch })
+        Ok(Session {
+            tty,
+            teardown,
+            latch,
+        })
     }
 
     /// Returns the size of the TTY in columns and rows.
@@ -78,14 +85,14 @@ impl Session {
     /// You can restore the original attributes with [`TtyRaw::set`].
     #[inline]
     pub fn make_raw(&self) -> io::Result<Termios> {
-       self.tty.make_raw()
+        self.tty.make_raw()
     }
 
     /// Runs a function with the terminal in raw mode, restoring the original
     /// attributes on exit.
     #[inline]
     pub fn with_raw(&self, f: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
-       self.tty.with_raw(f)
+        self.tty.with_raw(f)
     }
 
     #[inline]
@@ -133,7 +140,11 @@ impl Read for Session {
         self.tty.read(buf)
     }
 }
-
+impl Default for Session {
+    fn default() -> Self {
+        Self::try_new(SessionOptions::default()).unwrap()
+    }
+}
 /// What [`Session::try_new`] sets up. Defaults to the standard fullscreen
 /// TUI session: raw mode, alternate screen, hidden cursor; reporting
 /// modes (mouse, focus, bracketed paste) opt in.
@@ -176,7 +187,7 @@ impl SessionOptions {
         self.modes.insert(Mode::MouseTracking, value);
         self.modes.insert(Mode::ButtonEventMouseTracking, value);
         self.modes.insert(Mode::AnyEventMouseTracking, value);
-        
+
         self.modes.insert(Mode::SGRMouse, value);
         self
     }
@@ -196,17 +207,15 @@ impl SessionOptions {
 impl Default for SessionOptions {
     fn default() -> Self {
         Self {
-            modes: Modes::from_iter(
-                [
-                    (Mode::AlternateScreen, ModeSetting::Set),
-                    (Mode::MouseTracking, ModeSetting::Set),
-                    (Mode::ButtonEventMouseTracking, ModeSetting::Set),
-                    (Mode::SGRMouse, ModeSetting::Set),
-                    (Mode::FocusTracking, ModeSetting::Set),
-                    (Mode::TextCursor, ModeSetting::Reset),
-                    (Mode::BracketedPaste, ModeSetting::Reset),
-                ]
-            ),
+            modes: Modes::from_iter([
+                (Mode::AlternateScreen, ModeSetting::Set),
+                (Mode::MouseTracking, ModeSetting::Set),
+                (Mode::ButtonEventMouseTracking, ModeSetting::Set),
+                (Mode::SGRMouse, ModeSetting::Set),
+                (Mode::FocusTracking, ModeSetting::Set),
+                (Mode::TextCursor, ModeSetting::Reset),
+                (Mode::BracketedPaste, ModeSetting::Reset),
+            ]),
             kitty: Kitty::All,
         }
     }
@@ -242,22 +251,25 @@ impl SessionPlan {
 
     /// Applies every change in order. The caller flushes.
     fn setup(&self, out: &mut impl Write) -> io::Result<()> {
-
         self.modes
             .iter()
-            .try_for_each(|(mode, setting)| Self::write(mode, setting, out)).and(
-            out.write_escape(KittyKeyboardProtocol::Push(self.kitty_keyboard_protocol))
-        )
+            .try_for_each(|(mode, setting)| Self::write(mode, setting, out))
+            .and(out.write_escape(KittyKeyboardProtocol::Push(self.kitty_keyboard_protocol)))
     }
 
     /// The exact inverse of [`apply`](Self::setup): every change reversed, in
     /// reverse order. Best-effort — keeps going past a write error and returns
     /// the first one, since teardown must attempt every step.
     fn teardown(&self, out: &mut impl Write) -> io::Result<()> {
-
-        self.modes.iter().rev().fold(Ok(()), |result, (mode, setting)| {
-            result.and_then(|_| Self::write(mode, &setting.reverse(), out))
-        }).and(out.write_escape(KittyKeyboardProtocol::Pop(self.kitty_keyboard_protocol.count())))
+        self.modes
+            .iter()
+            .rev()
+            .fold(Ok(()), |result, (mode, setting)| {
+                result.and_then(|_| Self::write(mode, &setting.reverse(), out))
+            })
+            .and(out.write_escape(KittyKeyboardProtocol::Pop(
+                self.kitty_keyboard_protocol.count(),
+            )))
     }
 
     fn write(mode: &Mode, setting: &ModeSetting, w: &mut impl Write) -> io::Result<()> {

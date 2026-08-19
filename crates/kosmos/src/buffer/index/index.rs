@@ -166,8 +166,17 @@ pub trait BufferIndex: Clone + Debug {
     #[track_caller]
     #[inline]
     fn index(self, context: &Buffer) -> &Self::Output {
-        assert!(self.validate(context), "index out of bounds: the buffer is {:?}x{:?} but the index is {:?}", context.width(), context.height(), self);
-        unsafe { SliceIndex::get_unchecked(self.into_slice_index(context), context.as_ref()).as_ref_unchecked() }
+        assert!(
+            self.validate(context),
+            "index out of bounds: the buffer is {:?}x{:?} but the index is {:?}",
+            context.width(),
+            context.height(),
+            self
+        );
+        unsafe {
+            SliceIndex::get_unchecked(self.into_slice_index(context), context.as_ref())
+                .as_ref_unchecked()
+        }
     }
 
     /// Returns a mutable reference to the output at this location, panicking
@@ -175,8 +184,17 @@ pub trait BufferIndex: Clone + Debug {
     #[track_caller]
     #[inline]
     fn index_mut(self, context: &mut Buffer) -> &mut Self::Output {
-        assert!(self.validate(context), "index out of bounds: the buffer is {:?}x{:?} but the index is {:?}", context.width(), context.height(), self);
-        unsafe { SliceIndex::get_unchecked_mut(self.into_slice_index(context), context.as_mut()).as_mut_unchecked() }
+        assert!(
+            self.validate(context),
+            "index out of bounds: the buffer is {:?}x{:?} but the index is {:?}",
+            context.width(),
+            context.height(),
+            self
+        );
+        unsafe {
+            SliceIndex::get_unchecked_mut(self.into_slice_index(context), context.as_mut())
+                .as_mut_unchecked()
+        }
     }
 }
 
@@ -271,7 +289,10 @@ impl BufferIndex for PointLike<i32> {
     #[inline]
     fn into_slice_index(self, context: &Buffer) -> usize {
         BufferIndex::into_slice_index(
-            (self.0.try_into().unwrap_or(u16::MAX), self.1.try_into().unwrap_or(u16::MAX)),
+            (
+                self.0.try_into().unwrap_or(u16::MAX),
+                self.1.try_into().unwrap_or(u16::MAX),
+            ),
             context,
         )
     }
@@ -283,7 +304,11 @@ impl BufferIndex for PointLike<i32> {
 
     #[inline]
     fn validate(&self, context: &Buffer) -> bool {
-        (self.0.try_into().unwrap_or(u16::MAX), self.1.try_into().unwrap_or(u16::MAX)).validate(context)
+        (
+            self.0.try_into().unwrap_or(u16::MAX),
+            self.1.try_into().unwrap_or(u16::MAX),
+        )
+            .validate(context)
     }
 }
 
@@ -294,7 +319,10 @@ impl BufferIndex for PointLike<usize> {
     #[inline]
     fn into_slice_index(self, context: &Buffer) -> usize {
         BufferIndex::into_slice_index(
-            (self.0.try_into().unwrap_or(u16::MAX), self.1.try_into().unwrap_or(u16::MAX)),
+            (
+                self.0.try_into().unwrap_or(u16::MAX),
+                self.1.try_into().unwrap_or(u16::MAX),
+            ),
             context,
         )
     }
@@ -306,7 +334,11 @@ impl BufferIndex for PointLike<usize> {
 
     #[inline]
     fn validate(&self, context: &Buffer) -> bool {
-        (self.0.try_into().unwrap_or(u16::MAX), self.1.try_into().unwrap_or(u16::MAX)).validate(context)
+        (
+            self.0.try_into().unwrap_or(u16::MAX),
+            self.1.try_into().unwrap_or(u16::MAX),
+        )
+            .validate(context)
     }
 }
 
@@ -507,7 +539,10 @@ mod tests {
             .get(Point::new(0, 0)..=Point::new(199, 99))
             .expect("(199, 99) is the last cell");
         assert_eq!(all.len(), 20_000);
-        assert_eq!(buf.get(..=Point::new(199, 99)).map(<[Cell]>::len), Some(20_000));
+        assert_eq!(
+            buf.get(..=Point::new(199, 99)).map(<[Cell]>::len),
+            Some(20_000)
+        );
     }
 
     #[test]

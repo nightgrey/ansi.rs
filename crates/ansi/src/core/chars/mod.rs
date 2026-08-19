@@ -1,8 +1,4 @@
-use maybe::Maybe;
-use std::marker::Destruct;
-
-pub mod control;
-mod c0;
 mod ansi;
+mod c0;
+pub mod control;
 pub use ansi::*;
-

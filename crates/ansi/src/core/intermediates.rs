@@ -69,7 +69,9 @@ impl Intermediates {
                         return Err(ParseAnsiCharError::Overflow);
                     }
 
-                    if let Ok(intermediate) = Inter::try_from(maybe_intermediate) && intermediate.is_some() {
+                    if let Ok(intermediate) = Inter::try_from(maybe_intermediate)
+                        && intermediate.is_some()
+                    {
                         if array.try_push(intermediate).is_some() {
                             return Err(ParseAnsiCharError::Overflow);
                         }
@@ -121,7 +123,7 @@ impl Intermediates {
     pub fn from_iter_lossy<I, T>(iter: I) -> Self
     where
         I: IntoIterator<Item = T>,
-        Inter: TryFrom<T>
+        Inter: TryFrom<T>,
     {
         Self(
             iter.into_iter()
@@ -254,11 +256,9 @@ impl fmt::Debug for Intermediates {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.is_empty() {
-         return f.write_str("Intermediates::None");
+            return f.write_str("Intermediates::None");
         }
-        f.debug_list()
-            .entries(self.iter())
-            .finish()
+        f.debug_list().entries(self.iter()).finish()
     }
 }
 impl Default for Intermediates {

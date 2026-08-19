@@ -127,13 +127,13 @@ impl<W: std::fmt::Write> Fmt for W {
 #[macro_export]
 macro_rules! escape {
     ($dst:expr, $arg: expr) => {
-        $crate::Write::write_escape($dst, $arg)
+        $crate::Write::write_escape(std::io::Write::by_ref($dst), $arg)
     };
     ($dst:expr, $first: expr, $($args:expr),* $(,)?) => {{
-        let mut result: std::io::Result<()> = $crate::Write::write_escape($dst, $first);
+        let mut result: std::io::Result<()> = $crate::Write::write_escape(std::io::Write::by_ref($dst), $first);
         $(
                 if result.is_ok() {
-                  result = $crate::Write::write_escape($dst, $args);
+                  result = $crate::Write::write_escape(std::io::Write::by_ref($dst), $args);
                 }
         )*
         result

@@ -16,47 +16,94 @@ pub enum ParseFlagsError {
     ParseInt(#[from] ParseIntError),
 }
 
-/// Generates a bitflags-like struct with a fully `const` API.
+/// Generates a bitflags type with an entirely `const`-compatible API.
 ///
-/// Flags must be declared in bit-position order starting at 0, with contiguous
-/// positions (this is checked at compile time). The underlying type must be an
-/// unsigned integer.
+/// This macro expands a concise flag declaration into a complete bitflags
+/// implementation, providing the full suite of set operations, iteration,
+/// parsing, and formatting — all usable in `const` contexts where supported
+/// by the standard library.
 ///
-/// The expanding crate needs the nightly features used by the generated code:
-/// `const_trait_impl`, `derive_const`, `const_cmp`, `const_clone`, `const_ops`,
-/// `const_convert`, `const_destruct`, `const_iter`, `const_result_trait_fn`,
-/// `iter_intersperse`, and `macro_metavar_expr`.
+/// # Syntax
 ///
 /// ```ignore
-/// utils::const_bitflags! {
-///     /// Docs
-///     #[derive(Debug)]
-///     pub Flags(u8) {
-///         A = 0,
-///         B = 1,
+/// bitflags! {
+///     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///     pub struct Flags: u8 {
+///         const A = 1 << 0;
+///         const B = 1 << 1;
+///         const C = 1 << 2;
 ///     }
 /// }
 /// ```
 ///
-/// This generates:
-/// - `None`, one constant per flag, and `All`, plus `NAMES` and `COUNT`
-/// - the `const` set-operation API (`contains`, `union`, `insert`, `toggle`, …)
-/// - the `from_bits` family and `from_position`
-/// - `Debug`, `Display`, `FromStr` (`"A | B"` and `0x…` hex forms), `Default`,
-///   `From<int>`, const bit operators, `IntoIterator`, `Extend`, `FromIterator`
-/// - an iterator struct over set bit positions (the second declared struct)
+/// # Generated items
+///
+/// For a declaration `struct Flags: u8`, the macro generates:
+///
+/// * **Constants**: `None`, `A`, `B`, `C`, `All`, plus `FLAGS` and `NAMES`
+///   arrays indexed by bit position.
+/// * **Core API**: `empty()`, `new()`, `from_bits()` and its variants,
+///   `from_position()`, `try_from_position()`, `into_inner()`, `count()`,
+///   `empty()`, and `is_some()` / `is_empty()` / `is_all()`.
+/// * **Set operations** (all `const`): `contains()`, `intersects()`,
+///   `is_disjoint()`, `union()`, `intersection()`, `difference()`,
+///   `symmetric_difference()`, `complement()`, plus the `insert()`, `remove()`,
+///   `toggle()`, and `clear()` mutators.
+/// * **Bit manipulation**: `known()`, `unknown()`, `has_unknown_bits()`,
+///   `count_ones()`, `from_bits_truncated()`, `from_bits_unchecked()`.
+/// * **Iteration**: `iter()` over set flags, `positions()` over set bit
+///   positions, `names()` over flag names, and an `IntoIterator`
+///   implementation.
+/// * **Traits**: `Debug`, `Display`, `FromStr` (accepting `"A | B"` and
+///   `0x…` hex forms), `Default`, `From<T>`, bitwise operators (`BitOr`,
+///   `BitAnd`, `BitXor`, `Sub`, `Not` and their assign variants), `Extend`,
+///   and `FromIterator`.
+/// * **Iterator type**: `FlagsIter`, an `ExactSizeIterator` over set bit
+///   positions.
+///
+/// # Const compatibility
+///
+/// The generated methods are `const` where possible, enabling compile-time
+/// flag manipulation. To use the const features, the following nightly
+/// features are required:
+///
+/// ```text
+/// const_trait_impl, derive_const, const_cmp, const_clone, const_ops,
+/// const_convert, const_destruct, const_iter, const_result_trait_fn,
+/// iter_intersperse, macro_metavar_expr
+/// ```
+///
+/// # Derives
+///
+/// The macro respects derives applied to the struct definition. For full
+/// `const` support, consider deriving the following on your flag type:
+///
+/// ```ignore
+/// #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// ```
+///
+/// # Notes
+///
+/// * Flags can be declared with arbitrary bit values (e.g., `1 << 3` or
+///   `0b1000`), but must be unique.
+/// * The underlying type `T` must be an unsigned integer (`u8`, `u16`,
+///   `u32`, `u64`, `u128`, or `usize`).
+/// * Unknown bits are preserved and can be inspected via `unknown()`
+///   and `has_unknown_bits()`.
+/// * The `to_string()` method returns a `Cow<'_, str>` to avoid allocation
+///   when the flag set is empty.
 #[macro_export]
 macro_rules! bitflags {
     // Convenience arm: derive the iterator name as `${Name}Iter`, so callers
     // don't have to declare the second struct manually.
     //
     (
-        $(#[$meta:meta])* $vis:vis struct $Name:ident($T:ty) {
+     $(#[$meta:meta])*
+        $vis:vis struct $Name:ident: $T:ty {
             $(
                 $(#[$flag_meta:meta])*
-                $Flag:ident = $position:expr
-            ),+
-            $(,)?
+                const $Flag:ident = $position:expr;
+            )+
         }
     ) => {
         use paste::paste;
@@ -109,7 +156,7 @@ macro_rules! bitflags {
             }
 
             #[inline]
-            $vis const fn try_from_bits(bits: $T) -> Result<Self, $crate::ParseFlagsError> {
+            $vis const fn try_from_bits(bits: $T) -> ::std::result::Result<Self, $crate::ParseFlagsError> {
                 if bits & !Self::All.into_inner() == 0 {
                     Ok(Self(bits))
                 } else {
@@ -138,7 +185,7 @@ macro_rules! bitflags {
             }
 
             #[inline]
-            $vis const fn try_from_position(position: usize) -> Result<Self, $crate::ParseFlagsError> {
+            $vis const fn try_from_position(position: usize) -> ::std::result::Result<Self, $crate::ParseFlagsError> {
                 if position >= Self::COUNT {
                     return Err($crate::ParseFlagsError::Invalid(position as u128));
                 }
@@ -284,7 +331,7 @@ macro_rules! bitflags {
         impl ::std::str::FromStr for $Name {
             type Err = $crate::ParseFlagsError;
 
-            fn from_str(s: &str) -> Result<Self, Self::Err> {
+            fn from_str(s: &str) -> ::std::result::Result<Self, Self::Err> {
                 let s = s.trim();
 
                 if s.is_empty() || s == "None" {

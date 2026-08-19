@@ -1,13 +1,11 @@
-use std::fmt;
-use crate::{KeyEvent, KeyEventKind, Mode, ModeSetting, ReportMode, Resize};
 use crate::ScrollEvent;
 use crate::Sequence;
 use crate::{ColorScheme, Key, Meta, ScrollButton, ScrollEventKind};
-use crate::{PointerButton, PointerEventKind, PointerEvent};
+use crate::{KeyEvent, Mode, ModeSetting, Resize};
+use crate::{PointerButton, PointerEvent};
 use derive_more::From;
 use geometry::{Point, Size};
-use std::fmt::{from_fn, Debug, Display, Formatter};
-use std::fs::write;
+use std::fmt::{Debug, Formatter};
 
 #[derive(From, Clone, PartialEq, Eq)]
 pub enum Event {
@@ -30,7 +28,7 @@ pub enum Event {
     // Copy(CopyEvent),
     /// A color scheme change event.
     ColorScheme(ColorScheme),
-        
+
     /// A mode report event.
     Report(Mode, ModeSetting),
 
@@ -183,7 +181,7 @@ impl Event {
             None
         }
     }
-    
+
     pub fn pointer(&self) -> Option<&PointerEvent> {
         if let Event::Pointer(ptr) = self {
             Some(ptr)
@@ -191,15 +189,15 @@ impl Event {
             None
         }
     }
-    
+
     pub fn scroll(&self) -> Option<&ScrollEvent> {
         if let Event::Scroll(scroll) = self {
             Some(scroll)
         } else {
             None
         }
-    }   
-    
+    }
+
     pub fn resize(&self) -> Option<&Resize> {
         if let Event::Resize(size) = self {
             Some(size)
@@ -207,7 +205,7 @@ impl Event {
             None
         }
     }
-    
+
     pub fn color_scheme(&self) -> Option<&ColorScheme> {
         if let Event::ColorScheme(scheme) = self {
             Some(scheme)
@@ -215,14 +213,13 @@ impl Event {
             None
         }
     }
-    
+
     pub fn other(self) -> Option<Sequence> {
         match self {
             Event::Sequence(seq) => Some(seq),
-            _ => None
+            _ => None,
         }
     }
-
 }
 
 impl PartialEq<KeyEvent> for Event {
@@ -335,21 +332,47 @@ impl PartialEq<Event> for Sequence {
 
 impl Debug for Event {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-
         match self {
-            Event::Key(event) => f.debug_tuple(&format!("Event::{}", event.kind)).field(&format_args!("{event}")).finish(),
-            Event::Pointer(event) => f.debug_tuple(&format!("Event::{}", event.kind)).field(&format_args!("{event}")).finish(),
-            Event::Scroll(event) => f.debug_tuple(&format!("Event::{}", event.kind)).field(&format_args!("{event}")).finish(),
+            Event::Key(event) => f
+                .debug_tuple(&format!("Event::{}", event.kind))
+                .field(&format_args!("{event}"))
+                .finish(),
+            Event::Pointer(event) => f
+                .debug_tuple(&format!("Event::{}", event.kind))
+                .field(&format_args!("{event}"))
+                .finish(),
+            Event::Scroll(event) => f
+                .debug_tuple(&format!("Event::{}", event.kind))
+                .field(&format_args!("{event}"))
+                .finish(),
             Event::Resize(event) => f.debug_tuple("Event::Resize").field(event).finish(),
             Event::Focus => f.debug_tuple("Event::Focus").finish(),
             Event::Blur => f.debug_tuple("Event::Blur").finish(),
-            Event::ColorScheme(scheme) => f.debug_tuple("Event::ColorScheme").field(scheme).finish(),
-            Event::Report(mode, setting) => f.debug_tuple("Event::Report").field(mode).field(setting).finish(),
+            Event::ColorScheme(scheme) => {
+                f.debug_tuple("Event::ColorScheme").field(scheme).finish()
+            }
+            Event::Report(mode, setting) => f
+                .debug_tuple("Event::Report")
+                .field(mode)
+                .field(setting)
+                .finish(),
             Event::Sequence(seq) => match seq {
-                Sequence::Csi(csi) => f.debug_tuple("Event::Csi").field(&format_args!("{csi:?}")).finish(),
-                Sequence::Esc(esc) => f.debug_tuple("Event::Esc").field(&format_args!("{esc:?}")).finish(),
-                Sequence::Dcs(dcs) => f.debug_tuple("Event::Dcs").field(&format_args!("{dcs:?}")).finish(),
-                Sequence::Osc(osc) => f.debug_tuple("Event::Osc").field(&format_args!("{osc:?}")).finish(),
+                Sequence::Csi(csi) => f
+                    .debug_tuple("Event::Csi")
+                    .field(&format_args!("{csi:?}"))
+                    .finish(),
+                Sequence::Esc(esc) => f
+                    .debug_tuple("Event::Esc")
+                    .field(&format_args!("{esc:?}"))
+                    .finish(),
+                Sequence::Dcs(dcs) => f
+                    .debug_tuple("Event::Dcs")
+                    .field(&format_args!("{dcs:?}"))
+                    .finish(),
+                Sequence::Osc(osc) => f
+                    .debug_tuple("Event::Osc")
+                    .field(&format_args!("{osc:?}"))
+                    .finish(),
             },
             Event::Unknown => f.debug_tuple("Event::Unknown").finish(),
         }

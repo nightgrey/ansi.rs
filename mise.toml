@@ -8,3 +8,8 @@ dev = "mise watch @dev --shell=\"fish --no-config\" --quiet --clear --silent --w
 
 [tasks.fmt]
 run = "cargo fmt --all --quiet; cargo clippy --fix --allow-dirty --all &>/dev/null"
+
+[env]
+ENABLE_LSP_TOOL = 1
+RUST_BACKTRACE = 1
+RUSTFLAGS= "-Awarnings"

@@ -26,9 +26,10 @@
 //! asserting on the text in tests, and [`arena`](BufferDebug::with_arena) to
 //! resolve extended graphemes.
 
-use super::{Buffer, Cell, Grapheme, Graphemes};
+use super::{Arena, Buffer, Cell, Cluster, Grapheme, GraphemeContext};
 use ansi::{Fmt, SelectGraphicRendition, Style, Styled};
 use maybe::Maybe;
+use similar::DiffableStr;
 use std::fmt::{self, Debug, Display, Formatter, Write as _};
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
@@ -55,7 +56,7 @@ impl Buffer {
 
 pub struct BufferDebug<'a> {
     buffer: &'a Buffer,
-    arena: Option<&'a Graphemes>,
+    arena: Option<&'a Arena>,
     color: bool,
 }
 
@@ -63,7 +64,7 @@ impl<'a> BufferDebug<'a> {
     /// Resolve extended graphemes through `arena`. Without one they render
     /// as `�`; inline graphemes (≤4 bytes) never need it.
     #[must_use]
-    pub fn with_arena(mut self, arena: &'a Graphemes) -> Self {
+    pub fn with_arena(mut self, arena: &'a Arena) -> Self {
         self.arena = Some(arena);
         self
     }
@@ -84,8 +85,10 @@ impl<'a> BufferDebug<'a> {
         let mut text = String::from("│");
         for run in runs(row) {
             let grapheme = match self.arena {
-                Some(arena) => run.grapheme.as_str_or(arena, " "),
-                None => run.grapheme.as_inline_str_or("�"),
+                Some(arena) => arena.get_or(run.grapheme, "�"),
+                // Without an arena only inline handles resolve; an extended
+                // one has no text to show here.
+                None => run.grapheme.as_cluster().unwrap_or(Cluster::from_str("�")),
             };
             let styled = !run.style.is_none();
             if styled {
@@ -139,7 +142,7 @@ impl Display for BufferDebug<'_> {
 
         let mut directory = Directory::default();
         let mut lines = Vec::new();
-        let blank = |y: u16| buffer.get_row(y).iter().all(|c| *c == Cell::EMPTY);
+        let blank = |y: u16| buffer.row(y).iter().all(|c| *c == Cell::EMPTY);
         let inner = PITCH * buffer.width as usize - 1;
 
         let mut y = 0;
@@ -158,7 +161,7 @@ impl Display for BufferDebug<'_> {
                     },
                 });
             } else {
-                lines.push(self.render_row(y, buffer.get_row(y), &mut directory));
+                lines.push(self.render_row(y, buffer.row(y), &mut directory));
             }
             y += 1;
         }
@@ -235,13 +238,13 @@ fn runs(row: &[Cell]) -> Vec<Run> {
             continue;
         }
         match runs.last_mut() {
-            Some(run) if run.grapheme == cell.grapheme() && run.style == cell.style() => {
+            Some(run) if run.grapheme == cell.grapheme() && run.style == cell.as_style() => {
                 run.count += 1;
                 run.x.end = x + 1;
             }
             _ => runs.push(Run {
                 grapheme: cell.grapheme(),
-                style: cell.style(),
+                style: cell.as_style(),
                 count: 1,
                 x: x..x + 1,
             }),
@@ -369,14 +372,8 @@ Buffer 5×4
             background: Color::None,
         };
         let buf = Buffer::from_grid([
-            vec![
-                Cell::new('a').replaced(styled),
-                Cell::new('b').replaced(styled),
-            ],
-            vec![
-                Cell::new('c').replaced(styled),
-                Cell::new('d').replaced(styled),
-            ],
+            vec![Cell::new('a').styled(styled), Cell::new('b').styled(styled)],
+            vec![Cell::new('c').styled(styled), Cell::new('d').styled(styled)],
             row("ef"),
         ]);
         let out = buf.debug().plain().to_string();
@@ -417,7 +414,7 @@ Buffer 5×4
             foreground: Color::None,
             background: Color::Red,
         };
-        let mut cells = vec![Cell::EMPTY.replaced(bg); 4];
+        let mut cells = vec![Cell::EMPTY.styled(bg); 4];
         cells.push(Cell::new('x'));
         let buf = Buffer::from_grid([cells]);
         let out = buf.debug().plain().to_string();

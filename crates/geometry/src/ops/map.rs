@@ -1,5 +1,5 @@
+use crate::{Edges, Point, Rect, Size};
 use std::marker::Destruct;
-use crate::{Bounds, Edges, Point, Rect, Size};
 
 pub const trait Map<T, U> {
     type Output;
@@ -7,8 +7,7 @@ pub const trait Map<T, U> {
     fn map<F>(self, f: F) -> Self::Output
     where
         F: [const] Fn(T) -> U + [const] Destruct,
-        Self: [const] Destruct,
-    ;
+        Self: [const] Destruct;
 }
 
 const impl<T, U> Map<Point<T>, Point<U>> for Rect<T> {

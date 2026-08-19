@@ -168,7 +168,7 @@ user-facing API, exclusive-max never leaks, internal representation stays free t
 
 ## 4. `Mode` and the solver
 
-**Status: implemented and tested** — see `geometry.rs` (`Geometry`), with three
+**Status: implemented and tested** — see `screen.rs` (`Geometry`), with three
 divergences from the sketch below: the exogenous field is `window` (mode-neutral,
 and it reads as the thing it is), `Mode::Inline`'s cap field is `max`, and
 `scroll` is **not** implemented — see §12.
@@ -219,10 +219,10 @@ impl Geometry {
 
 ---
 
-## 5. State ownership — `Tracked`, `Change`, and the death of `last_*`
+## 5. State ownership — `Delta`, `GeometryChange`, and the death of `last_*`
 
-**Status: implemented and tested** — `tracked.rs` (`Tracked`) and `geometry.rs`
-(`Change`). Flag names follow the field names: `Mode`, `External`, `Internal`,
+**Status: implemented and tested** — `delta` (`Delta`) and `screen.rs`
+(`GeometryChange`). Flag names follow the field names: `Mode`, `External`, `Internal`,
 `Extent`, `Origin`. `Scroll` is absent along with the field. The
 `Origin`-dirty / `Extent`-clean case is pinned by
 `change_separates_extent_from_origin`.
@@ -236,7 +236,7 @@ means four things to keep in sync — don't. Pass `&Geometry` per frame.
 - **Front state is what we believe the terminal currently shows.** Presenter's `front`
 buffer, Encoder's cursor/style/anchor. These *must* persist, and they aren't geometry.
 
-So: **exactly one `Tracked<Geometry>`, in `Program`.** Everything downstream is a
+So: **exactly one `Tracked<Geometry>`, in `App`.** Everything downstream is a
 pure-ish function of `(&Geometry, Change, input)` plus its own front state.
 
 ### `Tracked<T>`
@@ -259,7 +259,7 @@ impl<T: Clone + PartialEq> Tracked<T> {
 For buffers specifically, use the double-buffer words — **`front`** (what the terminal
 shows) and **`back`** (what we're building) — so `last_` appears nowhere in the codebase.
 
-### `Change` flags
+### `GeometryChange` flags
 
 `changed() -> bool` is too coarse. The useful question is *which part*, because each part
 maps to a different downstream action:
@@ -295,12 +295,22 @@ Collapsing this into a single `bool` costs a full repaint on every scroll.
 
 ## 6. The four stages
 
-**Status: implemented** — `program.rs`, `renderer.rs`, `presenter.rs`,
-`encoder.rs`. The one structural divergence: the **double buffer lives in the
-Renderer**, not the Presenter, so the Presenter is a pure diff with no state
-but its command scratch. `DrawCommand` carries only `Move`/`Style`/`Grapheme`
-today — the byte-minimizing variants (`ClearRow`, `Scroll`, ICH/DCH/REP/ECH)
-are the old pipeline's and have not been ported.
+**Status: implemented** — `app.rs`, `renderer.rs`, `presenter.rs`,
+`encoder.rs`. Two structural divergences from the sketch below:
+
+1. The **double buffer lives in the Renderer**, not the Presenter. The
+   Presenter keeps no buffer of its own, only its command scratch and the
+   scroll detector's row-hash cache — but `present` does take
+   `front: &mut Buffer`, because a detected scroll has to be *applied* to the
+   screen model as well as emitted, or the diff repaints every row it moved.
+2. There are **two** command types, not one. `RenderCommand` is the display list
+   content produces (`Style`/`Put`/`Fill`), rasterized into `back`;
+   `RenderCommand` is what the diff produces for the wire. A single shared
+   enum forced a `_ => {}` into the encoder that silently dropped half of it.
+
+`RenderCommand` carries `Move`/`Style`/`Grapheme`/`Scroll` plus IL/DL/ICH/DCH;
+the remaining byte minimizers (EL, ECH, REP, ED) are the old pipeline's and have
+not been ported. The enum is shaped so they are added variants, not a redesign.
 
 ```
 Program ──► Renderer ──► Presenter ──► Encoder ──► tty
@@ -406,7 +416,7 @@ pub mod renderer {
 | `present(&back) -> DrawList` | Presenter: diff |
 | `encode(&DrawList)` | Encoder: bytes |
 | `flush()` | Encoder only |
-| `invalidate(Rect)` / `commit()` | any stage holding `Tracked` |
+| `invalidate(Rect)` / `commit()` | any stage holding `Delta` |
 
 ---
 
@@ -423,16 +433,18 @@ carries no information yet); `LayerId` is a `Vec` index.
 
 ```rust
 pub struct Layer<D: Draw> {
-    pub size: Dimensions,   // authored intent, per axis
+    pub sizing: Sizing,     // authored intent, per axis
     pub position: Point,
     pub z: i16,
     pub visible: bool,
     pub content: D,
-    intrinsic: Size,        // last measurement, in cells: what Auto resolves to
 }
 ```
 
-### `Sizing` is dead — `Dimensions` already said it
+**A layer stores no facts.** Every field is authored; nothing measured is kept. That is
+the type's whole shape, and §7.2 is the record of arriving at it the long way.
+
+### 7.1 `Sizing` is dead — `Dimensions` already said it
 
 `enum Sizing { Intrinsic, Fixed(Size), Fill }` was **three new names for
 `Length::Auto`, `Length::Value(n)` and `Length::Percent(1.0)`**. A layer's size is
@@ -453,19 +465,83 @@ That last property is the one to protect. It's why `resolve` takes a `Space` and
 a `Size`: with a plain `Size` basis, `Percent(1.0)` always means "the whole window",
 inline can never shrink-wrap, and you're back to a mode branch per layer.
 
-### Intent and fact are separate fields
+### 7.2 The layer stores no facts
 
-`intrinsic` is stored **beside** `size`, never written over it. An earlier revision
-did `self.size = self.content.measure(space)?` — which makes the layer definite after
-one frame, so it never shrink-wraps to grown content again. Pinned by
-`a_measurement_never_overwrites_the_sizing`.
+This went through three revisions and the third is the one to keep.
 
-`measure(space)` refreshes `intrinsic` and returns the resolved size; `resolve(space)`
-is the pure half, callable as often as the compositor likes. The content is asked only
-where resolution is content-shaped (`Dimensions::needs_intrinsic`): an `Auto` axis, or
-a percentage of an indefinite one. A layer sized entirely by placement never touches
-its content, and `placement_sized_layers_never_ask_the_content` asserts that with a
-call counter rather than inferring it from the returned size.
+1. `self.size = self.content.measure(space)?` — the measurement **overwrote** the
+   intent, so the layer went definite after one frame and never shrink-wrapped to
+   grown content again.
+2. `intrinsic: Size` stored **beside** `size` — intent preserved, and it looked
+   right. Two things were wrong with it anyway:
+   - **It made `&self` accessors depend on when they were called.** `bounds()`
+     returned a different box depending on whether a measure pass had run this
+     frame, and nothing in the signature said so. The renderer already carried the
+     workaround: a comment on `compose` warning that the second measure had to be
+     `content.measure`, never `Layer::measure`, or a shrink-wrapping layer would
+     ratchet down to last frame's band. *A rule you can only state as a comment is
+     a design defect, not a caveat.*
+   - **It was a second cache in front of one that already exists.** `Document` has
+     taffy's per-subtree cache keyed by the constraint, plus `mark_dirty` on every
+     geometry-affecting mutation. Only the content knows which node changed, so
+     only the content can invalidate — an outer cache can only get this wrong, and
+     its failure mode is "hit while the tree underneath is dirty".
+3. **The measurement is a parameter, not a field.** Whoever needs a resolved box
+   measures and passes the result in. The layer contributes three pure functions:
+
+   | | |
+   |---|---|
+   | `offer(space) -> Spacing` | narrow the offered space by the authored intent — what the content is measured under |
+   | `resolve(space, content) -> Size` | intent + measurement → the layer's box |
+   | `place(viewport, size) -> Bounds` | put that box at `position`, clipped |
+
+   plus `probe(space)`, which is those three composed for the fit pass and the only
+   one taking `&mut self` — because `Draw::measure` does, not because anything is
+   written.
+
+`offer` is where the interesting property lives. **A layer narrows a constraint; it
+never invents one.** An axis placement decided becomes definite, so the content lays
+out inside it; an axis the content decides passes through untouched and indefinite, so
+the content shrink-wraps. No third case, so no mode branch — and no new type in either
+direction: `offer` is `Space → Space`, `resolve` is `Size → Size`. Nothing
+content-shaped ever travels upward wearing a `Length`, which is exactly what §10
+exists to prevent. Returning a partially-resolved `Sizing<Dimension>` from `resolve`
+was considered and is that same regression: the type would say "authored intent" while
+the value meant "not known yet", and `Space` already *is* the type for that.
+
+Falls out of this, unasked for:
+
+- **A fullscreen frame measures its content once**, in `compose`. The probe resolves
+  `Percent(1.0)` against a definite viewport by arithmetic and never asks. Inline
+  still measures twice on the axis the content shapes — once to learn the height,
+  once inside the band it produced — which is a genuinely different constraint and so
+  a genuine second pass, not a redundant one.
+- **`compose` no longer re-measures at the box.** `offer` is definite exactly where
+  the layer is definite, so the content was already laid out at the box `resolve`
+  returns. The warning comment went with it.
+- **Percentages resolve against the offer, not the room left at `position`.** A layer
+  is the size it laid its content out at, and `place` merely clips: sliding an
+  overlay off the edge crops it rather than reflowing it.
+
+Pinned by `a_probe_leaves_nothing_behind`, `placement_sized_layers_never_ask_the_content`
+(a call counter, not an inference from the returned size) and
+`a_percentage_resolves_against_the_offer_not_the_room_left`.
+
+### 7.3 `Dimension::resolve` had two wrong answers
+
+Straightening the layer surfaced both, each fixed by making `None` mean one thing:
+
+- `Value(n)` resolved to `None` against an **indefinite** offer — so a layer pinned to
+  a fixed height handed itself back to its content to size, which inline is every
+  layer with a fixed height. A definite length does not need a basis.
+- `Auto` resolved to `Some(0)` against an indefinite offer and `None` against a
+  definite one — backwards on both, and it made `None` mean "auto, sometimes".
+
+`None` now means exactly **"the content decides this axis"**, which is why
+`needs_content(space)` is defined as `resolve(space).is_none()` rather than
+re-deriving the same three cases — two functions that must agree, written once. An
+overflowing percentage saturates instead of returning `None`, so arithmetic failure
+can never masquerade as authored intent.
 
 ```rust
 pub enum Blend { Replace, Over, BgInherit }   // not implemented
@@ -495,17 +571,32 @@ pub enum Node<X = Never> { Document(Document), Canvas(Canvas), Custom(X) }
 
 ## 8. The Content boundary
 
-**Status: implemented as `Draw`** — `draw.rs`.
+**Status: implemented as `RenderSource`** — `draw.rs`. It is now the *only* content
+trait: a second one, `Draw` ("hand me a command slice"), existed alongside it
+with a per-content adapter, and the two collapsed once `paint` started returning
+commands rather than writing cells.
 
 ```rust
 pub trait Draw {
-    fn measure(&mut self, space: Space) -> Result<Size>;
-    fn paint(&mut self, ctx: &mut BufferDrawingContext<'_>) -> Result<()>;
+    fn measure(&mut self, space: Spacing) -> Result<Size, RenderError>;
+    fn paint(&mut self, viewport: Rect) -> impl Iterator<Item = DrawCommand> + '_;
 }
 ```
 
+`paint` is **infallible**: commands are data, and a description cannot fail.
+Returning an iterator rather than a `Vec` keeps allocation *policy* out of the
+seam — `Document` records into a buffer it reuses across frames (`clear()`, not
+drop, so steady state allocates nothing) and could become a lazy walk over
+`tree.traverse()` without the signature changing; `Canvas` and user closures are
+push-shaped by nature and will always want the buffer, which is why it lives on
+the implementor.
+
+`paint` takes no arena. Extended (multi-codepoint) clusters arise only from
+text, so the recorder raises `DrawingContextError::RequiresArena` rather than
+storing one; threading an arena through is the text engine's business.
+
 The signature *is* the seam: `Space` in (possibly indefinite), `Size` in cells out
-(never). Authored intent lives on the `Layer` that places the content, never in what
+(never). Authored intent lives on the `LayerId` that places the content, never in what
 the content answers with — see §10 for what happens when `measure` is allowed to
 return `Dimensions` instead.
 
@@ -515,22 +606,27 @@ Three decisions differ from the sketch and are worth knowing:
   come from its content" — and answers it *per axis*, which a whole-box variant
   couldn't. A layer that never asks its content never needs a variant meaning
   "didn't ask".
-- **`measure` is also the layout pass.** `compose` calls it a second time at
-  the layer's *resolved* box before painting — "lay out in the box you were
-  given, then draw". For retained content the second pass is a cache hit. That
-  second call is deliberately `content.measure`, **not** `Layer::measure`: a
-  box-constrained result must not become the layer's recorded intrinsic, or a
-  shrink-wrapping layer ratchets down to whatever the band was last frame.
+- **`measure` is also the layout pass**, so `compose` calls it on every visible
+  layer — content with no layout has nothing to paint. It measures under
+  `Layer::offer`, which is definite exactly where the layer is definite, so the
+  content ends up laid out at the box `Layer::resolve` returns and there is no
+  second box-constrained call to get wrong.
+- **Caching is the implementer's job and nothing above `RenderSource` keeps a copy.**
+  The contract is one sentence — *`measure` is idempotent for a given space and
+  unchanged content; calling it twice is a cache hit, not a second layout* — and
+  it is a contract rather than a mechanism because only the implementer can
+  honour it (see §7.2). An implementer that ignores it pays in its own CPU and
+  stays correct, which is the right place for that cost to land.
 - **`paint` takes the concrete `BufferDrawingContext`, not `Surface`.**
   `Surface` as specced below is not built; the existing drawing context
   already owns clipping, and it is what the current `Document` paints into.
   Automatic damage recording is the piece that is missing — see §12.
 
 The probe runs in **every** mode, not only inline. Only inline feeds the result into
-the viewport, but every mode needs `Layer::intrinsic` refreshed — gating the probe on
-the mode leaves an `Auto` axis resolving against a stale measurement in fullscreen.
-It buys one taffy pass that compose would pay as a cache hit anyway, and it keeps
-`Geometry::content` honest (and `Change::Internal` usable) in both modes.
+the viewport, but it is what keeps `Geometry::content` honest (and `Change::Internal`
+usable) in both, and gating it on the mode would be a third place that branches on
+policy. It is close to free where it does not pay: a layer answers by arithmetic
+wherever its sizing is definite, so a fullscreen probe measures nothing at all.
 
 `measure` is *exactly* the input to `Geometry::fit`. That's the whole reason inline mode
 composes.
@@ -566,8 +662,8 @@ not a contract — strictly safer.
 
 **2. Sizing is resolved at the Layer, per axis.**
 
-Sizing is a *placement* concern, not a content concern. The layer asks its content only
-where resolution needs an answer — `Dimensions::needs_intrinsic(space)` — and a layer
+Sizing is a *placement* concern, not a content concern. The probe asks its content only
+where resolution needs an answer — `Dimension::needs_content(space)` — and a layer
 definite on both axes never asks at all. This is what dissolves the "Canvas can't
 measure before it paints" problem: it stops being a special case and becomes an
 ordinary sizing choice. Note `measure` does **not** get a "don't know" reply channel;
@@ -640,7 +736,7 @@ pub enum Anchor { Absolute, Origin(Point) }
 ```
 
 `Encoder::reanchor` is the one place this is decided, and it is the only other
-place `Screen` is read. `Anchor::Origin` translates viewport-local points into
+place `Geometry` is read. `Anchor::Origin` translates viewport-local points into
 screen addresses and then still emits `CUP` — which is correct **only while the
 region's absolute origin is known**. It does not yet do the genuinely hard
 thing: addressing with no absolute form at all (CR + relative planning,
@@ -681,7 +777,7 @@ An experiment pushed `Dimensions` *up* the pipeline: `Draw::measure -> Dimension
 primitive — `Value(n) → n`, `Percent(p) → basis × p`, `Auto → default` — but `map`
 collapses the two arguments into one, and *that collapse silently declares "auto means
 fill"*, which is a policy decision with no business inside an arithmetic helper. With
-the collapse in place, `Layer` read `Auto` two contradictory ways sixteen lines apart:
+the collapse in place, `LayerId` read `Auto` two contradictory ways sixteen lines apart:
 
 ```rust
 if !self.size.is_auto() { … }      // measure(): Auto means "ask the content"
@@ -696,17 +792,24 @@ bug — it is a design contradiction surfacing as one.
 cannot be called without saying what `Auto` means:
 
 ```rust
-impl Length {
-    /// Value(n) → n · Percent(p) → p of basis · Auto → intrinsic
-    pub fn resolve(self, basis: Available, intrinsic: u16) -> u16;
-    pub const fn needs_intrinsic(self, basis: Available) -> bool;
+impl Dimension {
+    /// Value(n) → n · Percent(p) of a definite basis → p of basis · otherwise None
+    pub fn resolve(self, space: Space) -> Option<u16>;
+    pub fn needs_content(self, space: Space) -> bool;   // == resolve(space).is_none()
 }
 ```
 
-Three variants, three different inputs, three parameters. `basis` is an `Available`
-rather than a `u16` on purpose: that is what lets a percentage of an *indefinite* axis
-fall back to `intrinsic` — taffy's own rule — which is the single property that makes
-one layer default correct in both modes (§7).
+`space` is a `Space` rather than a `u16` on purpose: that is what lets a percentage of
+an *indefinite* axis fall back to auto — taffy's own rule — which is the single
+property that makes one layer default correct in both modes (§7).
+
+The signature shipped here differs from the sketch in one way, and it matters. The
+sketch took `intrinsic: u16` as a third parameter, which forces every caller to have a
+measurement in hand *before* it knows whether one is needed — and that pressure is what
+put the measurement in a field on `LayerId` in the first place. Returning `Option` instead
+splits the question in two: arithmetic answers itself, and `None` names the one case
+that has to go ask. `Layer::resolve` supplies the fallback with `unwrap_or(content.width)`
+at a call site that measured, deliberately, one line earlier. See §7.2 and §7.3.
 
 ### Rounding policy: **snap edges, not sizes**
 
@@ -779,7 +882,9 @@ willing to tell. Now takes a `u32`.
 `MIN` / `MAX` / `AUTO` constants. Gone.
 - `Dimensions::is_value()` / `is_percent()` were unused, and `is_auto()` was
 all-axes — the wrong question now that resolution is per axis. Replaced by
-`needs_intrinsic(space)`.
+`Dimension::needs_content(space)`, which was `is_resolveable(space)` and returned
+`true` exactly when the dimension was *not* resolvable by arithmetic. A predicate
+whose name means its opposite is a bug with a fuse in it; §7.3 lit it.
 - `impl Bounded for Geometry` was 65 lines forwarding to `self.viewport`, and its
 `size()` shadow-collided with the inherent `Geometry::size()`. `Geometry` is not a
 rectangle; it *has* one (`viewport()`). Gone — the one real consumer was
@@ -811,19 +916,19 @@ resolves to empty. That should be a loud configuration error, not a blank region
 ## 12. Next steps
 
 The pipeline now runs end to end: `Program::frame` does
-measure → fit → compose → diff → encode → swap → commit, and the module's tests
+probe → fit → compose → diff → encode → swap → commit, and the module's tests
 assert real bytes (a clean frame costs zero, a changed word re-emits only that
-run, a resize repaints in full). 31 tests in `next::`, all green.
+run, a resize repaints in full). 34 tests in `next::`, all green.
 
 **Open naming question, not yet decided.** `Length` is the singular of `Dimensions`,
-which reads wrong because it *is* wrong: taffy calls this type `Dimension`, and in CSS
+which reads wrong because it *is* wrong: taffy calls this type `Length`, and in CSS
 a `<length>` is specifically an absolute measure — `auto` and `<percentage>` are not
-lengths. Renaming `Length` → `Dimension` makes the whole vocabulary compose and mirror
+lengths. Renaming `Length` → `Length` makes the whole vocabulary compose and mirror
 taffy exactly:
 
 | kosmos | taffy | role |
 |---|---|---|
-| `Dimension` (was `Length`) | `Dimension` | one axis of intent |
+| `Length` (was `Length`) | `Length` | one axis of intent |
 | `Dimensions` = `Size<Dimension>` | `Size<Dimension>` | both axes of intent |
 | `Available` | `AvailableSpace` | one axis of offer |
 | `Space` = `Space` | `Size<AvailableSpace>` | both axes of offer |
@@ -843,7 +948,7 @@ ignored is worse than an absent one. This also gates inline overflow
 2. **`Surface` with automatic damage** (§8), then per-layer retained buffers
 (§7) and the damage translation into `back`. Today's backstop is the full
 front/back cell diff, which is correct but O(cells) per frame.
-3. **Byte-minimizing `DrawCommand`s** — `ClearRow`/EL, ECH, REP, ICH/DCH,
+3. **Byte-minimizing `RenderCommand`s** — `ClearRow`/EL, ECH, REP, ICH/DCH,
 `Scroll`/DECSTBM. All exist in the old `rendering/` pipeline with a SimTerm
 oracle behind them; the port is mostly moving code, and the oracle should
 come with it.
@@ -855,7 +960,7 @@ just the anchor field.
 
 ## Appendix: what already exists
 
-- `geometry.rs` — `Point`, `Size`, `Edges`, `Bounds`, `Rect`, `Scalar`, `Delta`, and the
+- `screen.rs` — `Point`, `Size`, `Edges`, `Bounds`, `Rect`, `Scalar`, `Delta`, and the
 conversions. Compiles on stable rustc 1.97, 12/12 tests pass. The `Point`/`Size`/`Edges`
 in that file are stand-ins for the ones already in Nico's crate; the real content is
 `Bounds`, `Rect`, `Scalar`, and the conversion pair.

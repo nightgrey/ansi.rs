@@ -1,9 +1,8 @@
+use crate::{EventLike, Meta, WithButton, WithMeta};
+use geometry::Point;
 use std::borrow::Cow;
 use std::fmt;
 use std::fmt::{Display, Formatter};
-use crate::{EventLike, WithMeta, Meta, WithButton, PointerEvent, PointerButton, PointerEventKind};
-use geometry::Point;
-
 
 #[derive(Default, Debug, Copy)]
 #[derive_const(Clone, PartialEq, Eq)]
@@ -59,12 +58,12 @@ const impl ScrollEvent {
             position: Point::default(),
         }
     }
-    
+
     #[inline]
     pub fn is_move(&self) -> bool {
         self.kind == ScrollEventKind::Move
     }
-    
+
     #[inline]
     pub fn is_end(&self) -> bool {
         self.kind == ScrollEventKind::End

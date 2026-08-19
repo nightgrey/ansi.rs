@@ -3,7 +3,7 @@
 use crate::Params;
 use crate::core::Parameterized;
 use crate::events::{
-    Event, Meta, PointerEventKind, PointerButton, PointerEvent, ScrollButton, ScrollEvent,
+    Event, Meta, PointerButton, PointerEvent, PointerEventKind, ScrollButton, ScrollEvent,
     ScrollEventKind,
 };
 use geometry::Point;

@@ -16,9 +16,7 @@ pub use pen::*;
 
 pub use scroll_detection::*;
 
-mod drawing_context;
-pub use drawing_context::*;
-
+pub use crate::drawing::*;
 
 #[cfg(test)]
 mod simulator;
@@ -27,7 +25,7 @@ mod simulator;
 mod tests {
     use super::*;
     use crate::{Buffer, Cell, Grapheme};
-    use ansi::{Attribute, Style, Color, SelectGraphicRendition, Styled};
+    use ansi::{Attribute, Color, SelectGraphicRendition, Style, Styled};
 
     /// "ab cd" → row of single-width cells; '世' as a marker for
     /// wide-head + continuation would need a custom builder — done
@@ -83,7 +81,7 @@ mod tests {
             Span::new(9..10, 0), // gap 3
             Span::new(0..1, 1),  // different row
         ];
-        let out: Vec<_> = Coalesced::new(spans.clone().into_iter())
+        let out: Vec<_> = Coalescing::from_iter(spans.clone().into_iter())
             .with_gap(2)
             .collect();
         assert_eq!(
@@ -107,9 +105,7 @@ mod tests {
             Cell::CONTINUATION,
         ]]);
 
-        let cmds: Vec<_> = Commands::from_coalesced_spans(&prev, &next)
-            .with_max_gap(1)
-            .collect();
+        let cmds: Vec<_> = Commands::from_spans(&prev, &next).with_max_gap(1).collect();
 
         assert_eq!(
             cmds,
@@ -117,13 +113,13 @@ mod tests {
                 Command::Move { y: 0, x: 1 },
                 Command::Style(Style::Bold),
                 Command::Grapheme {
-                    grapheme: Grapheme::new("X"),
+                    grapheme: Grapheme::inline("X"),
                     width: 1
                 },
                 Command::Move { y: 0, x: 4 },
                 Command::Style(Style::default()),
                 Command::Grapheme {
-                    grapheme: Grapheme::new("世"),
+                    grapheme: Grapheme::inline("世"),
                     width: 2
                 },
             ]
@@ -137,14 +133,14 @@ mod tests {
         let prev = Buffer::from_grid(vec![row("abcde")]);
         let next = Buffer::from_grid(vec![row("aX   ")]);
 
-        let cmds: Vec<_> = Commands::from_coalesced_spans(&prev, &next).collect();
+        let cmds: Vec<_> = Commands::from_spans(&prev, &next).collect();
         assert_eq!(
             cmds,
             vec![
                 Command::Move { y: 0, x: 1 },
                 Command::Style(Style::default()),
                 Command::Grapheme {
-                    grapheme: Grapheme::new("X"),
+                    grapheme: Grapheme::inline("X"),
                     width: 1
                 },
                 Command::EraseCharacter { n: 3, to_eol: true },
@@ -159,14 +155,14 @@ mod tests {
         let prev = Buffer::from_grid(vec![row("12345678")]);
         let next = Buffer::from_grid(vec![row("aaaaa  8")]);
 
-        let cmds: Vec<_> = Commands::from_coalesced_spans(&prev, &next).collect();
+        let cmds: Vec<_> = Commands::from_spans(&prev, &next).collect();
         assert_eq!(
             cmds,
             vec![
                 Command::Move { y: 0, x: 0 },
                 Command::Style(Style::default()),
                 Command::Repeat {
-                    grapheme: Grapheme::new("a"),
+                    grapheme: Grapheme::inline("a"),
                     width: 1,
                     n: 5
                 },
@@ -185,7 +181,7 @@ mod tests {
         let prev = Buffer::from_grid(vec![row("abcde")]);
         let next = Buffer::from_grid(vec![row("a   e")]);
 
-        let cmds: Vec<_> = Commands::from_coalesced_spans(&prev, &next).collect();
+        let cmds: Vec<_> = Commands::from_spans(&prev, &next).collect();
         assert_eq!(
             cmds,
             vec![

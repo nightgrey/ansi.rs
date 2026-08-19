@@ -1,7 +1,7 @@
 use crate::Bounded;
 use crate::{Point, Resolve};
+use number::{CheckedAdd, CheckedSub, Number, TryIntoNumber};
 use std::iter::FusedIterator;
-use number::{AsNumber, CheckedAdd, CheckedOps, CheckedSub, Number, TryIntoNumber, Unsigned};
 
 pub const trait Step<T> {
     /// Number of row-major steps from `start` to `end`.
@@ -51,7 +51,7 @@ pub const trait Step<T> {
         self.backward(start, count)
     }
 }
-impl<N:  Number + CheckedSub + CheckedAdd, B: Bounded<N>> Step<Point<N>> for B {
+impl<N: Number + CheckedSub + CheckedAdd, B: Bounded<N>> Step<Point<N>> for B {
     fn steps_between(&self, start: Point<N>, end: Point<N>) -> (usize, Option<usize>) {
         if start > end {
             return (0, None);
@@ -162,7 +162,7 @@ impl<N: Number + CheckedSub + CheckedAdd, B: Bounded<N> + Step<Point<N>>> Iterat
 
         let current: usize = self.context.resolve(self.front);
         let remaining = self.context.len();
-        let count = (remaining - current);
+        let count = remaining - current;
 
         (count, Some(count))
     }
@@ -175,7 +175,7 @@ impl<N: Number + CheckedSub + CheckedAdd, B: Bounded<N> + Step<Point<N>>> Iterat
         let current: usize = self.context.resolve(self.front);
         let remaining = self.context.len();
 
-        (remaining - current)
+        remaining - current
     }
 
     #[inline]

@@ -2,10 +2,6 @@ mod style;
 pub use style::*;
 
 mod properties;
+mod styled;
 pub use properties::*;
-
-mod space;
-mod dimension;
-
-pub use space::*;
-pub use dimension::*;
+pub use styled::*;

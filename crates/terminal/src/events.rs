@@ -1,14 +1,15 @@
+use crate::ops::TerminalOps;
+use crate::{TtyRaw, tty, tty_raw};
+use ansi::{Decoder, Event, Resize};
 use polling::{Event as PollingEvent, Events as PollingEvents, Poller};
-use signal_hook::low_level::pipe;
 use signal_hook::SigId;
+use signal_hook::low_level::pipe;
 use std::collections::VecDeque;
 use std::io::{self, Read};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use ansi::{Event, Decoder, Resize};
-use crate::{tty, Tty, TtyRaw};
 
 const TTY: usize = 1;
 const SIGWINCH: usize = 2;
@@ -86,7 +87,7 @@ impl Events {
     pub fn new() -> io::Result<Self> {
         let poller = Poller::new()?;
 
-        let tty = TtyRaw::try_new()?;
+        let tty = tty_raw();
         tty.set_non_blocking(true)?;
 
         // SIGWINCH
@@ -159,8 +160,7 @@ impl Events {
             if tty {
                 self.read_events()?;
                 if !self.closed {
-                    self.poller
-                        .modify(&self.tty, PollingEvent::readable(TTY))?;
+                    self.poller.modify(&self.tty, PollingEvent::readable(TTY))?;
                 }
             }
             if winch {
@@ -221,9 +221,7 @@ impl Events {
             if let Some(e) = self.queue.pop_front() {
                 return Ok(Some(e));
             }
-            if !self.poll(until(deadline))?
-                && deadline.is_some_and(|d| Instant::now() >= d)
-            {
+            if !self.poll(until(deadline))? && deadline.is_some_and(|d| Instant::now() >= d) {
                 return Ok(None);
             }
         }
@@ -281,8 +279,10 @@ impl Events {
         }
 
         if let Ok(size) = self.tty.size() {
-            self.queue
-                .push_back(Event::Resize(Resize::Cell { width: size.width, height: size.height }));
+            self.queue.push_back(Event::Resize(Resize::Cell {
+                width: size.width,
+                height: size.height,
+            }));
         }
 
         Ok(())
@@ -302,7 +302,6 @@ impl Drop for Events {
 fn until(at: Option<Instant>) -> Option<Duration> {
     at.map(|at| at.saturating_duration_since(Instant::now()))
 }
-
 
 // Iterator ergonomics: non-blocking, "give me an event if you have one now"
 impl Iterator for Events {

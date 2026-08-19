@@ -1,7 +1,4 @@
-use crate::{
-    Accumulating, Action, Final, Inter, ParameterizedMut, Prefix,
-    State,
-};
+use crate::{Accumulating, Action, Final, Inter, ParameterizedMut, Prefix, State};
 use maybe::Maybe;
 use utils::Incremental;
 

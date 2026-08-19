@@ -1,4 +1,3 @@
-
 /// Byte-length calculation for escape sequences.
 ///
 /// This is the static dual of `Escape`—`cost()` must return the exact
@@ -76,7 +75,7 @@ mod tests {
         assert_cost!(
             PARAMS
                 .iter()
-                    .flat_map(|&r| PARAMS.iter().map(move |&c| CursorPosition(r, c)))
+                .flat_map(|&r| PARAMS.iter().map(move |&c| CursorPosition(c, r)))
         );
     }
 

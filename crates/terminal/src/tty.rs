@@ -4,38 +4,42 @@
 //! guard) but fuses both directions onto a single bidirectional tty fd. No
 //! buffering: every `read`/`write` is one syscall.
 
-use std::cell::RefCell;
+use geometry::Size;
+use rustix::io::ioctl_fionbio;
+use rustix::termios::{OptionalActions, Termios, isatty, tcgetattr, tcgetwinsize, tcsetattr};
+use std::cell::{Ref, RefCell};
 use std::fmt;
 use std::fs::File;
-use std::io::{self, BorrowedCursor, BufWriter, IoSlice, IoSliceMut, LineWriter, Read, Write};
+use std::io::{self, BorrowedCursor, BufReader, IoSlice, IoSliceMut, LineWriter, Read, Write};
+use std::ops::Deref;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
 use std::sync::{Mutex, MutexGuard, OnceLock, ReentrantLock, ReentrantLockGuard};
-use derive_more::{Deref};
-use rustix::io::ioctl_fionbio;
-use rustix::termios::{isatty, tcgetattr, tcgetwinsize, tcsetattr, ControlModes, InputModes, LocalModes, OptionalActions, OutputModes, SpecialCodeIndex, Termios};
-use geometry::Size;
-
-type W = BufWriter<TtyRaw>;
-type R = TtyRaw;
 
 /// A lockable handle to the process's controlling terminal.
 ///
-/// Cheap to construct; all instances share one global `Mutex<TtyRaw>`, so this
-/// behaves like `std::io::stdout()` and `stdin()` fused into one bidirectional
-/// handle.
+/// Cheap to construct; all instances share one global, unbuffered `ReentrantLock<RefCell<TtyRaw>>`.
 pub fn tty() -> Tty {
-    static READ: OnceLock<Mutex<R>> = OnceLock::new();
-    static WRITE: OnceLock<ReentrantLock<RefCell<W>>> = OnceLock::new();
+    static TTY: OnceLock<ReentrantLock<RefCell<TtyRaw>>> = OnceLock::new();
+
     Tty {
-        read: READ.get_or_init(|| Mutex::new(TtyRaw::new())),
-        write: WRITE.get_or_init(|| ReentrantLock::new(RefCell::new(W::new(TtyRaw::new())))),
+        inner: TTY.get_or_init(|| ReentrantLock::new(RefCell::new(TtyRaw::new()))),
     }
 }
 
-#[derive(Debug)]
+pub fn tty_raw() -> TtyRaw {
+    TtyRaw::new()
+}
+
+#[derive(Debug, Clone, Copy)]
+#[repr(transparent)]
 pub struct Tty {
-    read: &'static Mutex<R>,
-    write: &'static ReentrantLock<RefCell<W>>,
+    inner: &'static ReentrantLock<RefCell<TtyRaw>>,
+}
+
+impl Default for Tty {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Tty {
@@ -58,51 +62,13 @@ impl Tty {
     /// ```
     pub fn lock(&self) -> TtyLock<'static> {
         TtyLock {
-            read: self.read.lock().unwrap_or_else(|e| e.into_inner()),
-            write: self.write.lock()
+            inner: self.inner.lock(),
         }
-    }
-
-    /// Returns the size of the TTY in columns and rows.
-    #[inline]
-    pub fn size(&self) -> io::Result<Size> {
-       self.lock().size()
-    }
-
-    /// Sets TTY attributes.
-    #[inline]
-    pub fn set(&self, termios: &Termios) -> io::Result<()> {
-        self.lock().set(termios)
-    }
-
-    #[inline]
-    pub fn get(&self) -> io::Result<Termios> {
-        self.lock().get()
-    }
-
-    /// Makes the TTY raw and returns the previously set attributes.
-    ///
-    /// You can restore the original attributes with [`TtyRaw::set`].
-    #[inline]
-    pub fn make_raw(&self) -> io::Result<Termios> {
-       self.lock().make_raw()
-    }
-
-    /// Runs a function with the terminal in raw mode, restoring the original
-    /// attributes on exit.
-    #[inline]
-    pub fn with_raw(&self, f: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
-        self.lock().with_raw(f)
-    }
-
-    #[inline]
-    pub fn set_non_blocking(&self, non_blocking: bool) -> io::Result<()> {
-        self.lock().set_non_blocking(non_blocking)
     }
 
     /// Returns a cloned, owned [`TtyRaw`].
     pub fn try_clone(&self) -> io::Result<TtyRaw> {
-        Ok(self.read.lock().map(|t| t.try_clone()).unwrap_or_else(|_| TtyRaw::try_new())?)
+        self.lock().try_clone()
     }
 }
 
@@ -228,22 +194,32 @@ impl IntoRawFd for Tty {
     }
 }
 
-#[derive(Debug, Deref)]
+#[derive(Debug)]
+#[repr(transparent)]
 pub struct TtyLock<'a> {
-    #[deref]
-    read: MutexGuard<'a, TtyRaw>,
-    write: ReentrantLockGuard<'a, RefCell<W>>,
+    inner: ReentrantLockGuard<'a, RefCell<TtyRaw>>,
+}
+impl TtyLock<'_> {
+    pub fn try_clone(&self) -> io::Result<TtyRaw> {
+        self.borrow().try_clone()
+    }
+}
+impl<'a> Deref for TtyLock<'a> {
+    type Target = RefCell<TtyRaw>;
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
 }
 
 impl AsRawFd for TtyLock<'_> {
     fn as_raw_fd(&self) -> RawFd {
-        self.read.as_raw_fd()
+        self.deref().borrow().as_raw_fd()
     }
 }
 
 impl AsFd for TtyLock<'_> {
     fn as_fd(&self) -> BorrowedFd<'_> {
-        self.read.as_fd()
+        unsafe { BorrowedFd::borrow_raw(self.as_raw_fd()) }
     }
 }
 
@@ -261,10 +237,10 @@ impl IntoRawFd for TtyLock<'_> {
 
 impl Read for TtyLock<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.read.read(buf)
+        self.inner.borrow_mut().read(buf)
     }
     fn read_vectored(&mut self, bufs: &mut [IoSliceMut<'_>]) -> io::Result<usize> {
-        self.read.read_vectored(bufs)
+        self.inner.borrow_mut().read_vectored(bufs)
     }
     #[inline]
     fn is_read_vectored(&self) -> bool {
@@ -272,32 +248,38 @@ impl Read for TtyLock<'_> {
     }
 }
 
-
 impl Write for TtyLock<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.write.borrow_mut().write(buf)
+        self.inner.borrow_mut().write(buf)
     }
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> io::Result<usize> {
-        self.write.borrow_mut().write_vectored(bufs)
+        self.inner.borrow_mut().write_vectored(bufs)
     }
     #[inline]
     fn is_write_vectored(&self) -> bool {
-        self.write.borrow_mut().is_write_vectored()
+        self.inner.borrow_mut().is_write_vectored()
     }
     fn flush(&mut self) -> io::Result<()> {
-        self.write.borrow_mut().flush()
+        self.inner.borrow_mut().flush()
     }
     fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
-        self.write.borrow_mut().write_all(buf)
+        self.inner.borrow_mut().write_all(buf)
     }
     fn write_all_vectored(&mut self, bufs: &mut [IoSlice<'_>]) -> io::Result<()> {
-        self.write.borrow_mut().write_all_vectored(bufs)
+        self.inner.borrow_mut().write_all_vectored(bufs)
     }
 }
 
 /// A raw, owned handle to the controlling terminal.
 #[derive(Debug)]
+#[repr(transparent)]
 pub struct TtyRaw(OwnedFd);
+
+impl Default for TtyRaw {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl TtyRaw {
     pub fn try_new() -> io::Result<Self> {
@@ -318,58 +300,6 @@ impl TtyRaw {
     pub fn new() -> Self {
         Self::try_new().expect("failed to open tty")
     }
-    
-    pub fn fd() -> RawFd {
-        Self::try_new().expect("failed to open tty").into_raw_fd()
-    }
-    
-    /// Returns the size of the TTY in columns and rows.
-    #[inline]
-    pub fn size(&self) -> io::Result<Size> {
-        tcgetwinsize(self.as_fd()).map(|s| Size::new(s.ws_col, s.ws_row)).map_err(Into::into)
-    }
-
-    /// Sets TTY attributes.
-    #[inline]
-    pub fn set(&self, termios: &Termios) -> io::Result<()> {
-        tcsetattr(&self, OptionalActions::Now, termios).map_err(Into::into)
-    }
-
-    #[inline]
-    pub fn get(&self) -> io::Result<Termios> {
-        tcgetattr(&self).map_err(Into::into)
-    }
-
-    /// Makes the TTY raw and returns the previously set attributes.
-    ///
-    /// You can restore the original attributes with [`TtyRaw::set`].
-    #[inline]
-    pub fn make_raw(&self) -> io::Result<Termios> {
-        // `tcgetattr` is ENOTTY on a non-terminal, but `TtyRaw` guarantees a
-        // real tty (it opens /dev/tty when stdout isn't one), so this holds.
-        let termios = self.get()?;
-
-        let mut raw = termios.clone();
-        raw.make_raw();
-        self.set(&raw)?;
-
-        Ok(termios)
-    }
-
-    /// Runs a function with the terminal in raw mode, restoring the original
-    /// attributes on exit.
-    #[inline]
-    pub fn with_raw(&self, f: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
-        let original = self.make_raw()?;
-        let result = f();
-        self.set(&original)?;
-        result
-    }
-
-    #[inline]
-    pub fn set_non_blocking(&self, non_blocking: bool) -> io::Result<()> {
-        ioctl_fionbio(&self, non_blocking).map_err(Into::into)
-    }
 
     pub fn try_clone(&self) -> io::Result<Self> {
         Ok(Self(self.0.try_clone()?))
@@ -382,7 +312,6 @@ impl TtyRaw {
     pub fn as_inner(&self) -> &OwnedFd {
         &self.0
     }
-
 }
 
 impl AsRawFd for TtyRaw {
@@ -423,7 +352,6 @@ impl Read for TtyRaw {
     fn is_read_vectored(&self) -> bool {
         true
     }
-
 }
 
 impl Read for &TtyRaw {

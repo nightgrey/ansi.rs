@@ -1,6 +1,6 @@
-use crate::rendering::encoder::{Encoder, EncoderOptions, Screen};
+use crate::rendering::encoder::{Encoder, EncoderOptions};
 use crate::rendering::{Command, Commands};
-use crate::{Buffer, Cell, Graphemes, Scroll, ScrollDetection};
+use crate::{Arena, Buffer, Cell, ScrollDetection};
 use ansi::{
     Capabilities, CostModel, DeleteCharacter, EraseLineToEnd, EraseLineToStart, InsertCharacter,
     Mode, ResetMode, SetMode, Write as _,
@@ -44,7 +44,7 @@ impl<W: Write> Presenter<W> {
     /// Ends inline output: parks the cursor on a fresh line below the
     /// content and flushes, so whatever follows (the shell prompt) starts
     /// under the UI instead of over it — the reference's `Close`.
-    pub fn finish(&mut self, arena: &Graphemes) -> io::Result<()> {
+    pub fn finish(&mut self, arena: &Arena) -> io::Result<()> {
         self.encoder.finish(arena, &mut self.writer)?;
         self.writer.flush()
     }
@@ -72,12 +72,7 @@ impl<W: Write> Presenter<W> {
     /// `prev` is the caller's model of the screen; a detected scroll is
     /// applied to it so the ordinary diff produces the residue. `next` is
     /// left untouched — the caller keeps both buffers and swaps them.
-    pub fn present(
-        &mut self,
-        prev: &mut Buffer,
-        next: &Buffer,
-        arena: &Graphemes,
-    ) -> io::Result<()> {
+    pub fn present(&mut self, prev: &mut Buffer, next: &Buffer, arena: &Arena) -> io::Result<()> {
         self.writer.reset();
         self.writer
             .write_escape(SetMode(Mode::SynchronizedOutput))?;
@@ -143,17 +138,17 @@ impl<W: Write> Presenter<W> {
             let start = y as usize * width;
             // Untouched rows need no realignment; equality is memcmp-speed
             // while detect_shift's anchor walk is not.
-            if prev.get_row(y) == next.get_row(y) {
+            if prev.row(y) == next.row(y) {
                 continue;
             }
-            if let Some(n) = clear_leading(prev.get_row(y), next.get_row(y)) {
+            if let Some(n) = clear_leading(prev.row(y), next.row(y)) {
                 self.encoder
                     .encode(Command::Move { x: n - 1, y }, arena, &mut self.writer)?;
                 self.encoder
                     .encode(Command::EraseLineToStart, arena, &mut self.writer)?;
                 prev[start..start + usize::from(n)].fill(Cell::EMPTY);
             }
-            match detect_shift(prev.get_row(y), next.get_row(y), caps) {
+            match detect_shift(prev.row(y), next.row(y), caps) {
                 Some(Shift::Insert { at, n }) => {
                     self.encoder
                         .encode(Command::Move { x: at, y }, arena, &mut self.writer)?;
@@ -177,7 +172,7 @@ impl<W: Write> Presenter<W> {
             }
         }
 
-        for command in Commands::from_coalesced_spans(prev, next) {
+        for command in Commands::from_spans(prev, next) {
             self.encoder.encode(command, arena, &mut self.writer)?;
         }
 
@@ -228,7 +223,7 @@ impl<W: Write> Presenter<W> {
     /// `partialClear`): everything below an inline session's content is
     /// its own, and blank is what the model assumes. The bytes ride the
     /// buffered writer into the next frame's flush.
-    pub fn fit_height(&mut self, height: u16, arena: &Graphemes) -> io::Result<()> {
+    pub fn fit_height(&mut self, height: u16, arena: &Arena) -> io::Result<()> {
         if height < self.encoder.height() {
             // Park on the first abandoned row (legal under the old
             // height) and erase to the end of the display.
@@ -253,7 +248,7 @@ fn truncate(line: &str, width: usize) -> String {
     let mut cells = 0;
     let mut end = 0;
     for (i, g) in line.grapheme_indices(true) {
-        let w = Cell::new(g).display_width();
+        let w = Cell::new(g).width();
         if cells + w > width {
             break;
         }
@@ -378,14 +373,14 @@ fn detect_shift(prev_row: &[Cell], next_row: &[Cell], caps: Capabilities) -> Opt
 fn clear_bottom(prev: &Buffer, next: &Buffer) -> Option<u16> {
     let mut top = next.height();
     for y in (0..next.height()).rev() {
-        if next.get_row(y).iter().all(|c| *c == Cell::EMPTY) {
+        if next.row(y).iter().all(|c| *c == Cell::EMPTY) {
             top = y;
         } else {
             break;
         }
     }
 
-    let mut dirty = (top..next.height()).filter(|&y| prev.get_row(y) != next.get_row(y));
+    let mut dirty = (top..next.height()).filter(|&y| prev.row(y) != next.row(y));
     let first = dirty.next()?;
     dirty.next()?;
     Some(first)
@@ -394,7 +389,7 @@ fn clear_bottom(prev: &Buffer, next: &Buffer) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Cell, Graphemes};
+    use crate::{Arena, Cell, Screen};
     use ansi::{Attribute, Color, SelectGraphicRendition, Style, Styled};
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -445,7 +440,7 @@ mod tests {
         sink: Sink,
         front: Buffer,
         back: Buffer,
-        arena: Graphemes,
+        arena: Arena,
     }
 
     impl Rig {
@@ -456,7 +451,7 @@ mod tests {
                 sink,
                 front: Buffer::new(width, height),
                 back: Buffer::new(width, height),
-                arena: Graphemes::new(),
+                arena: Arena::new(),
             }
         }
 
@@ -669,7 +664,7 @@ mod tests {
         // left to do. The erase rides in front of the sync bracket.
         let sink = Sink::default();
         let mut p = Presenter::new(5, 3, sink.clone());
-        let arena = Graphemes::new();
+        let arena = Arena::new();
         let mut prev = Buffer::new(5, 3);
         let tall = Buffer::from_grid([row("abcde"), row("fghij"), row("klmno")]);
         p.present(&mut prev, &tall, &arena).unwrap();
@@ -697,7 +692,7 @@ mod tests {
             screen: Screen::Inline,
             ..EncoderOptions::default()
         });
-        let arena = Graphemes::new();
+        let arena = Arena::new();
         let mut prev = Buffer::new(8, 2);
         let first = Buffer::from_grid([row("abcdefgh"), row("ijkl    ")]);
         p.present(&mut prev, &first, &arena).unwrap();
@@ -727,7 +722,7 @@ mod tests {
         // the pen survived the height change.
         let sink = Sink::default();
         let mut p = Presenter::new(5, 3, sink.clone());
-        let arena = Graphemes::new();
+        let arena = Arena::new();
         let mut prev = Buffer::new(5, 3);
         let short = Buffer::from_grid([row("abcde"), row("fghij"), row("klmno")]);
         p.present(&mut prev, &short, &arena).unwrap();
@@ -759,7 +754,7 @@ mod tests {
         // fresh line below the content for whatever comes next.
         let sink = Sink::default();
         let mut p = Presenter::new(5, 2, sink.clone());
-        let arena = Graphemes::new();
+        let arena = Arena::new();
         let mut prev = Buffer::new(5, 2);
         let next = Buffer::from_grid([row("abcde"), row("fghij")]);
         p.present(&mut prev, &next, &arena).unwrap();
@@ -845,7 +840,7 @@ mod tests {
         // behind — the run must be printed, not erased.
         let mut rig = Rig::new(5, 1);
         rig.frame(Buffer::from_grid([row("hello")]));
-        let blank = Cell::EMPTY.replaced(Style {
+        let blank = Cell::EMPTY.styled(Style {
             foreground: Color::Red,
             ..Style::default()
         });
@@ -857,7 +852,7 @@ mod tests {
     fn present_leaves_next_untouched() {
         let sink = Sink::default();
         let mut presenter = Presenter::new(2, 1, sink.clone());
-        let arena = Graphemes::new();
+        let arena = Arena::new();
         let next = Buffer::from_grid([row("hi")]);
         let reference = next.clone();
         let mut prev = Buffer::new(2, 1);
@@ -888,7 +883,7 @@ mod tests {
             background: Color::None,
         };
         let frame = rig.frame(Buffer::from_grid([vec![
-            Cell::new('a').replaced(styled),
+            Cell::new('a').styled(styled),
             Cell::new('b'),
         ]]));
 
@@ -970,7 +965,7 @@ mod tests {
         }
 
         let mut presenter = Presenter::new(3, 1, FailingWriter);
-        let arena = Graphemes::new();
+        let arena = Arena::new();
         let next = Buffer::from_grid([row("abc")]);
         let mut prev = Buffer::new(3, 1);
         assert!(presenter.present(&mut prev, &next, &arena).is_err());

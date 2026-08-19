@@ -52,6 +52,15 @@ impl<K: Id, V> Secondary<K, V> {
         self.inner.insert(id, value)
     }
 
+    /// Sets the value at `id`, returning the previous value if any.
+    pub fn set(&mut self, id: K, value: V) -> Option<V> {
+        if !self.inner.contains_key(id) {
+            return None;
+        }
+
+        self.inner.get_mut(id).map(|n| std::mem::replace(n, value))
+    }
+
     /// Removes the entry at `id`, returning the removed value.
     pub fn remove(&mut self, id: K) -> Option<V> {
         self.inner.remove(id)

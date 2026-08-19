@@ -1,6 +1,6 @@
 use crate::core::Parameterized;
 use crate::{
-    AnsiChars, control::*, Escape, Final, Inter, Intermediates, Param, Parameters, Params, Prefix,
+    AnsiChars, Escape, Final, Inter, Intermediates, Param, Parameters, Params, Prefix, control::*,
 };
 use crate::{SequenceKind, SequenceLike};
 use maybe::Maybe;

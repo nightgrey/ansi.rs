@@ -23,9 +23,6 @@
 //! |       `14` |   [`SO`]    |   [`IS2`]   |
 //! |       `15` |   [`SI`]    |   [`IS1`]   |
 
-
-
-
 /// Acknowledge.
 ///
 /// `ACK` is transmitted by a receiver as an affirmative response to the sender.
@@ -47,7 +44,7 @@ pub const BEL: u8 = 0x07;
 ///
 /// The direction of the implicit movement depends on the parameter value of Select Implicit Movement Direction
 /// ([`SIMD`][crate::control_sequences::SIMD]).
-pub const BS: u8 = 0x08 ;
+pub const BS: u8 = 0x08;
 
 /// Cancel.
 ///
@@ -182,7 +179,7 @@ pub const ETX: u8 = 0x03;
 /// `FF` causes the active presentation position to be moved to the corresponding character position of the line at the
 /// page home position of the next form or page in the presentation component. The page home position is established by
 /// the parameter value of SET PAGE HOME ([`SPH`][crate::control_sequences::SPH]).
-pub const FF: u8 = 0x0C ;
+pub const FF: u8 = 0x0C;
 
 /// Character Tabulation.
 ///
@@ -201,25 +198,25 @@ pub const HT: u8 = 0x09;
 ///
 /// `IS1` is used to separate and qualify data logically; its specific meaning has to be defined for each application.
 /// If this control function is used in hierarchical order, it may delimit a data item called a unit.
-pub const IS1: u8 = 0x15    ;
+pub const IS1: u8 = 0x15;
 
 /// Information Separator Two (RS - Record Separator).
 ///
 /// `IS2` is used to separate and qualify data logically; its specific meaning has to be defined for each application.
 /// If this control function is used in hierarchical order, it may delimit a data item called a record.
-pub const IS2: u8 = 0x16    ;
+pub const IS2: u8 = 0x16;
 
 /// Information Separator Three (GS - Group Separator).
 ///
 /// `IS3` is used to separate and qualify data logically; its specific meaning has to be defined for each application.
 /// If this control function is used in hierarchical order, it may delimit a data item called a group.
-pub const IS3: u8 = 0x17    ;
+pub const IS3: u8 = 0x17;
 
 /// Information Separator Four (FS - File Separator).
 ///
 /// `IS4` is used to separate and qualify data logically; its specific meaning has to be defined for each application.
 /// If this control function is used in hierarchical order, it may delimit a data item called a file.
-pub const IS4: u8 = 0x18    ;
+pub const IS4: u8 = 0x18;
 
 /// Line Feed.
 ///
@@ -229,7 +226,7 @@ pub const IS4: u8 = 0x18    ;
 ///
 /// If the DEVICE COMPONENT SELECT MODE ([`DCSM`][crate::modes::DCSM]) is set to DATA, `LF` causes the active data
 /// position to be moved to the corresponding character position of the following line in the data component.
-pub const LF: u8 = 0x0A    ;
+pub const LF: u8 = 0x0A;
 
 /// Locking-Shift Zero.
 ///
@@ -241,7 +238,7 @@ pub const LF: u8 = 0x0A    ;
 /// ## Note
 ///
 /// `LS0` is used in 8-bit environments only; in 7-bit environments SHIFT-IN ([`SI`]) is used instead.
-pub const LS0: u8 = 0x15        ;
+pub const LS0: u8 = 0x15;
 
 /// Locking-Shift One.
 ///
@@ -255,7 +252,7 @@ pub const LS0: u8 = 0x15        ;
 /// `LS1` is used in 8-bit environments only; in 7-bit environments SHIFT-OUT ([`SO`]) is used instead.
 ///
 /// [ecma-35]: https://www.ecma-international.org/wp-content/uploads/ECMA-35_6th_edition_december_1994.pdf
-pub const LS1: u8 = 0x16        ;
+pub const LS1: u8 = 0x16;
 
 /// Negative Acknowledge.
 ///
@@ -264,7 +261,7 @@ pub const LS1: u8 = 0x16        ;
 /// The use of `NAK` is defined in [ISO 1745][iso-1745].
 ///
 /// [iso-1745]: https://www.ecma-international.org/wp-content/uploads/ECMA-16_2nd_edition_june_1973.pdf
-pub const NAK: u8 = 0x15        ;
+pub const NAK: u8 = 0x15;
 
 /// Null.
 ///

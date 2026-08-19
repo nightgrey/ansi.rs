@@ -1,6 +1,6 @@
-use std::ops::{Range, RangeFull};
-use utils::ranged_bitmap::{BitmapVec};
 use geometry::{Outer, Point, Rect};
+use std::ops::{Range, RangeFull};
+use utils::ranged_bitmap::BitmapVec;
 
 #[derive(Clone, Debug)]
 pub struct Damage {
@@ -30,14 +30,14 @@ impl Damage {
         if previous_height < height {
             self.width = width;
             self.height = height;
-        self.inner.resize((width * height) as usize);
+            self.inner.resize((width * height) as usize);
         } else if previous_height > height {
-                self.inner.resize((width * height) as usize);
+            self.inner.resize((width * height) as usize);
             self.inner.set(..);
         }
     }
 
-    pub fn iter(&self) -> utils::ranged_bitmap::Iter {
+    pub fn iter(&self) -> utils::ranged_bitmap::Iter<'_> {
         self.inner.iter()
     }
 }
@@ -124,22 +124,20 @@ impl DamageIndex<Range<usize>> for Damage {
 
     fn unmark(&mut self, value: Range<usize>) {
         self.inner.unset(value);
-
     }
 }
 
 impl DamageIndex<RangeFull> for Damage {
-    fn mark(&mut self, value: RangeFull) {
+    fn mark(&mut self, _value: RangeFull) {
         self.inner.set(..);
     }
-    fn unmark(&mut self, value: RangeFull) {
+    fn unmark(&mut self, _value: RangeFull) {
         self.inner.clear();
     }
 }
 
 #[test]
 fn qwe() {
-
     let mut d = Damage::new(5, 5);
     d.mark(15);
     d.mark(2);

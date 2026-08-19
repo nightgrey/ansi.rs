@@ -1,7 +1,10 @@
 use crate::decoder::{DecoderOptions, parse_alt, sequence};
-use crate::events::{Event, WithMeta, Key, KeyEvent, Meta};
+use crate::events::{Event, Key, KeyEvent, Meta, WithMeta};
 use crate::skip::skip_osc_data;
-use crate::{Accumulating, control::*, DataString, DcsSequence, Intermediates, Parameterized, Parameters, ParametersArray, Sequence, St};
+use crate::{
+    Accumulating, DataString, DcsSequence, Intermediates, Parameterized, Parameters,
+    ParametersArray, Sequence, St, control::*,
+};
 use utils::Incremental;
 
 pub fn parse_dcs(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Event> {

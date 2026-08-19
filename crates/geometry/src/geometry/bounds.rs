@@ -1,8 +1,8 @@
+use crate::{Point, Rect, Size};
+use number::{CheckedSub, SaturatingAdd, SaturatingSub, Zero};
 use std::fmt::{Debug, Formatter};
 use std::marker::Destruct;
 use std::ops::{Add, AddAssign, Sub, SubAssign};
-use number::{CheckedSub, SaturatingAdd, SaturatingSub, Zero};
-use crate::{Edges, Point, Rect, Size};
 
 /// A rectangular region with an origin point and a size.
 #[derive(Copy)]
@@ -32,11 +32,17 @@ const impl<T> Bounds<T> {
     /// assert_eq!(bound1, bound2);
     /// ```
     pub fn new(origin: impl [const] Into<Point<T>>, size: impl [const] Into<Size<T>>) -> Self {
-        Self { origin: origin.into(), size: size.into() }
+        Self {
+            origin: origin.into(),
+            size: size.into(),
+        }
     }
 }
 
-const impl<T> Bounds<T> where T: [const] CheckedSub + Copy {
+const impl<T> Bounds<T>
+where
+    T: [const] CheckedSub + Copy,
+{
     /// Create new bounds from min and max points.
     ///
     /// Returns `None` if the bounds are invalid.
@@ -55,7 +61,10 @@ const impl<T> Bounds<T> where T: [const] CheckedSub + Copy {
     pub fn try_rect(min: Point<T>, max: Point<T>) -> Option<Self> {
         let width = max.x.checked_sub(min.x)?;
         let height = max.y.checked_sub(min.y)?;
-        Some(Self { origin: min, size: Size::new(width, height) })
+        Some(Self {
+            origin: min,
+            size: Size::new(width, height),
+        })
     }
 
     /// Create new bounds from min and max points.

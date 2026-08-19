@@ -2,14 +2,13 @@
 //! the second session's setup isn't clobbered by a delayed/duplicate
 //! cleanup of the first (the bug this file exists to catch).
 
-use std::io::{self, stdout, LineWriter, Write};
+use ansi::ModeSetting;
+use std::io::{self, Write};
 use std::thread::sleep;
 use std::time::Duration;
-use ansi::ModeSetting;
-use terminal::{tty, Session, SessionOptions};
+use terminal::{Session, SessionOptions};
 
 fn main() -> io::Result<()> {
-
     {
         let mut s1 = Session::try_new(SessionOptions::default().mouse_tracking(ModeSetting::Set))?;
         writeln!(s1, "session 1 start")?;

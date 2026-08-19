@@ -53,7 +53,6 @@ pub const trait AnsiChars {
     fn as_str(&self) -> &str;
 }
 
-
 impl AnsiChar for u8 {
     #[inline]
     fn is_ansi_ground(&self) -> bool {
@@ -99,7 +98,7 @@ impl AnsiChar for u8 {
 impl AnsiChar for char {
     #[inline]
     fn is_ansi_ground(&self) -> bool {
-        self.to_digit(16).is_some()
+        self.is_digit(16)
     }
 
     #[inline]
@@ -593,7 +592,6 @@ ansi_char!(
     0x3C..=0x3F
 );
 
-
 ansi_char!(
     pub enum St {
         /// U+001B
@@ -618,7 +616,6 @@ ansi_char!(
     /// To differentiate, use [`Final::is_csi`], [`Final::is_esc`], [`Final::is_osc`] and [`Final::is_dcs`].
     /// To match, use [`Final::matches_csi`], [`Final::matches_esc`], [`Final::matches_osc`] and [`Final::matches_dcs`].
     pub enum Final {
-
         /// U+0030
         Zero = 48,
         /// U+0031
@@ -826,8 +823,6 @@ impl From<St> for Final {
     }
 }
 
-
-
 #[derive(Debug, Error)]
 pub enum ParseAnsiCharError {
     #[error("Adding this character would overflow")]
@@ -839,7 +834,9 @@ pub enum ParseAnsiCharError {
 impl From<ParseAnsiCharError> for FromStrError {
     fn from(value: ParseAnsiCharError) -> Self {
         match value {
-            ParseAnsiCharError::Overflow => FromStrError::new("Adding this character would overflow"),
+            ParseAnsiCharError::Overflow => {
+                FromStrError::new("Adding this character would overflow")
+            }
             ParseAnsiCharError::Invalid => FromStrError::new("Invalid character"),
         }
     }

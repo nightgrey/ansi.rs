@@ -1,7 +1,6 @@
-use std::marker::Destruct;
-use number::Number;
 use crate::{Bounded, OrdBy, Rect};
-
+use number::Number;
+use std::marker::Destruct;
 
 /// Trait for computing the intersection of two geometries.
 pub const trait Intersect<N, Rhs = Self> {
@@ -20,14 +19,20 @@ pub const trait Intersect<N, Rhs = Self> {
     /// Computes the intersection of two geometries.
     ///
     /// Returns the given value if the geometries do not overlap.
-    fn intersect_or(&self, rhs: &Rhs, default: Self::Output) -> Self::Output where Self::Output: [const] Destruct {
+    fn intersect_or(&self, rhs: &Rhs, default: Self::Output) -> Self::Output
+    where
+        Self::Output: [const] Destruct,
+    {
         self.try_intersect(rhs).unwrap_or(default)
     }
 
     /// Computes the intersection of two geometries.
     ///
     /// If the geometries do not overlap, it returns the [`Default`] value.
-    fn intersect_or_default(&self, rhs: &Rhs) -> Self::Output where Self::Output: [const] Default + [const] Destruct {
+    fn intersect_or_default(&self, rhs: &Rhs) -> Self::Output
+    where
+        Self::Output: [const] Default + [const] Destruct,
+    {
         self.intersect_or(rhs, Self::Output::default())
     }
 }
@@ -49,14 +54,20 @@ pub const trait Union<N: [const] Number, Rhs = Self> {
     /// Computes the union of two geometries.
     ///
     ///Returns the given value if either geometry is empty.
-    fn union_or(&self, rhs: &Rhs, default: Self::Output) -> Self::Output where Self::Output: [const] Destruct {
+    fn union_or(&self, rhs: &Rhs, default: Self::Output) -> Self::Output
+    where
+        Self::Output: [const] Destruct,
+    {
         self.try_union(rhs).unwrap_or(default)
     }
 
     /// Computes the union of two geometries.
     ///
     ///Returns the [`Default`] value if either geometry is empty.
-    fn union_or_default(&self, rhs: &Rhs) -> Self::Output where Self::Output: [const] Default + [const] Destruct {
+    fn union_or_default(&self, rhs: &Rhs) -> Self::Output
+    where
+        Self::Output: [const] Default + [const] Destruct,
+    {
         self.union_or(rhs, Self::Output::default())
     }
 }
@@ -70,7 +81,11 @@ pub const trait Boolean<N, Rhs = Self> {
 
     fn is_subset(&self, rhs: &Rhs) -> bool;
 
-    fn is_superset(&self, rhs: &Rhs) -> bool where Rhs: [const] Boolean<N, Self>, Self: Sized {
+    fn is_superset(&self, rhs: &Rhs) -> bool
+    where
+        Rhs: [const] Boolean<N, Self>,
+        Self: Sized,
+    {
         rhs.is_subset(self)
     }
 }
@@ -83,17 +98,16 @@ where
 {
     type Output = Rect<N>;
 
-
     fn try_intersect(&self, rhs: &Rhs) -> Option<Self::Output> {
         if self.is_empty() || rhs.is_empty() {
             return None;
         }
 
         let result = Rect {
-            min: self.min().max_by(rhs.min()),
-            max: self.max().min_by(rhs.max()),
+            min: self.min().max_component(rhs.min()),
+            max: self.max().min_component(rhs.max()),
         };
-        
+
         if result.min_x() < result.max_x() && result.min_y() < result.max_y() {
             Some(result)
         } else {
@@ -105,7 +119,6 @@ where
         self.intersect_or_default(rhs)
     }
 }
-
 
 const impl<N, T, U> Union<N, U> for T
 where
@@ -125,8 +138,8 @@ where
         }
 
         Some(Rect {
-            min: self.min().min_by(rhs.min()),
-            max: self.max().max_by(rhs.max()),
+            min: self.min().min_component(rhs.min()),
+            max: self.max().max_component(rhs.max()),
         })
     }
 
@@ -136,16 +149,15 @@ where
         }
 
         if self.is_empty() {
-             return rhs.rect();
+            return rhs.rect();
         }
 
         Rect {
-            min: self.min().min_by(rhs.min()),
-            max: self.max().max_by(rhs.max()),
+            min: self.min().min_component(rhs.min()),
+            max: self.max().max_component(rhs.max()),
         }
     }
 }
-
 
 const impl<T, Rhs, N> Boolean<N, Rhs> for T
 where
@@ -154,12 +166,16 @@ where
     N: [const] Number + [const] Ord,
 {
     fn is_disjoint(&self, rhs: &Rhs) -> bool {
-        self.max_x() <= rhs.min_x() || self.min_x() >= rhs.max_x()
-            || self.max_y() <= rhs.min_y() || self.min_y() >= rhs.max_y()
+        self.max_x() <= rhs.min_x()
+            || self.min_x() >= rhs.max_x()
+            || self.max_y() <= rhs.min_y()
+            || self.min_y() >= rhs.max_y()
     }
 
     fn is_subset(&self, rhs: &Rhs) -> bool {
-        rhs.min_x() <= self.min_x() && rhs.max_x() >= self.max_x()
-            && rhs.min_y() <= self.min_y() && rhs.max_y() >= self.max_y()
+        rhs.min_x() <= self.min_x()
+            && rhs.max_x() >= self.max_x()
+            && rhs.min_y() <= self.min_y()
+            && rhs.max_y() >= self.max_y()
     }
 }

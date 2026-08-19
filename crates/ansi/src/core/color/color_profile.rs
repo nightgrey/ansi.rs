@@ -83,7 +83,6 @@ impl Default for GlobalColorProfile {
 #[cfg(test)]
 mod test {
     use super::*;
-    use itertools::Itertools;
 
     #[test]
     fn choice_serialization() {

@@ -1,37 +1,78 @@
-//! Compact grapheme-cluster storage — inline or arena-backed.
+//! Compact grapheme storage — a `u32` handle, an arena, and the seams between.
 //!
-//! # Motivation
+//! # The handle
 //!
-//! Terminal framebuffers store millions of cells; each cell's visible
-//! character should be as small as possible while still supporting the full
-//! Unicode repertoire. [`Grapheme`] solves this with a 4-byte niche-packed
-//! handle:
+//! Terminal framebuffers hold millions of cells, and each cell's visible
+//! character should be as small as possible while still covering the whole
+//! Unicode repertoire. [`Grapheme`] is 4 bytes with width and class packed into
+//! tag bits:
 //!
-//! - **Inline** — graphemes of ≤4 UTF-8 bytes (ASCII, Latin, Cyrillic, CJK,
-//!   most emoji) are stored directly inside the handle, with zero allocation
-//!   and zero indirection.
-//! - **Extended** — longer clusters (ZWJ sequences, complex scripts) live in
-//!   a [`Graphemes`] arena and are referenced by a 24-bit slot.
+//! - **Inline** — a single Unicode scalar, stored directly in the payload. No
+//!   allocation, no indirection, no context needed to resolve it.
+//! - **Extended** — a multi-scalar cluster (ZWJ emoji, combining marks, complex
+//!   scripts) interned in an [`Arena`] and referenced by slot.
+//!
+//! Because width and class live in the handle, [`Grapheme::width`] and
+//! [`Grapheme::class`] are inherent, `const`, infallible and context-free — so
+//! layout, diffing, damage and compositing are pure `u32` work. The arena is
+//! needed at exactly two boundaries: interning on the way in, [`Cluster`]
+//! resolution on the way out.
 //!
 //! # Types
 //!
 //! | Type | Role |
 //! |---|---|
-//! | [`Grapheme`] | 4-byte niche-packed handle: inline UTF-8 or arena slot. |
-//! | [`Graphemes`] | Arena for extended grapheme clusters with best-fit reuse. |
-//! | [`GraphemesError`] | Errors from insertion, resolution, and release. |
-//! | [`Source`] | Const-compatible conversion trait for `char`, `&str`,
-//!   and arena-backed tuples. |
-//! | [`IntoGraphemeWidth`] | Display-width measurement for grapheme sources. |
+//! | [`Grapheme`] | The 4-byte handle: inline scalar or arena slot. |
+//! | [`GraphemeClass`] | What a grapheme is — text, whitespace, control, … |
+//! | [`Arena`] | Append-only interner for extended clusters. |
+//! | [`Cluster`] | Resolved text: borrowed from an arena or materialised. |
+//! | [`Source`] / [`Sources`] | Anything that can become one / many graphemes. |
+//! | [`InlineSource`] | A source that provably needs no arena. |
+//! | [`GraphemeContext`] / [`GraphemeContextMut`] | `dyn`-safe read / write sides. |
+//! | [`GraphemeError`] | Insertion and resolution failures. |
+//!
+//! # Example
+//!
+//! Derived helpers (`get_or`, `contains`, `is_empty`) live on
+//! [`GraphemeContext`] rather than on [`Arena`], so they have exactly one
+//! implementation — bring the trait into scope the way you would `io::Read`.
+//!
+//! ```
+//! use kosmos::{Arena, GraphemeClass, GraphemeContext};
+//!
+//! let mut arena = Arena::new();
+//!
+//! // A single scalar never touches the arena.
+//! let wide = arena.insert('中');
+//! assert!(wide.is_inline());
+//! assert_eq!(wide.width(), 2);
+//! assert!(arena.is_empty());
+//!
+//! // A ZWJ sequence interns, and classifies as wide emoji.
+//! let family = arena.insert("👨\u{200D}👩\u{200D}👧");
+//! assert!(family.is_extended());
+//! assert_eq!(family.class(), GraphemeClass::Emoji);
+//!
+//! // Resolution is uniform across both.
+//! assert_eq!(arena.get(wide).unwrap(), "中");
+//! assert_eq!(arena.get(family).unwrap(), "👨\u{200D}👩\u{200D}👧");
+//! ```
 
+mod arena;
+mod class;
+pub mod classifier;
+mod cluster;
+mod context;
+mod error;
 mod grapheme;
+mod source;
+mod sources;
+
+pub use arena::*;
+pub use class::*;
+pub use cluster::*;
+pub use context::*;
+pub use error::*;
 pub use grapheme::*;
-
-mod graphemes;
-pub use graphemes::*;
-
-pub mod entry;
-pub use entry::*;
-
-pub mod source;
 pub use source::*;
+pub use sources::*;

@@ -1,6 +1,6 @@
-use std::borrow::Cow;
-use crate::{EventLike, WithMeta, Meta, WithButton, KittyKeyboardProtocol, };
+use crate::{EventLike, Meta, WithButton, WithMeta};
 use compact_str::CompactString;
+use std::borrow::Cow;
 use std::fmt;
 use std::fmt::{Debug, Display, Formatter};
 #[derive(Debug, Copy)]
@@ -69,17 +69,17 @@ impl KeyEvent {
     pub fn is_down(&self) -> bool {
         self.kind == KeyEventKind::Down
     }
-    
+
     #[inline]
     pub fn is_up(&self) -> bool {
         self.kind == KeyEventKind::Up
     }
 
-    pub fn label(&self) -> Cow<str> {
+    pub fn label(&self) -> Cow<'_, str> {
         self.key.label()
     }
 
-    pub fn icon(&self) -> Option<Cow<str>> {
+    pub fn icon(&self) -> Option<Cow<'_, str>> {
         self.key.icon()
     }
 }
@@ -115,8 +115,14 @@ impl Display for KeyEvent {
 impl Debug for KeyEvent {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self.kind {
-            KeyEventKind::Up => f.debug_tuple("KeyEvent::Up").field(&fmt::from_fn(|f| Display::fmt(self, f))).finish(),
-            KeyEventKind::Down => f.debug_tuple("KeyEvent::Down").field(&fmt::from_fn(|f| Display::fmt(self, f))).finish(),
+            KeyEventKind::Up => f
+                .debug_tuple("KeyEvent::Up")
+                .field(&fmt::from_fn(|f| Display::fmt(self, f)))
+                .finish(),
+            KeyEventKind::Down => f
+                .debug_tuple("KeyEvent::Down")
+                .field(&fmt::from_fn(|f| Display::fmt(self, f)))
+                .finish(),
         }
     }
 }
@@ -243,46 +249,46 @@ impl Key {
             Key::Select => Cow::Borrowed("Select"),
         }
     }
-    pub fn icon(&self) -> Option<Cow<str>> {
-       match self {
-           Key::None => None,
-           Key::Char(c) => None,
-           Key::Extended(s) => None,
-           Key::Left => Some(Cow::Borrowed("←")),
-           Key::Right => Some(Cow::Borrowed("→")),
-           Key::Up => Some(Cow::Borrowed("↑")),
-           Key::Down => Some(Cow::Borrowed("↓")),
-           Key::Space => Some(Cow::Borrowed("␣")),
-           Key::Enter => Some(Cow::Borrowed("↵")),
-           Key::Backspace => Some(Cow::Borrowed("⌫")),
-           Key::Escape => Some(Cow::Borrowed("Esc")),
-           Key::Tab => Some(Cow::Borrowed("⇥")),
-           Key::CapsLock => Some(Cow::Borrowed("⇪")),
-           Key::F(n) => Some(Cow::Owned(format!("F{n}"))),
-           Key::Insert => Some(Cow::Borrowed("⎀")),
-           Key::Delete => Some(Cow::Borrowed("⌦")),
-           Key::Home => Some(Cow::Borrowed("↖")),
-           Key::End => Some(Cow::Borrowed("↘")),
-           Key::PageUp => Some(Cow::Borrowed("⇞")),
-           Key::PageDown => Some(Cow::Borrowed("⇟")),
-           Key::PrintScreen => Some(Cow::Borrowed("⎙")),
-           Key::ScrollLock => Some(Cow::Borrowed("⇳")),
-           Key::Pause => Some(Cow::Borrowed("⎉")),
-           Key::Media(m) => m.icon(),
-           Key::Keypad(k) => k.icon(),
-           Key::Modifier(m) => m.icon(),
-           Key::Menu => Some(Cow::Borrowed("☰")),
-           Key::NumLock => Some(Cow::Borrowed("⇭")),
-           Key::Begin => Some(Cow::Borrowed("◁")),
-           Key::Find => Some(Cow::Borrowed("⌕")),
-           Key::Select => Some(Cow::Borrowed("▣")),
-       }
-   }
+    pub fn icon(&self) -> Option<Cow<'_, str>> {
+        match self {
+            Key::None => None,
+            Key::Char(_c) => None,
+            Key::Extended(_s) => None,
+            Key::Left => Some(Cow::Borrowed("←")),
+            Key::Right => Some(Cow::Borrowed("→")),
+            Key::Up => Some(Cow::Borrowed("↑")),
+            Key::Down => Some(Cow::Borrowed("↓")),
+            Key::Space => Some(Cow::Borrowed("␣")),
+            Key::Enter => Some(Cow::Borrowed("↵")),
+            Key::Backspace => Some(Cow::Borrowed("⌫")),
+            Key::Escape => Some(Cow::Borrowed("Esc")),
+            Key::Tab => Some(Cow::Borrowed("⇥")),
+            Key::CapsLock => Some(Cow::Borrowed("⇪")),
+            Key::F(n) => Some(Cow::Owned(format!("F{n}"))),
+            Key::Insert => Some(Cow::Borrowed("⎀")),
+            Key::Delete => Some(Cow::Borrowed("⌦")),
+            Key::Home => Some(Cow::Borrowed("↖")),
+            Key::End => Some(Cow::Borrowed("↘")),
+            Key::PageUp => Some(Cow::Borrowed("⇞")),
+            Key::PageDown => Some(Cow::Borrowed("⇟")),
+            Key::PrintScreen => Some(Cow::Borrowed("⎙")),
+            Key::ScrollLock => Some(Cow::Borrowed("⇳")),
+            Key::Pause => Some(Cow::Borrowed("⎉")),
+            Key::Media(m) => m.icon(),
+            Key::Keypad(k) => k.icon(),
+            Key::Modifier(m) => m.icon(),
+            Key::Menu => Some(Cow::Borrowed("☰")),
+            Key::NumLock => Some(Cow::Borrowed("⇭")),
+            Key::Begin => Some(Cow::Borrowed("◁")),
+            Key::Find => Some(Cow::Borrowed("⌕")),
+            Key::Select => Some(Cow::Borrowed("▣")),
+        }
+    }
 }
 
 const impl From<u32> for Key {
     fn from(value: u32) -> Self {
-       Self::from_u32(value)
+        Self::from_u32(value)
     }
 }
 
@@ -356,7 +362,7 @@ pub enum MediaKey {
 }
 
 impl MediaKey {
-    pub fn label(&self) -> Cow<str> {
+    pub fn label(&self) -> Cow<'_, str> {
         match self {
             MediaKey::None => Cow::Borrowed("None"),
             MediaKey::FastForward => Cow::Borrowed("Fast forward"),
@@ -375,7 +381,7 @@ impl MediaKey {
         }
     }
 
-    pub fn icon(&self) -> Option<Cow<str>> {
+    pub fn icon(&self) -> Option<Cow<'_, str>> {
         match self {
             MediaKey::None => Some(Cow::Borrowed("")),
             MediaKey::FastForward => Some(Cow::Borrowed("⏩")),
@@ -424,7 +430,7 @@ pub enum NumpadKey {
 }
 
 impl NumpadKey {
-    pub fn label(&self) -> Cow<str> {
+    pub fn label(&self) -> Cow<'_, str> {
         match self {
             NumpadKey::Digit(n) => Cow::Owned(format!("{n}")),
             NumpadKey::Enter => Cow::Borrowed("Enter"),
@@ -449,9 +455,9 @@ impl NumpadKey {
         }
     }
 
-    pub fn icon(&self) -> Option<Cow<str>> {
+    pub fn icon(&self) -> Option<Cow<'_, str>> {
         match self {
-            NumpadKey::Digit(n) => None,
+            NumpadKey::Digit(_n) => None,
             NumpadKey::Enter => Some(Cow::Borrowed("↵")),
             NumpadKey::Equal => Some(Cow::Borrowed("=")),
             NumpadKey::Multiply => Some(Cow::Borrowed("×")),
@@ -497,7 +503,7 @@ pub enum ModifierKey {
 }
 
 impl ModifierKey {
-    pub fn label(&self) -> Cow<str> {
+    pub fn label(&self) -> Cow<'_, str> {
         match self {
             ModifierKey::Shift => Cow::Borrowed("Shift"),
             ModifierKey::Ctrl => Cow::Borrowed("Ctrl"),
@@ -515,9 +521,9 @@ impl ModifierKey {
             ModifierKey::IsoLevel5Shift => Cow::Borrowed("ISO Level5 Shift"),
         }
     }
-    pub fn icon(&self) -> Option<Cow<str>> {
+    pub fn icon(&self) -> Option<Cow<'_, str>> {
         match self {
-             ModifierKey::Shift => Some(Cow::Borrowed("⇧")),
+            ModifierKey::Shift => Some(Cow::Borrowed("⇧")),
             ModifierKey::Ctrl => Some(Cow::Borrowed("⌃")),
             ModifierKey::Alt => Some(Cow::Borrowed("⌥")),
             ModifierKey::Super => Some(Cow::Borrowed("⌘")),

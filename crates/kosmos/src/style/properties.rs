@@ -1,14 +1,184 @@
-
-
-// Inline styling
+use crate::BorderSymbols;
 use ansi::Attribute;
-use geometry::Edges;
 use maybe::Maybe;
-use crate::{BorderSymbols, Dimension};
+use number::{Max, Min, Number, One, TryFromAny, Zero};
+use std::fmt;
+use std::marker::Destruct;
 
-pub type Sizing<T = Dimension> = ::geometry::Size<T>;
-pub type Insets<T = Dimension> = ::geometry::Edges<T>;
-pub type Gap<T = Dimension> = ::geometry::Sides<T>;
+pub type Sizing = ::geometry::Size<Length>;
+pub type Spacing = ::geometry::Size<Space>;
+pub type Insets = ::geometry::Edges<Length>;
+pub type Gap = ::geometry::Sides<Length>;
+
+/// Space
+///
+/// Defines the amount of available space as a definite number or an indefinite constraint.
+#[derive(Copy, Debug)]
+#[derive_const(Clone, PartialEq, Default, Eq)]
+pub enum Space<T = u16> {
+    /// The amount of space available is a definite number.
+    Value(T),
+    #[default]
+    /// The amount of space available is indefinite and the node should be laid out under a min-content constraint
+    Min,
+    /// The amount of space available is indefinite and the node should be laid out under a max-content constraint
+    Max,
+}
+
+impl<T> Space<T> {
+    pub const fn new(value: impl [const] Into<T> + Copy) -> Self {
+        Self::Value(value.into())
+    }
+
+    pub fn resolve(self, min: T, max: T) -> T {
+        match self {
+            Self::Value(value) => value,
+            Self::Min => min,
+            Self::Max => max,
+        }
+    }
+}
+
+const impl<T: [const] Zero> Zero for Space<T> {
+    const ZERO: Self = Self::Value(T::ZERO);
+}
+
+const impl<T: [const] One> One for Space<T> {
+    const ONE: Self = Self::Value(T::ONE);
+}
+const impl<T: [const] Max> Max for Space<T> {
+    const MAX: Self = Self::Max;
+}
+
+const impl<T: [const] Min> Min for Space<T> {
+    const MIN: Self = Self::Min;
+}
+
+const impl<T> From<T> for Space<T> {
+    fn from(value: T) -> Self {
+        Self::Value(value)
+    }
+}
+
+const impl<T> From<Space<T>> for Length<T>
+where
+    T: [const] Destruct,
+{
+    fn from(value: Space<T>) -> Self {
+        match value {
+            Space::Value(value) => Length::Value(value),
+            Space::Min => Length::Auto,
+            Space::Max => Length::Auto,
+        }
+    }
+}
+
+/// Length
+///
+/// A defined length: Auto, a definite number or a percentage.
+#[derive(Copy)]
+#[derive_const(Clone, PartialEq, Default)]
+pub enum Length<T = u16> {
+    #[default]
+    Auto,
+    Value(T),
+    Percent(f32),
+}
+
+const impl<T> Length<T> {
+    #[inline]
+    pub fn is_auto(self) -> bool
+    where
+        Self: [const] Destruct,
+    {
+        matches!(self, Self::Auto)
+    }
+
+    /// Resolves authored intent by arithmetic alone.
+    ///
+    /// - `Value(n)` → `n`, whatever is on offer — a definite length does not
+    ///   need a basis, and reporting one as unresolved would hand a
+    ///   placement-sized box back to the content to decide.
+    /// - `Percent(p)` of a **definite** basis → `basis × p`
+    /// - `Percent(p)` of an **indefinite** basis → `None`. It has no
+    ///   arithmetic answer and falls back to auto, exactly as taffy does —
+    ///   the fallback that makes the stock `Percent(1.0)` root shrink-wrap in
+    ///   inline mode with zero configuration.
+    /// - `Auto` → `None`, by definition.
+    ///
+    /// `None` therefore means exactly one thing — **the content decides this
+    /// axis** — which is why [`needs_content`](Self::needs_content) is defined
+    /// in terms of this method rather than re-deriving the same three cases.
+    /// An overflowing percentage saturates rather than returning `None`, so
+    /// arithmetic failure can never masquerade as authored intent.
+    pub fn resolve(self, space: Space<T>) -> Option<T>
+    where
+        T: [const] Number + [const] Max,
+    {
+        match self {
+            Self::Value(value) => Some(value),
+            Self::Percent(fraction) => match space {
+                Space::Value(basis) => Some(
+                    T::try_from_any((f32::from_any(basis) * fraction).round()).unwrap_or(T::MAX),
+                ),
+                _ => None,
+            },
+            Self::Auto => None,
+        }
+    }
+
+    /// Whether this axis can only be answered by measuring the content.
+    #[inline]
+    pub fn needs_content(self, space: Space<T>) -> bool
+    where
+        T: [const] Number + [const] Max,
+    {
+        self.resolve(space).is_none()
+    }
+}
+
+const impl<T: [const] Zero> Zero for Length<T> {
+    const ZERO: Self = Self::Value(T::ZERO);
+}
+
+const impl<T: [const] One> One for Length<T> {
+    const ONE: Self = Self::Value(T::ONE);
+}
+const impl<T: [const] Max> Max for Length<T> {
+    const MAX: Self = Self::Percent(1.0);
+}
+const impl<T: [const] Min> Min for Length<T> {
+    const MIN: Self = Self::Auto;
+}
+const impl<T> From<T> for Length<T> {
+    fn from(value: T) -> Self {
+        Self::Value(value)
+    }
+}
+const impl From<f32> for Length {
+    fn from(value: f32) -> Self {
+        Self::Percent(value)
+    }
+}
+
+impl<T: fmt::Display> fmt::Display for Length<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Length::Value(n) => write!(f, "{}", *n),
+            Length::Percent(n) => write!(f, "{:?}%", *n * 100.0),
+            Length::Auto => write!(f, "Auto"),
+        }
+    }
+}
+impl<T: fmt::Debug> fmt::Debug for Length<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Length::Value(n) => write!(f, "{:?}", *n),
+            Length::Percent(n) => write!(f, "{:?}%", *n * 100.0),
+            Length::Auto => write!(f, "Auto"),
+        }
+    }
+}
 
 /// Horizontal alignment of each line within the content box.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
@@ -406,25 +576,14 @@ impl Border {
             _ => true,
         }
     }
-
-    /// Returns the width of the borders as [`Edges`].
-    #[must_use]
-    pub fn into_edges(self) -> Edges {
-        if !self.is_some() {
-            return Edges::ZERO;
-        }
-
-        self.into_symbols().to_edges()
-    }
-    
-    pub fn into_inset(self) -> Insets {
+    pub fn into_insets(self) -> Insets {
         if !self.is_some() {
             return Insets::ZERO;
         }
 
         self.into_symbols().to_inset()
     }
-    
+
     /// Convert a border style into a [`BorderSymbols`].
     #[must_use]
     pub fn into_symbols(self) -> BorderSymbols {

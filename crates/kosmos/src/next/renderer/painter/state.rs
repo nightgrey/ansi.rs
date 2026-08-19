@@ -46,13 +46,72 @@ impl PainterState {
         })
     }
 
-    pub fn text_decoration(&self) -> Option<TextDecoration> {
-        todo!()
+    /// Set the text decoration (underline, strikethrough, etc.) for subsequent text.
+    ///
+    /// # Arguments
+    ///
+    /// * `decoration` – A `TextDecoration` value, or `None` to reset.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    fn text_decoration(&mut self, decoration: impl Into<Option<TextDecoration>>) -> &mut Self {
+        let attributes = self.attributes.get_or_insert_default();
+
+        match decoration.into() {
+            Some(decoration) => match decoration {
+                TextDecoration::None => {
+                    attributes.remove(Attribute::Underline | Attribute::Strikethrough)
+                }
+                TextDecoration::Underline => attributes.insert(Attribute::Underline),
+                TextDecoration::Strikethrough => attributes.insert(Attribute::Strikethrough),
+            },
+            None => attributes.remove(Attribute::Underline | Attribute::Strikethrough),
+        };
+
+        self
     }
-    pub fn font_style(&self) -> Option<FontStyle> {
-        todo!()
+
+    /// Set the font style (normal / italic / oblique) for subsequent text.
+    ///
+    /// # Arguments
+    ///
+    /// * `style` – A `FontStyle` value, or `None` to reset.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    fn font_style(&mut self, style: impl Into<Option<FontStyle>>) -> &mut Self {
+        let attributes = self.attributes.get_or_insert_default();
+        match style.into() {
+            Some(style) => match style {
+                FontStyle::Normal => attributes.remove(Attribute::Italic),
+                FontStyle::Italic => attributes.insert(Attribute::Italic),
+            },
+            None => attributes.remove(Attribute::Italic),
+        };
+        self
     }
-    pub fn font_weight(&self) -> Option<FontWeight> {
-        todo!()
+
+    /// Set the font weight (thin / normal / bold / etc.) for subsequent text.
+    ///
+    /// # Arguments
+    ///
+    /// * `weight` – A `FontWeight` value, or `None` to reset.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    fn font_weight(&mut self, weight: impl Into<Option<FontWeight>>) -> &mut Self {
+        let attributes = self.attributes.get_or_insert_default();
+        match weight.into() {
+            Some(weight) => match weight {
+                FontWeight::Normal => attributes.remove(Attribute::Bold),
+                FontWeight::Bold => attributes.insert(Attribute::Bold),
+            },
+            None => attributes.remove(Attribute::Bold),
+        };
+
+        self
     }
 }

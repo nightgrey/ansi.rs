@@ -1,7 +1,8 @@
 //! Oracle
 //!
-//! A simulated terminal that interprets exactly the sequences the presenter pipeline can emit,
-//! fed multi-frame random buffers and checked cell-for-cell after every `present()`.
+//! A simulated terminal that interprets exactly the sequences the frame
+//! pipeline can emit, fed multi-frame random buffers and checked
+//! cell-for-cell after every frame.
 //!
 //! This is the one test that catches encoder state *drift* — the tracked pen
 //! disagreeing with where a real terminal's cursor would be — which no
@@ -11,26 +12,30 @@
 //! emulating terminal-specific forgiveness, so drift is caught at the move
 //! that exposes it rather than as a mysterious grid mismatch later.
 //!
+//! The alphabet is the post-collapse one: CUP, CUU/CUD/CUF/CUB, VPA/HPA,
+//! CR/LF/BS, RI, DECSTBM + SU/SD, ED, SGR. (ECH/REP/ICH/DCH/EL and the
+//! inline configuration lived in the old pipeline and are parked in
+//! NEXT.md; the `ClearToEnd` path is covered by the encoder's unit tests —
+//! this oracle runs a constant geometry, so frames never invalidate.)
+//!
 //! Known model choices (kept in sync with the encoder's contract):
-//! - BCE: scrolls (SU/SD) and erases (EL/ECH) fill with a blank carrying
-//!   the *current* background — the encoder's reset-bg-before-scroll
-//!   invariant is verified by construction, since our `next` buffers
-//!   assume default.
-//! - REP repeats the last *printed* grapheme, strictly: any control or
-//!   escape other than REP itself invalidates it, because that's the only
-//!   shape the encoder emits (print, then repeat, atomically).
+//! - BCE: scrolls (SU/SD) and ED fill with a blank carrying the *current*
+//!   background — the encoder's reset-bg-before-scroll invariant is
+//!   verified by construction, since our `next` buffers assume default.
 //! - SGR "23" is parsed as reset-Italic (standard ANSI). The crate also uses
 //!   "23" to *set* UnderlineCurly, so the random alphabet below excludes
 //!   UnderlineCurly (and its cousins with ambiguous codes).
 
-use crate::rendering::{EncoderOptions, Presenter, Screen};
+use crate::next::{Encoder, FrameContext, Geometry, Mode, Presenter};
 use crate::{Arena, Buffer, Cell};
 use ansi::{Attribute, Capabilities, Color, Style, Styled};
+use geometry::Size;
 use std::cell::RefCell;
 use std::io;
 use std::io::Write;
 use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
+use utils::Delta;
 
 struct Oracle {
     grid: Vec<Vec<Cell>>,
@@ -44,10 +49,6 @@ struct Oracle {
     /// Printed through the last column: the cursor is in the delayed-wrap
     /// state real terminals disagree about — only absolute moves may follow.
     phantom: bool,
-    /// The last *graphic character* printed, for REP. Strict model: any
-    /// control or escape invalidates it — ECMA-48 only defines REP right
-    /// after the character it repeats, and the encoder emits it that way.
-    last_print: Option<String>,
 }
 
 impl Oracle {
@@ -61,7 +62,6 @@ impl Oracle {
             style: Style::None,
             margins: None,
             phantom: false,
-            last_print: None,
         }
     }
 
@@ -75,18 +75,15 @@ impl Oracle {
             i += match bytes[i] {
                 0x1B => self.escape(&bytes[i..]),
                 b'\r' => {
-                    self.last_print = None;
                     self.x = 0;
                     self.phantom = false;
                     1
                 }
                 b'\n' => {
-                    self.last_print = None;
                     self.line_feed();
                     1
                 }
                 0x08 => {
-                    self.last_print = None;
                     self.relative("BS");
                     assert!(self.x > 0, "BS at column 0");
                     self.x -= 1;
@@ -156,7 +153,6 @@ impl Oracle {
         if self.x >= self.width {
             self.phantom = true;
         }
-        self.last_print = Some(grapheme.to_owned());
     }
 
     fn line_feed(&mut self) {
@@ -215,7 +211,6 @@ impl Oracle {
     fn escape(&mut self, s: &[u8]) -> usize {
         match s.get(1) {
             Some(b'M') => {
-                self.last_print = None;
                 self.reverse_index();
                 2
             }
@@ -263,12 +258,6 @@ impl Oracle {
         let p =
             |i: usize, default: u16| params.get(i).copied().flatten().unwrap_or(default) as usize;
 
-        if fin != b'b' {
-            // Any sequence other than REP itself breaks the "preceding
-            // graphic character" chain (strict model — see `last_print`).
-            self.last_print = None;
-        }
-
         match fin {
             b'H' => self.jump(p(1, 1) - 1, p(0, 1) - 1), // CUP: row;col
             b'A' => {
@@ -307,60 +296,6 @@ impl Oracle {
             }
             b'S' => self.scroll_up(p(0, 1)),
             b'T' => self.scroll_down(p(0, 1)),
-            b'K' => {
-                // EL — erase in line, BCE-filled, cursor stays.
-                self.relative("EL");
-                let blank = self.blank();
-                let row = &mut self.grid[self.y];
-                match p(0, 0) {
-                    0 => row[self.x..].fill(blank),
-                    1 => row[..=self.x].fill(blank),
-                    2 => row.fill(blank),
-                    n => panic!("unhandled EL parameter {n}"),
-                }
-            }
-            b'X' => {
-                // ECH — erase n characters, BCE-filled, cursor stays.
-                self.relative("ECH");
-                let n = p(0, 1);
-                assert!(self.x + n <= self.width, "ECH past the right edge");
-                let blank = self.blank();
-                self.grid[self.y][self.x..self.x + n].fill(blank);
-            }
-            b'@' => {
-                // ICH — insert n blanks at the cursor, BCE-filled, cursor
-                // stays; the rest of the line shifts right off the margin.
-                // Strict: a pair split at the cursor or at the push-off
-                // boundary is terminal-specific orphan territory.
-                self.relative("ICH");
-                let n = p(0, 1);
-                assert!(self.x + n <= self.width, "ICH past the right edge");
-                let blank = self.blank();
-                let row = &mut self.grid[self.y];
-                assert!(
-                    !row[self.x].is_continuation() && !row[self.width - n].is_continuation(),
-                    "ICH splits a wide pair"
-                );
-                row[self.x..].rotate_right(n);
-                row[self.x..self.x + n].fill(blank);
-            }
-            b'P' => {
-                // DCH — delete n cells at the cursor, cursor stays; the
-                // rest of the line shifts left, BCE blanks fill in from
-                // the margin. Strict about pair splits, like ICH.
-                self.relative("DCH");
-                let n = p(0, 1);
-                assert!(self.x + n <= self.width, "DCH past the right edge");
-                let blank = self.blank();
-                let row = &mut self.grid[self.y];
-                assert!(
-                    !row[self.x].is_continuation()
-                        && (self.x + n == self.width || !row[self.x + n].is_continuation()),
-                    "DCH splits a wide pair"
-                );
-                row[self.x..].rotate_left(n);
-                row[self.width - n..].fill(blank);
-            }
             b'J' => {
                 // ED — erase from the cursor to the end of the screen,
                 // BCE-filled, cursor stays.
@@ -370,16 +305,6 @@ impl Oracle {
                 self.grid[self.y][self.x..].fill(blank);
                 for row in &mut self.grid[self.y + 1..] {
                     row.fill(blank);
-                }
-            }
-            b'b' => {
-                // REP — repeat the preceding graphic character n times.
-                let g = self
-                    .last_print
-                    .take()
-                    .expect("REP with no preceding graphic character");
-                for _ in 0..p(0, 1) {
-                    self.print(&g);
                 }
             }
             b'm' => self.sgr(params),
@@ -487,8 +412,8 @@ impl Oracle {
 
 // ── driver ──────────────────────────────────────────────────────────────
 
-/// Shared sink, same shape as the presenter tests' — `present` flushes every
-/// frame, so `take()` yields exactly one frame's bytes.
+/// Shared sink — `flush` is a no-op, so `take()` yields exactly one frame's
+/// bytes.
 #[derive(Clone, Default)]
 struct Sink(Rc<RefCell<Vec<u8>>>);
 
@@ -503,7 +428,9 @@ impl Write for Sink {
 }
 
 struct Rig {
-    presenter: Presenter<Sink>,
+    presenter: Presenter,
+    encoder: Encoder<Sink>,
+    geometry: Delta<Geometry>,
     sink: Sink,
     term: Oracle,
     front: Buffer,
@@ -513,13 +440,19 @@ struct Rig {
 
 impl Rig {
     fn new(width: u16, height: u16) -> Self {
-        Self::with_options(width, height, EncoderOptions::default())
+        Self::with_caps(width, height, Capabilities::All)
     }
 
-    fn with_options(width: u16, height: u16, options: EncoderOptions) -> Self {
+    fn with_caps(width: u16, height: u16, caps: Capabilities) -> Self {
         let sink = Sink::default();
+        let mut presenter = Presenter::new();
+        presenter.capabilities = caps;
+        let mut encoder = Encoder::new(sink.clone());
+        encoder.capabilities = caps;
         Self {
-            presenter: Presenter::new(width, height, sink.clone()).with_options(options),
+            presenter,
+            encoder,
+            geometry: Delta::from(Geometry::new(Size::new(width, height), Mode::Fullscreen)),
             sink,
             term: Oracle::new(width, height),
             front: Buffer::new(width, height),
@@ -528,13 +461,15 @@ impl Rig {
         }
     }
 
-    /// Presents `next`, replays the emitted bytes through the SimTerm, and
-    /// asserts the simulated screen now equals `next` cell-for-cell.
+    /// Presents `next`, encodes and feeds the emitted bytes through the
+    /// SimTerm, and asserts the simulated screen now equals `next`
+    /// cell-for-cell.
     fn check(&mut self, next: Buffer, frame: usize) {
         self.back = next;
-        self.presenter
-            .present(&mut self.front, &self.back, &self.arena)
-            .unwrap();
+        let mut ctx = FrameContext::new(&mut self.geometry, &mut self.arena);
+        let commands = self.presenter.present(&mut self.front, &self.back);
+        self.encoder.encode(commands, &mut ctx).unwrap();
+        self.encoder.flush().unwrap();
         std::mem::swap(&mut self.front, &mut self.back);
 
         let bytes = std::mem::take(&mut *self.sink.0.borrow_mut());
@@ -612,8 +547,7 @@ fn rand_single(rng: &mut Rng) -> Cell {
     match rng.below(100) {
         // plain blank — the erasable common case
         0..35 => Cell::EMPTY,
-        // styled blank — erasable only when bg-only; fg/attrs must
-        // disqualify EL and go through the space-printing path
+        // styled blank — goes through the space-printing path
         35..45 => Cell::EMPTY.styled(rand_style(rng)),
         _ => {
             let cell = Cell::new(CHARS[rng.below(8)]);
@@ -643,7 +577,7 @@ fn rand_row(rng: &mut Rng, width: usize) -> Vec<Cell> {
             row.push(rand_wide(rng));
             row.push(Cell::CONTINUATION);
         } else if rng.below(100) < 12 {
-            // a run of one repeated cell — REP/ECH territory
+            // a run of one repeated cell — the diff sees it whole
             let cell = rand_single(rng);
             for _ in 0..(2 + rng.below(8)).min(width - row.len()) {
                 row.push(cell);
@@ -705,11 +639,9 @@ fn scrolled(rng: &mut Rng, prev: &[Vec<Cell>], by: usize) -> Vec<Vec<Cell>> {
     rows
 }
 
-/// `prev` with a run of cells inserted or deleted mid-row on a few rows —
-/// the shape the ICH/DCH pre-pass recognizes. Tails are blanked first so
-/// insertions usually keep the last column clear (the pre-pass gate);
-/// rows where they don't still make honest frames — the detector bails
-/// and the ordinary diff paints.
+/// `prev` with a run of cells inserted or deleted mid-row on a few rows.
+/// The old pipeline had an ICH/DCH pre-pass for this shape; the diff paints
+/// it now — the oracle just verifies the result stays exact.
 fn shifted(rng: &mut Rng, prev: &[Vec<Cell>]) -> Vec<Vec<Cell>> {
     let mut rows = prev.to_vec();
     let (width, height) = (rows[0].len(), rows.len());
@@ -717,21 +649,17 @@ fn shifted(rng: &mut Rng, prev: &[Vec<Cell>]) -> Vec<Vec<Cell>> {
         let y = rng.below(height);
         let x = rng.below(width - 1);
         let k = 1 + rng.below((width - x - 1).min(8));
-        // Blank enough tail that the cells an insertion rotates into the
-        // last columns are clear (pair-safe).
         for i in width - (2 * k).min(width - x)..width {
             clear_pair(&mut rows, i, y);
         }
         clear_pair(&mut rows, x, y);
         if rng.below(2) == 0 {
-            // insert k fresh cells at x — the rest shifts right
             let row = &mut rows[y];
             row[x..].rotate_right(k);
             for cell in &mut row[x..x + k] {
                 *cell = rand_single(rng);
             }
         } else {
-            // delete k cells at x — the rest shifts left, blanks fill in
             if x + k < width {
                 clear_pair(&mut rows, x + k, y);
             }
@@ -744,21 +672,7 @@ fn shifted(rng: &mut Rng, prev: &[Vec<Cell>]) -> Vec<Vec<Cell>> {
 }
 
 fn run_random_frames(seed: u64, width: usize, height: usize, frames: usize) {
-    run_random_frames_with(seed, width, height, frames, EncoderOptions::default());
-}
-
-fn run_random_frames_caps(
-    seed: u64,
-    width: usize,
-    height: usize,
-    frames: usize,
-    caps: Capabilities,
-) {
-    let options = EncoderOptions {
-        capabilities: caps,
-        ..EncoderOptions::default()
-    };
-    run_random_frames_with(seed, width, height, frames, options);
+    run_random_frames_with(seed, width, height, frames, Capabilities::All);
 }
 
 fn run_random_frames_with(
@@ -766,23 +680,23 @@ fn run_random_frames_with(
     width: usize,
     height: usize,
     frames: usize,
-    options: EncoderOptions,
+    caps: Capabilities,
 ) {
     let mut rng = Rng(seed);
-    let mut rig = Rig::with_options(width as u16, height as u16, options);
+    let mut rig = Rig::with_caps(width as u16, height as u16, caps);
     let mut last = vec![vec![Cell::EMPTY; width]; height];
 
     for frame in 0..frames {
-        let kind = if frame == 0 { 0 } else { rng.below(12) };
+        let kind = if frame == 0 { 0 } else { rng.below(10) };
         let rows = match kind {
             // fresh random screen — full repaints, heavy style traffic
             0 | 1 => rand_rows(&mut rng, width, height),
-            // scrolled — exercises DECSTBM/SU + residue painting
+            // scrolled — exercises DECSTBM/SU/SD + residue painting
             2 | 3 => {
                 let by = 1 + rng.below(height / 2);
                 scrolled(&mut rng, &last, by)
             }
-            // bottom cleared — exercises the ED pre-pass
+            // bottom cleared — exercises ED-adjacent full-diff shapes
             4 => {
                 let mut rows = last.clone();
                 let from = 1 + rng.below(height - 1);
@@ -791,20 +705,8 @@ fn run_random_frames_with(
                 }
                 rows
             }
-            // rows shifted mid-line — exercises the ICH/DCH pre-pass
+            // rows shifted mid-line — the diff paints it whole
             5 => shifted(&mut rng, &last),
-            // leading blanks grown — exercises the EL 1 pre-pass
-            6 => {
-                let mut rows = last.clone();
-                for _ in 0..1 + rng.below(3) {
-                    let y = rng.below(height);
-                    let n = 6.min(width - 1) + rng.below(width - 6.min(width - 1) + 1);
-                    for x in 0..n {
-                        clear_pair(&mut rows, x, y);
-                    }
-                }
-                rows
-            }
             // sparse mutations — the damage-driven common case: spans,
             // relative moves, backspaces, \r\n, RI
             _ => {
@@ -839,34 +741,16 @@ fn random_frames_wide_rows() {
 
 #[test]
 fn random_frames_no_caps() {
-    // A terminal with no optional sequences: no VPA/HPA in move planning,
-    // no REP/ECH — every gated path must fall back cleanly.
-    run_random_frames_caps(0xD1CE, 24, 8, 400, Capabilities::None);
+    // A terminal with no optional sequences: no VPA/HPA in move planning —
+    // every gated path must fall back cleanly.
+    run_random_frames_with(0xD1CE, 24, 8, 400, Capabilities::None);
 }
 
 #[test]
 fn random_frames_linux_console_caps() {
-    // The linux console profile: ECH but no REP — exercises the mixed case.
-    run_random_frames_caps(0xFEED, 24, 8, 400, Capabilities::from_term("linux"));
-}
-
-#[test]
-fn random_frames_relative_inline() {
-    // The inline configuration: relative cursor movement only, so no
-    // CUP/VPA/HPA can paper over pen drift — the first move must define
-    // the origin with CR, `\n` is forced to create rows below
-    // `scroll_height`, and scroll detection (absolute DECSTBM regions) is
-    // gated off entirely. The strict phantom/OOB asserts do the auditing.
-    run_random_frames_with(
-        0x1417,
-        24,
-        8,
-        400,
-        EncoderOptions {
-            screen: Screen::Inline,
-            ..EncoderOptions::default()
-        },
-    );
+    // The linux console profile: VPA/HPA but no SU/SD — scrolls are
+    // skipped entirely and the diff repaints.
+    run_random_frames_with(0xFEED, 24, 8, 400, Capabilities::from_term("linux"));
 }
 
 // ── SimTerm self-checks ─────────────────────────────────────────────────

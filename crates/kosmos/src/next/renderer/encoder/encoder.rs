@@ -175,6 +175,18 @@ impl<W: Write + ansi::Write> Encoder<W> {
         width: u16,
         height: u16,
     ) -> Result<(), RenderError> {
+        // Printing through the last column parks the cursor in the
+        // delayed-wrap (phantom) state, where no relative move is defined.
+        // CR is the one movement every terminal agrees on there, so escape
+        // it first and plan relatively from column 0 — the reference's
+        // atPhantom reset. (The CR costs a byte up front; method #2 below
+        // then just loses its tie against method #1, which is exact.)
+        let mut from = from;
+        if from.x == width {
+            self.out.write_all(&[CR])?;
+            from.x = 0;
+        }
+
         // Method #0: absolute CUP. For long hops relative planning can't
         // realistically win — don't bother.
         let cup = CursorPosition(to.x, to.y);

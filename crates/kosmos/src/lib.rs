@@ -40,10 +40,6 @@ pub use document::*;
 mod style;
 pub use style::*;
 
-// The old pipeline — superseded by `next`; deleted once its encoder features
-// are ported (see ROADMAP.md Phase 3).
-mod rendering;
-
 mod layout;
 pub mod symbols;
 

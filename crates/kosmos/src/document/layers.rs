@@ -19,31 +19,6 @@ impl Layers {
         }
     }
 
-    // pub fn insert(&mut self, layer: Layer) -> LayerId {
-    //     let id = LayerId::from(self.layers.len());
-    //     self.layers.push(layer);
-    //     id
-    // }
-    //
-    // pub fn relate(&mut self, element: ElementId, layer: LayerId) -> Option<LayerId> {
-    //     self.forward.insert(element, layer)
-    // }
-    //
-    // pub fn get(&self, id: LayerId) -> Option<&Layer> {
-    //     self.layers.get(id)
-    // }
-    //
-    // pub fn get_mut(&mut self, id: LayerId) -> Option<&mut Layer> {
-    //     self.layers.get_mut(id)
-    // }
-    //
-    // pub fn remove(&mut self, id: LayerId) -> Option<Layer> {
-    //     let index = id.0;
-    //     let layer = self.layers.remove(index);
-    //     self.forward.remove(id);
-    //     Some(layer)
-    // }
-
     pub fn len(&self) -> usize {
         self.layers.len()
     }

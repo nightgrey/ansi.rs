@@ -45,22 +45,6 @@ impl Cells {
         }
     }
 
-    /// Index of the last cell in `row` that must be drawn, or `None` if the row
-    /// is entirely blank.
-    ///
-    /// This is the single source of truth for "where does a row's drawable
-    /// content end" — used to trim trailing blanks before an erase-to-end.
-    /// A cleared cell that carries a style (e.g. a background colour) is *not*
-    /// blank and must still be painted, so the test is
-    /// [`Cell::is_empty`] (glyph *and* style absent) **negated**: this wants the
-    /// last cell that is *not* empty. Returning the last empty one instead — as
-    /// it used to — names a blank as the content edge, which is the opposite
-    /// answer everywhere it matters.
-    #[inline]
-    pub fn last(cells: &[Cell]) -> Option<usize> {
-        cells.iter().rposition(|cell| !cell.is_empty())
-    }
-
     /// Writes a string left-to-right, delegating each
     /// individual write (and the wide-cell invariant) to [`write_grapheme`].
     /// The cursor advances by each grapheme's measured width; zero-width
@@ -302,16 +286,5 @@ mod tests {
         assert_eq!(written, 2);
         assert_eq!(cells[0], Cell::new('a'));
         assert_eq!(cells[1], Cell::new('b'));
-    }
-
-    /// `last` names the last cell that must be *drawn*, not the last blank one.
-    #[test]
-    fn last_finds_the_content_edge() {
-        let mut arena = Arena::new();
-        let mut cells = [Cell::EMPTY; 8];
-        assert_eq!(Cells::last(&cells), None, "a blank row has no content");
-
-        Cells::write(&mut cells, "abc", None, &mut arena);
-        assert_eq!(Cells::last(&cells), Some(2));
     }
 }

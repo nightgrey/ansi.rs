@@ -1,7 +1,7 @@
 mod canvas;
-mod encoder;
+pub mod encoder;
 pub mod painter;
-mod presenter;
+pub mod presenter;
 mod renderer;
 
 pub use canvas::*;

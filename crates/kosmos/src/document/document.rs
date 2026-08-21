@@ -1,7 +1,7 @@
 use crate::command_context::CommandDrawingContext;
 use crate::next::{RenderCommand, RenderError, RenderSource};
 use crate::{
-    Border, Dirty, DrawingContext, DrawingContextError, DrawingContextExt, Element, ElementId,
+    Border, DrawingContext, DrawingContextError, DrawingContextExt, Element, ElementId,
     ElementKind, Layer, LayerId, Layers, Layout, LayoutContext, Length, Space, Spacing, Style,
     Styled,
 };
@@ -113,7 +113,7 @@ impl<'a> Document<'a> {
     /// Sets the node at the given id.
     pub fn set(&mut self, id: ElementId, node: Element<'a>) {
         self.elements.set(id, node);
-        self.mark_dirty(id);
+        self.invalidate(id);
     }
 
     /// Applies a function to the element with the given id.
@@ -126,7 +126,7 @@ impl<'a> Document<'a> {
         element.style = f(element.style);
         // A style change is a geometry change — width, padding, display, all
         // of it. Skipping this painted new content into the *old* layout box.
-        self.mark_dirty(id);
+        self.invalidate(id);
         self.get_mut(id).map(|element| &mut element.style)
     }
     /// Applies a function to the element with the given id.
@@ -137,7 +137,7 @@ impl<'a> Document<'a> {
     ) -> Option<&mut Element<'a>> {
         let element = self.get_mut(id)?;
         *element = f(element.clone());
-        self.mark_dirty(id);
+        self.invalidate(id);
         self.get_mut(id)
     }
 
@@ -150,16 +150,16 @@ impl<'a> Document<'a> {
     pub fn insert_at(&mut self, node: Element<'a>, at: At<ElementId>) -> ElementId {
         let id = self.elements.insert_at(node, at);
         self.layouts.insert(id, Layout::default());
-        self.mark_dirty(id);
+        self.invalidate(id);
         id
     }
 
     pub fn move_to(&mut self, id: ElementId, at: At<ElementId>) {
         let source = self.elements.parent(id);
         self.elements.move_to(id, at);
-        self.mark_dirty(id);
+        self.invalidate(id);
         if let Some(source) = source {
-            self.mark_dirty(source);
+            self.invalidate(source);
         }
     }
 
@@ -167,27 +167,13 @@ impl<'a> Document<'a> {
     /// that can change a node's geometry must come through here: taffy
     /// caches by subtree, so the ancestors' caches embed this node's old
     /// measurements and would otherwise serve them stale.
-    pub fn mark_dirty(&mut self, id: ElementId) {
+    pub fn invalidate(&mut self, id: ElementId) {
         let mut next = Some(id);
         while let Some(id) = next {
             if let Some(computed) = self.layouts.get_mut(id) {
                 computed.cache.clear();
-                // computed.text = None;
-                computed.mark(Dirty::All);
             }
             next = self.elements.parent(id);
-        }
-    }
-
-    pub fn mark_computed(&mut self, id: ElementId, flags: Dirty) {
-        if let Some(c) = self.layout_mut(id) {
-            c.mark(flags);
-        }
-    }
-
-    pub fn unmark_computed(&mut self, id: ElementId, flags: Dirty) {
-        if let Some(c) = self.layout_mut(id) {
-            c.unmark(flags);
         }
     }
 
@@ -583,7 +569,7 @@ impl<'a> Document<'a> {
 
     /// Discards all cached layout results; the next
     /// [`compute_layout`](Self::measure) starts from scratch.
-    pub fn invalidate(&mut self) {
+    pub fn invalidate_all(&mut self) {
         for layout in self.layouts.values_mut() {
             layout.invalidate();
         }

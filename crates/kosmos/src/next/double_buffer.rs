@@ -24,10 +24,6 @@ impl DoubleBuffer {
         std::mem::swap(&mut self.front, &mut self.back);
     }
 
-    pub fn both(&mut self) -> (&mut Buffer, &mut Buffer) {
-        (&mut self.front, &mut self.back)
-    }
-
     pub fn resize(&mut self, size: Size) {
         self.front.resize(size);
         self.back.resize(size);

@@ -281,7 +281,6 @@ where
     }
 }
 
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[repr(transparent)]
 pub struct Sourced<I>(pub I);

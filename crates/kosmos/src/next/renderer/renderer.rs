@@ -40,22 +40,12 @@ impl<D: RenderSource, W: Write> Renderer<D, W> {
         &mut self.source
     }
 
-    pub fn buffers(&mut self) -> (&mut Buffer, &mut Buffer) {
-        (&mut self.buffer.front, &mut self.buffer.back)
-    }
-
     pub fn front(&self) -> &Buffer {
         &self.buffer.front
-    }
-    pub fn front_mut(&mut self) -> &mut Buffer {
-        &mut self.buffer.front
     }
 
     pub fn back(&self) -> &Buffer {
         &self.buffer.back
-    }
-    pub fn back_mut(&mut self) -> &mut Buffer {
-        &mut self.buffer.back
     }
 
     pub fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError> {
@@ -113,17 +103,9 @@ impl<D: RenderSource, W: Write> Renderer<D, W> {
         self
     }
 
-    pub fn swap(&mut self) {
-        self.buffer.swap();
-    }
-
     /// Drops the screen model so the next frame repaints in full.
     pub fn invalidate(&mut self) {
         self.buffer.front.clear();
-    }
-
-    pub fn clear(&mut self) {
-        self.buffer.clear();
     }
 }
 

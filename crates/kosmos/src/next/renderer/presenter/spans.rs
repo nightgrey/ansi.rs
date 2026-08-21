@@ -1,47 +1,5 @@
-use crate::rendering::pen::Span;
-use crate::{Buffer, Cell};
-use std::ops::Range;
-
-/// Find the first and last difference in a line
-///
-/// Optimized with early exit and chunk-based comparison for better performance.
-pub fn find_span(prev: &[Cell], next: &[Cell]) -> Option<Range<usize>> {
-    let len = prev.len();
-
-    if len != next.len() {
-        // Different lengths - entire line is different
-        return Some(0..next.len().saturating_sub(1));
-    }
-
-    if len == 0 {
-        return None;
-    }
-
-    // Fast path: check if lines are identical using memory comparison
-    // This is much faster than cell-by-cell comparison for identical lines
-    if prev == next {
-        return None;
-    }
-
-    // Find first difference - scan forward
-    let mut first_diff = 0;
-    while first_diff < len && prev[first_diff] == next[first_diff] {
-        first_diff += 1;
-    }
-
-    // If we reached the end, lines are identical (shouldn't happen due to fast path)
-    if first_diff == len {
-        return None;
-    }
-
-    // Find last difference - scan backward from end
-    let mut last_diff = len - 1;
-    while last_diff > first_diff && prev[last_diff] == next[last_diff] {
-        last_diff -= 1;
-    }
-
-    Some(first_diff..last_diff)
-}
+use crate::Buffer;
+use crate::next::renderer::encoder::pen::Span;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Spans<'a> {
@@ -133,78 +91,6 @@ impl Iterator for Spans<'_> {
 
             // Snapping may extend past the scan cursor; keep it monotone
             // so spans never overlap
-            self.x = self.x.max(span.x.end);
-            return Some(span);
-        }
-        None
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct NonEmptySpans<'a> {
-    buffer: &'a Buffer,
-    y: u16,
-    x: u16,
-}
-
-impl<'a> NonEmptySpans<'a> {
-    #[must_use]
-    pub fn new(buffer: &'a Buffer) -> Self {
-        Self { buffer, y: 0, x: 0 }
-    }
-
-    pub fn coalescing(self) -> Coalescing<Self> {
-        Coalescing {
-            inner: self,
-            gap: DEFAULT_GAP,
-            pending: None,
-        }
-    }
-}
-
-impl Iterator for NonEmptySpans<'_> {
-    type Item = Span;
-
-    fn next(&mut self) -> Option<Span> {
-        while self.y < self.buffer.height {
-            let row = self.buffer.row(self.y);
-
-            // Skip empty cells
-            while self.x < row.len() as u16 && row[self.x as usize].is_empty() {
-                self.x += 1;
-            }
-
-            if self.x >= row.len() as u16 {
-                self.y += 1;
-                self.x = 0;
-                continue;
-            }
-
-            // Consume the non-empty run
-            let mut start = self.x;
-
-            while self.x < row.len() as u16 && !row[self.x as usize].is_empty() {
-                self.x += 1;
-            }
-
-            let mut end = self.x;
-
-            // Snap to cluster boundaries
-            {
-                // Starting on a continuation cell? Back up to its head.
-                while start > 0 && row[start as usize].is_continuation() {
-                    start -= 1;
-                }
-
-                // Cell at the end boundary is a continuation? Extend to swallow it.
-                while (end as usize) < row.len() && row[end as usize].is_continuation() {
-                    end += 1;
-                }
-            }
-
-            let span = Span::new(start..end, self.y);
-
-            // Snapping may extend past the scan cursor; keep it monotone
             self.x = self.x.max(span.x.end);
             return Some(span);
         }

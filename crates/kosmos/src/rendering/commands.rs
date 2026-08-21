@@ -1,4 +1,5 @@
-use super::{Coalescing, RangedCursor, Span, Spans};
+use crate::next::renderer::encoder::pen::{RangedCursor, Span};
+use crate::next::renderer::presenter::spans::{Coalescing, Spans};
 use crate::{Buffer, Cell, Grapheme};
 use ansi::{Style, Styled};
 
@@ -72,7 +73,7 @@ pub enum Command {
     /// [`Scroll`](crate::Scroll) as a wire command. The presenter also
     /// applies the same value to `prev` ([`Scroll::apply`]), so the
     /// ordinary diff paints only the exposed rows.
-    Scroll(crate::Scroll),
+    Scroll(super::Scroll),
 }
 
 impl fmt::Display for Command {
@@ -325,7 +326,7 @@ mod tests {
             "\"世\" (w2)"
         );
         assert_eq!(
-            Command::Scroll(crate::Scroll {
+            Command::Scroll(crate::rendering::Scroll {
                 top: 0,
                 bottom: 7,
                 by: 2

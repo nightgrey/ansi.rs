@@ -158,15 +158,6 @@ impl<'a> FrameContext<'a> {
         }
     }
 
-    pub fn delta(geometry: &'a mut Delta<Geometry>, arena: &'a mut Arena) -> Self {
-        let change_set = geometry.diff();
-        Self {
-            geometry,
-            arena,
-            change_set,
-        }
-    }
-
     pub fn invalidates(&self) -> bool {
         self.change_set.invalidates()
     }

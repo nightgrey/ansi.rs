@@ -1,6 +1,7 @@
 use std::{cmp::Reverse, collections::HashMap, hash::Hasher, iter, ops::Range};
 
-use crate::{Buffer, Cell, Span};
+use crate::next::renderer::encoder::pen::Span;
+use crate::{Buffer, Cell};
 use ansi::Styled;
 use smallvec::SmallVec;
 
@@ -422,7 +423,8 @@ impl ScrollDetection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, Buffer, Spans};
+    use crate::next::renderer::presenter::spans::Spans;
+    use crate::{Arena, Buffer};
     use geometry::Size;
 
     /// One row per string, left-aligned, rest of the row blank.

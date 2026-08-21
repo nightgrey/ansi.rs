@@ -1,6 +1,6 @@
 use crate::Arena;
+use crate::next::renderer::encoder::pen::Pen;
 use crate::rendering::Command;
-use crate::rendering::pen::Pen;
 use ansi::{
     Capabilities, Color, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition,
     CursorUp, DECSTBM, DeleteCharacter, EraseCharacter, EraseDisplayToEnd, EraseLineToEnd,
@@ -331,7 +331,7 @@ impl Encoder {
                 // ED leaves the cursor in place.
                 w.write_escape(EraseDisplayToEnd)?;
             }
-            Command::Scroll(crate::Scroll { top, bottom, by }) => {
+            Command::Scroll(super::Scroll { top, bottom, by }) => {
                 // Invariant (BCE): terminal bg must be default when this
                 // executes — exposed lines are erased with the *current*
                 // background color, and our rewritten prev assumes

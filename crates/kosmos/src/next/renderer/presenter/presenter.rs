@@ -1,5 +1,6 @@
+use super::spans::Spans;
+use crate::Buffer;
 use crate::next::{RenderCommand, ScrollDetection};
-use crate::{Buffer, Spans};
 use ansi::{Style, Styled};
 use geometry::Point;
 use smallvec::SmallVec;

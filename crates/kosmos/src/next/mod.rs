@@ -18,7 +18,7 @@
 //! re-exports the current pipeline.
 mod app;
 mod double_buffer;
-mod renderer;
+pub mod renderer;
 mod screen;
 
 #[cfg(test)]

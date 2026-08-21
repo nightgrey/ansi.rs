@@ -1,4 +1,3 @@
-use crate::Dirty;
 use geometry::Rect;
 use tree::id;
 
@@ -41,13 +40,9 @@ pub struct Layer {
     /// Focus management policy
     pub focus: FocusMode,
 
-    /// Dirty flag for incremental redraw
-    pub(crate) dirty: Dirty,
-
     /// Bounding rect in absolute terminal coordinates
     /// (computed during layout, consumed by renderer + input)
     pub(crate) bounds: Rect,
-    pub(crate) clip: Rect,
 }
 
 impl Layer {
@@ -85,11 +80,6 @@ impl Layer {
     pub fn bounds(&self) -> Rect {
         self.bounds
     }
-
-    #[must_use]
-    pub fn clip(&self) -> Rect {
-        self.clip
-    }
 }
 
 // Not derived: a layer nobody asked to hide is *visible*, and `bool`'s
@@ -101,9 +91,7 @@ impl Default for Layer {
             z: 0,
             visible: true,
             focus: FocusMode::default(),
-            dirty: Dirty::All,
             bounds: Rect::default(),
-            clip: Rect::default(),
         }
     }
 }

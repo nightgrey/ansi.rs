@@ -189,7 +189,7 @@ fn bench_document(c: &mut Criterion) {
     build_document(&mut document, 5, 4);
     g.bench_function("measure_cold_5x4", |b| {
         b.iter(|| {
-            document.invalidate();
+            document.invalidate_all();
             document.measure(black_box(space)).unwrap()
         })
     });

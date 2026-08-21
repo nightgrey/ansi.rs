@@ -1,6 +1,7 @@
+use super::ScrollDetection;
 use crate::rendering::encoder::{Encoder, EncoderOptions};
 use crate::rendering::{Command, Commands};
-use crate::{Arena, Buffer, Cell, ScrollDetection};
+use crate::{Arena, Buffer, Cell};
 use ansi::{
     Capabilities, CostModel, DeleteCharacter, EraseLineToEnd, EraseLineToStart, InsertCharacter,
     Mode, ResetMode, SetMode, Write as _,
@@ -389,7 +390,8 @@ fn clear_bottom(prev: &Buffer, next: &Buffer) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, Cell, Screen};
+    use crate::rendering::Screen;
+    use crate::{Arena, Cell};
     use ansi::{Attribute, Color, SelectGraphicRendition, Style, Styled};
     use std::cell::RefCell;
     use std::rc::Rc;

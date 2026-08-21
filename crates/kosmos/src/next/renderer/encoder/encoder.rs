@@ -1,4 +1,4 @@
-use crate::Pen;
+use super::pen::Pen;
 use crate::next::{Anchor, FrameContext, Mode, RenderCommand, RenderError, Scroll};
 use ansi::{Capabilities, Style, Write as _};
 use geometry::{Bounded, Outer};

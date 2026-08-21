@@ -1,6 +1,3 @@
-mod dirty_spans;
-pub use dirty_spans::*;
-
 mod commands;
 pub use commands::*;
 
@@ -10,10 +7,7 @@ pub use encoder::*;
 mod presenter;
 pub use presenter::*;
 
-pub mod pen;
 mod scroll_detection;
-pub use pen::*;
-
 pub use scroll_detection::*;
 
 pub use crate::drawing::*;
@@ -24,6 +18,8 @@ mod simulator;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::next::renderer::encoder::pen::Span;
+    use crate::next::renderer::presenter::spans::{Coalescing, Spans};
     use crate::{Buffer, Cell, Grapheme};
     use ansi::{Attribute, Color, SelectGraphicRendition, Style, Styled};
 

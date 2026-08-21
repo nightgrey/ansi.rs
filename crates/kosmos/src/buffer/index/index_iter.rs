@@ -16,6 +16,7 @@
 use crate::{Buffer, BufferIndex, Cell};
 use geometry::{Bounded, Point, PointLike, Rect, Resolve, Row, Step};
 use std::iter::FusedIterator;
+use std::marker::PhantomData;
 use std::ops;
 
 /// A trait returning an iterator over cells.
@@ -112,10 +113,68 @@ impl BufferIndexIter for Rect {
     }
 
     #[inline]
-    fn iter_mut(self, _context: &mut Buffer) -> impl ExactSizeIterator<Item = &mut Cell> {
-        BufferIndexRectIter::new(self).map(|_p| panic!("TODO"))
+    fn iter_mut(self, context: &mut Buffer) -> impl ExactSizeIterator<Item = &mut Cell> {
+        BufferIndexRectIterMut {
+            ptr: context.as_mut_slice().as_mut_ptr(),
+            len: context.inner.len(),
+            buffer_width: context.width as usize,
+            iter: BufferIndexRectIter::new(self),
+            _marker: PhantomData,
+        }
     }
 }
+
+/// [`BufferIndexRectIter`] over mutable cells.
+///
+/// Safe code cannot express this iterator: yielding `&'a mut Cell` from
+/// `next(&mut self)` would need the `&mut self` borrow to re-lend the
+/// field's `'a`, which no reborrow can do. The `slice::IterMut` shape solves
+/// it — derive a raw pointer once, then yield each cell straight from the
+/// pointer, never re-creating an intermediate `&mut Buffer` (which would
+/// alias already-yielded cells).
+pub struct BufferIndexRectIterMut<'a> {
+    ptr: *mut Cell,
+    len: usize,
+    buffer_width: usize,
+    iter: BufferIndexRectIter,
+    _marker: PhantomData<&'a mut Buffer>,
+}
+
+impl<'a> Iterator for BufferIndexRectIterMut<'a> {
+    type Item = &'a mut Cell;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let p = self.iter.next()?;
+        let index = p.y as usize * self.buffer_width + p.x as usize;
+        // Matches `Rect::iter`, which goes through the panicking `Index`
+        // impl — an out-of-bounds rect is a caller bug, loudly.
+        assert!(index < self.len, "rect extends past the buffer");
+        // SAFETY: `ptr` was derived once from the `&'a mut Buffer` and the
+        // buffer outlives the iterator. `iter` yields each point at most
+        // once, so every call names a distinct cell and no two yielded
+        // references alias. Sibling `&mut`s derived from the same raw
+        // pointer do not invalidate each other.
+        Some(unsafe { &mut *self.ptr.add(index) })
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.iter.size_hint()
+    }
+
+    #[inline]
+    fn count(self) -> usize {
+        self.iter.count()
+    }
+}
+
+impl ExactSizeIterator for BufferIndexRectIterMut<'_> {
+    fn len(&self) -> usize {
+        self.iter.len()
+    }
+}
+
+impl FusedIterator for BufferIndexRectIterMut<'_> {}
 
 pub struct BufferIndexRectIter {
     context: Rect,

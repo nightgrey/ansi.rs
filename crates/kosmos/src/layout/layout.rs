@@ -2,14 +2,12 @@ use super::measure::measure_block;
 use geometry::{Bounded, Edges, Point, Rect};
 use taffy::CacheTree;
 use tree::{Id, NodeEdge, Secondary, Tree};
-use utils::bitflags;
 
 #[derive(Debug, Clone)]
 pub struct Layout {
     pub(crate) cache: taffy::Cache,
     pub(crate) unrounded: taffy::Layout,
     pub(crate) finalized: taffy::Layout,
-    pub(crate) dirty: Dirty,
     /// The border box's top-left corner in **absolute** (viewport) cells.
     ///
     /// taffy reports a location relative to the parent, which is the right
@@ -117,29 +115,8 @@ impl Layout {
         )
     }
 
-    pub(crate) fn mark(&mut self, dirty: Dirty) {
-        self.dirty.insert(dirty);
-    }
-    pub(crate) fn mark_all(&mut self) {
-        self.dirty = Dirty::All;
-    }
-
-    pub(crate) fn unmark(&mut self, dirty: Dirty) {
-        self.dirty.remove(dirty);
-    }
-
-    pub(crate) fn unmark_all(&mut self) {
-        self.dirty = Dirty::None;
-    }
-
-    pub(crate) fn is_dirty(&self) -> bool {
-        !self.dirty.is_empty()
-    }
-
     pub(crate) fn invalidate(&mut self) {
         self.cache.clear();
-        // self.text = None;
-        self.mark_all();
     }
 }
 
@@ -172,16 +149,7 @@ impl Default for Layout {
             cache: taffy::Cache::default(),
             unrounded: taffy::Layout::default(),
             finalized: taffy::Layout::default(),
-            dirty: Dirty::All,
             origin: Point::ZERO,
         }
-    }
-}
-
-bitflags! {
-    pub struct Dirty: u16 {
-        const Style = 0;
-        const Geometry = 1;
-        const Layout = 2;
     }
 }

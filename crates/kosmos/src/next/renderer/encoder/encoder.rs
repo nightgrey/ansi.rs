@@ -1,10 +1,14 @@
 use super::pen::Pen;
 use crate::next::{Anchor, FrameContext, Mode, RenderCommand, RenderError, Scroll};
-use ansi::{Capabilities, Style, Write as _};
-use geometry::{Bounded, Outer};
+use ansi::{
+    Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition, CursorUp,
+    EraseDisplayToEnd, Escape, Home, HorizontalPositionAbsolute, ReverseIndex, Style,
+    VerticalPositionAbsolute, Write as _,
+    control::{BS, CR, LF},
+};
+use geometry::{Bounded, Outer, Point};
 use std::io::{Cursor, Write};
 use std::ops::Deref;
-use unicode_width::UnicodeWidthStr;
 
 /// Turns [`RenderCommand`]s into bytes.
 ///
@@ -39,6 +43,7 @@ impl<W: Write + ansi::Write> Encoder<W> {
         self.reanchor(ctx);
 
         let width = ctx.width();
+        let height = ctx.height();
 
         for &command in commands {
             match command {
@@ -47,8 +52,17 @@ impl<W: Write + ansi::Write> Encoder<W> {
                         continue;
                     }
 
-                    let at = self.anchor.resolve(to);
-                    self.out.write_escape(ansi::CursorPosition(at.x, at.y))?;
+                    match (self.pen.point, self.anchor) {
+                        // The planner can only win with a known start; an
+                        // unknown pen recovers with CUP. Relative planning
+                        // needs absolute addressing, so inline mode (parked
+                        // in NEXT.md) keeps the plain anchored CUP.
+                        (Some(from), Anchor::Absolute) => self.move_to(from, to, width, height)?,
+                        _ => {
+                            let at = self.anchor.resolve(to);
+                            self.out.write_escape(CursorPosition(at.x, at.y))?;
+                        }
+                    }
 
                     self.pen.move_to(to);
                 }
@@ -70,7 +84,8 @@ impl<W: Write + ansi::Write> Encoder<W> {
                                 // kept in the coordinate rather than a separate flag:
                                 // the row stays exact, and the next `Move` compares
                                 // unequal and re-addresses.
-                                point.x = point.x.saturating_add(cluster.width() as u16).min(width);
+                                point.x =
+                                    point.x.saturating_add(grapheme.width() as u16).min(width);
                             }
                         }
                         None => return Err(RenderError::Encode),
@@ -78,7 +93,9 @@ impl<W: Write + ansi::Write> Encoder<W> {
                 }
                 RenderCommand::Fill(size, grapheme) => {
                     let str = ctx.arena.get(grapheme).unwrap();
-                    let width = str.width();
+                    // The handle's tag bits are the canonical width policy —
+                    // the same value a fresh classification of `str` would give.
+                    let width = grapheme.width() as u16;
                     for y in size.range_y() {
                         let mut x = size.left();
                         // A wide grapheme that would straddle the right edge is not
@@ -122,26 +139,152 @@ impl<W: Write + ansi::Write> Encoder<W> {
                 }
                 RenderCommand::Scroll(_) => {}
 
-                RenderCommand::DeleteLine(n) => {
-                    self.out.write_escape(ansi::DeleteLine(n))?;
-                }
-                RenderCommand::InsertLine(n) => {
-                    self.out.write_escape(ansi::InsertLine(n))?;
-                }
-                RenderCommand::InsertCharacter(n) => {
+                RenderCommand::ClearToEnd => {
+                    // A resize or mode switch invalidated the frame, and the
+                    // screen below the origin may still hold rows from a
+                    // larger viewport. Address the origin and erase
+                    // everything below it; BCE needs the background default
+                    // first (ED fills with the current one), and the pen
+                    // ends known where the cursor is.
+                    let at = self.anchor.resolve(Point::ZERO);
+                    self.out.write_escape(CursorPosition(at.x, at.y))?;
                     self.reset_background()?;
-                    // ICH leaves the cursor in place.
-                    self.out.write_escape(ansi::InsertCharacter(n as usize))?;
-                }
-                RenderCommand::DeleteCharacter(n) => {
-                    self.reset_background()?;
-                    // DCH leaves the cursor in place.
-                    self.out.write_escape(ansi::DeleteCharacter(n as usize))?;
+                    self.out.write_escape(EraseDisplayToEnd)?;
+                    self.pen.move_to(Point::ZERO);
                 }
             }
         }
 
         Ok(())
+    }
+
+    /// Cheapest *true* sequence that moves the cursor from a known position.
+    /// Deliberately no print-through here — that decision was already made
+    /// upstream by the span coalescing; two cost models would fight.
+    ///
+    /// Translated from cellbuf's `moveCursor` (screen.go): CUP is the
+    /// baseline (and taken outright for long hops); otherwise three
+    /// candidate plans are costed — relative movement from where we are,
+    /// CR + relative from column 0, and Home + relative from the origin —
+    /// and the cheapest is written. Ties keep the earlier method, so
+    /// absolute addressing self-heals if the position belief ever drifts.
+    fn move_to(
+        &mut self,
+        from: Point,
+        to: Point,
+        width: u16,
+        height: u16,
+    ) -> Result<(), RenderError> {
+        // Method #0: absolute CUP. For long hops relative planning can't
+        // realistically win — don't bother.
+        let cup = CursorPosition(to.x, to.y);
+        if not_local(width, from, to) {
+            return self.out.write_escape(cup).map_err(Into::into);
+        }
+        let cup_cost = cup.cost();
+
+        // Method #1: relative movement from where we are.
+        let rel = self.move_to_relative(from, to);
+
+        // Method #2: CR, then relative movement from column 0.
+        let cr = self.move_to_relative(Point::new(0, from.y), to);
+
+        // Method #3: Home, then relative movement from the origin.
+        let home = self.move_to_relative(Point::ZERO, to);
+
+        let rel_cost = rel.0.cost() + rel.1.cost();
+        let cr_cost = 1 + cr.0.cost() + cr.1.cost();
+        let home_cost = Home.cost() + home.0.cost() + home.1.cost();
+
+        let min = cup_cost.min(rel_cost).min(cr_cost).min(home_cost);
+        if min == cup_cost {
+            self.out.write_escape(cup)?;
+        } else if min == rel_cost {
+            let (y, x) = rel;
+            self.out.write_escape(y)?;
+            self.out.write_escape(x)?;
+        } else if min == cr_cost {
+            let (y, x) = cr;
+            self.out.write_all(&[CR])?;
+            self.out.write_escape(y)?;
+            self.out.write_escape(x)?;
+        } else {
+            let (y, x) = home;
+            self.out.write_escape(Home)?;
+            self.out.write_escape(y)?;
+            self.out.write_escape(x)?;
+        }
+        Ok(())
+    }
+
+    /// Plans the cheapest *relative* cursor movement `from` → `to`, one
+    /// [`Plan`] per axis (y first). Translated from cellbuf's
+    /// `relativeCursorMove` (screen.go); returns a plan instead of writing so
+    /// [`move_to`](Self::move_to) can cost whole alternatives against each
+    /// other before anything hits the wire.
+    ///
+    /// Not translated: hard-tab movement (needs a `TabStops` model + capability
+    /// gating) and the primary screen's `\n`-forcing row-creation machinery —
+    /// both parked in NEXT.md with inline mode. The `\n` candidate below is
+    /// the pure cost optimization; the `height` guard keeps it inside the
+    /// screen so a chosen `\n` can never scroll.
+    fn move_to_relative(&mut self, from: Point, to: Point) -> (Plan, Plan) {
+        let mut y_step = Plan::None;
+        if to.y != from.y {
+            if self.capabilities.contains(Capabilities::VPA) {
+                y_step = Plan::Vpa(VerticalPositionAbsolute(to.y));
+            }
+
+            if to.y > from.y {
+                let n = to.y - from.y;
+                let cud = CursorDown(n);
+                if y_step.is_none() || cud.cost() < y_step.cost() {
+                    y_step = Plan::Cud(cud);
+                }
+                // `\n` is one byte per row.
+                if usize::from(n) < y_step.cost() {
+                    y_step = Plan::Newlines(n);
+                }
+            } else {
+                let n = from.y - to.y;
+                let cuu = CursorUp(n);
+                if y_step.is_none() || cuu.cost() < y_step.cost() {
+                    y_step = Plan::Cuu(cuu);
+                }
+                if n == 1 && from.y > 1 {
+                    // Two bytes, beats everything above. The guard keeps us
+                    // off row 0, where RI at the top margin scrolls down.
+                    y_step = Plan::ReverseIndex;
+                }
+            }
+        }
+
+        let mut x_step = Plan::None;
+        if to.x != from.x {
+            if self.capabilities.contains(Capabilities::HPA) {
+                x_step = Plan::Hpa(HorizontalPositionAbsolute(to.x));
+            }
+
+            if to.x > from.x {
+                let cuf = CursorForward(to.x - from.x);
+                if x_step.is_none() || cuf.cost() < x_step.cost() {
+                    x_step = Plan::Cuf(cuf);
+                }
+            } else {
+                let n = from.x - to.x;
+                let cub = CursorBackward(n);
+                if x_step.is_none() || cub.cost() < x_step.cost() {
+                    x_step = Plan::Cub(cub);
+                }
+                // BS is universal; strictly cheaper only — n ≤ 2, or 3 vs
+                // HPA/CUB's 4.
+                if usize::from(n) < x_step.cost() {
+                    x_step = Plan::Backspaces(n);
+                }
+            }
+        }
+
+        (y_step, x_step)
     }
 
     /// BCE prep: erase and scroll operations fill the cells they expose with the
@@ -241,11 +384,92 @@ impl<W: Write + Default> Default for Encoder<W> {
     }
 }
 
+/// Anything within taxicab distance ~8 is "local" — the reference's
+/// `notLocal`. Otherwise CUP is taken outright and no relative plan is
+/// attempted.
+fn not_local(cols: u16, from: Point, to: Point) -> bool {
+    // The typical distance for a CUP sequence. Anything less is local.
+    const LONG_DIST: u16 = 8 - 1;
+    to.x > LONG_DIST
+        && to.x < cols.saturating_sub(1 + LONG_DIST)
+        && from.y.abs_diff(to.y) + from.x.abs_diff(to.x) > LONG_DIST
+}
+
+/// One axis of a planned cursor move: the candidate that won its axis's cost
+/// comparison, held as a value (not bytes) so whole plans stay comparable.
+enum Plan {
+    /// Nothing to do on this axis — a finished plan's `None` costs 0; during
+    /// planning it means "no candidate yet" (guarded via [`Plan::is_none`]).
+    None,
+    Vpa(VerticalPositionAbsolute),
+    Hpa(HorizontalPositionAbsolute),
+    Cud(CursorDown),
+    Cuu(CursorUp),
+    Cuf(CursorForward),
+    Cub(CursorBackward),
+    /// `\n` × n
+    Newlines(u16),
+    /// `\b` × n
+    Backspaces(u16),
+    /// ESC M — one line up.
+    ReverseIndex,
+}
+
+impl Plan {
+    fn is_none(&self) -> bool {
+        matches!(self, Plan::None)
+    }
+}
+
+impl CostModel for Plan {
+    fn cost(&self) -> usize {
+        match self {
+            Plan::None => 0,
+            Plan::Vpa(c) => c.cost(),
+            Plan::Hpa(c) => c.cost(),
+            Plan::Cud(c) => c.cost(),
+            Plan::Cuu(c) => c.cost(),
+            Plan::Cuf(c) => c.cost(),
+            Plan::Cub(c) => c.cost(),
+            Plan::Newlines(n) | Plan::Backspaces(n) => usize::from(*n),
+            Plan::ReverseIndex => ReverseIndex.cost(),
+        }
+    }
+}
+
+impl Escape for Plan {
+    fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
+        match self {
+            Plan::None => Ok(()),
+            Plan::Vpa(c) => c.escape(w),
+            Plan::Hpa(c) => c.escape(w),
+            Plan::Cud(c) => c.escape(w),
+            Plan::Cuu(c) => c.escape(w),
+            Plan::Cuf(c) => c.escape(w),
+            Plan::Cub(c) => c.escape(w),
+            Plan::Newlines(n) => {
+                for _ in 0..*n {
+                    w.write_all(&[LF])?;
+                }
+                Ok(())
+            }
+            Plan::Backspaces(n) => {
+                for _ in 0..*n as usize {
+                    w.write_all(&[BS])?;
+                }
+                Ok(())
+            }
+            Plan::ReverseIndex => ReverseIndex.escape(w),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Encoder;
     use crate::Arena;
     use crate::next::{FrameContext, Geometry, Mode, RenderCommand, Scroll};
+    use ansi::Capabilities;
     use geometry::{Point, Size};
     use std::io::Cursor;
     use utils::Delta;
@@ -410,5 +634,123 @@ mod tests {
             ),
             "\x1b[1;5r\x1b[S\x1b[r"
         );
+    }
+
+    // ── move planning (ported from the old encoder's cost-model tests) ──
+
+    /// Encodes a single `Move` on an 80×24 fullscreen with the pen already
+    /// known at `from` — these tests are about *choosing* between movements
+    /// on a screen where every row exists, not about pen recovery.
+    fn moved(from: (u16, u16), to: (u16, u16)) -> String {
+        let mut encoder = encoder();
+        encoder.pen.move_to(Point::new(from.0, from.1));
+        let mut geometry = Delta::from(Geometry::new(Size::new(80, 24), Mode::Fullscreen));
+        let mut arena = Arena::new();
+        encoder
+            .encode(
+                &[RenderCommand::Move(Point::new(to.0, to.1))],
+                &mut FrameContext::new(&mut geometry, &mut arena),
+            )
+            .unwrap();
+        assert_eq!(encoder.pen, Some(Point::new(to.0, to.1)));
+        encoder.take_last()
+    }
+
+    #[test]
+    fn straight_down_is_bare_newlines() {
+        // Column 0 → column 0: no CR needed, \n is 1 byte/line.
+        assert_eq!(moved((0, 0), (0, 2)), "\n\n");
+    }
+
+    #[test]
+    fn next_line_from_mid_row_is_crlf() {
+        // The CR-prefixed plan beats HPA/CUB for reaching column 0.
+        assert_eq!(moved((5, 0), (0, 1)), "\r\n");
+    }
+
+    #[test]
+    fn newlines_lose_to_cud_when_too_many() {
+        // 20 × \n (20 bytes) loses to VPA ("\x1b[22d", 5 bytes); CUD
+        // ("\x1b[20B", 5) ties and was assigned after, so VPA stays.
+        assert_eq!(moved((0, 1), (0, 21)), "\x1b[22d");
+    }
+
+    #[test]
+    fn one_line_up_is_reverse_index() {
+        assert_eq!(moved((3, 5), (3, 4)), "\x1bM");
+    }
+
+    #[test]
+    fn reverse_index_avoids_the_top_margin() {
+        // RI onto row 0 could scroll if we were already at the margin —
+        // the guard falls back to CUU.
+        assert_eq!(moved((3, 1), (3, 0)), "\x1b[A");
+    }
+
+    #[test]
+    fn carriage_return_reaches_column_zero() {
+        assert_eq!(moved((50, 3), (0, 3)), "\r");
+    }
+
+    #[test]
+    fn long_hops_are_a_plain_cup() {
+        assert_eq!(moved((0, 0), (40, 20)), "\x1b[21;41H");
+    }
+
+    #[test]
+    fn home_plus_newline_beats_cup_near_the_origin() {
+        // 3 (home) + 1 (\n) beats CUP's 6 from anywhere.
+        assert_eq!(moved((60, 20), (0, 1)), "\x1b[H\n");
+    }
+
+    #[test]
+    fn short_left_moves_are_backspaces() {
+        assert_eq!(moved((6, 2), (4, 2)), "\x08\x08");
+    }
+
+    #[test]
+    fn same_row_ties_prefer_absolute() {
+        // HPA and CUF both cost 4 here; the absolute candidate was assigned
+        // first and survives the strictly-cheaper comparison (self-healing
+        // if our position model ever drifts).
+        assert_eq!(moved((0, 2), (5, 2)), "\x1b[6`");
+    }
+
+    #[test]
+    fn phantom_wrap_exits_with_cr_not_cup() {
+        // Printing through the last column parks the cursor in the
+        // delayed-wrap state; the next move CRs out of it and plans
+        // relatively — the row survived, no CUP needed.
+        let mut encoder = encoder();
+        encoder.pen.move_to(Point::new(79, 0));
+        let mut geometry = Delta::from(Geometry::new(Size::new(80, 24), Mode::Fullscreen));
+        let mut arena = Arena::new();
+        let g = crate::Cell::new('a').grapheme();
+        encoder
+            .encode(
+                &[RenderCommand::Put(g), RenderCommand::Move(Point::new(0, 1))],
+                &mut FrameContext::new(&mut geometry, &mut arena),
+            )
+            .unwrap();
+        assert_eq!(encoder.pen, Some(Point::new(0, 1)));
+        assert_eq!(encoder.take_last(), "a\r\n");
+    }
+
+    #[test]
+    fn caps_none_skips_vpa_and_hpa() {
+        // Without VPA/HPA the relative plans fall back to CUD/CUF/CUB —
+        // TERM=dumb gets no absolute-only sequences.
+        let mut encoder = encoder();
+        encoder.capabilities = Capabilities::empty();
+        encoder.pen.move_to(Point::new(0, 1));
+        let mut geometry = Delta::from(Geometry::new(Size::new(80, 24), Mode::Fullscreen));
+        let mut arena = Arena::new();
+        encoder
+            .encode(
+                &[RenderCommand::Move(Point::new(0, 21))],
+                &mut FrameContext::new(&mut geometry, &mut arena),
+            )
+            .unwrap();
+        assert_eq!(encoder.take_last(), "\x1b[20B");
     }
 }

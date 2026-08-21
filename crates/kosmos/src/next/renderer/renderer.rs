@@ -70,7 +70,8 @@ impl<D: RenderSource, W: Write> Renderer<D, W> {
         // A sibling of the size branch, not nested inside it: a mode switch at
         // constant size changes what the terminal is showing just as completely,
         // and nesting meant it never dropped the screen model at all.
-        if ctx.change_set.invalidates() {
+        let invalidated = ctx.change_set.invalidates();
+        if invalidated {
             buffer.front.clear();
         }
 
@@ -85,7 +86,16 @@ impl<D: RenderSource, W: Write> Renderer<D, W> {
         commands.clear();
         source.paint(&mut CommandDrawingContext::new(commands, &mut ctx.arena))?;
         let commands = presenter.present(&mut buffer.front, &buffer.back);
-        encoder.encode(commands, ctx)?;
+        if invalidated {
+            // The ED mirrors the front clear: rows below a shrunk viewport
+            // are erased on the wire, not just in the model.
+            encoder.encode(
+                std::iter::once(&RenderCommand::ClearToEnd).chain(commands),
+                ctx,
+            )?;
+        } else {
+            encoder.encode(commands, ctx)?;
+        }
         encoder.flush()?;
 
         // Only after the bytes are out: `front` now models the screen.
@@ -173,8 +183,9 @@ pub enum RenderCommand {
     Put(Grapheme),
     Fill(Size, Grapheme),
     Scroll(Scroll),
-    InsertLine(u16),
-    DeleteLine(u16),
-    InsertCharacter(u16),
-    DeleteCharacter(u16),
+    /// Address the viewport origin and erase everything below it. Emitted
+    /// at the head of a frame that invalidated the screen model (resize,
+    /// mode switch) — the terminal may still show rows from a larger
+    /// viewport that the cell diff knows nothing about.
+    ClearToEnd,
 }

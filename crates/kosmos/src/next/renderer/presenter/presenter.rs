@@ -1,14 +1,33 @@
 use super::spans::Spans;
 use crate::Buffer;
 use crate::next::{RenderCommand, ScrollDetection};
-use ansi::{Style, Styled};
+use ansi::{Capabilities, Style, Styled};
 use geometry::Point;
 use smallvec::SmallVec;
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Presenter {
     commands: Vec<RenderCommand>,
     scroll_detection: ScrollDetection,
+    /// What the terminal can do — defaults to the static `$TERM` tier.
+    /// A scroll the terminal can't perform is skipped entirely (the cell
+    /// diff repaints instead); the detection result is dropped *with* the
+    /// command, because applying it to `front` while the screen didn't
+    /// move would desync the model.
+    pub capabilities: Capabilities,
+}
+
+impl Default for Presenter {
+    fn default() -> Self {
+        Self {
+            commands: Vec::new(),
+            scroll_detection: ScrollDetection::default(),
+            // Inherent, not the trait — `Capabilities::default()` is
+            // `$TERM`'s static tier, while a `#[derive(Default)]` would
+            // call the bitflags *trait* impl, which is the empty set.
+            capabilities: Capabilities::default(),
+        }
+    }
 }
 
 impl Presenter {
@@ -38,8 +57,15 @@ impl Presenter {
             .collect();
 
         for scroll in scrolls {
-            scroll.apply(front);
-            self.commands.push(RenderCommand::Scroll(scroll));
+            let supported = if scroll.by > 0 {
+                self.capabilities.contains(Capabilities::SU)
+            } else {
+                self.capabilities.contains(Capabilities::SD)
+            };
+            if supported {
+                scroll.apply(front);
+                self.commands.push(RenderCommand::Scroll(scroll));
+            }
         }
 
         // Re-derived deliberately: `Spans` is `Copy` and captures `&Buffer`, so
@@ -228,6 +254,40 @@ mod tests {
         let commands = presenter.present(&mut front, &back);
 
         assert!(commands.contains(&RenderCommand::Move(Point::new(0, 2))));
+    }
+
+    #[test]
+    fn a_scroll_is_skipped_when_the_terminal_lacks_su_or_sd() {
+        // linux console has no SU/SD: the detected scroll must not be
+        // emitted — and must not be applied to `front`, or the model
+        // moves while the screen doesn't.
+        let mut front = Buffer::from_strings(
+            80,
+            80,
+            [
+                "one", "two", "three", "four", "five", "six", "seven", "eight",
+            ],
+        );
+        let back = Buffer::from_strings(
+            80,
+            80,
+            [
+                "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+            ],
+        );
+        let before = front.clone();
+
+        let mut presenter = Presenter::new();
+        presenter.capabilities.remove(Capabilities::SU);
+        let commands = presenter.present(&mut front, &back);
+
+        assert!(
+            !commands
+                .iter()
+                .any(|c| matches!(c, RenderCommand::Scroll(_))),
+            "no scroll may be emitted without SU"
+        );
+        assert_eq!(front, before, "the model must not move either");
     }
 
     #[test]

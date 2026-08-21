@@ -195,11 +195,11 @@ impl DrawingContext for BufferDrawingContext<'_> {
         self
     }
 
-    fn finish(&mut self) -> Result<&mut Self, DrawingContextError> {
+    fn end(&mut self) -> Result<&mut Self, DrawingContextError> {
         Ok(self)
     }
 
-    fn apply(&mut self, style: &crate::Style) -> &mut Self {
+    fn apply_style(&mut self, style: &crate::Style) -> &mut Self {
         self.state.border = style.border.into();
         self.state.foreground = style.color;
         self.state.background = style.background;
@@ -230,12 +230,12 @@ impl DrawingContext for BufferDrawingContext<'_> {
         self
     }
 
-    fn foreground(&mut self, color: impl Into<Option<Color>>) -> &mut Self {
+    fn fg(&mut self, color: impl Into<Option<Color>>) -> &mut Self {
         self.state.foreground = color.into();
         self
     }
 
-    fn background(&mut self, background: impl Into<Option<Color>>) -> &mut Self {
+    fn bg(&mut self, background: impl Into<Option<Color>>) -> &mut Self {
         self.state.background = background.into();
         self
     }

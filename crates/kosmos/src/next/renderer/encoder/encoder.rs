@@ -356,19 +356,11 @@ impl Encoder<Cursor<Vec<u8>>> {
         self.out.get_ref().as_ref()
     }
 
-    pub fn as_str(&self) -> &str {
-        std::str::from_utf8(self.as_bytes()).unwrap()
-    }
-
     pub fn take_last(&mut self) -> String {
         let rendered = unsafe { str::from_utf8_unchecked(self.out.get_ref()) }.to_owned();
 
         self.out.get_mut().clear();
         rendered
-    }
-
-    pub fn as_string(&mut self) -> String {
-        unsafe { str::from_utf8_unchecked(self.out.get_ref()) }.to_owned()
     }
 }
 
@@ -498,7 +490,7 @@ mod tests {
         encoder
             .encode(commands, &mut FrameContext::new(&mut geometry, &mut arena))
             .expect("encoding failed");
-        encoder.as_string()
+        encoder.take_last()
     }
 
     #[test]
@@ -534,7 +526,7 @@ mod tests {
         encoder
             .encode(&commands, &mut FrameContext::new(&mut geometry, &mut arena))
             .unwrap();
-        assert_eq!(encoder.as_str(), "\x1b[3;5H");
+        assert_eq!(encoder.as_bytes(), b"\x1b[3;5H");
         let after_first = encoder.position();
 
         // Nothing changed, so the change set is empty and the pen belief
@@ -548,7 +540,7 @@ mod tests {
             encoder.position(),
             after_first,
             "belief survives the frame: {:?}",
-            encoder.as_str()
+            encoder.as_bytes()
         );
     }
 

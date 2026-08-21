@@ -1,48 +1,11 @@
 use super::*;
 use ansi::Color;
 
-pub const trait Styled: Sized {
-    /// Returns a reference to the layout.
+pub const trait Stylize: Sized {
+    /// Returns a reference to the style.
     fn style(&self) -> &Style;
-    /// Returns a mutable reference to the layout.
+    /// Returns a mutable reference to the style.
     fn style_mut(&mut self) -> &mut Style;
-
-    fn padding(mut self, padding: impl [const] Into<Insets>) -> Self {
-        self.style_mut().padding = padding.into();
-        self
-    }
-
-    fn padding_left(mut self, padding: impl [const] Into<Length>) -> Self {
-        self.style_mut().padding.left = padding.into();
-        self
-    }
-
-    fn padding_right(mut self, padding: impl [const] Into<Length>) -> Self {
-        self.style_mut().padding.right = padding.into();
-        self
-    }
-
-    fn padding_top(mut self, padding: impl [const] Into<Length>) -> Self {
-        self.style_mut().padding.top = padding.into();
-        self
-    }
-
-    fn padding_bottom(mut self, padding: impl [const] Into<Length>) -> Self {
-        self.style_mut().padding.bottom = padding.into();
-        self
-    }
-
-    fn padding_horizontal(mut self, padding: impl [const] Into<Length> + Copy) -> Self {
-        self.style_mut().padding.left = padding.into();
-        self.style_mut().padding.right = padding.into();
-        self
-    }
-
-    fn padding_vertical(mut self, padding: impl [const] Into<Length> + Copy) -> Self {
-        self.style_mut().padding.top = padding.into();
-        self.style_mut().padding.bottom = padding.into();
-        self
-    }
 
     fn p(mut self, padding: impl [const] Into<Length>) -> Self {
         let value = padding.into();
@@ -79,43 +42,6 @@ pub const trait Styled: Sized {
     fn py(mut self, padding: impl [const] Into<Length> + Copy) -> Self {
         self.style_mut().padding.top = padding.into();
         self.style_mut().padding.bottom = padding.into();
-        self
-    }
-
-    fn margin(mut self, margin: impl [const] Into<Insets>) -> Self {
-        self.style_mut().margin = margin.into();
-        self
-    }
-
-    fn margin_left(mut self, margin: impl [const] Into<Length>) -> Self {
-        self.style_mut().margin.left = margin.into();
-        self
-    }
-
-    fn margin_right(mut self, margin: impl [const] Into<Length>) -> Self {
-        self.style_mut().margin.right = margin.into();
-        self
-    }
-
-    fn margin_top(mut self, margin: impl [const] Into<Length>) -> Self {
-        self.style_mut().margin.top = margin.into();
-        self
-    }
-
-    fn margin_bottom(mut self, margin: impl [const] Into<Length>) -> Self {
-        self.style_mut().margin.bottom = margin.into();
-        self
-    }
-
-    fn margin_horizontal(mut self, margin: impl [const] Into<Length> + Copy) -> Self {
-        self.style_mut().margin.left = margin.into();
-        self.style_mut().margin.right = margin.into();
-        self
-    }
-
-    fn margin_vertical(mut self, margin: impl [const] Into<Length> + Copy) -> Self {
-        self.style_mut().margin.top = margin.into();
-        self.style_mut().margin.bottom = margin.into();
         self
     }
 
@@ -204,20 +130,6 @@ pub const trait Styled: Sized {
     /// [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
     fn left(mut self, left: impl [const] Into<Length>) -> Self {
         self.style_mut().inset.left = left.into();
-        self
-    }
-
-    /// Sets the width of the element.
-    /// [Docs](https://tailwindcss.com/docs/width)
-    fn width(mut self, width: impl [const] Into<Length>) -> Self {
-        self.style_mut().size.width = width.into();
-        self
-    }
-
-    /// Sets the height of the element.
-    /// [Docs](https://tailwindcss.com/docs/height)
-    fn height(mut self, height: impl [const] Into<Length>) -> Self {
-        self.style_mut().size.height = height.into();
         self
     }
 
@@ -744,18 +656,10 @@ pub const trait Styled: Sized {
         self
     }
 
-    /// Sets the background color of this element.
-    ///
-    /// This value cascades to its child elements.
-    fn background(mut self, bg: impl [const] Into<Color>) -> Self {
-        self.style_mut().background = Some(bg.into());
-        self
-    }
-
     /// Sets the text color of this element.
     ///
     /// This value cascades to its child elements.
-    fn color(mut self, color: impl [const] Into<Color>) -> Self {
+    fn fg(mut self, color: impl [const] Into<Color>) -> Self {
         self.style_mut().color = Some(color.into());
         self
     }
@@ -834,23 +738,9 @@ pub const trait Styled: Sized {
     fn text_right(self) -> Self {
         self.text_align(TextAlign::End)
     }
-
-    // /// Draws a debug border around this element.
-    // #[cfg(debug_assertions)]
-    // fn debug(mut self) -> Self {
-    //     self.style().debug = Some(true);
-    //     self
-    // }
-    //
-    // /// Draws a debug border on all conforming elements below this element.
-    // #[cfg(debug_assertions)]
-    // fn debug_below(mut self) -> Self {
-    //     self.style().debug_below = Some(true);
-    //     self
-    // }
 }
 
-impl Styled for &mut Style {
+impl Stylize for &mut Style {
     fn style(&self) -> &Style {
         self
     }

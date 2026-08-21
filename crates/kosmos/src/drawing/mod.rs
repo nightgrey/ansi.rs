@@ -166,8 +166,8 @@ impl From<DrawingContextError> for io::Error {
 /// ```ignore
 /// fn example(ctx: &mut impl DrawingContext) -> Result<(), <impl DrawingContext as DrawingContext>::Error> {
 ///     ctx.save();
-///     ctx.color(Color::Red);
-///     ctx.fill(Rect::new(0, 0, 10, 10))?;
+///     ctx.fg(Color::Red);
+///     ctx.rect(Rect::new(0, 0, 10, 10))?;
 ///     ctx.restore();
 ///     Ok(())
 /// }
@@ -308,7 +308,7 @@ pub trait DrawingContext {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn start(&mut self) -> Result<&mut Self, DrawingContextError> {
+    fn begin(&mut self) -> Result<&mut Self, DrawingContextError> {
         Ok(self)
     }
 
@@ -320,7 +320,7 @@ pub trait DrawingContext {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn finish(&mut self) -> Result<&mut Self, DrawingContextError> {
+    fn end(&mut self) -> Result<&mut Self, DrawingContextError> {
         Ok(self)
     }
 
@@ -334,7 +334,7 @@ pub trait DrawingContext {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn apply(&mut self, style: &Style) -> &mut Self;
+    fn apply_style(&mut self, style: &Style) -> &mut Self;
 
     /// Set the border style for subsequent drawing operations.
     ///
@@ -356,7 +356,7 @@ pub trait DrawingContext {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn foreground(&mut self, color: impl Into<Option<Color>>) -> &mut Self;
+    fn fg(&mut self, color: impl Into<Option<Color>>) -> &mut Self;
 
     /// Set the background color for subsequent drawing operations.
     ///
@@ -367,7 +367,7 @@ pub trait DrawingContext {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn background(&mut self, background: impl Into<Option<Color>>) -> &mut Self;
+    fn bg(&mut self, background: impl Into<Option<Color>>) -> &mut Self;
 
     /// Set the text attributes for subsequent text.
     ///
@@ -419,10 +419,10 @@ pub trait DrawingContextExt: DrawingContext {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn style(&mut self, style: &ansi::Style) -> &mut Self {
+    fn apply_sgr(&mut self, style: &ansi::Style) -> &mut Self {
         self.attributes(style.attributes)
-            .foreground(style.foreground)
-            .background(style.background)
+            .fg(style.foreground)
+            .bg(style.background)
     }
 
     /// Set the text decoration (underline, strikethrough, etc.) for subsequent text.
@@ -746,60 +746,19 @@ pub trait DrawingContextExt: DrawingContext {
         self.rect(Rect::bounds(position.x, position.y, 1, n))
     }
 
-    /// Fill an area with the current background color.
-    ///
-    /// This is a semantically named alias for [`rect`](DrawingContext::rect).
-    /// It draws a filled rectangle using the current style.
-    ///
-    /// # Arguments
-    ///
-    /// * `rect` – The rectangle to fill.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the operation fails.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to `self` for chaining.
-    fn fill(&mut self, rect: impl Into<Option<Rect>>) -> Result<&mut Self, DrawingContextError> {
-        self.rect(rect)
-    }
-
-    /// Blank an area (fill with the default background, ignoring current color).
-    ///
-    /// This is a semantically named alias for [`rect`](DrawingContext::rect) and
-    /// is intended to clear content. The actual behaviour depends on the
-    /// implementation – typically it resets to the default background.
-    ///
-    /// # Arguments
-    ///
-    /// * `rect` – The rectangle to blank.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the operation fails.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to `self` for chaining.
-    fn blank(&mut self, rect: impl Into<Option<Rect>>) -> Result<&mut Self, DrawingContextError> {
-        self.rect(rect)
-    }
-
     /// Clear the entire clipping region using the default background.
     ///
-    /// This is a shorthand for `self.blank(self.state().clip)`.
+    /// This is a shorthand for `self.rect(self.state().clip)`.
     ///
     /// # Errors
     ///
-    /// Returns an error if the underlying blank operation fails.
+    /// Returns an error if the underlying rectangle draw fails.
     ///
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
     fn clear(&mut self) -> Result<&mut Self, DrawingContextError> {
-        self.blank(self.state().clip)
+        self.rect(self.state().clip)
     }
 
     /// Execute a closure inside a `save`/`restore` pair.

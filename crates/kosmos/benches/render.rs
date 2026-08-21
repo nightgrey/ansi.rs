@@ -31,12 +31,12 @@ fn bench_buffer(c: &mut Criterion) {
     g.warm_up_time(Duration::from_millis(200));
     g.measurement_time(Duration::from_secs(1));
 
-    g.bench_function("new_120x40", |b| b.iter(|| Buffer::new(120, 40)));
+    g.bench_function("new_120x40", |b| b.iter(|| Buffer::empty(120, 40)));
 
-    let mut buf = Buffer::new(120, 40);
+    let mut buf = Buffer::empty(120, 40);
     g.bench_function("clear_120x40", |b| b.iter(|| black_box(&mut buf).clear()));
 
-    let base = Buffer::new(120, 40);
+    let base = Buffer::empty(120, 40);
     g.bench_function("resize_120x40_to_100x40", |b| {
         b.iter_batched(
             || base.clone(),
@@ -50,7 +50,7 @@ fn bench_buffer(c: &mut Criterion) {
 
     let row = ascii_row(120);
     let mut arena = Arena::new();
-    let mut buf = Buffer::new(120, 40);
+    let mut buf = Buffer::empty(120, 40);
     g.bench_function("set_line_ascii_120", |b| {
         b.iter(|| buf.set_line(0, black_box(row.as_str()), None, &mut arena))
     });
@@ -80,7 +80,7 @@ fn bench_drawing(c: &mut Criterion) {
 
     let row = ascii_row(120);
 
-    let mut buf = Buffer::new(120, 40);
+    let mut buf = Buffer::empty(120, 40);
     let mut arena = Arena::new();
     g.bench_function("text_ascii_row_120", |b| {
         let mut ctx = BufferDrawingContext::new(&mut buf, &mut arena);
@@ -89,7 +89,7 @@ fn bench_drawing(c: &mut Criterion) {
         })
     });
 
-    let mut buf = Buffer::new(120, 40);
+    let mut buf = Buffer::empty(120, 40);
     let mut arena = Arena::new();
     g.bench_function("text_unicode_row", |b| {
         let mut ctx = BufferDrawingContext::new(&mut buf, &mut arena);
@@ -98,7 +98,7 @@ fn bench_drawing(c: &mut Criterion) {
         })
     });
 
-    let mut buf = Buffer::new(120, 40);
+    let mut buf = Buffer::empty(120, 40);
     let mut arena = Arena::new();
     g.bench_function("put_ascii", |b| {
         let mut ctx = BufferDrawingContext::new(&mut buf, &mut arena);
@@ -108,7 +108,7 @@ fn bench_drawing(c: &mut Criterion) {
     });
 
     // Rect fill — every cell of the screen, one `set_grapheme` at a time.
-    let mut buf = Buffer::new(120, 40);
+    let mut buf = Buffer::empty(120, 40);
     let mut arena = Arena::new();
     g.bench_function("rect_fill_120x40", |b| {
         let mut ctx = BufferDrawingContext::new(&mut buf, &mut arena);
@@ -117,7 +117,7 @@ fn bench_drawing(c: &mut Criterion) {
         })
     });
 
-    let mut buf = Buffer::new(120, 40);
+    let mut buf = Buffer::empty(120, 40);
     let mut arena = Arena::new();
     g.bench_function("text_full_screen_120x40", |b| {
         let mut ctx = BufferDrawingContext::new(&mut buf, &mut arena);
@@ -141,15 +141,15 @@ fn build_document(document: &mut Document<'static>, rows: usize, cols: usize) ->
     let mut spans = Vec::new();
 
     for r in 0..rows {
-        let row = document.insert(Element::Div().flex().flex_row().gap(1));
+        let row = document.insert(Element::div().flex().flex_row().gap(1));
         for c in 0..cols {
             let cell = document.insert_at(
-                Element::Div()
+                Element::div()
                     .flex()
                     .flex_col()
                     .border(Border::Solid)
                     .py(1)
-                    .background(ansi::Color::Blue),
+                    .bg(ansi::Color::Blue),
                 At::Child(row),
             );
             let text: String = LOREM
@@ -159,10 +159,9 @@ fn build_document(document: &mut Document<'static>, rows: usize, cols: usize) ->
                 .take(4)
                 .collect::<Vec<_>>()
                 .join(" ");
-            spans.push(document.insert_at(
-                Element::Span(text).color(ansi::Color::White),
-                At::Child(cell),
-            ));
+            spans.push(
+                document.insert_at(Element::span(text).fg(ansi::Color::White), At::Child(cell)),
+            );
         }
     }
 
@@ -215,7 +214,7 @@ fn bench_paint(c: &mut Criterion) {
     build_document(&mut document, 5, 4);
     document.measure(space).unwrap();
 
-    let mut buf = Buffer::new(120, 40);
+    let mut buf = Buffer::empty(120, 40);
     let mut arena = Arena::new();
     g.bench_function("paint_5x4_120x40", |b| {
         b.iter(|| {
@@ -231,7 +230,7 @@ fn bench_paint(c: &mut Criterion) {
     let mut document = Document::new();
     build_document(&mut document, 10, 8);
     document.measure(space).unwrap();
-    let mut buf = Buffer::new(240, 80);
+    let mut buf = Buffer::empty(240, 80);
     let mut arena = Arena::new();
     g.bench_function("paint_10x8_240x80", |b| {
         b.iter(|| {

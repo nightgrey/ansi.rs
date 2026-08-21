@@ -1,11 +1,10 @@
 use super::{ChangeSet, Geometry, Mode, RenderError, RenderSource, Renderer};
-use crate::next::Canvas;
-use crate::{Arena, Document};
+use crate::Arena;
 use derive_more::{Deref, DerefMut};
 use geometry::{Bounded, Point, Size};
-use std::io::{Error, Stdout, Write};
+use std::io::Write;
 use std::ops::Deref;
-use terminal::{Session, SessionOptions, Tty};
+use terminal::{Session, SessionOptions};
 use thiserror::Error;
 use utils::{Delta, Diff};
 
@@ -43,9 +42,6 @@ impl Default for AppOptions {
     }
 }
 
-pub type DocumentApp<'a> = App<Document<'a>, Tty>;
-pub type CanvasApp<'a, W> = App<Canvas<'a>, W>;
-
 #[derive(Debug, Deref, DerefMut)]
 pub struct App<D: RenderSource, W: Write> {
     #[deref]
@@ -56,18 +52,10 @@ pub struct App<D: RenderSource, W: Write> {
     pub arena: Arena,
 }
 
-impl<D: RenderSource> App<D, Stdout> {
-    pub fn try_new(source: D, options: AppOptions) -> Result<Self, AppError> {
-        Self::try_new_with_out(source, std::io::stdout(), options)
-    }
-
-    pub fn new(source: D, options: AppOptions) -> Self {
-        Self::try_new(source, options).expect("app creation failed")
-    }
-}
-
 impl<D: RenderSource, W: Write> App<D, W> {
-    pub fn try_new_with_out(source: D, out: W, options: AppOptions) -> Result<Self, AppError> {
+    /// Creates the app: an exclusive terminal session, the geometry, the
+    /// renderer, and the arena — or the error that prevented it.
+    pub fn new(source: D, out: W, options: AppOptions) -> Result<Self, AppError> {
         let session = Session::try_new(options.session.unwrap_or_default())?;
         let size = options.size.unwrap_or_default();
         let mode = options.mode.unwrap_or_default();
@@ -77,14 +65,6 @@ impl<D: RenderSource, W: Write> App<D, W> {
             arena: Arena::new(),
             session,
         })
-    }
-
-    pub fn new_with_out(source: D, out: W, options: AppOptions) -> Self {
-        Self::try_new_with_out(source, out, options).expect("app creation failed")
-    }
-    pub fn sized(mut self, size: Size) -> Self {
-        self.resize(size);
-        self
     }
 
     pub fn source(&self) -> &D {
@@ -104,11 +84,6 @@ impl<D: RenderSource, W: Write> App<D, W> {
     pub fn set_mode(&mut self, mode: Mode) {
         self.geometry.set_mode(mode);
         self.renderer.resize(self.geometry.size());
-    }
-
-    pub fn with_mode(mut self, mode: Mode) -> Self {
-        self.set_mode(mode);
-        self
     }
 
     /// Drops the screen model so the next frame repaints in full.
@@ -175,10 +150,4 @@ pub enum AppError {
     Render(#[from] RenderError),
     #[error("IO error")]
     Io(#[from] std::io::Error),
-}
-
-impl Into<std::io::Error> for AppError {
-    fn into(self) -> Error {
-        std::io::ErrorKind::Other.into()
-    }
 }

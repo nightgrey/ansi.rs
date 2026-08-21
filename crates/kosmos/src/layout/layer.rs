@@ -52,26 +52,26 @@ impl Layer {
     }
 
     #[must_use]
-    pub fn with_z(mut self, z: i16) -> Self {
+    pub fn z(mut self, z: i16) -> Self {
         self.z = z;
         self
     }
 
     #[must_use]
-    pub fn with_focus(mut self, focus: FocusMode) -> Self {
+    pub fn focus(mut self, focus: FocusMode) -> Self {
         self.focus = focus;
         self
     }
 
     #[must_use]
-    pub fn with_visible(mut self, visible: bool) -> Self {
+    pub fn visible(mut self, visible: bool) -> Self {
         self.visible = visible;
         self
     }
 
     #[must_use]
     pub fn hidden(self) -> Self {
-        self.with_visible(false)
+        self.visible(false)
     }
 
     /// The rect the layer's elements last painted into, in absolute

@@ -7,7 +7,7 @@ use kosmos::*;
 #[test]
 fn buffers_larger_than_u16_cells() {
     // 500 × 200 = 100,000 cells > u16::MAX.
-    let mut buffer = Buffer::new(500, 200);
+    let mut buffer = Buffer::empty(500, 200);
     assert_eq!(buffer.len(), 100_000);
 
     let mut arena = Arena::new();

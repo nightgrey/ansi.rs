@@ -2,6 +2,6 @@ mod style;
 pub use style::*;
 
 mod properties;
-mod styled;
+mod stylize;
 pub use properties::*;
-pub use styled::*;
+pub use stylize::*;

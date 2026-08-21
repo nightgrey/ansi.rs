@@ -256,7 +256,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn foreground(&mut self, color: impl Into<Option<Color>>) -> &mut Self {
+    fn fg(&mut self, color: impl Into<Option<Color>>) -> &mut Self {
         self.state.foreground = color.into();
         self
     }
@@ -270,7 +270,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn background(&mut self, background: impl Into<Option<Color>>) -> &mut Self {
+    fn bg(&mut self, background: impl Into<Option<Color>>) -> &mut Self {
         self.state.background = background.into();
         self
     }
@@ -332,7 +332,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn style(&mut self, style: impl Into<Option<ansi::Style>>) -> &mut Self {
+    fn apply_sgr(&mut self, style: impl Into<Option<ansi::Style>>) -> &mut Self {
         if let Some(style) = style.into() {
             self.state.attributes = Some(style.attributes);
             self.state.foreground = Some(style.foreground);

@@ -455,8 +455,8 @@ impl Rig {
             geometry: Delta::from(Geometry::new(Size::new(width, height), Mode::Fullscreen)),
             sink,
             term: Oracle::new(width, height),
-            front: Buffer::new(width, height),
-            back: Buffer::new(width, height),
+            front: Buffer::empty(width, height),
+            back: Buffer::empty(width, height),
             arena: Arena::new(),
         }
     }

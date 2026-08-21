@@ -37,7 +37,7 @@ impl Painted {
 }
 
 fn paint(document: &mut Document, width: u16, height: u16) -> Painted {
-    let mut buffer = Buffer::new(width, height);
+    let mut buffer = Buffer::empty(width, height);
     let mut arena = Arena::new();
 
     let mut ctx = BufferDrawingContext::new(&mut buffer, &mut arena);
@@ -51,9 +51,9 @@ fn paint(document: &mut Document, width: u16, height: u16) -> Painted {
 fn paragraph_wraps_multiple_styled_runs_as_one_text() {
     let mut document = Document::new();
 
-    let paragraph = document.insert(Element::Paragraph());
-    document.insert_at(Element::Span("Hello "), At::Child(paragraph));
-    document.insert_at(Element::Span("wide 肏!").bold(), At::Child(paragraph));
+    let paragraph = document.insert(Element::paragraph());
+    document.insert_at(Element::span("Hello "), At::Child(paragraph));
+    document.insert_at(Element::span("wide 肏!").bold(), At::Child(paragraph));
 
     document
         .measure(Spacing::new(Space::Value(6), Space::Value(10)))
@@ -75,8 +75,8 @@ fn paragraph_wraps_multiple_styled_runs_as_one_text() {
 fn text_center_offsets_each_line() {
     let mut document = Document::new();
 
-    let paragraph = document.insert(Element::Paragraph().text_center());
-    document.insert_at(Element::Span("ab\nwide"), At::Child(paragraph));
+    let paragraph = document.insert(Element::paragraph().text_center());
+    document.insert_at(Element::span("ab\nwide"), At::Child(paragraph));
 
     document
         .measure(Spacing::new(Space::Value(8), Space::Value(4)))
@@ -93,7 +93,7 @@ fn text_center_offsets_each_line() {
 fn bare_span_honors_newlines_and_wraps() {
     let mut document = Document::new();
 
-    document.insert(Element::Span("one\ntwo three"));
+    document.insert(Element::span("one\ntwo three"));
     document
         .measure(Spacing::new(Space::Value(6), Space::Value(6)))
         .unwrap();
@@ -109,8 +109,8 @@ fn bare_span_honors_newlines_and_wraps() {
 fn paragraph_children_have_no_boxes_of_their_own() {
     let mut document = Document::new();
 
-    let paragraph = document.insert(Element::Paragraph());
-    let span = document.insert_at(Element::Span("Hello"), At::Child(paragraph));
+    let paragraph = document.insert(Element::paragraph());
+    let span = document.insert_at(Element::span("Hello"), At::Child(paragraph));
 
     document
         .measure(Spacing::new(Space::Value(10), Space::Value(4)))

@@ -3,7 +3,7 @@ use crate::next::{RenderCommand, RenderError, RenderSource};
 use crate::{
     Border, DrawingContext, DrawingContextError, DrawingContextExt, Element, ElementId,
     ElementKind, Layer, LayerId, Layers, Layout, LayoutContext, Length, Space, Spacing, Style,
-    Styled,
+    Stylize,
 };
 use geometry::{Bounded, Point, Rect, Size, Union};
 use number::{Max, Zero};
@@ -32,7 +32,7 @@ impl<'a> Document<'a> {
         let mut elements = Tree::default();
         let mut layouts = Secondary::default();
 
-        let root_id = elements.insert(Element::Div().size(Length::MAX, Length::MAX));
+        let root_id = elements.insert(Element::div().size(Length::MAX, Length::MAX));
         layouts.insert(root_id, Layout::default());
 
         Self {
@@ -374,7 +374,7 @@ impl<'a> Document<'a> {
         //         for fragment in &layout.fragments[line.fragments.clone()] {
         //             if let Some((text, run_style)) = (&runs).get(fragment.run) {
         //                 ctx.try_with(|ctx| {
-        //                     ctx.apply(&run_style);
+        //                     ctx.apply_style(&run_style);
         //                     ctx.text(
         //                         Point::new(
         //                             content.min.x + offset + fragment.x,
@@ -411,7 +411,7 @@ impl<'a> Document<'a> {
             ctx.try_with(|ctx| {
                 ctx.translate(border_bounds.min)
                     .intersect(Rect::from(border_bounds.size()))
-                    .apply(&style);
+                    .apply_style(&style);
 
                 let local_bounds = Rect::from(border_bounds.size());
                 let content_clip = content_bounds - border_bounds.min;
@@ -495,7 +495,7 @@ impl<'a> Document<'a> {
             }
         }
 
-        ctx.finish()?;
+        ctx.end()?;
         Ok(())
     }
 
@@ -667,7 +667,7 @@ mod tests {
     /// Lays out and paints `doc` into a fresh `width × height` buffer, then
     /// returns row 0 as a string — one char per cell, blanks as spaces.
     fn render_row0(doc: &mut Document<'_>, width: u16, height: u16) -> String {
-        let mut buffer = Buffer::new(width, height);
+        let mut buffer = Buffer::empty(width, height);
         let mut arena = Arena::new();
         doc.measure(Size::new(Space::Value(width), Space::Value(height)));
         let mut commands = Vec::new();
@@ -689,8 +689,8 @@ mod tests {
     /// in the tree. Whichever one row 0 reads back is the one that painted
     /// last.
     fn stacked(doc: &mut Document<'static>) -> (ElementId, ElementId) {
-        let a = doc.insert(Element::Span("aaaa").absolute().top(0).left(0));
-        let b = doc.insert(Element::Span("bbbb").absolute().top(0).left(0));
+        let a = doc.insert(Element::span("aaaa").absolute().top(0).left(0));
+        let b = doc.insert(Element::span("bbbb").absolute().top(0).left(0));
         (a, b)
     }
 
@@ -708,7 +708,7 @@ mod tests {
     fn a_higher_layer_paints_over_a_later_sibling() {
         let mut doc = Document::new();
         let (a, _) = stacked(&mut doc);
-        let top = doc.push_layer(Layer::new().with_z(10));
+        let top = doc.push_layer(Layer::new().z(10));
         doc.assign(a, top);
 
         assert_eq!(render_row0(&mut doc, 8, 3), "aaaa    ");
@@ -720,7 +720,7 @@ mod tests {
     fn a_negative_layer_paints_under_the_base() {
         let mut doc = Document::new();
         let (_, b) = stacked(&mut doc);
-        let below = doc.push_layer(Layer::new().with_z(-10));
+        let below = doc.push_layer(Layer::new().z(-10));
         doc.assign(b, below);
 
         assert_eq!(render_row0(&mut doc, 8, 3), "aaaa    ");
@@ -731,7 +731,7 @@ mod tests {
     fn a_hidden_layer_does_not_paint() {
         let mut doc = Document::new();
         let (a, _) = stacked(&mut doc);
-        let top = doc.push_layer(Layer::new().with_z(10).hidden());
+        let top = doc.push_layer(Layer::new().z(10).hidden());
         doc.assign(a, top);
 
         assert_eq!(render_row0(&mut doc, 8, 3), "bbbb    ");
@@ -740,10 +740,10 @@ mod tests {
     #[test]
     fn assignment_is_inherited_by_the_subtree() {
         let mut doc = Document::new();
-        let parent = doc.insert(Element::Div());
-        let child = doc.insert_at(Element::Span("x"), At::Child(parent));
-        let leaf = doc.insert_at(Element::Span("y"), At::Child(child));
-        let top = doc.push_layer(Layer::new().with_z(1));
+        let parent = doc.insert(Element::div());
+        let child = doc.insert_at(Element::span("x"), At::Child(parent));
+        let leaf = doc.insert_at(Element::span("y"), At::Child(child));
+        let top = doc.push_layer(Layer::new().z(1));
         doc.assign(parent, top);
 
         render_row0(&mut doc, 8, 3);
@@ -761,12 +761,12 @@ mod tests {
     #[test]
     fn a_nested_assignment_overrides_then_restores() {
         let mut doc = Document::new();
-        let outer_box = doc.insert(Element::Div());
-        let inner_box = doc.insert_at(Element::Div(), At::Child(outer_box));
-        let after = doc.insert_at(Element::Span("z"), At::Child(outer_box));
+        let outer_box = doc.insert(Element::div());
+        let inner_box = doc.insert_at(Element::div(), At::Child(outer_box));
+        let after = doc.insert_at(Element::span("z"), At::Child(outer_box));
 
-        let outer = doc.push_layer(Layer::new().with_z(1));
-        let inner = doc.push_layer(Layer::new().with_z(2));
+        let outer = doc.push_layer(Layer::new().z(1));
+        let inner = doc.push_layer(Layer::new().z(2));
         doc.assign(outer_box, outer);
         doc.assign(inner_box, inner);
 
@@ -780,12 +780,12 @@ mod tests {
     /// share an origin and a parent-relative answer can't accidentally pass.
     fn nested(doc: &mut Document<'static>) -> [ElementId; 3] {
         doc.map(doc.root_id(), |div| div.border(Border::Solid).p(1));
-        let outer = doc.insert(Element::Div().w(20).h(6).border(Border::Solid).p(1));
+        let outer = doc.insert(Element::div().w(20).h(6).border(Border::Solid).p(1));
         let mid = doc.insert_at(
-            Element::Div().w(14).h(3).border(Border::Solid),
+            Element::div().w(14).h(3).border(Border::Solid),
             At::Child(outer),
         );
-        let leaf = doc.insert_at(Element::Span("x"), At::Child(mid));
+        let leaf = doc.insert_at(Element::span("x"), At::Child(mid));
         [outer, mid, leaf]
     }
 
@@ -863,13 +863,13 @@ mod tests {
     #[test]
     fn layer_bounds_are_absolute() {
         let mut doc = Document::new();
-        let box_ = doc.insert(Element::Div().absolute().top(2).left(3).w(4).h(2));
+        let box_ = doc.insert(Element::div().absolute().top(2).left(3).w(4).h(2));
         // A child's own box is parent-relative; the layer's is not.
         doc.insert_at(
-            Element::Div().absolute().top(1).left(1).w(1).h(1),
+            Element::div().absolute().top(1).left(1).w(1).h(1),
             At::Child(box_),
         );
-        let top = doc.push_layer(Layer::new().with_z(1));
+        let top = doc.push_layer(Layer::new().z(1));
         doc.assign(box_, top);
 
         render_row0(&mut doc, 16, 8);

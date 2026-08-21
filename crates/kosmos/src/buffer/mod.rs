@@ -44,7 +44,7 @@
 //! use ansi::Style;
 //!
 //! let mut arena = Graphemes::new();
-//! let mut buf = Buffer::new(80, 24);
+//! let mut buf = Buffer::empty(80, 24);
 //!
 //! // Write a styled line using Cell-based helpers.
 //! Cells::write(

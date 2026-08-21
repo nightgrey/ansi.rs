@@ -134,7 +134,7 @@ mod tests {
     use crate::next::Scroll;
 
     fn buffer(width: u16, height: u16, rows: &[(u16, u16, &str)]) -> Buffer {
-        let mut buffer = Buffer::new(width, height);
+        let mut buffer = Buffer::empty(width, height);
         for &(x, y, text) in rows {
             for (offset, ch) in text.chars().enumerate() {
                 buffer[(x + offset as u16, y)] = Cell::new(ch);
@@ -203,8 +203,8 @@ mod tests {
 
     #[test]
     fn a_style_is_emitted_once_per_run_that_uses_it() {
-        let mut front = Buffer::new(4, 1);
-        let mut back = Buffer::new(4, 1);
+        let mut front = Buffer::empty(4, 1);
+        let mut back = Buffer::empty(4, 1);
         let mut styled = Cell::new('x').styled(Style::Bold);
         back[(0u16, 0u16)] = styled;
         back[(1u16, 0u16)] = styled;
@@ -225,7 +225,7 @@ mod tests {
         // differs, the run must still start at the head — the head is what
         // prints both cells, so a run beginning on the continuation would
         // emit nothing for that column pair.
-        let mut back = Buffer::new(4, 1);
+        let mut back = Buffer::empty(4, 1);
         back[(1u16, 0u16)] = Cell::new('世');
         back[(2u16, 0u16)] = Cell::CONTINUATION;
         let mut front = back.clone();

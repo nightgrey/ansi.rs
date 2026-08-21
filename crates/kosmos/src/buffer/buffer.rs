@@ -48,7 +48,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 /// ```ignore
 /// use kosmos::buffer::{Buffer, Cell, Cells, Graphemes};
 /// let mut arena = Graphemes::new();
-/// let mut buf = Buffer::new(10, 3);
+/// let mut buf = Buffer::empty(10, 3);
 /// buf[(0, 0)] = Cell::new('>').with_foreground(Color::Green);
 /// buf.set_string(1.., "Hello!", None, &mut arena);
 /// ```
@@ -77,13 +77,13 @@ impl Buffer {
     /// # Example
     ///
     /// ```ignore
-    /// let mut buf = Buffer::new(80, 24);
+    /// let mut buf = Buffer::empty(80, 24);
     /// assert_eq!(buf.width(), 80);
     /// assert_eq!(buf.height(), 24);
     /// assert_eq!(buf.len(), 80 * 24);
     /// ```
     #[must_use]
-    pub fn new(width: u16, height: u16) -> Self {
+    pub fn empty(width: u16, height: u16) -> Self {
         Self {
             inner: vec![Cell::EMPTY; width as usize * height as usize],
             width,
@@ -103,7 +103,7 @@ impl Buffer {
         height: u16,
         elements: [(I, impl TryInto<Grapheme, Error = GraphemeError>, Style); N],
     ) -> Self {
-        let mut buffer = Self::new(width, height);
+        let mut buffer = Self::empty(width, height);
         for (index, source, style) in elements {
             if let Some(cell) = buffer.get_mut(index) {
                 cell.set(source.try_into().unwrap()).styled(style);
@@ -125,7 +125,7 @@ impl Buffer {
         height: u16,
         text: impl IntoIterator<Item = &'a str>,
     ) -> Self {
-        let mut buffer = Self::new(width, height);
+        let mut buffer = Self::empty(width, height);
         for (y, line) in text.into_iter().enumerate() {
             Cells::write_inline(
                 unsafe { buffer.get_many_unchecked_mut(Row(y as u16)) },
@@ -153,7 +153,7 @@ impl Buffer {
         let (width, height) = lines.clone().fold((0, 0), |(width, height), line| {
             (width.max(UnicodeWidthStr::width(line)), height + 1)
         });
-        let mut buffer = Self::new(width as u16, height as u16);
+        let mut buffer = Self::empty(width as u16, height as u16);
         for (y, line) in lines.enumerate() {
             Cells::write_inline(
                 unsafe { buffer.get_many_unchecked_mut(Row(y as u16)) },
@@ -186,7 +186,7 @@ impl Buffer {
                 height + 1,
             )
         });
-        let mut buffer = Self::new(width as u16, height as u16);
+        let mut buffer = Self::empty(width as u16, height as u16);
         for (y, line) in lines.enumerate() {
             Cells::write_inline(
                 unsafe { buffer.get_many_unchecked_mut(Row(y as u16)) },
@@ -393,7 +393,7 @@ impl Buffer {
     /// # Example
     ///
     /// ```ignore
-    /// let buf = Buffer::new(10, 5);
+    /// let buf = Buffer::empty(10, 5);
     /// assert!(buf.contains((5, 3)));          // valid point
     /// assert!(!buf.contains((15, 3)));         // x out of bounds
     /// assert!(buf.contains(0usize..50usize));  // valid range
@@ -401,15 +401,6 @@ impl Buffer {
     #[inline]
     pub fn contains(&self, index: &impl BufferIndexExt) -> bool {
         index.within(self)
-    }
-
-    /// Returns `true` if `index` lies within the buffer's bounds and is valid.
-    ///
-    /// Point-like indices require `x < width` and `y < height` so a point past the row edge is
-    /// rejected rather than aliased into the next row.
-    #[inline]
-    pub fn contains_valid(&self, index: &impl BufferIndexExt) -> bool {
-        self.contains(index) && self.validate(index)
     }
 
     /// Returns `true` if `index` is valid for this buffer.
@@ -421,7 +412,7 @@ impl Buffer {
     ///
     /// ```ignore
     /// # use kosmos::{Buffer, BufferIndex, BufferIndexExt};
-    /// let buf = Buffer::new(10, 5);
+    /// let buf = Buffer::empty(10, 5);
     /// assert!(buf.validate(&(5, 3)));          // valid point
     /// assert!(!buf.validate(&(15, 3)));         // x out of bounds
     /// assert!(buf.validate(&(0usize..50usize)));  // valid range
@@ -443,7 +434,7 @@ impl Buffer {
     /// # use geometry::Point;
     /// # use kosmos::{Arena, Buffer, Cell};
     ///
-    /// let mut buf = Buffer::new(10, 5);
+    /// let mut buf = Buffer::empty(10, 5);
     /// let mut arena = Arena::new();
     /// // A skin-tone sequence is multi-scalar, so it interns.
     /// let grapheme = arena.insert("👴🏿");
@@ -475,7 +466,7 @@ impl Buffer {
     /// # use geometry::Point;
     /// # use kosmos::{Arena, Buffer, Cell};
     ///
-    /// let mut buf = Buffer::new(10, 5);
+    /// let mut buf = Buffer::empty(10, 5);
     /// let mut arena = Arena::new();
     /// let grapheme = arena.insert("👴🏿");
     /// let written = buf.set_grapheme_unchecked((0, 0), grapheme, None);
@@ -516,7 +507,7 @@ impl Buffer {
     /// # use geometry::Point;
     /// # use kosmos::{Arena, Buffer, Cell};
     ///
-    /// let mut buf = Buffer::new(20, 2);
+    /// let mut buf = Buffer::empty(20, 2);
     /// let mut arena = Arena::new();
     /// let written = buf.set_string(0.., "Hello World", None, &mut arena);
     /// assert_eq!(written, Some(11));
@@ -664,51 +655,10 @@ impl Buffer {
         index.as_index(self)
     }
 
-    /// Convert `index` to a [`Point`] representing the first cell covered.
-    ///
-    /// For range indices this returns the `(x, y)` of the range's start.
-    #[inline]
-    pub fn point_of(&self, index: &impl BufferIndexExt) -> Point {
-        index.as_point(self)
-    }
-
     /// The column (`x`) of the first cell covered by `index`.
     #[inline]
     pub fn x_of(&self, index: &impl BufferIndexExt) -> u16 {
         index.x(self)
-    }
-
-    /// The row (`y`) of the first cell covered by `index`.
-    #[inline]
-    pub fn y_of(&self, index: &impl BufferIndexExt) -> u16 {
-        index.y(self)
-    }
-
-    /// Convert `index` to a `Range<usize>` in flat storage.
-    #[inline]
-    pub fn range_of(&self, index: &impl BufferIndexExt) -> ops::Range<usize> {
-        index.as_range(self)
-    }
-
-    /// The number of cells covered by `index`.
-    ///
-    /// Returns `1` for point-like indices and the slice length for range
-    /// indices.
-    #[inline]
-    pub fn len_of(&self, index: &impl BufferIndexExt) -> usize {
-        index.len(self)
-    }
-
-    /// The flat offset of the first cell covered by `index`.
-    #[inline]
-    pub fn start_of(&self, index: &impl BufferIndexExt) -> usize {
-        index.start(self)
-    }
-
-    /// The flat offset just past the last cell covered by `index`.
-    #[inline]
-    pub fn end_of(&self, index: &impl BufferIndexExt) -> usize {
-        index.end(self)
     }
 
     /// Scroll the whole buffer up by `n` rows: rows `n..` move to the top

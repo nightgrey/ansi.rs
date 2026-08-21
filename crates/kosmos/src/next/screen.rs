@@ -79,11 +79,6 @@ impl Geometry {
         }
     }
 
-    pub fn resized(mut self, global: Size) -> Self {
-        self.resize(global);
-        self
-    }
-
     pub fn fit(&mut self, local: Size) {
         if self.local != local {
             self.local = local;
@@ -91,21 +86,11 @@ impl Geometry {
         }
     }
 
-    pub fn fitted(mut self, local: Size) -> Self {
-        self.fit(local);
-        self
-    }
-
     pub fn set_mode(&mut self, mode: Mode) {
         if self.mode != mode {
             self.mode = mode;
             self.compute();
         }
-    }
-
-    pub fn with_mode(mut self, mode: Mode) -> Self {
-        self.set_mode(mode);
-        self
     }
 
     /// Recomputes `bounds` and `spacing` from the inputs.

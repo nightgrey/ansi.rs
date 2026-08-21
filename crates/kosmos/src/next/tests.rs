@@ -1,9 +1,7 @@
 use super::*;
-use crate::{Arena, Buffer, Document, Element, Length, Styled};
-use ::geometry::{Bounded, Size};
-// Both traits are called `Styled`: `crate::Styled` builds element style,
-// `ansi::Styled` reads a cell's.
 use crate::command_context::CommandDrawingContext;
+use crate::{Arena, Buffer, Document, Element, Length, Stylize};
+use ::geometry::{Bounded, Size};
 use ansi::{Color, Styled as _};
 use derive_more::{Deref, DerefMut};
 use std::io::Cursor;
@@ -89,9 +87,9 @@ impl<'a> RenderHarness<Document<'a>> {
 /// A sized `Div` with a background: the simplest thing that paints, and the
 /// only kind available while text is stubbed out.
 fn filled(width: u16, height: u16) -> Element<'static> {
-    Element::Div()
+    Element::div()
         .size(Length::Value(width), Length::Value(height))
-        .background(Color::Red)
+        .bg(Color::Red)
 }
 
 #[test]
@@ -171,15 +169,15 @@ fn recording_and_direct_painting_agree() {
     let (width, height) = (24u16, 10u16);
     let mut document = Document::new();
     let panel = document.insert(
-        Element::Div()
+        Element::div()
             .size(Length::Value(12u16), Length::Value(5u16))
-            .background(Color::Blue)
+            .bg(Color::Blue)
             .border(Border::Rounded),
     );
     document.insert_at(
-        Element::Div()
+        Element::div()
             .size(Length::Value(4u16), Length::Value(2u16))
-            .background(Color::Green),
+            .bg(Color::Green),
         At::Child(panel),
     );
     document
@@ -188,7 +186,7 @@ fn recording_and_direct_painting_agree() {
 
     let mut arena = Arena::new();
     let mut output = Cursor::new(Vec::new());
-    let (mut direct, mut translated) = (Buffer::new(width, height), Buffer::new(width, height));
+    let (mut direct, mut translated) = (Buffer::empty(width, height), Buffer::empty(width, height));
 
     document
         .paint(&mut BufferDrawingContext::new(&mut direct, &mut arena))

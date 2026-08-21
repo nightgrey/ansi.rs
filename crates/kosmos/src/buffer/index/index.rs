@@ -486,7 +486,7 @@ mod tests {
     /// The 200×100 grid from the review example: 20 000 cells, valid
     /// coordinates `x < 200`, `y < 100`, bottom-right cell `(199, 99)`.
     fn buffer() -> Buffer {
-        Buffer::new(200, 100)
+        Buffer::empty(200, 100)
     }
 
     #[test]

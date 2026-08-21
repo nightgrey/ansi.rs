@@ -1,4 +1,4 @@
-use crate::Styled;
+use crate::Stylize;
 use crate::style::{Display, Style};
 use derive_more::{Deref, DerefMut};
 use std::borrow::Cow;
@@ -26,13 +26,13 @@ impl<'a> Element<'a> {
     /// A block-level element that lays its direct [`Span`](Self::Span)
     /// children out as one flowing text: runs concatenate in tree order,
     /// wrap at UAX #14 break opportunities, and align per
-    /// [`text_align`](crate::Styled::text_align).
+    /// [`text_align`](crate::Stylize::text_align).
     ///
     /// This is the only element that establishes an inline formatting
     /// context — spans elsewhere are independent boxes, and non-span
     /// children of a paragraph are skipped.
     #[must_use]
-    pub fn Paragraph() -> Self {
+    pub fn paragraph() -> Self {
         Self {
             kind: ElementKind::Paragraph,
             style: Style {
@@ -43,7 +43,7 @@ impl<'a> Element<'a> {
     }
 
     #[must_use]
-    pub fn Div() -> Self {
+    pub fn div() -> Self {
         Self {
             kind: ElementKind::Div,
             style: Style {
@@ -53,7 +53,7 @@ impl<'a> Element<'a> {
         }
     }
 
-    pub fn Span(text: impl Into<Cow<'a, str>>) -> Self {
+    pub fn span(text: impl Into<Cow<'a, str>>) -> Self {
         Self {
             kind: ElementKind::Span(text.into()),
             style: Style {
@@ -72,7 +72,7 @@ impl<'a> Element<'a> {
     }
 }
 
-impl Styled for Element<'_> {
+impl Stylize for Element<'_> {
     fn style(&self) -> &Style {
         &self.style
     }
@@ -81,7 +81,7 @@ impl Styled for Element<'_> {
     }
 }
 
-impl Styled for &mut Element<'_> {
+impl Stylize for &mut Element<'_> {
     fn style(&self) -> &Style {
         &self.style
     }

@@ -1,4 +1,4 @@
-use super::Styled;
+use super::Stylize;
 use super::{
     AlignContent, AlignItems, AlignSelf, Border, Display, FlexDirection, FlexWrap, FontStyle,
     FontWeight, Gap, Insets, JustifyContent, JustifyItems, JustifySelf, Length, Position,
@@ -184,7 +184,7 @@ impl Default for Style {
     }
 }
 
-impl Styled for Style {
+impl Stylize for Style {
     fn style(&self) -> &Style {
         self
     }

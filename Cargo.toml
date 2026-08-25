@@ -47,7 +47,10 @@ derive_more = { version = "2.1.1", features = ["full"] }
 paste = "1.0.15"
 thiserror = "2.0.19"
 synonym = "0.1.7"
-
+bilge = "0.4.0"
+rustix = "1.1.4"
+bon = "3.9.3"
+tinyvec = "1.12.0"
 memchr = "2.8.3"
 
 [workspace.lints.rust]

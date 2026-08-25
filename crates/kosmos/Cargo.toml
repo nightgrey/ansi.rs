@@ -55,7 +55,7 @@ icu = { version = "2.3.0", features = ["compiled_data"] }
 criterion = "0.8.2"
 
 [[bench]]
-name = "pipeline"
+name = "render"
 harness = false
 
 [[bench]]

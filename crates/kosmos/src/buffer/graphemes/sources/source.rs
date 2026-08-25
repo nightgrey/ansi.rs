@@ -137,12 +137,10 @@ impl AsSource for str {
         GraphemeClassifier::str(self)
     }
 
-
     #[inline]
     fn is_control(&self) -> bool {
-        self.chars().any(char::is_control)
+        self.chars().next().is_none_or(char::is_control)
     }
-
     #[inline]
     fn len_utf8(&self) -> usize {
         self.len()
@@ -200,9 +198,8 @@ impl AsSource for Grapheme {
 
     #[inline]
     fn classify(&self) -> (u8, GraphemeClass) {
-        (self.display_width(), self.class())
+        (Grapheme::display_width(*self), Grapheme::class(*self))
     }
-
     #[inline]
     fn display_width(&self) -> u8 {
         Grapheme::display_width(*self)

@@ -183,7 +183,7 @@ impl GraphemeClassifier {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Grapheme, AsSource, Source};
+    use crate::{Grapheme, AsSource,};
 
     #[test]
     fn controls_beat_whitespace() {

@@ -20,7 +20,7 @@
 //! callers that have a concrete context.
 
 use crate::{
-    Arena, Cluster, Grapheme, GraphemeError, AsSource, IntoSources, Source, TryGraphemes,
+    Arena, Cluster, Grapheme, GraphemeError, AsSource, IntoSources, TryGraphemes,
 };
 
 /// Read side: resolve handles to text.
@@ -87,14 +87,14 @@ pub trait GraphemeContextExt: GraphemeContextMut {
     /// already stored.
     #[inline]
     fn try_insert(&mut self, source: impl AsSource) -> Result<Grapheme, GraphemeError> {
-        source.into_source().try_extended(self)
+        source.try_extended(self)
     }
 
     /// [`try_insert`](Self::try_insert) with [`Grapheme::REPLACEMENT`]
     /// substituted for a cluster this context won't take.
     #[inline]
     fn insert(&mut self, source: impl AsSource) -> Grapheme {
-        source.into_source().extended(self)
+        source.extended(self)
     }
 
     /// A handle per source, interning whatever needs it — the many-graphemes

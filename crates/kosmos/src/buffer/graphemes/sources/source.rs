@@ -15,8 +15,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use super::super::GraphemeClassifier;
 use crate::{Cluster, Grapheme, GraphemeClass, GraphemeContextExt, GraphemeContextMut, GraphemeError};
 
-pub trait AsSource: IntoSource {
-
+pub trait AsSource {
     fn as_cluster(&self) -> Option<Cluster<'_>>;
 
     fn classify(&self) -> (u8, GraphemeClass);
@@ -53,6 +52,18 @@ pub trait AsSource: IntoSource {
     fn try_inline(&self) -> Result<Grapheme, GraphemeError>;
 
     fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError>;
+
+    #[inline]
+    fn inline(&self) -> Grapheme {
+        self.try_inline()
+            .unwrap_or_else(|e| panic!("Source::inline: Needs an arena."))
+    }
+
+    #[inline]
+    fn extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Grapheme {
+        self.try_extended(ctx)
+            .unwrap_or_else(|e| panic!("Source::inline: Needs an arena."))
+    }
 }
 impl AsSource for char {
     #[inline]
@@ -257,39 +268,6 @@ impl AsSource for Cluster<'_> {
         })
     }
 }
-
-
-impl AsSource for Source<'_> {
-    #[inline]
-    fn as_cluster(&self) -> Option<Cluster<'_>> {
-        Self::as_cluster(self)
-    }
-
-    #[inline]
-    fn classify(&self) -> (u8, GraphemeClass) {
-        Self::classify(self)
-    }
-
-    #[inline]
-    fn is_control(&self) -> bool {
-        Self::is_control(self)
-    }
-
-    #[inline]
-    fn len_utf8(&self) -> usize {
-        Self::len_utf8(self)
-    }
-
-    #[inline]
-    fn try_inline(&self) -> Result<Grapheme, GraphemeError> {
-        Self::try_inline(self)
-    }
-
-    #[inline]
-    fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError> {
-        Self::try_extended(self, ctx)
-    }
-}
 impl<S: AsSource + ?Sized> AsSource for &S {
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
@@ -321,254 +299,6 @@ impl<S: AsSource + ?Sized> AsSource for &S {
     }
 }
 
-impl IntoSource for char {
-    #[inline]
-    fn into_source(&self) -> Source<'_> {
-        Source::Char(*self)
-    }
-}
-
-/// Anything that *is* exactly one grapheme: text, or an existing handle.
-///
-/// The whole contract is conversion — one method, no policy.
-///
-/// The `&self` receiver (not `self`) is what lets owned containers
-/// (`Vec<String>`, `SmallVec<[char; N]>`) participate: conversion borrows,
-/// minting consumes the borrow inside the call, nothing escapes. It is also why
-/// the pipeline adaptors call `into_source()` *inside* their loop bodies — a
-/// `Source<'_>` held across iterator items would dangle.
-pub trait IntoSource {
-    fn into_source(&self) -> Source<'_>;
-}
-
-/// A byte is a source only as ASCII — [`Grapheme::from_ascii`] panics otherwise,
-/// and a lone byte `>= 0x80` is not valid UTF-8 to begin with.
-impl IntoSource for u8 {
-    #[inline]
-    fn into_source(&self) -> Source<'_> {
-        Source::Char(*self as char)
-    }
-}
-
-
-impl IntoSource for str {
-    #[inline]
-    fn into_source(&self) -> Source<'_> {
-        Source::Str(self)
-    }
-}
-
-impl IntoSource for String {
-    #[inline]
-    fn into_source(&self) -> Source<'_> {
-        Source::Str(self.as_str())
-    }
-}
-
-impl IntoSource for Grapheme {
-    #[inline]
-    fn into_source(&self) -> Source<'_> {
-        Source::Grapheme(*self)
-    }
-}
-
-impl IntoSource for Cluster<'_> {
-    #[inline]
-    fn into_source(&self) -> Source<'_> {
-        Source::Str(self.as_str())
-    }
-}
-
-impl IntoSource for Source<'_> {
-    #[inline]
-    fn into_source(&self) -> Source<'_> {
-        *self
-    }
-}
-
-/// Blanket for borrowed items. Orphan-rule-safe next to the `str` impl: no
-/// crate can ever make `str: IntoSource` twice, so the two cannot overlap.
-impl<S: IntoSource + ?Sized> IntoSource for &S {
-    #[inline]
-    fn into_source(&self) -> Source<'_> {
-        (**self).into_source()
-    }
-}
-
-/// One grapheme on its way to a [`Grapheme`]: text to mint, or a handle that
-/// already is one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Source<'a> {
-    /// A single Unicode scalar. Always mintable without an arena.
-    Char(char),
-    /// Exactly one grapheme cluster of text. Needs an arena iff it holds more
-    /// than one scalar.
-    Str(&'a str),
-    /// An already-minted handle. Passes through minting unchanged and
-    /// classifies from its tag bits — which is what makes a handle round-trip
-    /// through the pipeline losslessly.
-    Grapheme(Grapheme),
-}
-
-impl<'a> Source<'a> {
-    /// The source's text, when it can be produced without an arena.
-    ///
-    /// `None` only for an *extended* handle: its bytes live in the arena that
-    /// minted it, so resolving one needs
-    /// [`GraphemeContext::get`](crate::GraphemeContext::get).
-    #[inline]
-    pub fn as_cluster(&self) -> Option<Cluster<'a>> {
-        match *self {
-            Self::Str(s) => Some(Cluster::from_str(s)),
-            Self::Char(c) => Some(Cluster::from_char(c)),
-            Self::Grapheme(g) => g.as_cluster(),
-        }
-    }
-
-    /// Width and class in one scan — the crate's only classification policy.
-    ///
-    /// Text goes to the classifier; a handle reads its tag bits back, which is
-    /// free *and* lossless: an interned cluster's class was frozen at mint time,
-    /// and an extended handle has no scalar to re-derive from.
-    #[inline]
-    pub fn classify(&self) -> (u8, GraphemeClass) {
-        match *self {
-            Self::Str(s) => GraphemeClassifier::str(s),
-            Self::Char(c) => GraphemeClassifier::char(c),
-            Self::Grapheme(g) => (g.display_width(), g.class()),
-        }
-    }
-
-    /// Display width in terminal cells, `0..=2`.
-    ///
-    /// Spelled `display_width` rather than `width` so it can never be ambiguous
-    /// with [`UnicodeWidthStr::width`](unicode_width::UnicodeWidthStr::width),
-    /// which is in scope wherever text is measured and answers a subtly
-    /// different question.
-    #[inline]
-    pub fn display_width(&self) -> u8 {
-        self.classify().0
-    }
-
-    #[inline]
-    pub fn column_width(&self) -> u8 {
-        if self.display_width() == 0 {
-            1
-        } else {
-            self.display_width()
-        }
-    }
-
-    /// What this source is — text, whitespace, a control, …
-    #[inline]
-    pub fn class(&self) -> GraphemeClass {
-        self.classify().1
-    }
-
-    /// `true` for a C0/C1 control, which must never occupy a cell.
-    ///
-    /// Text tests only its **base scalar**: a control is always its own cluster,
-    /// so no later scalar can make one — which keeps this O(1) on the filter
-    /// every row write runs. An empty cluster answers `true` as well; it has
-    /// nothing to paint either.
-    #[inline]
-    pub fn is_control(&self) -> bool {
-        match *self {
-            Self::Grapheme(g) => g.is_control(),
-            Self::Char(c) => c.is_control(),
-            // Matches `GraphemeClassifier::cluster("")`, which is `Control` for
-            // the same reason.
-            Self::Str(s) => match s.chars().next() {
-                Some(c) => c.is_ascii_control(),
-                None => false,
-            },
-        }
-    }
-
-    /// Length of the source's text in UTF-8 bytes.
-    ///
-    /// An extended handle reports `0`: its bytes are the arena's, and this is
-    /// only ever used to size an error message.
-    #[inline]
-    pub fn len_utf8(&self) -> usize {
-        match *self {
-            Self::Str(s) => s.len(),
-            Self::Char(c) => c.len_utf8(),
-            Self::Grapheme(g) => g.len_utf8().unwrap_or(0),
-        }
-    }
-
-    /// `true` when there is nothing to mint.
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        match self {
-            Self::Str(s) => s.is_empty(),
-            Self::Char(c) => c.len_utf8() == 0,
-            Self::Grapheme(g) => g.is_empty(),
-        }
-    }
-
-    /// Mint without a context: handles and single-scalar text inline for free;
-    /// anything else reports
-    /// [`AllocationRequested`](GraphemeError::AllocationRequested).
-    #[inline]
-    pub fn try_inline(&self) -> Result<Grapheme, GraphemeError> {
-        match *self {
-            Self::Grapheme(g) => Ok(g),
-            Self::Char(c) => Ok(Grapheme::from_char(c)),
-            Self::Str(s) => Grapheme::try_from_str(s),
-        }
-    }
-
-    /// Infallible [`try_inline`](Self::try_inline).
-    ///
-    /// # Panics
-    ///
-    /// If the source needs an arena. That condition is obvious at the call
-    /// sites this exists for — `Cell::new("a")`, `Grapheme::inline('x')` — where
-    /// the source is a literal.
-    #[inline]
-    pub fn inline(&self) -> Grapheme {
-        self.try_inline()
-            .unwrap_or_else(|e| panic!("Source::inline: {self:?} needs an arena: {e}"))
-    }
-
-    /// Mint with a context: inline when possible, intern otherwise.
-    ///
-    /// **The inline-or-intern policy, written once.** Kept small enough to
-    /// inline into the caller: nearly every source is a single scalar and never
-    /// reaches [`intern`](GraphemeContextMut::intern), whose body is `#[cold]`
-    /// for exactly that reason.
-    #[inline]
-    pub fn try_extended<C: GraphemeContextMut + ?Sized>(
-        &self,
-        ctx: &mut C,
-    ) -> Result<Grapheme, GraphemeError> {
-        match self.try_inline() {
-            // The only recoverable failure: the cluster needs a home.
-            Err(GraphemeError::AllocationRequested { .. }) => match *self {
-                Self::Str(s) => ctx.intern(s),
-                // `try_inline` cannot ask for an allocation for these.
-                Self::Char(_) | Self::Grapheme(_) => unreachable!(),
-            },
-            result => result,
-        }
-    }
-
-    /// [`try_extended`](Self::try_extended) with
-    /// [`Grapheme::REPLACEMENT`] substituted for a cluster no arena will take.
-    ///
-    /// Substituting keeps the row's columns aligned, which neither dropping the
-    /// cluster (shifts the rest left) nor truncating the row (loses the tail)
-    /// does. This is text from the outside world; a full arena or a ZWJ bomb is
-    /// not a reason to panic.
-    #[inline]
-    pub fn extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Grapheme {
-        self.try_extended(ctx).unwrap_or(Grapheme::REPLACEMENT)
-    }
-}
-
-
 #[cfg(test)]
 mod tests {
 
@@ -585,13 +315,13 @@ mod tests {
         let owned = String::from("中");
 
         for source in [
-            '中'.into_source(),
-            "中".into_source(),
-            (&"中").into_source(),
-            owned.into_source(),
-            expected.into_source(),
-            Cluster::from_char('中').into_source(),
-        ] {
+            '中'.as_cluster(),
+            "中".as_cluster(),
+            (&"中").as_cluster(),
+            owned.as_cluster(),
+            expected.as_cluster(),
+            Cluster::from_char('中').as_cluster(),
+        ].map(|c| c.unwrap()) {
             assert_eq!(source.try_extended(&mut arena).unwrap(), expected);
             assert_eq!(source.classify(), (2, GraphemeClass::Text));
         }
@@ -609,21 +339,21 @@ mod tests {
             let s: &str = c.encode_utf8(&mut buf);
 
             assert_eq!(
-                c.into_source().classify(),
+                c.classify(),
                 (0, GraphemeClass::Control),
                 "{c:?}"
             );
             assert_eq!(
-                s.into_source().classify(),
+                s.classify(),
                 (0, GraphemeClass::Control),
                 "{c:?}"
             );
             assert!(
-                c.into_source().is_control() && s.into_source().is_control(),
+                c.is_control() && s.is_control(),
                 "{c:?}"
             );
             assert_eq!(
-                Grapheme::from_char(c).into_source().classify(),
+                Grapheme::from_char(c).classify(),
                 (0, GraphemeClass::Control)
             );
         }
@@ -641,17 +371,17 @@ mod tests {
             let g = arena.insert(text);
             assert!(g.is_inline(), "{text:?}");
             assert_eq!(
-                g.into_source().classify(),
-                text.into_source().classify(),
+                g.classify(),
+                text.classify(),
                 "{text:?}"
             );
         }
 
         let family = arena.insert(FAMILY);
         assert!(family.is_extended());
-        assert_eq!(family.into_source().classify(), (2, GraphemeClass::Emoji));
+        assert_eq!(family.classify(), (2, GraphemeClass::Emoji));
         // ...and an extended handle has no text of its own to hand back.
-        assert_eq!(family.into_source().as_cluster(), None);
+        assert_eq!(family.as_cluster(), None);
         assert_eq!(arena.get(family).unwrap(), FAMILY);
     }
 
@@ -660,21 +390,21 @@ mod tests {
     /// hottest filter in the crate.
     #[test]
     fn only_the_base_scalar_decides_controlness() {
-        assert!("\x1b".into_source().is_control());
-        assert!(!"e\u{0301}".into_source().is_control());
-        assert!(!FAMILY.into_source().is_control());
+        assert!("\x1b".is_control());
+        assert!(!"e\u{0301}".is_control());
+        assert!(!FAMILY.is_control());
         assert!(
-            "".into_source().is_control(),
+            "".is_control(),
             "an empty cluster paints nothing"
         );
     }
 
     #[test]
     fn try_inline_reports_what_needs_an_arena() {
-        assert!("a".into_source().try_inline().is_ok());
-        assert!(FAMILY.into_source().try_inline().is_err());
+        assert!("a".try_inline().is_ok());
+        assert!(FAMILY.try_inline().is_err());
         assert!(matches!(
-            "e\u{0301}".into_source().try_inline(),
+            "e\u{0301}".try_inline(),
             Err(GraphemeError::AllocationRequested { .. })
         ));
     }
@@ -682,7 +412,7 @@ mod tests {
     #[test]
     fn extended_substitutes_rather_than_panicking() {
         // `Null` never interns, so this is the "no arena" answer.
-        let g = FAMILY.into_source().extended(&mut Null);
+        let g = FAMILY.extended(&mut Null);
         assert_eq!(g, Grapheme::REPLACEMENT);
         assert_eq!(g.display_width(), 1, "the row's columns stay aligned");
     }
@@ -690,6 +420,6 @@ mod tests {
     #[test]
     #[should_panic(expected = "needs an arena")]
     fn inline_panics_on_a_cluster() {
-        let _ = FAMILY.into_source().inline();
+        let _ = FAMILY.inline();
     }
 }

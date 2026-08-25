@@ -175,9 +175,8 @@ mod tests {
     use super::*;
     use super::super::super::*;
 
-    use crate::{Arena, BufferIndexIter, Grapheme, Source};
+    use crate::{Arena, BufferIndexIter, Grapheme};
     use smallvec::SmallVec;
-    use crate::Source::Str;
 
     /// Every family, exercised through one generic bound — which is the whole
     /// claim the `Via` parameter makes. The container impls used to recurse
@@ -202,7 +201,6 @@ mod tests {
         assert_eq!(count('x'), 1);
         assert_eq!(count(b'x'), 1);
         assert_eq!(count(Grapheme::SPACE), 1);
-        assert_eq!(count(Source::Char('x')), 1);
         // ViaIterator
         assert_eq!(count(vec.clone()), 2);
         assert_eq!(count(&vec), 2);

@@ -1,4 +1,4 @@
-use super::{Grapheme, Source};
+use super::{Grapheme};
 use crate::{Cluster, GraphemeContext, GraphemeContextMut, GraphemeError, AsSource};
 use smallvec::SmallVec;
 use std::collections::BTreeMap;
@@ -139,7 +139,7 @@ impl Arena {
     /// [`Source::try_extended`]: crate::Source::try_extended
     #[inline]
     pub fn try_insert(&mut self, source: impl AsSource) -> Result<Grapheme, GraphemeError> {
-        source.into_source().try_extended(self)
+        source.try_extended(self)
     }
 
     /// [`try_insert`](Self::try_insert) with [`Grapheme::REPLACEMENT`]
@@ -147,7 +147,7 @@ impl Arena {
     /// [`MAX_LEN`](Self::MAX_LEN)).
     #[inline]
     pub fn insert(&mut self, source: impl AsSource) -> Grapheme {
-        source.into_source().extended(self)
+        source.extended(self)
     }
 
     /// Number of distinct clusters stored.
@@ -300,7 +300,7 @@ impl GraphemeContextMut for Arena {
         };
 
         // Only a miss pays for classification.
-        let (width, class) = Source::Str(cluster).classify();
+        let (width, class) = cluster.classify();
         let handle = Grapheme::from_extended_raw_parts(slot, width, class);
 
         self.inner.extend_from_slice(cluster.as_bytes());

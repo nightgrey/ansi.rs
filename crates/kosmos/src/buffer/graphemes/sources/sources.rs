@@ -181,16 +181,4 @@ sources_for_one!(
     u8,
     crate::Grapheme,
     crate::Cluster<'a>,
-    crate::Source<'a>
 );
-
-#[test]
-fn test() {
-    use super::super::*;
-    let mut arena = Arena::new();
-
-    let handles = "abc".encode().with_context(&mut arena);
-
-    let en = handles;
-
-}

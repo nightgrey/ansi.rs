@@ -179,7 +179,7 @@ impl Grapheme {
     /// sources that must intern.
     #[inline]
     pub fn try_inline(source: impl AsSource) -> Result<Self, GraphemeError> {
-        source.into_source().try_inline()
+        source.try_inline()
     }
 
     /// Infallible [`try_inline`](Self::try_inline) — for literals, where the
@@ -190,7 +190,7 @@ impl Grapheme {
     /// If the source holds more than one scalar and so needs an arena.
     #[inline]
     pub fn inline(source: impl AsSource) -> Self {
-        source.into_source().inline()
+        source.inline()
     }
 
     /// Any [`Source`], interning into `ctx` whatever cannot be inlined.
@@ -203,14 +203,14 @@ impl Grapheme {
         source: impl AsSource,
         ctx: &mut impl GraphemeContextMut,
     ) -> Result<Self, GraphemeError> {
-        source.into_source().try_extended(ctx)
+        source.try_extended(ctx)
     }
 
     /// [`try_extended`](Self::try_extended) with [`REPLACEMENT`](Self::REPLACEMENT)
     /// substituted for a cluster the context won't take.
     #[inline]
     pub fn extended(source: impl AsSource, ctx: &mut impl GraphemeContextMut) -> Self {
-        source.into_source().extended(ctx)
+        source.extended(ctx)
     }
 
     /// `true` when the payload is a Unicode scalar rather than an arena slot.

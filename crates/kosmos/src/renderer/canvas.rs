@@ -1,6 +1,6 @@
 use std::ops::{Deref, DerefMut, Range};
 use crate::{PainterError, Surface};
-use crate::{Arena, Buffer, Cell, Grapheme, Source};
+use crate::{Arena, Buffer, Cell, Grapheme};
 use geometry::{Outer, Point, Rect};
 use ansi::{PartialStyle, Style};
 pub struct Canvas<'a> {

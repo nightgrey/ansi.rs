@@ -29,7 +29,7 @@ fn a_single_source_mints_through_into_source_or_grapheme() {
         Grapheme::extended('中', &mut arena),
         Grapheme::extended("中", &mut arena),
         Grapheme::extended(&owned, &mut arena),
-        Grapheme::extended(family.into_source(), &mut arena),
+        Grapheme::extended(family, &mut arena),
     ] {
         assert!(source.is_inline() || source == family);
     }

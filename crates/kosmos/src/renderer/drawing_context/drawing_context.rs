@@ -1,6 +1,6 @@
 
 
-use crate::{Border, FontStyle, FontWeight, Grapheme, AsSource, Source, Style, TextDecoration};
+use crate::{Border, FontStyle, FontWeight, Grapheme, AsSource, Style, TextDecoration};
 use ansi::{Attribute, Color};
 use derive_more::{AsMut, AsRef, Deref, DerefMut, From, Index, IndexMut, Into, IntoIterator};
 use geometry::Translate;

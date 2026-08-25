@@ -1,5 +1,5 @@
-pub struct Skipping;
 
+use memspan::skip_ascii;
 pub enum Skip<'a> {
     Ground(&'a [u8]),
     DcsData(&'a [u8]),

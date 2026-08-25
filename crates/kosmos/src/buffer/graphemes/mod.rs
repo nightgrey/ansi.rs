@@ -46,7 +46,7 @@
 //! ```
 //! use kosmos::{Arena, Buffer, Encoded};
 //!
-//! let mut buffer = Buffer::new(20, 2);
+//! let mut buffer = Buffer::empty(20, 2);
 //! let mut arena = Arena::new();
 //!
 //! buffer.set_line(0, "no arena needed", None);

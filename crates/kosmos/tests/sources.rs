@@ -89,7 +89,7 @@ fn one_bound_accepts_every_source_family() {
 #[test]
 fn buffer_writes_take_sources_and_never_an_arena() {
     let mut arena = Arena::new();
-    let mut buffer = Buffer::new(20, 4);
+    let mut buffer = Buffer::empty(20, 4);
 
     // No arena in sight.
     assert_eq!(buffer.set_line(0, "abc", None), Some(3));

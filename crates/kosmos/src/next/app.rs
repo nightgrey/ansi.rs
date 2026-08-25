@@ -133,8 +133,8 @@ impl<'a> FrameContext<'a> {
         }
     }
 
-    pub fn invalidates(&self) -> bool {
-        self.change_set.invalidates()
+    pub fn is_invalid(&self) -> bool {
+        self.change_set.is_invalid()
     }
 }
 

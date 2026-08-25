@@ -50,7 +50,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 /// use ansi::{Color, Styled};
 /// use kosmos::{Buffer, Cell};
 ///
-/// let mut buf = Buffer::new(10, 3);
+/// let mut buf = Buffer::empty(10, 3);
 /// buf[(0u16, 0u16)] = Cell::new('>').foreground(Color::Green);
 /// buf.set_string(1.., "Hello!", None);
 /// ```
@@ -85,7 +85,7 @@ impl Buffer {
     /// assert_eq!(buf.len(), 80 * 24);
     /// ```
     #[must_use]
-    pub fn new(width: u16, height: u16) -> Self {
+    pub fn empty(width: u16, height: u16) -> Self {
         Self {
             inner: vec![Cell::EMPTY; width as usize * height as usize],
             width,
@@ -105,7 +105,7 @@ impl Buffer {
         height: u16,
         elements: [(I, impl TryInto<Grapheme, Error = GraphemeError>, Style); N],
     ) -> Self {
-        let mut buffer = Self::new(width, height);
+        let mut buffer = Self::empty(width, height);
         for (index, source, style) in elements {
             if let Some(cell) = buffer.get_mut(index) {
                 cell.set(source.try_into().unwrap()).styled(style);
@@ -127,7 +127,7 @@ impl Buffer {
         height: u16,
         text: impl IntoIterator<Item = &'a str>,
     ) -> Self {
-        let mut buffer = Self::new(width, height);
+        let mut buffer = Self::empty(width, height);
         for (y, line) in text.into_iter().enumerate() {
             unsafe { buffer.get_many_unchecked_mut(Row(y as u16)) }.write(line, None);
         }
@@ -151,7 +151,7 @@ impl Buffer {
         let (width, height) = lines.clone().fold((0, 0), |(width, height), line| {
             (width.max(UnicodeWidthStr::width(line)), height + 1)
         });
-        let mut buffer = Self::new(width as u16, height as u16);
+        let mut buffer = Self::empty(width as u16, height as u16);
         for (y, line) in lines.enumerate() {
             unsafe { buffer.get_many_unchecked_mut(Row(y as u16)) }.write(line, None);
         }
@@ -415,7 +415,7 @@ impl Buffer {
     /// # use geometry::Point;
     /// # use kosmos::{Arena, Buffer, Cell};
     ///
-    /// let mut buf = Buffer::new(10, 5);
+    /// let mut buf = Buffer::empty(10, 5);
     /// let mut arena = Arena::new();
     /// // A skin-tone sequence is multi-scalar, so it interns.
     /// let grapheme = arena.insert("👴🏿");
@@ -447,7 +447,7 @@ impl Buffer {
     /// # use geometry::Point;
     /// # use kosmos::{Arena, Buffer, Cell};
     ///
-    /// let mut buf = Buffer::new(10, 5);
+    /// let mut buf = Buffer::empty(10, 5);
     /// let mut arena = Arena::new();
     /// let grapheme = arena.insert("👴🏿");
     /// let written = buf.set_grapheme_unchecked((0, 0), grapheme, None);
@@ -490,7 +490,7 @@ impl Buffer {
     /// ```
     /// # use kosmos::{Arena, Buffer, Cell, Encoded};
     ///
-    /// let mut buf = Buffer::new(20, 2);
+    /// let mut buf = Buffer::empty(20, 2);
     /// let mut arena = Arena::new();
     ///
     /// assert_eq!(buf.set_string(0.., "Hello World", None), Some(11));

@@ -1,6 +1,7 @@
 mod document;
 mod element;
-pub mod layers;
+mod layers;
 
 pub use document::*;
 pub use element::*;
+pub  use layers::*;

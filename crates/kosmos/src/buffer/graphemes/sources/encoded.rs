@@ -7,7 +7,7 @@
 //!
 //! ```
 //! # use kosmos::{Arena, Buffer, Encoded, IntoSources};
-//! let mut buffer = Buffer::new(20, 2);
+//! let mut buffer = Buffer::empty(20, 2);
 //! let mut arena = Arena::new();
 //!
 //! // No arena: single scalars mint inline, a cluster would be REPLACEMENT.

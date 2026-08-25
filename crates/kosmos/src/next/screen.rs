@@ -210,7 +210,7 @@ utils::bitflags! {
 
 impl ChangeSet {
     #[must_use]
-    pub fn invalidates(self) -> bool {
+    pub fn is_invalid(self) -> bool {
         self.intersects(Self::Mode | Self::Size)
     }
 }

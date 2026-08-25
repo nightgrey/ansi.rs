@@ -1,6 +1,5 @@
 use super::skip::*;
 use crate::parser::{Action, State};
-use derive_more::{Deref, DerefMut};
 use maybe::Maybe;
 use std::marker::Destruct;
 use std::num::NonZero;
@@ -29,10 +28,6 @@ impl<'a> InlineParser<'a> {
 
     pub fn iter(&mut self) -> &mut Self {
         self.into_iter()
-    }
-
-    pub fn groundless(self) -> GroundlessInlineParser<'a> {
-        GroundlessInlineParser { inner: self }
     }
 
     /// Skips ground data and returns the number of bytes advanced.
@@ -169,38 +164,6 @@ impl<'a> Iterator for InlineParser<'a> {
         } else {
             Err(unsafe { NonZero::new_unchecked(len - self.len) })
         }
-    }
-}
-
-#[derive(Clone, Debug, Deref, DerefMut)]
-pub struct GroundlessInlineParser<'a> {
-    #[deref]
-    #[deref_mut]
-    inner: InlineParser<'a>,
-}
-
-impl<'a> GroundlessInlineParser<'a> {
-    /// Creates a new parser from a string slice.
-    pub fn new(input: &'a [u8]) -> Self {
-        Self {
-            inner: InlineParser::new(input),
-        }
-    }
-
-    pub fn iter(&mut self) -> &mut Self {
-        self.into_iter()
-    }
-}
-
-impl<'a> Iterator for GroundlessInlineParser<'a> {
-    type Item = Transition<'a>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.inner.state == State::Ground {
-            self.inner.skip_ground();
-        }
-
-        self.inner.next()
     }
 }
 

@@ -9,6 +9,7 @@ use ansi::{
 use geometry::{Bounded, Outer, Point};
 use std::io::{Cursor, Write};
 use std::ops::Deref;
+use crate::IntoSourceExt;
 
 /// Turns [`RenderCommand`]s into bytes.
 ///
@@ -85,7 +86,7 @@ impl<W: Write + ansi::Write> Encoder<W> {
                                 // the row stays exact, and the next `Move` compares
                                 // unequal and re-addresses.
                                 point.x =
-                                    point.x.saturating_add(grapheme.width() as u16).min(width);
+                                    point.x.saturating_add(grapheme.display_width() as u16).min(width);
                             }
                         }
                         None => return Err(RenderError::Encode),
@@ -95,7 +96,7 @@ impl<W: Write + ansi::Write> Encoder<W> {
                     let str = ctx.arena.get(grapheme).unwrap();
                     // The handle's tag bits are the canonical width policy —
                     // the same value a fresh classification of `str` would give.
-                    let width = grapheme.width() as u16;
+                    let width = grapheme.display_width() as u16;
                     for y in size.range_y() {
                         let mut x = size.left();
                         // A wide grapheme that would straddle the right edge is not
@@ -321,7 +322,7 @@ impl<W: Write + ansi::Write> Encoder<W> {
     /// origin change moves only the anchor, which is what makes an inline
     /// band that scrolled cost zero bytes.
     fn reanchor(&mut self, context: &FrameContext) {
-        if context.invalidates() {
+        if context.is_invalid() {
             self.pen.clear();
         }
         self.anchor = match context.mode() {

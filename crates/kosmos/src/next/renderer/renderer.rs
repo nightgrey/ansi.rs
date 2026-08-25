@@ -70,7 +70,7 @@ impl<D: RenderSource, W: Write> Renderer<D, W> {
         // A sibling of the size branch, not nested inside it: a mode switch at
         // constant size changes what the terminal is showing just as completely,
         // and nesting meant it never dropped the screen model at all.
-        let invalidated = ctx.change_set.invalidates();
+        let invalidated = ctx.change_set.is_invalid();
         if invalidated {
             buffer.front.clear();
         }

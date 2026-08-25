@@ -1,4 +1,4 @@
-use crate::measure::measure_block;
+use super::measure_block;
 use crate::{Display, Element, ElementId, ElementKind, Layout, Spacing, Style};
 use compact_str::CompactString;
 use geometry::{Bounded, Point};
@@ -47,7 +47,6 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
             },
         );
         taffy::round_layout(self, taffy_id);
-        let layout = self.layouts.get(from_taffy(taffy_id));
     }
     pub fn measure_and(
         &mut self,

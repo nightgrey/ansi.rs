@@ -1,6 +1,5 @@
-use super::{Arena, Grapheme};
-use crate::Cluster;
-use crate::{GraphemeError, InlineSource, Source};
+use super::Grapheme;
+use crate::{Cluster, IntoSource};
 use ansi::{Style, Styled};
 use maybe::Maybe;
 use std::fmt::{Debug, Write, from_fn};
@@ -49,13 +48,34 @@ impl Cell {
         Self::EMPTY
     }
 
+    /// A cell holding one grapheme, unstyled.
+    ///
+    /// Context-free, so the source must be inlineable — a scalar, or an
+    /// already-minted handle. For a cluster that needs an arena, mint the
+    /// handle first (`Cell::new(arena.insert("e\u{0301}"))`).
+    ///
+    /// # Panics
+    ///
+    /// If the source holds more than one scalar. The condition is obvious at
+    /// the call sites this exists for, where the source is a literal.
     #[inline]
-    pub const fn new<S>(source: S) -> Self
-    where
-        S: [const] InlineSource,
-    {
+    pub fn new(source: impl IntoSource) -> Self {
         Self {
             grapheme: Grapheme::inline(source),
+            style: Style::None,
+        }
+    }
+
+    /// An ASCII byte, in `const` — the const-capable half of
+    /// [`new`](Self::new), since only ASCII classifies at compile time.
+    ///
+    /// # Panics
+    ///
+    /// If `b` is not ASCII — at compile time in a const context.
+    #[inline]
+    pub const fn from_ascii(b: u8) -> Self {
+        Self {
+            grapheme: Grapheme::from_ascii(b),
             style: Style::None,
         }
     }
@@ -76,7 +96,7 @@ impl Cell {
     #[inline]
     #[must_use]
     pub const fn width(&self) -> usize {
-        self.grapheme.width() as usize
+        self.grapheme.display_width() as usize
     }
 
     /// The column width of this cell.

@@ -32,27 +32,27 @@
 //!
 //! ## Grapheme lifecycle
 //!
-//! Short graphemes (≤4 UTF-8 bytes) are stored directly inside [`Grapheme`] —
-//! zero allocation, zero indirection. Longer sequences (ZWJ emoji, complex
-//! scripts) spill into a [`Arena`] arena. The arena uses best-fit reuse,
-//! coalescing, and tail-truncation to stay compact across cell-level churn.
+//! A single Unicode **scalar** is stored directly inside [`Grapheme`] — zero
+//! allocation, zero indirection. Multi-scalar clusters (ZWJ emoji, combining
+//! marks, complex scripts) are interned in an [`Arena`], which is append-only:
+//! equal clusters yield equal handles, so a repaint cannot grow it.
+//!
+//! Note the unit. *Inline is not "≤4 UTF-8 bytes"* — the payload holds a
+//! scalar, so `"中"` (3 bytes) is inline while `"e\u{0301}"` (also 3 bytes, but
+//! two scalars) interns. See [`graphemes`] for why the handle is packed that
+//! way.
 //!
 //! # Example
 //!
-//! ```ignore
-//! use kosmos::buffer::{Buffer, Cell, Cells, Graphemes};
+//! ```
 //! use ansi::Style;
+//! use kosmos::{Arena, Buffer, Encoded};
 //!
-//! let mut arena = Graphemes::new();
+//! let mut arena = Arena::new();
 //! let mut buf = Buffer::empty(80, 24);
 //!
-//! // Write a styled line using Cell-based helpers.
-//! Cells::write(
-//!     buf.get_many_mut((0, 0).row()..(80, 0).row()).unwrap(),
-//!     "Hello, 世界!",
-//!     Some(Style::None),
-//!     &mut arena,
-//! );
+//! // The arena rides in with the text, so writing takes no extra parameter.
+//! buf.set_line(0, Encoded::extended("Hello, 世界!", &mut arena), Some(Style::None));
 //! ```
 
 mod buffer;

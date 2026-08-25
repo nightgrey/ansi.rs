@@ -1,7 +1,6 @@
 use super::{Cluster, GraphemeClass, GraphemeError};
-use crate::{GraphemeContextMut, InlineSource, Source};
+use crate::{GraphemeContextMut, IntoSource};
 use std::fmt;
-use std::marker::Destruct;
 
 /// A compact grapheme cluster handle.
 ///
@@ -25,7 +24,7 @@ use std::marker::Destruct;
 /// would need all 32 bits and leave nowhere for the tags.
 ///
 /// The point of putting width and class in the handle is that
-/// [`width`](Self::width) and [`class`](Self::class) are inherent, `const`,
+/// [`width`](Self::display_width) and [`class`](Self::class) are inherent, `const`,
 /// infallible and context-free. Layout, diffing, damage and compositing are
 /// then pure `u32` work; the arena is needed only at the two boundaries —
 /// interning on the way in, [`Cluster`] resolution on the way out.
@@ -132,7 +131,7 @@ impl Grapheme {
         if c.is_ascii() {
             return Self::from_ascii(c as u8);
         }
-        let (width, class) = c.classify();
+        let (width, class) = c.into_source().classify();
         Self::from_raw_parts(c as u32, width, class)
     }
 
@@ -179,40 +178,39 @@ impl Grapheme {
     /// Returns [`AllocationRequested`](GraphemeError::AllocationRequested) for
     /// sources that must intern.
     #[inline]
-    pub fn try_new(source: impl Source) -> Result<Self, GraphemeError> {
-        source.try_inline()
+    pub fn try_inline(source: impl IntoSource) -> Result<Self, GraphemeError> {
+        source.into_source().try_inline()
     }
 
-    /// Any [`InlineSource`] — a source that does not need an arena.
-    #[inline]
-    pub fn new(source: impl Source) -> Self {
-        source.try_inline().unwrap()
-    }
-
-    /// Any [`Source`], if it needs no arena.
+    /// Infallible [`try_inline`](Self::try_inline) — for literals, where the
+    /// condition is obvious at the call site.
     ///
-    /// Returns [`AllocationRequested`](GraphemeError::AllocationRequested) for
-    /// sources that must intern.
+    /// # Panics
+    ///
+    /// If the source holds more than one scalar and so needs an arena.
     #[inline]
-    pub fn try_inline(source: impl InlineSource) -> Result<Self, GraphemeError> {
-        source.try_inline()
+    pub fn inline(source: impl IntoSource) -> Self {
+        source.into_source().inline()
     }
 
-    /// Any [`InlineSource`] — a source that does not need an arena.
+    /// Any [`Source`], interning into `ctx` whatever cannot be inlined.
+    ///
+    /// This and [`try_inline`](Self::try_inline) are the two front doors for
+    /// minting one handle; [`Graphemes`](crate::Encoded) is the front door for
+    /// minting many.
     #[inline]
-    pub const fn inline(source: impl [const] InlineSource + [const] Destruct) -> Self {
-        source.inline()
-    }
-
     pub fn try_extended(
-        source: impl Source,
+        source: impl IntoSource,
         ctx: &mut impl GraphemeContextMut,
     ) -> Result<Self, GraphemeError> {
-        source.try_extended(ctx)
+        source.into_source().try_extended(ctx)
     }
 
-    pub fn extended(source: impl Source, ctx: &mut impl GraphemeContextMut) -> Self {
-        Self::try_extended(source, ctx).unwrap_or_else(|e| panic!("failed to intern grapheme: {e}"))
+    /// [`try_extended`](Self::try_extended) with [`REPLACEMENT`](Self::REPLACEMENT)
+    /// substituted for a cluster the context won't take.
+    #[inline]
+    pub fn extended(source: impl IntoSource, ctx: &mut impl GraphemeContextMut) -> Self {
+        source.into_source().extended(ctx)
     }
 
     /// `true` when the payload is a Unicode scalar rather than an arena slot.
@@ -255,16 +253,20 @@ impl Grapheme {
 
     /// Display width in cells, `0..=2`.
     #[inline]
-    pub const fn width(self) -> u8 {
+    pub const fn display_width(self) -> u8 {
         ((self.0 >> Self::WIDTH_SHIFT) & Self::WIDTH_MASK) as u8
     }
 
-    /// Columns this grapheme occupies — [`width`](Self::width), but at least 1.
+    /// Columns this grapheme occupies — [`width`](Self::display_width), but at least 1.
     ///
     /// Zero-width graphemes still sit in a cell.
     #[inline]
     pub const fn column_width(self) -> u8 {
-        if self.width() == 0 { 1 } else { self.width() }
+        if self.display_width() == 0 {
+            1
+        } else {
+            self.display_width()
+        }
     }
 
     #[inline]
@@ -281,7 +283,6 @@ impl Grapheme {
             None
         }
     }
-
     /// Resolve without an arena — succeeds for inline handles only.
     ///
     /// [`EMPTY`](Self::EMPTY) and [`CONTINUATION`](Self::CONTINUATION) resolve
@@ -322,6 +323,14 @@ impl Grapheme {
     #[inline]
     const fn as_value(self) -> u32 {
         self.0 & Self::PAYLOAD_MASK
+    }
+
+    #[inline]
+    pub const fn len_utf8(self) -> Option<usize> {
+        match self.as_char() {
+            Some(c) => Some(c.len_utf8()),
+            None => None,
+        }
     }
 }
 
@@ -379,21 +388,19 @@ impl TryFrom<&str> for Grapheme {
 }
 impl PartialEq<&str> for Grapheme {
     fn eq(&self, other: &&str) -> bool {
-        if self.is_extended() {
-            return false;
+        match self.as_cluster() {
+            Some(cluster) => cluster == *other,
+            None => false,
         }
-
-        PartialEq::eq(&self.as_cluster(), other)
     }
 }
 
 impl PartialEq<Grapheme> for &str {
     fn eq(&self, other: &Grapheme) -> bool {
-        if other.is_extended() {
-            return false;
+        match other.as_cluster() {
+            Some(cluster) => *self == cluster,
+            None => false,
         }
-
-        PartialEq::eq(self, &other.as_cluster())
     }
 }
 impl PartialEq<char> for Grapheme {
@@ -434,7 +441,7 @@ mod tests {
     fn space_is_not_empty() {
         assert!(!Grapheme::SPACE.is_empty());
         assert!(Grapheme::SPACE.is_whitespace());
-        assert_eq!(Grapheme::SPACE.width(), 1);
+        assert_eq!(Grapheme::SPACE.display_width(), 1);
     }
 
     #[test]
@@ -447,7 +454,7 @@ mod tests {
         for (s, width) in [("A", 1), ("é", 1), ("中", 2), ("🎉", 2), ("\x01", 0)] {
             let g = Grapheme::from_str(s);
             assert!(g.is_inline(), "{s:?}");
-            assert_eq!(g.width(), width, "{s:?}");
+            assert_eq!(g.display_width(), width, "{s:?}");
             assert_eq!(g.as_cluster().unwrap(), s, "{s:?}");
         }
     }
@@ -476,7 +483,7 @@ mod tests {
         // readable as payload, and vice versa.
         let g = Grapheme::from_char('中');
         assert_eq!(g.as_value(), '中' as u32);
-        assert_eq!(g.width(), 2);
+        assert_eq!(g.display_width(), 2);
         assert_eq!(g.class(), GraphemeClass::Text);
         assert_eq!(g.as_char(), Some('中'));
     }
@@ -488,7 +495,7 @@ mod tests {
         assert_eq!(g.as_slot(), Some(1234));
         assert_eq!(g.as_char(), None);
         assert_eq!(g.as_cluster(), None);
-        assert_eq!(g.width(), 2);
+        assert_eq!(g.display_width(), 2);
         assert_eq!(g.class(), GraphemeClass::Emoji);
     }
 
@@ -522,7 +529,7 @@ mod tests {
         let g = Grapheme::inline('\x01');
         assert!(g.is_inline() && !g.is_extended() && !g.is_empty());
         assert!(g.is_control());
-        assert_eq!(g.width(), 0);
+        assert_eq!(g.display_width(), 0);
         assert_eq!(g.as_cluster().unwrap(), "\x01");
     }
 }

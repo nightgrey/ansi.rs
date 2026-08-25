@@ -7,36 +7,6 @@ use icu_properties::{
 };
 use std::sync::LazyLock;
 
-/// Width and class of every ASCII byte, resolved at compile time.
-///
-/// A free `const` rather than a field on the classifier, because ASCII is the
-/// hot path and reaching it through [`GraphemeClassifier::global`] made it pay
-/// for a `LazyLock`: an acquire load plus an initialised-check branch, then a
-/// pointer hop to the field, to read a table the compiler already has. ASCII
-/// classification needs no Unicode data, so it must not touch the lazy state at
-/// all — that is worth roughly 3× on the single most-executed classify in the
-/// crate.
-///
-/// [`Grapheme::from_ascii`](crate::Grapheme::from_ascii) duplicates these rules
-/// because it must be callable in `const`;
-/// `ascii_agrees_with_classify_char` pins the two together over all 128 bytes.
-pub const ASCII: [(u8, GraphemeClass); 128] = {
-    let mut t = [(0, GraphemeClass::Control); 128];
-    let mut i = 0;
-    while i < 128 {
-        let b = i as u8;
-        t[i] = if b.is_ascii_control() {
-            (0, GraphemeClass::Control)
-        } else if b.is_ascii_whitespace() {
-            (1, GraphemeClass::Whitespace) // only ' ' reaches here
-        } else {
-            (1, GraphemeClass::Text)
-        };
-        i += 1;
-    }
-    t
-};
-
 pub struct GraphemeClassifier {
     gc: CodePointMapDataBorrowed<'static, GeneralCategory>,
     eaw: CodePointMapDataBorrowed<'static, EastAsianWidth>,
@@ -46,6 +16,37 @@ pub struct GraphemeClassifier {
 }
 
 impl GraphemeClassifier {
+
+    /// Width and class of every ASCII byte, resolved at compile time.
+    ///
+    /// A free `const` rather than a field on the classifier, because ASCII is the
+    /// hot path and reaching it through [`GraphemeClassifier::global`] made it pay
+    /// for a `LazyLock`: an acquire load plus an initialised-check branch, then a
+    /// pointer hop to the field, to read a table the compiler already has. ASCII
+    /// classification needs no Unicode data, so it must not touch the lazy state at
+    /// all — that is worth roughly 3× on the single most-executed classify in the
+    /// crate.
+    ///
+    /// [`Grapheme::from_ascii`](crate::Grapheme::from_ascii) duplicates these rules
+    /// because it must be callable in `const`;
+    /// `ascii_agrees_with_classify_char` pins the two together over all 128 bytes.
+    const ASCII: [(u8, GraphemeClass); 128] = {
+        let mut t = [(0, GraphemeClass::Control); 128];
+        let mut i = 0;
+        while i < 128 {
+            let b = i as u8;
+            t[i] = if b.is_ascii_control() {
+                (0, GraphemeClass::Control)
+            } else if b.is_ascii_whitespace() {
+                (1, GraphemeClass::Whitespace) // only ' ' reaches here
+            } else {
+                (1, GraphemeClass::Text)
+            };
+            i += 1;
+        }
+        t
+    };
+
     /// The shared Unicode property data.
     ///
     /// Only needed **above** U+007F. Every entry point here tests ASCII before
@@ -67,36 +68,39 @@ impl GraphemeClassifier {
     ///
     /// In debug builds, if `b` is not ASCII.
     #[inline]
-    pub const fn from_ascii(b: u8) -> (u8, GraphemeClass) {
+    pub const fn ascii(b: u8) -> (u8, GraphemeClass) {
         debug_assert!(b.is_ascii());
-        ASCII[b as usize]
+        Self::ASCII[b as usize]
     }
 
     #[inline]
-    pub fn from_char(c: char) -> (u8, GraphemeClass) {
+    pub fn char(c: char) -> (u8, GraphemeClass) {
         // The ASCII test comes first so the common case is a table index and
         // nothing else — no lazy-init check, no vtable, no trie.
         if c.is_ascii() {
-            return Self::from_ascii(c as u8);
+            return Self::ascii(c as u8);
         }
-        Self::global().char(c)
+        Self::global().char_impl(c)
     }
 
     #[inline]
-    pub fn from_cluster(s: &str) -> (u8, GraphemeClass) {
+    pub fn str(s: &str) -> (u8, GraphemeClass) {
         // A single ASCII byte is a whole cluster and by far the most common
         // input, so it short-circuits ahead of the lazy data too.
         match s.as_bytes() {
-            [b] if b.is_ascii() => Self::from_ascii(*b),
+            [b] if b.is_ascii() => Self::ascii(*b),
             [] => (0, GraphemeClass::Control),
-            _ => Self::global().cluster(s),
+            _ => Self::global().cluster_impl(s),
         }
     }
 
+    pub fn general_category(c: char) -> GeneralCategory {
+        Self::global().gc.get(c)
+    }
     #[inline]
-    pub fn char(&self, c: char) -> (u8, GraphemeClass) {
+    fn char_impl(&self, c: char) -> (u8, GraphemeClass) {
         if c.is_ascii() {
-            return Self::from_ascii(c as u8);
+            return Self::ascii(c as u8);
         }
 
         match self.gc.get(c) {
@@ -130,14 +134,14 @@ impl GraphemeClassifier {
         (w, class)
     }
     #[inline]
-    pub fn cluster(&self, s: &str) -> (u8, GraphemeClass) {
+    fn cluster_impl(&self, s: &str) -> (u8, GraphemeClass) {
         let mut chars = s.chars();
         // An empty cluster is a caller bug, not a combining mark.
         let Some(base) = chars.next() else {
             return (0, GraphemeClass::Control);
         };
 
-        let (w, class) = self.char(base);
+        let (w, class) = self.char_impl(base);
         if base.len_utf8() == s.len() {
             return (w, class);
         }
@@ -179,21 +183,24 @@ impl GraphemeClassifier {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Grapheme, Source};
+    use crate::{Grapheme, IntoSource, Source};
 
     #[test]
     fn controls_beat_whitespace() {
         // '\n' is both `is_control` and `is_whitespace`; control wins.
-        assert_eq!('\n'.classify(), (0, GraphemeClass::Control));
-        assert_eq!('\t'.classify(), (0, GraphemeClass::Control));
-        assert_eq!(' '.classify(), (1, GraphemeClass::Whitespace));
+        assert_eq!('\n'.into_source().classify(), (0, GraphemeClass::Control));
+        assert_eq!('\t'.into_source().classify(), (0, GraphemeClass::Control));
+        assert_eq!(' '.into_source().classify(), (1, GraphemeClass::Whitespace));
     }
 
     #[test]
     fn widths() {
-        assert_eq!('a'.classify(), (1, GraphemeClass::Text));
-        assert_eq!('中'.classify(), (2, GraphemeClass::Text));
-        assert_eq!('\u{0301}'.classify(), (0, GraphemeClass::Combining));
+        assert_eq!('a'.into_source().classify(), (1, GraphemeClass::Text));
+        assert_eq!('中'.into_source().classify(), (2, GraphemeClass::Text));
+        assert_eq!(
+            '\u{0301}'.into_source().classify(),
+            (0, GraphemeClass::Combining)
+        );
     }
 
     #[test]
@@ -202,36 +209,63 @@ mod tests {
         for c in ['a', ' ', '中', '🎉', '\u{0301}', '\n', '\t', '\u{85}'] {
             let mut buf = [0u8; 4];
             let s = c.encode_utf8(&mut buf);
-            assert_eq!(s.classify(), c.classify(), "{c:?}");
+            assert_eq!(
+                s.into_source().classify(),
+                c.into_source().classify(),
+                "{c:?}"
+            );
             // ...and the `Source` impls must agree with both, since they are
             // what mints handles.
-            assert_eq!(s.classify(), c.classify(), "{c:?}");
-            assert_eq!(c.classify(), c.classify(), "{c:?}");
+            assert_eq!(
+                s.into_source().classify(),
+                c.into_source().classify(),
+                "{c:?}"
+            );
+            assert_eq!(
+                c.into_source().classify(),
+                c.into_source().classify(),
+                "{c:?}"
+            );
         }
     }
 
     #[test]
     fn zwj_and_vs16_are_wide_emoji() {
         assert_eq!(
-            "👨\u{200D}👩\u{200D}👧".classify(),
+            "👨\u{200D}👩\u{200D}👧".into_source().classify(),
             (2, GraphemeClass::Emoji)
         );
-        assert_eq!("☺\u{FE0F}".classify(), (2, GraphemeClass::Emoji));
-        assert_eq!("☺\u{FE0E}".classify(), (1, GraphemeClass::Text));
+        assert_eq!(
+            "☺\u{FE0F}".into_source().classify(),
+            (2, GraphemeClass::Emoji)
+        );
+        assert_eq!(
+            "☺\u{FE0E}".into_source().classify(),
+            (1, GraphemeClass::Text)
+        );
         // A ZWJ after a text-presentation selector still wins: the answer is
         // fixed the moment either emoji marker is seen.
-        assert_eq!("☺\u{FE0E}\u{200D}☺".classify(), (2, GraphemeClass::Emoji));
+        assert_eq!(
+            "☺\u{FE0E}\u{200D}☺".into_source().classify(),
+            (2, GraphemeClass::Emoji)
+        );
     }
 
     #[test]
     fn combining_cluster_takes_the_base_width() {
-        assert_eq!("e\u{0301}".classify(), (1, GraphemeClass::Text));
-        assert_eq!("中\u{0301}".classify(), (2, GraphemeClass::Text));
+        assert_eq!(
+            "e\u{0301}".into_source().classify(),
+            (1, GraphemeClass::Text)
+        );
+        assert_eq!(
+            "中\u{0301}".into_source().classify(),
+            (2, GraphemeClass::Text)
+        );
     }
 
     #[test]
     fn an_empty_cluster_is_zero_width() {
-        assert_eq!("".classify(), (0, GraphemeClass::Control));
+        assert_eq!("".into_source().classify(), (0, GraphemeClass::Control));
     }
 
     #[test]
@@ -241,7 +275,11 @@ mod tests {
         for b in 0u8..=127 {
             let c = b as char;
             let g = Grapheme::from_ascii(b);
-            assert_eq!((g.width(), g.class()), c.classify(), "{c:?}");
+            assert_eq!(
+                (g.display_width(), g.class()),
+                c.into_source().classify(),
+                "{c:?}"
+            );
         }
     }
 

@@ -1,9 +1,9 @@
 //! [`Cluster`] — resolved grapheme text, borrowed or materialised.
 //!
-//! A [`Grapheme`](super::Grapheme) is a `u32`. Resolving one to text has two
+//! A [`Grapheme`](Grapheme) is a `u32`. Resolving one to text has two
 //! shapes and only two:
 //!
-//! - **extended** — the cluster bytes live in the [`Arena`](super::Arena), so
+//! - **extended** — the cluster bytes live in the [`Arena`](Arena), so
 //!   the text can be *borrowed* from it;
 //! - **inline** — the payload is a Unicode scalar, so there are no bytes to
 //!   borrow anywhere and the UTF-8 must be *materialised* into a buffer.
@@ -22,6 +22,7 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::ops::Deref;
 use unicode_width::UnicodeWidthStr;
+use crate::{Arena, Grapheme};
 
 /// Resolved text for one grapheme cluster.
 #[derive(Clone, Copy)]
@@ -61,7 +62,7 @@ impl<'a> Cluster<'a> {
     /// and [`as_str`](Self::as_str) resolves `Inline` bytes with
     /// [`str::from_utf8_unchecked`] — so storing one raw would be undefined
     /// behaviour, not merely a wrong glyph. This mirrors
-    /// [`Grapheme::from_ascii`](super::Grapheme::from_ascii), which panics on
+    /// [`Grapheme::from_ascii`](Grapheme::from_ascii), which panics on
     /// the same input; use [`from_char`](Self::from_char) to encode a scalar
     /// above U+007F.
     #[inline]

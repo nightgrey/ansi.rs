@@ -12,7 +12,7 @@
 //! - **Extended** — a multi-scalar cluster (ZWJ emoji, combining marks, complex
 //!   scripts) interned in an [`Arena`] and referenced by slot.
 //!
-//! Because width and class live in the handle, [`Grapheme::width`] and
+//! Because width and class live in the handle, [`Grapheme::display_width`] and
 //! [`Grapheme::class`] are inherent, `const`, infallible and context-free — so
 //! layout, diffing, damage and compositing are pure `u32` work. The arena is
 //! needed at exactly two boundaries: interning on the way in, [`Cluster`]
@@ -26,10 +26,32 @@
 //! | [`GraphemeClass`] | What a grapheme is — text, whitespace, control, … |
 //! | [`Arena`] | Append-only interner for extended clusters. |
 //! | [`Cluster`] | Resolved text: borrowed from an arena or materialised. |
-//! | [`Source`] / [`Sources`] | Anything that can become one / many graphemes. |
-//! | [`InlineSource`] | A source that provably needs no arena. |
+//! | [`Source`] / [`IntoSource`] | Exactly one grapheme, and what converts into it. |
+//! | [`IntoSources`] | A run of them: text, containers, iterators, one source. |
+//! | [`Encoded`] | Sources in, handles out, carrying the context. |
 //! | [`GraphemeContext`] / [`GraphemeContextMut`] | `dyn`-safe read / write sides. |
 //! | [`GraphemeError`] | Insertion and resolution failures. |
+//!
+//! # The two seams
+//!
+//! Minting *one* grapheme goes through [`IntoSource`] — pass a `char`, `&str`,
+//! `String`, [`Cluster`] or an existing [`Grapheme`] anywhere one is wanted —
+//! or explicitly through [`Grapheme::try_extended`] when you hold a context.
+//!
+//! Minting *many* goes through [`IntoSources`] and its
+//! [`into_graphemes`](IntoSources::encode), or explicitly through
+//! [`Encoded::extended`]. Because a [`Encoded`] carries its own context,
+//! consumers take sources and **no separate arena parameter**:
+//!
+//! ```
+//! use kosmos::{Arena, Buffer, Encoded};
+//!
+//! let mut buffer = Buffer::new(20, 2);
+//! let mut arena = Arena::new();
+//!
+//! buffer.set_line(0, "no arena needed", None);
+//! buffer.set_line(1, Encoded::extended("family: 👨\u{200D}👩\u{200D}👧", &mut arena), None);
+//! ```
 //!
 //! # Example
 //!
@@ -45,7 +67,7 @@
 //! // A single scalar never touches the arena.
 //! let wide = arena.insert('中');
 //! assert!(wide.is_inline());
-//! assert_eq!(wide.width(), 2);
+//! assert_eq!(wide.display_width(), 2);
 //! assert!(arena.is_empty());
 //!
 //! // A ZWJ sequence interns, and classifies as wide emoji.
@@ -60,19 +82,14 @@
 
 mod arena;
 mod class;
-pub mod classifier;
-mod cluster;
-mod context;
+mod classifier;
 mod error;
 mod grapheme;
-mod source;
 mod sources;
 
 pub use arena::*;
 pub use class::*;
-pub use cluster::*;
-pub use context::*;
 pub use error::*;
 pub use grapheme::*;
-pub use source::*;
 pub use sources::*;
+pub use classifier::*;

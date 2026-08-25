@@ -1,6 +1,6 @@
 use crate::{
     Arena, Border, DrawingContext, DrawingContextError, DrawingContextExt, DrawingContextStacks,
-    DrawingContextState, Grapheme, Source, Sources, next::RenderCommand,
+    DrawingContextState, Grapheme, IntoSource, IntoSources, next::RenderCommand,
 };
 use ansi::{Attribute, Color};
 use geometry::{Bounded, Contains, Intersect, Outer, Point, Rect, Translate};
@@ -147,21 +147,20 @@ impl DrawingContext for CommandDrawingContext<'_> {
 
         self.push_style();
         let mut x = position.x;
-        for source in text.interned(self.arena) {
-            match source {
-                Ok(grapheme) => {
-                    let width = grapheme.width();
-                    if x.saturating_add(width as u16) > clip.right() {
-                        break;
-                    }
 
-                    self.commands
-                        .push(RenderCommand::Move(Point::new(x, position.y)));
-                    self.commands.push(RenderCommand::Put(grapheme));
-                    x = x.saturating_add(grapheme.width() as u16);
-                }
-                Err(_) => return Err(DrawingContextError::Text),
+        // The arena rides along with the sources, so this is one iterator and
+        // no second parameter — and the reborrow keeps `self.commands` free to
+        // be pushed into inside the loop.
+        for grapheme in text.encode().with_context(&mut *self.arena) {
+            let width = u16::from(grapheme.column_width());
+            if x.saturating_add(width) > clip.right() {
+                break;
             }
+
+            self.commands
+                .push(RenderCommand::Move(Point::new(x, position.y)));
+            self.commands.push(RenderCommand::Put(grapheme));
+            x = x.saturating_add(width);
         }
 
         Ok(self)
@@ -170,7 +169,7 @@ impl DrawingContext for CommandDrawingContext<'_> {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        source: impl Source,
+        source: impl IntoSource,
     ) -> Result<&mut Self, DrawingContextError> {
         let position = self.to_local(position);
         // One classification, not two. `display_width()` and `arena.insert()`

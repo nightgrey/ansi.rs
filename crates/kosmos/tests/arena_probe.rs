@@ -43,7 +43,7 @@ fn single_scalar_writes_never_touch_the_arena() {
     let mut buffer = Buffer::empty(80, 24);
     let mut arena = Arena::new();
     for _ in 0..100 {
-        buffer.set_line(0, "plain ascii text 中文 🎉", None, &mut arena);
+        buffer.set_line(0, Encoded::extended("plain ascii text 中文 🎉", &mut arena), None);
     }
     assert!(arena.is_empty());
     assert_eq!(arena.count(), 0);

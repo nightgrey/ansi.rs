@@ -52,18 +52,18 @@ fn bench_buffer(c: &mut Criterion) {
     let mut arena = Arena::new();
     let mut buf = Buffer::empty(120, 40);
     g.bench_function("set_line_ascii_120", |b| {
-        b.iter(|| buf.set_line(0, black_box(row.as_str()), None, &mut arena))
+        b.iter(|| buf.set_line(0, Encoded::extended(black_box(row.as_str()), &mut arena), None))
     });
 
     g.bench_function("set_line_unicode", |b| {
-        b.iter(|| buf.set_line(0, black_box(UNICODE), None, &mut arena))
+        b.iter(|| buf.set_line(0, Encoded::extended(black_box(UNICODE), &mut arena), None))
     });
 
     // A whole screen of text, row by row — the unit a full repaint pays.
     g.bench_function("set_screen_ascii_120x40", |b| {
         b.iter(|| {
             for y in 0..40 {
-                buf.set_line(y, black_box(row.as_str()), None, &mut arena);
+                buf.set_line(y, Encoded::extended(black_box(row.as_str()), &mut arena), None);
             }
         })
     });

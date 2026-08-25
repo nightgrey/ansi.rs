@@ -8,7 +8,7 @@
 //! two functions, and `classify_cluster` delegates to `classify_char` for
 //! single-scalar input rather than reimplementing it.
 
-use crate::classifier::GraphemeClassifier;
+use super::GraphemeClassifier;
 
 /// What a grapheme *is*, for the paths that branch on content rather than text.
 ///
@@ -78,13 +78,13 @@ const impl From<u32> for GraphemeClass {
 impl From<char> for GraphemeClass {
     #[inline]
     fn from(c: char) -> Self {
-        GraphemeClassifier::from_char(c).1
+        GraphemeClassifier::char(c).1
     }
 }
 
 impl From<&str> for GraphemeClass {
     #[inline]
     fn from(s: &str) -> Self {
-        GraphemeClassifier::from_cluster(s).1
+        GraphemeClassifier::str(s).1
     }
 }

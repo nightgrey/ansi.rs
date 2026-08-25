@@ -3,7 +3,7 @@
 //! [`BufferIndexMany`] extends [`BufferIndex`] with methods that return
 //! `&[Cell]` / `&mut [Cell]` slices — even for single-cell indices like `usize`
 //! or `Point`, which produce a one-element slice. This normalisation
-//! lets text-writing code (`Cells::write`, `Buffer::set_string`) work
+//! lets text-writing code (`CellsExt::write`, `Buffer::set_string`) work
 //! uniformly with any index type via [`Buffer::get_many_mut`].
 //!
 //! The trait mirrors [`BufferIndex`]'s access pattern — checked, unchecked,

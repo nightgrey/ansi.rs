@@ -8,8 +8,8 @@
 //! table indirection in `classify` is worth naming.
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use kosmos::classifier::GraphemeClassifier;
-use kosmos::{Arena, Grapheme, Source, Sources};
+use kosmos::GraphemeClassifier;
+use kosmos::{Arena, Grapheme, Encoded, IntoSource, IntoSources};
 use std::hint::black_box;
 use std::time::Duration;
 
@@ -42,34 +42,34 @@ fn bench_classify(c: &mut Criterion) {
     g.warm_up_time(Duration::from_millis(200));
     g.measurement_time(Duration::from_millis(800));
 
-    g.bench_function("ascii_byte", |b| b.iter(|| black_box(b'x').classify()));
-    g.bench_function("ascii_char", |b| b.iter(|| black_box('x').classify()));
-    g.bench_function("latin1_char", |b| b.iter(|| black_box('é').classify()));
-    g.bench_function("cjk_char", |b| b.iter(|| black_box('中').classify()));
-    g.bench_function("emoji_char", |b| b.iter(|| black_box('🎉').classify()));
+    g.bench_function("ascii_byte", |b| b.iter(|| black_box(b'x').into_source().classify()));
+    g.bench_function("ascii_char", |b| b.iter(|| black_box('x').into_source().classify()));
+    g.bench_function("latin1_char", |b| b.iter(|| black_box('é').into_source().classify()));
+    g.bench_function("cjk_char", |b| b.iter(|| black_box('中').into_source().classify()));
+    g.bench_function("emoji_char", |b| b.iter(|| black_box('🎉').into_source().classify()));
     g.bench_function("combining_char", |b| {
-        b.iter(|| black_box('\u{0301}').classify())
+        b.iter(|| black_box('\u{0301}').into_source().classify())
     });
 
     // Cluster classification: the single-scalar fast path vs. the real walk.
     g.bench_function("cluster_single_scalar", |b| {
-        b.iter(|| black_box("a").classify())
+        b.iter(|| black_box("a").into_source().classify())
     });
     g.bench_function("cluster_combining", |b| {
-        b.iter(|| black_box("e\u{0301}").classify())
+        b.iter(|| black_box("e\u{0301}").into_source().classify())
     });
     g.bench_function("cluster_zwj_family", |b| {
-        b.iter(|| black_box("👨\u{200D}👩\u{200D}👧").classify())
+        b.iter(|| black_box("👨\u{200D}👩\u{200D}👧").into_source().classify())
     });
-    g.bench_function("cluster_flag", |b| b.iter(|| black_box("🇩🇪").classify()));
+    g.bench_function("cluster_flag", |b| b.iter(|| black_box("🇩🇪").into_source().classify()));
 
     // Straight at the classifier, bypassing the `Source` dispatch, so the
-    // trait's overhead is visible as the difference.
+    // enum's overhead is visible as the difference.
     g.bench_function("classifier_direct_ascii", |b| {
-        b.iter(|| GraphemeClassifier::from_ascii(black_box(b'x')))
+        b.iter(|| GraphemeClassifier::ascii(black_box(b'x')))
     });
     g.bench_function("classifier_direct_char", |b| {
-        b.iter(|| GraphemeClassifier::from_char(black_box('中')))
+        b.iter(|| GraphemeClassifier::char(black_box('中')))
     });
 
     // A whole row, which is the unit an actual frame pays in.
@@ -77,7 +77,7 @@ fn bench_classify(c: &mut Criterion) {
         b.iter(|| {
             let mut total = 0u32;
             for ch in black_box(ASCII_ROW).chars() {
-                total += ch.classify().0 as u32;
+                total += ch.into_source().classify().0 as u32;
             }
             total
         })
@@ -129,13 +129,6 @@ fn bench_segment(c: &mut Criterion) {
     g.bench_function("into_sources_unicode", |b| {
         b.iter(|| black_box(UNICODE_ROW).into_sources().count())
     });
-    // The filtered tier: one `class()` per cluster on top of segmentation.
-    g.bench_function("sources_ascii_120", |b| {
-        b.iter(|| black_box(ASCII_ROW).sources().count())
-    });
-    g.bench_function("sources_unicode", |b| {
-        b.iter(|| black_box(UNICODE_ROW).sources().count())
-    });
 
     g.finish();
 }
@@ -149,17 +142,17 @@ fn bench_handles(c: &mut Criterion) {
     g.measurement_time(Duration::from_millis(800));
 
     g.bench_function("inlined_ascii_120", |b| {
-        b.iter(|| black_box(ASCII_ROW).inlined().count())
+        b.iter(|| black_box(ASCII_ROW).encode().count())
     });
 
     let mut arena = Arena::new();
     g.bench_function("interned_ascii_120", |b| {
-        b.iter(|| black_box(ASCII_ROW).interned(&mut arena).count())
+        b.iter(|| Encoded::extended(black_box(ASCII_ROW), &mut arena).count())
     });
 
     let mut arena = Arena::new();
     g.bench_function("interned_unicode", |b| {
-        b.iter(|| black_box(UNICODE_ROW).interned(&mut arena).count())
+        b.iter(|| Encoded::extended(black_box(UNICODE_ROW), &mut arena).count())
     });
 
     g.finish();

@@ -418,7 +418,7 @@ is `(199, 99)`); `Point{0,0}..Point{200,0}` is row 0. `PointLike<i32>`/
 with `as u16`, so `(65_536, 0)` wrapped to `(0, 0)` and read a real cell.
 Tests live inline in `index.rs`.
 
-### `buffer::graphemes` (`Grapheme`, `Arena`, `Cluster`, `Source`)
+### `buffer::graphemes` (`Grapheme`, `Arena`, `Cluster`, `Source`, `Graphemes`)
 
 **The pivotal fact: an inline `Grapheme` is one Unicode *scalar*, not "≤4 UTF-8
 bytes."** The handle is one `u32` — bit 31 extended tag, bits 29..31 width
@@ -458,7 +458,7 @@ and `Hash` are by *content*, never representation.
 `cluster` are the only places width and class are decided, and
 `cluster` delegates to `classify_char` for single-scalar input — the
 invariant being that the same text must mint the same handle whether it went
-inline or through the arena. It previously did not: `from_char` and the arena's
+inline or through the arena. It previously did not: `char` and the arena's
 private `classify_char` disagreed about `Combining`, which silently broke
 `PartialEq` on handles (and with it cell diffing). `Grapheme::from_ascii` is the
 one duplicate, because it must be `const` and `unicode_width` isn't;
@@ -471,13 +471,13 @@ is only set from ZWJ/VS16 evidence (no emoji-property table in-tree), so a bare
 It drifted a **second** time and in exactly the predicted way: `cluster`
 had migrated into `<str as Source>::classify` and `<char as Source>::classify`
 grew its own copy of the scalar rules that tested whitespace *before* control.
-So `'\n'` classified `(1, Whitespace)` through the `Source` seam while the same
+So `'\n'` classified `(1, Whitespace)` through the source seam while the same
 `'\n'` minted through `Grapheme::from_ascii` came out `(0, Control)` — two
 handles for one scalar, which is the `PartialEq` break the single-policy rule
 exists to prevent (`a_single_scalar_cluster_matches_the_scalar` was failing
-in-tree). Both functions are back in `class.rs` and **every `Source::classify`
-impl is now a one-line delegation**; the trait's doc says that is all it may
-ever be. Two related fixes in the same pass: `<Grapheme as Source>::classify`
+in-tree). Both functions are back in `class.rs`, and the seam that used to hold
+the per-type copies is now the `Source` *enum*, whose single `classify` is the
+only caller — there is no longer a per-type impl that *could* restate them. Two related fixes in the same pass: `<Grapheme as Source>::classify`
 re-derived from the payload instead of reading the tag bits, so an interned ZWJ
 sequence round-tripped as `Text` (losing `Emoji`) and an extended handle had no
 scalar to re-derive from at all — it is now `(self.width(), self.class())`,
@@ -492,16 +492,27 @@ to `classify_char`. That fast path existed before but was dead: it read
 `self.floor_char_boundary(0) == self.len()`, which is `0 == len` — true only for
 the empty string, already handled. The `VS15` match arm was also duplicated.
 
-**DRY split, the `io::Read` shape.** `Arena`'s inherent methods are the
-primitives (`get`, `intern`, `len`) plus the generic conveniences a
-`dyn`-compatible trait can't express (`insert`/`try_insert`, `width`).
-Everything derivable — `get_or`, `contains`, `is_empty` — is a **provided
-method on `GraphemeContext`/`GraphemeContextMut`**, written once. Bring the
-trait into scope to use them. Likewise `try_insert`'s inline-or-intern policy
-lives on the trait, so no implementor can disagree about where the boundary
-sits; `intern` is the unconditional primitive underneath. The two `Index` impls
-were deleted: `Index` must return a reference, which inline handles cannot
-provide, so it could never express the whole API.
+**DRY split, the `io::Read` shape.** `GraphemeContext`/`GraphemeContextMut`
+declare only primitives — `get`/`len` and `intern(&mut self, cluster: &str)` —
+and everything derivable (`get_or`, `contains`, `is_empty`) is a provided
+method, written once. Bring the trait into scope to use them. The generic
+conveniences that take `impl IntoSource` (`try_insert`, `insert`,
+`try_insert_all`) live on the separate blanket **`GraphemeContextExt`**, and
+that split is load-bearing: a generic method costs `dyn` compatibility, which
+these traits' own docs advertise. Both were silently *not* dyn-compatible —
+`GraphemeContextMut::try_intern` took `impl IntoSource`, and `get_or` took
+`impl Into<Cluster>` — until `works_through_dyn` was written to actually spell
+`&mut dyn GraphemeContextMut`. `get_or`'s fallback is now a plain `&str`.
+The two `Index` impls were deleted: `Index` must return a reference, which
+inline handles cannot provide, so it could never express the whole API.
+
+**The inline-or-intern policy is not on the context**; it is
+`Source::try_extended`, written once, and `intern` is the unconditional
+primitive it falls back to. `Arena::intern` still guards its own invariant —
+single-scalar text returns the *inline* handle rather than consuming a slot,
+whoever called it — because equal text must mint equal handles or cell diffing
+compares unequal `u32`s for the same glyph. `#[cold]` on that body is measured,
+not decorative (see the benchmarks section).
 
 The arena is **append-only** and interning. A free list implies refcounting
 (dedup + free means one holder's release dangles another's handle) with an
@@ -511,64 +522,106 @@ forever, must release what it replaced. Growth is bounded by cluster *diversity*
 not text volume; `clear()` is the pressure valve. `Arena::MAX_LEN` (256 bytes)
 is the ZWJ-bomb guard.
 
-`Source` is the "anything that becomes one grapheme" seam (`char`, `u8`, `&str`,
-`String`, `Grapheme` itself) with `try_inline` / `grapheme(ctx)` / `width`;
-`InlineSource` is the sub-trait that never needs an arena, which is what makes
-`Cell::new('a')` infallible. `width` is spelled that way, not `width`, so it
-can never be ambiguous with `UnicodeWidthStr::width`, which is in scope wherever
-text is measured. `&str` is deliberately an `InlineSource` that *panics* on
-multi-scalar input, for the ergonomics of literals (`Cell::new("a")`) — in a
-const context that panic is a compile error. Gotchas fixed: `Source for String`
-and `for &S` both called `Source::try_inline(self)`, which re-resolved to
-themselves (infinite recursion), and `char::source_width` returned `Some(1)`
-unconditionally — wrong for every CJK character. There is deliberately **no**
-blanket `impl<I: IntoIterator> Sources for I`: it conflicts with the `char` impl
-on the grounds that std could add `IntoIterator for char` later, hence the
-concrete per-container impls.
+#### The two seams: `Source`/`IntoSource` (one) and `IntoSources`/`Graphemes` (many)
 
-**`Sources`' primitive is `into_sources()`, not `iter()`** — and the rename is a
-bug fix, not taste. The method takes `self` **by value**, while every container
-it's implemented for has an inherent `iter` taking `&self`; for a receiver like
-`&Vec<S>` the by-value trait method is therefore the *better* match, so
-`self.iter()` inside `impl Sources for &Vec<S>` resolved back to itself. Three
-impls (`&Vec<S>`, `&SmallVec<S, N>`, `&Cow<[S]>`) recursed until the stack died —
-`unconditional_recursion` flagged all three, invisibly, because `mise.toml` sets
-`RUSTFLAGS=-Awarnings` for the whole workspace. `&[S]` escaped only by luck
-(autoderef finds the inherent slice method first); a minimal repro confirms the
-split. The three now call `<[S]>::iter(self)` explicitly, and
-`every_container_yields_its_sources` calls every impl so a re-break aborts the
-test run.
+**`Source<'a>` is an enum, not a trait** — `Char(char)`, `Str(&str)`,
+`Grapheme(Grapheme)`. Every source-side policy is an inherent method on it
+(`classify`, `is_control`, `try_inline`, `try_extended`, `extended`, `inline`),
+so it exists exactly once. The predecessor was a `Source` *trait* restating the
+policy per input type, and it drifted twice in-tree — `char` and `&str`
+disagreeing about whether `'\n'` was whitespace or a control, which mints two
+handles for one scalar and silently breaks the handle equality cell diffing
+runs on. `IntoSource` is now conversion only (`fn into_source(&self) ->
+Source<'_>`), one line per impl: `char`, `u8`, `str`, `String`, `Grapheme`,
+`Cluster`, `Source`, and a blanket for `&S`. A new input type can no longer get
+classification wrong; it can only convert wrong, which is loud.
 
-**The three `Sources` tiers, and where controls are dropped.**
-`into_sources()` is the raw primitive (nothing filtered — and named that way for
-the resolution reason above, since nothing shadows it). `sources()` drops
-controls at the *source* level, one `Source::class` per item, for callers that
-want the text back. `inlined()` / `interned(ctx)` mint handles and drop controls
-by testing the minted handle's **class tag** — free, since the mint already
-classified. Two check points rather than one because the cheap test differs by
-shape, and the render path is the one that must not classify twice. A revision
-that renamed the primitive to `sources()` lost the filter entirely (two tests
-failed in-tree); `interned` was `extended`, and takes any
-`&mut impl GraphemeContextMut` rather than `&mut Arena`.
+The `&self` receiver (not `self`) is what lets owned containers (`Vec<String>`)
+participate: conversion borrows, minting consumes the borrow inside the call.
+It is also why the adaptors call `into_source()` *inside* the loop body — a
+`Source<'_>` held across iterator items would dangle.
 
-**`Cells::write` could not write an extended cluster at all**, and worse,
+**`IntoSources<Via>` carries an inference marker**, and the marker is forced by
+coherence, not taste. The three input families cannot be one impl:
+`ViaIterator` (any `IntoIterator` whose items are `IntoSource`), `ViaText`
+(`&str`, `&String`, `&Cow<str>`, segmented into clusters), `ViaSource` (`char`,
+`u8`, `Grapheme`, `Cluster`, `Source` — a run of one). A blanket
+`impl<I: IntoIterator<Item: IntoSource>> IntoSources for I` **plus**
+`impl IntoSources for &str` is E0119: rustc refuses it because upstream could
+add `IntoIterator for &str` in a future release. Verified with a minimal repro
+before committing to the design; the same objection kills a blanket over
+`Iterator`, so the choice was this or enumerating containers forever and
+wrapping every ad-hoc iterator by hand. Distinct `Via` types make the impls
+disjoint by construction and each type belongs to exactly one family, so
+inference always has a single candidate. The cost is one extra parameter on
+consumers: `fn write<S: IntoSources<K>, K>(sources: S, ..)`. Callers never name
+`K`.
+
+Owned `String` is deliberately **not** `IntoSources`: the cluster iterator
+borrows from the text, so an owned one would need a lending iterator or an
+allocation per cluster. Pass `&text`, as with `&Vec` vs `Vec`.
+
+**`Graphemes<I, C>` carries the context**, which is the whole ergonomic point:
+consumers take sources and **no `&mut Arena` parameter**. `Buffer::set_line(5,
+"abc", None)` mints inline; `Buffer::set_line(5, Graphemes::extended(text,
+&mut arena), None)` interns. It holds `C: GraphemeContextMut` *by value* —
+blanket impls make `&mut Arena` a context — so there is no `Option`, no extra
+lifetime parameter, and `.with_context(arena)` can change `C` after the fact
+(`sources.into_graphemes().with_context(&mut *self.arena)` is the idiom in the
+drawing contexts). Since it is an `Iterator<Item = Grapheme>` and `Grapheme` is
+`IntoSource`, it satisfies `IntoSources` through the ordinary iterator impl —
+no special case downstream, and re-wrapping one is free because a handle passes
+through minting unchanged. `Graphemes::{inline, extended}` are the lossy tiers
+(`Grapheme::REPLACEMENT` substituted); `try_inline`/`try_extended` return
+`TryGraphemes`, whose items are `Result`. Symmetric with `Grapheme::{inline,
+try_inline, extended, try_extended}` for the one-grapheme case.
+
+**`IntoSources`' primitive is `into_sources()`, not `iter()`** — a bug fix, not
+taste. The method takes `self` **by value**, while every container it is
+implemented for has an inherent `iter` taking `&self`; for a receiver like
+`&Vec<S>` the by-value trait method is the *better* match, so `self.iter()`
+inside the impl resolved back to itself. Three impls recursed until the stack
+died, invisibly, because `mise.toml` sets `RUSTFLAGS=-Awarnings` workspace-wide.
+The same shadowing rule bit again in `cells.rs`: `CellsExt::iter` was
+*unreachable* by method syntax, since the inherent `<[T]>::iter` wins on any
+slice — so every `row.iter()` in the crate got the raw cell iterator,
+continuations and all, while reading as though it skipped them. It is now
+`graphemes()`, and the two edge finders spell `<[Cell]>::iter(self)`.
+
+**Where controls are dropped, and why it is two places.** `into_sources()` is
+the raw primitive (nothing filtered). `sources()` drops them at the *source*
+level, one `Source::is_control` per item, for callers that want the text back.
+`Graphemes` drops them **after** minting, on the handle's class tag. That looks
+like the wasteful order and is the cheap one: the mint classified anyway, so
+the tag bit is already paid for, while re-testing the source classifies twice —
+424ns against 180ns on a 120-column ASCII row, measured, i.e. the per-frame
+text cost doubled. A revision that filtered before minting had exactly that
+regression.
+
+**`CellsExt::write` could not write an extended cluster at all**, and worse,
 stopped the row when it met one: it resolved handles with no context, so the
-first multi-scalar cluster returned `AllocationRequested` and `write` returned
+first multi-scalar cluster returned `AllocationRequested` and the write returned
 early — a paragraph containing one family emoji silently lost everything after
-it. It now takes a `&mut impl GraphemeContextMut` and interns
-(`Buffer::set_string`/`set_line`/`set_string_unchecked` gained the same
-parameter; `BufferDrawingContext::text` and `Canvas::text` already held an
-arena). `Cells::write_inline` is the arena-less tier for the `Buffer::from_*`
-constructors, and substitutes `Grapheme::REPLACEMENT` — which keeps the row's
-*columns* right, unlike dropping the cluster (shifts the rest left) or
-truncating (loses the tail). Tests in `cells.rs`.
+it. The context now rides in with the sources, so there is no arena parameter
+and no arena-less second tier (`write_inline` is gone); a cluster with no
+context becomes `Grapheme::REPLACEMENT`, which keeps one cell per cluster so the
+text after it is neither dropped (shifts the rest left) nor truncated (loses the
+tail). Tests in `cells.rs`.
 
-Three more in the same area. `Cells::last` is documented as the last cell that
-must be **drawn** but was `rposition(Cell::is_empty)` — it returned the last
-*blank*, the opposite answer, everywhere it matters (it has no callers yet,
-which is why nothing caught it). `Cells::write_cells` passed the caller's
-`style` straight through, dropping every cell's own style, when cells' styles
-*are* content. And `BufferDrawingContext::text` ran to `buffer.width` rather
+More in the same area. `Cells::last`/`right_edge` is documented as the last cell
+that must be **drawn** but was `rposition(Cell::is_empty)` — the last *blank*,
+the opposite answer; and once fixed it was still `rposition` over the
+grapheme-skipping iterator, whose index counts *graphemes*, so every column
+after a row's first wide grapheme came back short by one per continuation. Both
+edges now walk the raw slice, where an index is a column. `Cells` (the iterator)
+shared one cursor between `next` and `next_back`, so `next_back` read
+`cells[front - 1]` — the *first* cell of a fresh iterator — and then underflowed
+through zero; it now has separate cursors. It also claimed `ExactSizeIterator`
+while its own `size_hint` returned `(0, Some(n))`; `rposition` trusts `len()`
+enough to assert on it, which is how this surfaced. `Cells::write_cells` passed
+the caller's `style` straight through, dropping every cell's own style, when
+cells' styles *are* content. And `BufferDrawingContext::text` ran to
+`buffer.width` rather
 than `clip.right()`, so text escaped every clip rect narrower than the buffer,
 i.e. every nested element — `Canvas::text`'s doc comment already described this
 bug in the old path. `BufferDrawingContext::put` also had no width guard while
@@ -576,15 +629,25 @@ calling `set_grapheme_unchecked`, which slices `index..index + width` through
 `get_many_unchecked_mut`: a wide grapheme in the last column spilled into the
 next row, and in the buffer's final cell, out of the allocation.
 
-Two more in the same sweep. `<Grapheme as Source>::len_utf8` called
-`Grapheme::len_utf8(self)` — there is **no** inherent method of that name (an
-earlier one was deleted), so it resolved to the trait method and recursed; it
-now resolves through `as_cluster()`, reporting 0 for extended handles, whose
-bytes need an arena this method has no access to. And `Cluster::from_byte` built
-a `Repr::Inline` from *any* byte, so `<u8 as Source>::as_cluster` on a byte
-`>= 0x80` produced a `Cluster` whose `as_str` — `from_utf8_unchecked` over
-invalid UTF-8 — was **UB**, not merely a wrong glyph. It now asserts ASCII in
-`const`, matching `Grapheme::from_ascii`'s existing contract.
+Two more in the same sweep. `Cluster::from_byte` built a `Repr::Inline` from
+*any* byte, so a byte `>= 0x80` produced a `Cluster` whose `as_str` —
+`from_utf8_unchecked` over invalid UTF-8 — was **UB**, not merely a wrong glyph.
+It now asserts ASCII in `const`, matching `Grapheme::from_ascii`'s contract. And
+`Cluster::as_char` read the inline buffer as `u32::from_ne_bytes`, which is not
+a UTF-8 decode at all: `None` for every one-, two- and three-byte scalar (the
+`try_into` fails) and a garbage scalar for four-byte ones. It decodes the text
+now, since `Inline` is *how* the bytes are stored, not how many scalars they
+encode.
+
+`Source::as_cluster` returns `Option` — an extended handle has no text of its
+own, and the old unconditional `.unwrap()` was a live panic reachable from
+`Arena::try_insert(some_extended_handle)`. `Source::len` likewise reports 0
+there rather than `Option`, since its only consumer is an error's `len` field.
+
+`Cell::new` is no longer `const`. Only ASCII classifies at compile time, so the
+`[const] IntoSource` bound could never cover `Cell::new('中')`; the const half
+is now the explicit `Cell::from_ascii`. Nothing in the tree built a `Cell` from
+a non-ASCII literal in a const context.
 
 `GraphemeKind` (`Inline`/`Extended`) was deleted — it duplicated
 `is_inline()`/`is_extended()` as an enum, and its only consumer had an
@@ -604,10 +667,12 @@ What the first run found, and what changed:
 
 - **UAX #29 segmentation was 82% of the whole stage.** Segmenting a 130-column
   ASCII row cost 1.31µs while *classifying every character in it* cost 56ns.
-  `<&str as Sources>::Iter` is now `Clusters`, an enum with an ASCII fast path
-  (`sources.rs`): all-ASCII text has one cluster per byte, so it skips the
-  segmenter entirely — 1.31µs → 133ns (−90%), and a full row of handles
-  1.59µs → 222ns (−86%). The `\r` check is the load-bearing part: GB3 joins
+  `<&str as IntoSources>::Iter` is `Clusters`, an enum with an ASCII fast path:
+  all-ASCII text has one cluster per byte, so it skips the segmenter entirely —
+  1.31µs → 133ns (−90%), and a full row of handles 1.59µs → 180ns (−89%). It
+  was lost once, in the `IntoSource` rewrite, when `&str` went back to plain
+  `graphemes(true)`; the numbers above are the standing check that it is still
+  there. The `\r` check is the load-bearing part: GB3 joins
   CRLF into *one* cluster, so ASCII alone does not license one-byte-per-cluster.
   `the_ascii_fast_path_agrees_with_segmentation` pins both directions against
   `graphemes(true)`. Non-ASCII pays ~1% for the probe.
@@ -615,7 +680,7 @@ What the first run found, and what changed:
   compile-time `const`, but it lived as a *field* on the lazily-initialised
   `GraphemeClassifier`, so every classify did an acquire load plus a branch plus
   a pointer hop to read it. It is now the free `classifier::ASCII` const, and
-  `from_ascii`/`from_char`/`from_cluster` all test ASCII *before* touching
+  `ascii`/`char`/`cluster` all test ASCII *before* touching
   `global()` — 912ps → 204ps (−78%) per byte, and the ICU data is never
   initialised for pure-ASCII workloads.
 - **`Grapheme::try_from_str` decoded UTF-8 twice** (`chars().next()` twice) to
@@ -627,9 +692,9 @@ What the first run found, and what changed:
   `slots: Vec<Slot>` carrying the minted `handle` alongside the span, and only a
   *miss* classifies — 41ns → 12ns (−70%) on the path every repaint takes.
   (`count()` therefore reports 12 bytes a slot, not 8.)
-- **`#[cold]` on `Arena::intern_cluster` is measured, not decorative.** Splitting
-  the interning body out of `try_insert` is what lets the inline-or-intern
-  dispatch inline into callers; the attribute choice then matters, against a
+- **`#[cold]` on `Arena::intern` is measured, not decorative.** Splitting the
+  interning body out of the dispatch (now `Source::try_extended`) is what lets
+  the inline-or-intern decision inline into callers; the attribute choice then matters, against a
   120-column ASCII `set_line` where the branch never runs: `#[cold]` 497ns,
   nothing 526ns, `#[inline(never)]` 559ns. Forbidding the inline is the *worst*
   option — the caller sets up a real call it almost never takes.
@@ -641,8 +706,9 @@ What the first run found, and what changed:
 - **`rect_border` re-classified its box-drawing chars per cell.** A border is
   O(perimeter) `put`s and each `put` interned a `char`, meaning five ICU trie
   lookups to re-derive that `'─'` is one cell of `Text`. The eight symbols are
-  now minted once before the edge loops; since `Grapheme` is itself a `Source`
-  whose `classify` reads its own tag bits, hoisting is the whole fix. Paint
+  now minted once before the edge loops; since `Grapheme` is itself an
+  `IntoSource` whose `classify` reads its own tag bits, hoisting is the whole
+  fix. Paint
   −7%. (Both `put` impls also classified *twice* — `display_width()` then
   `arena.insert()` — now once, reading the width off the handle.)
 
@@ -722,7 +788,7 @@ delegates to `Buffer::scroll_region`; `Buffer` also has whole-buffer
 **`Geometry`** (`encoder.rs`) is the one mode switch the pipeline consults:
 `Alternate` (alt screen — absolute addressing, every row exists),
 `Primary` (absolute addressing, but rows below `scroll_height` must be
-created by `\n`), `InlineSource` (relative-only — no CUP/VPA/HPA at all).
+created by `\n`), `Inline` (relative-only — no CUP/VPA/HPA at all).
 `EncoderOptions { screen, onlcr, capabilities }` replaced the old
 `relative_cursor`/`alt_screen` bool pair; gates read as
 `screen.is_alternate()` (insert-above queue, `\n`-forcing arm),

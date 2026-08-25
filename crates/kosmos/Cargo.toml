@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+itertools = "0.14.0"
 utils = { workspace = true }
 ansi = { workspace = true }
 terminal = { workspace = true }
@@ -16,25 +17,45 @@ taffy = { workspace = true }
 bitflags = { workspace = true }
 unicode-width = { workspace = true }
 unicode-segmentation = { workspace = true }
-# parked: text-engine decision (see ROADMAP.md)
 unicode-linebreak = { workspace = true }
-parley = "0.11.0"
-# needed by the utils::bitflags! macro expansion
-paste = { workspace = true }
+tinyvec = { workspace = true }
 derive_more = { workspace = true }
+rustix = { workspace = true }
+bilge = { workspace = true }
 thiserror = { workspace = true }
 smallvec = { workspace = true }
+paste = { workspace = true }
 slotmap = { workspace = true }
 compact_str = { workspace = true }
+bon = { workspace = true }
 memchr = { workspace = true }
+arbitrary-int = { version = "2.1.1" }
+parley = "0.11.0"
 rapidhash = "4.5.1"
+fast-strip-ansi = "0.13.1"
+memspan = "0.1.2"
+arrayvec = { workspace = true }
+range-set-blaze = "*"
+range-set = "0.1.1"
+vt-push-parser = "0.13.1"
+fixedbitset = "0.5.7"
+hi_sparse_bitset = "0.9.0"
+sparsemap = "4.0.0"
 similar = "3.1.1"
+parking_lot = "0.12.5"
+flume = "0.12.0"
+kanal = "0.1.1"
+rustc-hash = "2.1.3"
+tachyonfx = "0.25.1"
+bytemuck = "1.25.0"
+unicode-properties = "0.1.4"
 icu_properties = "2.2.0"
+icu = { version = "2.3.0", features = ["compiled_data"] }
 [dev-dependencies]
 criterion = "0.8.2"
 
 [[bench]]
-name = "render"
+name = "pipeline"
 harness = false
 
 [[bench]]

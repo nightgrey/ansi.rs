@@ -1205,6 +1205,7 @@ dependencies = [
  "icu_properties",
  "maybe",
  "memchr",
+ "memspan",
  "number",
  "parley",
  "paste",
@@ -1323,9 +1324,9 @@ dependencies = [
 
 [[package]]
 name = "memspan"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4bb169e8c08041efff0e14595a49004eb1601485cde97268050cccc2c38f0fa8"
+checksum = "5093ad9da31e4e05da7a2d5075c231bae46b2db87f93172e3662ba6c4c8d0f70"
 
 [[package]]
 name = "mio"

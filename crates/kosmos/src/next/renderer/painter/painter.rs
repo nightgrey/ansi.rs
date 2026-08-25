@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    Border, DrawingContext, DrawingContextError, DrawingContextState, FontStyle, FontWeight,
-    Grapheme, Source, Style, TextDecoration,
-};
+use crate::{Border, DrawingContext, DrawingContextError, DrawingContextState, FontStyle, FontWeight, Grapheme, IntoSource, Source, Style, TextDecoration};
 use ansi::{Attribute, Color};
 use geometry::{Bounded, Contains, Intersect, Outer, Point, Rect, Size, Translate};
 use maybe::Maybe;
@@ -219,10 +216,6 @@ impl<'a, S: Surface> Painter<'a, S> {
     ///
     /// Returns an error if the operation fails.
     fn put(&mut self, position: impl Into<Point>, char: char) -> &mut Self {
-        if char.is_control() {
-            return self;
-        }
-
         let position: Point = self.to_absolute(position);
         let width = char.width().unwrap_or(1);
         let (clip, style) = (self.state.clip, self.state.style());

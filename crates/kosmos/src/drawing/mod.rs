@@ -3,7 +3,7 @@ pub mod command_context;
 
 pub use buffer_context::*;
 
-use crate::{Border, FontStyle, FontWeight, Grapheme, Source, Style, TextDecoration};
+use crate::{Border, FontStyle, FontWeight, Grapheme, IntoSource, Source, Style, TextDecoration};
 use ansi::{Attribute, Color};
 use derive_more::{AsMut, AsRef, Deref, DerefMut, From, Index, IndexMut, Into, IntoIterator};
 use geometry::Translate;
@@ -275,7 +275,7 @@ pub trait DrawingContext {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        source: impl Source,
+        source: impl IntoSource,
     ) -> Result<&mut Self, DrawingContextError>;
 
     /// Save the current drawing state onto the state stack.

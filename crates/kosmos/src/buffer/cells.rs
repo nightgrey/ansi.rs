@@ -1,105 +1,72 @@
-//! Row-writing helpers and cell iteration.
-//!
-//! [`Cells`] is a stateless namespace that provides the shared logic for
-//! writing graphemes and strings into cell slices. It also houses the
-//! canonical cell iterator ([`CellsIter`]) — the single source of truth
-//! for walking a row's cells in column order, correctly skipping continuation
-//! cells and advancing over cleared slots.
-//!
-//! # Wide-cell invariant
-//!
-//! A wide character (e.g. `'中'`, display width 2) occupies a *base cell*
-//! followed by one or more *continuation cells*. [`CellsIter`] skips
-//! continuations so consumers see each distinct character exactly once.
-//! [`write_grapheme`](Cells::write_grapheme) enforces this invariant when
-//! building rows.
-
-use crate::{Cell, Grapheme, GraphemeContextMut, GraphemeError, Sources};
+use crate::{Cell, Grapheme, IntoSources};
 use ansi::Style;
+use std::iter::FusedIterator;
 
-/// A stateless namespace of row-level operations on cell slices.
-///
-/// All methods accept `&[Cell]` / `&mut [Cell]` and operate on a single
-/// buffer row at a time. The caller is responsible for slicing out the
-/// desired row before calling these helpers.
-#[derive(Debug)]
-pub struct Cells;
+/// Extension trait on `[Cell]` replacing the static `Cells` namespace.
+pub trait CellsExt {
+    /// Write sources left to right, one grapheme per column span.
+    ///
+    /// Takes sources rather than handles so the ordinary call site is
+    /// `row.write("text", None)`. To render clusters that need an arena, hand it
+    /// a [`Graphemes`](crate::Encoded) with a context attached — the context
+    /// rides along with the sources, which is why there is no `ctx` parameter
+    /// here:
+    ///
+    /// ```
+    /// # use kosmos::{Arena, Cell, CellsExt, Encoded};
+    /// # let mut arena = Arena::new();
+    /// let mut row = [Cell::EMPTY; 8];
+    /// row.write(Encoded::extended("e\u{0301}!", &mut arena), None);
+    /// ```
+    ///
+    /// Stops as soon as the row is exhausted, so text wider than the space is
+    /// clipped; a grapheme straddling the edge is written with its continuation
+    /// cells truncated. Returns the column span actually written.
+    fn write<S: IntoSources<K>, K>(&mut self, sources: S, style: Option<Style>) -> usize;
 
-impl Cells {
-    /// Iterates the base cells of a row slice in column order.
+    fn write_grapheme(&mut self, grapheme: Grapheme, style: Option<Style>) -> usize;
+
+    /// The row's graphemes: the base cell of each, in column order.
     ///
-    /// This is the single source of truth for walking a row's cells: continuation
-    /// cells (the trailing positions of a wide grapheme) are skipped because they
-    /// are implicitly covered by their base cell, and each base cell advances the
-    /// column cursor by [`Cell::advance`] so cleared cells still occupy a column.
+    /// Deliberately **not** called `iter`. It was, and the name was
+    /// unreachable: `<[T]>::iter` is an inherent method, inherent methods win
+    /// over trait methods, so every `row.iter()` in the crate resolved to the
+    /// plain cell iterator — continuations and all — while reading as though it
+    /// skipped them.
+    fn graphemes(&self) -> Cells<'_>;
+
+    /// Index of the last cell that must be **drawn**, or `None` when the row is
+    /// entirely blank — what trims trailing blanks before an erase-to-end.
     ///
-    /// Each item is `(column, cell)` where `column` is the cell's starting column
-    /// relative to the start of the slice.
+    /// A cleared cell carrying a style (a background, say) still has to be
+    /// painted, so the test is `!is_empty`, which asks about glyph *and* style.
+    /// Answering with the last *blank* instead is the opposite answer
+    /// everywhere it matters.
+    ///
+    /// The answer is a **cell index**, which in a row is the column. Both edges
+    /// used to be `position`/`rposition` over [`iter`](Self::iter), whose index
+    /// counts *yielded graphemes* — and that iterator skips continuation cells,
+    /// so every column after the row's first wide grapheme came back short by
+    /// one per continuation.
+    fn right_edge(&self) -> Option<usize>;
+
+    /// Index of the first cell that must be drawn — [`right_edge`](Self::right_edge)
+    /// from the other end.
+    fn left_edge(&self) -> Option<usize>;
+}
+
+impl CellsExt for [Cell] {
     #[inline]
-    #[must_use]
-    pub fn run(cells: &[Cell]) -> CellsIter<'_> {
-        CellsIter {
-            cells,
-            idx: 0,
-            col: 0,
-        }
-    }
-
-    /// Writes a string left-to-right, delegating each
-    /// individual write (and the wide-cell invariant) to [`write_grapheme`].
-    /// The cursor advances by each grapheme's measured width; zero-width
-    /// graphemes still advance by 1 via `write_grapheme`'s own `span` floor.
-    ///
-    /// Stops as soon as `cells` is exhausted, so a string wider than the
-    /// available space is clipped — the last grapheme that straddles the edge
-    /// is written but its continuation cells are truncated by `write_grapheme`.
-    /// Returns the total column span actually written (`<= cells.len()`).
-    ///
-    /// All graphemes share `style`; pass `None` to leave existing styles
-    /// untouched, matching `write_grapheme`'s contract.
-    ///
-    /// `ctx` interns whatever cannot be inlined. Without one a multi-scalar
-    /// cluster has nowhere to live — see [`write_inline`](Self::write_inline),
-    /// and note that the arena-less version cannot render such a cluster at all.
-    pub fn write(
-        cells: &mut [Cell],
-        sources: impl Sources,
-        style: Option<Style>,
-        ctx: &mut impl GraphemeContextMut,
-    ) -> usize {
-        Self::write_handles(cells, sources.interned(ctx), style)
-    }
-
-    /// [`write`](Self::write) with no context: a cluster that would need the
-    /// arena is written as [`Grapheme::REPLACEMENT`].
-    ///
-    /// For the buffer constructors and other call sites that hold no arena.
-    /// Prefer [`write`](Self::write) anywhere the text is user content.
-    pub fn write_inline(cells: &mut [Cell], sources: impl Sources, style: Option<Style>) -> usize {
-        Self::write_handles(cells, sources.inlined(), style)
-    }
-
-    /// The shared body of both writers.
-    ///
-    /// An `Err` substitutes [`Grapheme::REPLACEMENT`] rather than ending the
-    /// row. Returning early — as this used to — truncated the whole line at the
-    /// first cluster needing an arena, so a paragraph containing one family
-    /// emoji lost everything after it.
-    fn write_handles(
-        mut cells: &mut [Cell],
-        handles: impl Iterator<Item = Result<Grapheme, GraphemeError>>,
-        style: Option<Style>,
-    ) -> usize {
+    fn write<S: IntoSources<K>, K>(&mut self, sources: S, style: Option<Style>) -> usize {
+        let mut cells = &mut *self;
         let mut written = 0;
 
-        for handle in handles {
+        for grapheme in sources.encode() {
             if cells.is_empty() {
                 break;
             }
 
-            let grapheme = handle.unwrap_or(Grapheme::REPLACEMENT);
-            let n = Cells::write_grapheme(cells, grapheme, style);
-
+            let n = CellsExt::write_grapheme(cells, grapheme, style);
             cells = &mut cells[n..];
             written += n;
         }
@@ -107,184 +74,260 @@ impl Cells {
         written
     }
 
-    /// Write a grapheme into the given cells.
-    ///
-    /// For details on the protocol, see [`Cells::write`].
-
-    pub fn write_grapheme(cells: &mut [Cell], grapheme: Grapheme, style: Option<Style>) -> usize {
+    #[inline]
+    fn write_grapheme(&mut self, grapheme: Grapheme, style: Option<Style>) -> usize {
         let width = grapheme.column_width() as usize;
-
-        let Some((cell, rest)) = cells.split_first_mut() else {
+        let Some((cell, rest)) = self.split_first_mut() else {
             return 0;
         };
 
         cell.set(grapheme);
-        if let Some(style) = style {
-            cell.style = style;
+        if let Some(s) = style {
+            cell.style = s;
         }
 
         let mut written = 1;
-
-        for continuation in rest.iter_mut().take(width - 1) {
-            *continuation = Cell::CONTINUATION;
-            if let Some(style) = style {
-                continuation.style = style;
+        for cont in rest.iter_mut().take(width.saturating_sub(1)) {
+            *cont = Cell::CONTINUATION;
+            if let Some(s) = style {
+                cont.style = s;
             }
             written += 1;
         }
-
         written
     }
 
-    /// Write whole cells into the given cells.
-    ///
-    /// Each cell keeps **its own** style unless `style` overrides it — these are
-    /// cells, not bare graphemes, so their styles are content. Passing the
-    /// caller's `style` straight through (as this used to) dropped every one of
-    /// them. For details on the rest of the protocol, see [`Cells::write`].
-    pub fn write_cells(
-        cells: &mut [Cell],
-        value: impl IntoIterator<Item = Cell>,
-        style: Option<Style>,
-    ) -> usize {
-        let mut written = 0;
-        let mut rest = cells;
-
-        for cell in value {
-            if rest.is_empty() {
-                break;
-            }
-
-            let n = Cells::write_grapheme(rest, cell.grapheme, Some(style.unwrap_or(cell.style)));
-
-            rest = &mut rest[n..];
-            written += n;
-        }
-
-        written
-    }
-}
-
-/// Iterator over the cells of a row slice, in left-to-right column order.
-#[derive(Clone, Debug)]
-pub struct CellsIter<'a> {
-    cells: &'a [Cell],
-    idx: usize,
-    col: u16,
-}
-
-impl<'a> CellsIter<'a> {
-    /// Create a new cell iterator over a row slice.
-    ///
-    /// Starts at column 0 (relative to the slice), skipping continuation
-    /// cells and advancing by each cell's display width.
     #[inline]
-    #[must_use]
-    pub fn new(cells: &'a [Cell]) -> Self {
-        Self {
-            cells,
-            idx: 0,
-            col: 0,
+    fn graphemes(&self) -> Cells<'_> {
+        Cells {
+            cells: self,
+            front: 0,
+            back: self.len(),
         }
+    }
+
+    // Both edges walk the raw slice: an index here is a column, and
+    // `graphemes()` counts graphemes.
+    #[inline]
+    fn right_edge(&self) -> Option<usize> {
+        <[Cell]>::iter(self).rposition(|cell| !cell.is_empty())
+    }
+
+    #[inline]
+    fn left_edge(&self) -> Option<usize> {
+        <[Cell]>::iter(self).position(|cell| !cell.is_empty())
     }
 }
 
-impl<'a> Iterator for CellsIter<'a> {
-    type Item = (u16, &'a Cell);
+/// A row's cells in column order, one item per grapheme.
+///
+/// Continuation cells are skipped: they are the trailing columns of a wide
+/// grapheme and are covered by the base cell that precedes them, so a consumer
+/// sees each character exactly once.
+///
+/// The two ends have **separate cursors**. Sharing one — as this used to — made
+/// `next_back` read `cells[front - 1]`, i.e. the *first* cell of the slice on a
+/// fresh iterator, and then subtract the cell's width from `front`, underflowing
+/// straight through zero. `right_edge` is `rposition`, so every erase-to-end
+/// decision went through that path.
+#[derive(Clone, Debug)]
+pub struct Cells<'a> {
+    cells: &'a [Cell],
+    /// Next index to examine from the left.
+    front: usize,
+    /// One past the last index to examine from the right.
+    back: usize,
+}
 
-    /// Yields the next base cell with its starting column.
-    ///
-    /// Continuation cells (the trailing positions of wide graphemes) are
-    /// skipped — each distinct visible character is yielded exactly once.
-    /// Each base cell advances the column cursor by
-    /// [`Cell::advance`], so cleared cells still occupy a column.
+impl<'a> Iterator for Cells<'a> {
+    type Item = &'a Cell;
+
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let cell = self.cells.get(self.idx)?;
-
-            // Continuations are absorbed by their base cell. Empty (cleared)
-            // cells are *not* continuations and must be yielded.
+        while self.front < self.back {
+            let cell = &self.cells[self.front];
             if cell.is_continuation() {
-                self.idx += 1;
+                self.front += 1;
                 continue;
             }
-
-            let col = self.col;
-            let advance = cell.column_width();
-            self.col += advance as u16;
-            self.idx += advance;
-            return Some((col, cell));
+            // Never past `back`: the two cursors must meet, not cross.
+            self.front = (self.front + cell.column_width()).min(self.back);
+            return Some(cell);
         }
+        None
     }
 
-    /// Size hint for the remaining cells.
+    /// Bounds, never a count.
     ///
-    /// Lower bound is `0` (the remaining slice could be entirely
-    /// continuations). Upper bound is the number of remaining slots.
+    /// The upper bound is one item per remaining column; the lower bound is
+    /// zero, because a slice that begins inside a wide grapheme is all
+    /// continuations and yields nothing at all. That gap is also why there is no
+    /// [`ExactSizeIterator`] impl — there was one, contradicting this very
+    /// method, and `rposition` trusts `len()` enough to assert on it.
+    #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
-        // The remaining slice could be entirely continuations, so the lower
-        // bound is 0; each base cell consumes at least one slot.
-        (0, Some(self.cells.len().saturating_sub(self.idx)))
+        (0, Some(self.back.saturating_sub(self.front)))
     }
 }
 
-impl std::iter::FusedIterator for CellsIter<'_> {}
+impl FusedIterator for Cells<'_> {}
+
+impl DoubleEndedIterator for Cells<'_> {
+    #[inline]
+    fn next_back(&mut self) -> Option<Self::Item> {
+        while self.front < self.back {
+            let mut at = self.back - 1;
+            // Walk back over the trailing columns to the base cell they belong
+            // to, stopping at `front` so the cursors cannot cross.
+            while at > self.front && self.cells[at].is_continuation() {
+                at -= 1;
+            }
+
+            self.back = at;
+            let cell = &self.cells[at];
+            if cell.is_continuation() {
+                // Only reachable when the whole remaining span is
+                // continuations — a slice cut through a wide grapheme.
+                continue;
+            }
+            return Some(cell);
+        }
+        None
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, GraphemeContext};
+    use crate::{Arena, GraphemeContext, Encoded};
+    use ansi::{Color, Styled};
 
     const FAMILY: &str = "👨\u{200D}👩\u{200D}👧";
 
-    /// A cluster needing the arena must not end the row.
-    ///
-    /// `write` used to resolve handles without a context at all, so the first
-    /// multi-scalar cluster returned `AllocationRequested` and the whole write
-    /// returned early — a paragraph containing one family emoji silently lost
-    /// every character after it.
+    fn row<const N: usize>() -> [Cell; N] {
+        [Cell::EMPTY; N]
+    }
+
     #[test]
-    fn an_extended_cluster_does_not_truncate_the_row() {
-        let mut arena = Arena::new();
-        let mut cells = [Cell::EMPTY; 12];
-
-        let written = Cells::write(&mut cells, "a👨\u{200D}👩\u{200D}👧b", None, &mut arena);
-
-        // 1 + 2 (the family is wide) + 1.
-        assert_eq!(written, 4);
+    fn text_writes_one_cell_per_cluster() {
+        let mut cells = row::<8>();
+        assert_eq!(cells.write("abc", None), 3);
         assert_eq!(cells[0], Cell::new('a'));
-        assert!(cells[1].is_extended(), "the family must have interned");
+        assert_eq!(cells[2], Cell::new('c'));
+        assert_eq!(cells[3], Cell::EMPTY, "nothing beyond the text is touched");
+    }
+
+    #[test]
+    fn a_wide_grapheme_takes_a_continuation_cell() {
+        let mut cells = row::<8>();
+        assert_eq!(cells.write("中a", None), 3);
+        assert_eq!(cells[0], Cell::new('中'));
+        assert_eq!(cells[1], Cell::CONTINUATION);
+        assert_eq!(cells[2], Cell::new('a'));
+    }
+
+    /// The row used to end at the first cluster needing an arena: `write`
+    /// resolved handles with no context, so one family emoji silently lost
+    /// everything after it. Now the context rides in with the sources.
+    #[test]
+    fn an_extended_cluster_neither_stops_the_row_nor_needs_a_parameter() {
+        let mut arena = Arena::new();
+        let mut cells = row::<8>();
+
+        let text = format!("a{FAMILY}b");
+        let written = cells.write(Encoded::extended(&text, &mut arena), None);
+
+        assert_eq!(written, 4, "1 + 2 + 1 columns");
         assert_eq!(arena.get(cells[1].grapheme()).unwrap(), FAMILY);
         assert_eq!(cells[2], Cell::CONTINUATION);
-        assert_eq!(cells[3], Cell::new('b'), "the tail must survive");
-        assert_eq!(arena.len(), 1);
+        assert_eq!(cells[3], Cell::new('b'), "the tail survives the cluster");
     }
 
-    /// Without a context the cluster has nowhere to live, so it becomes a
-    /// replacement — which keeps the *columns* right, unlike dropping it.
+    /// Without a context the cluster is *replaced*, not dropped: one cell in,
+    /// one cell out, so the text after it keeps its place in the row. (The
+    /// replacement is one column wide where the family was two, so this holds
+    /// the cell order, not the exact column of everything downstream.)
     #[test]
-    fn write_inline_substitutes_rather_than_truncating() {
-        let mut cells = [Cell::EMPTY; 12];
+    fn without_a_context_a_cluster_becomes_the_replacement() {
+        let mut cells = row::<8>();
+        let text = format!("a{FAMILY}b");
 
-        let written = Cells::write_inline(&mut cells, "ae\u{0301}b", None);
-
-        assert_eq!(written, 3);
+        assert_eq!(cells.write(&text, None), 3);
         assert_eq!(cells[0], Cell::new('a'));
-        assert_eq!(cells[1], Cell::new('\u{FFFD}'));
-        assert_eq!(cells[2], Cell::new('b'));
+        assert_eq!(cells[1], Cell::new(Grapheme::REPLACEMENT));
+        assert_eq!(
+            cells[2],
+            Cell::new('b'),
+            "the tail is neither lost nor shifted away"
+        );
     }
 
-    /// Controls never reach a cell.
     #[test]
-    fn controls_are_dropped_on_the_way_in() {
-        let mut arena = Arena::new();
-        let mut cells = [Cell::EMPTY; 8];
-
-        let written = Cells::write(&mut cells, "a\x1b\x07b", None, &mut arena);
-
-        assert_eq!(written, 2);
-        assert_eq!(cells[0], Cell::new('a'));
+    fn controls_never_occupy_a_cell() {
+        let mut cells = row::<8>();
+        assert_eq!(cells.write("a\x1b\nb", None), 2);
         assert_eq!(cells[1], Cell::new('b'));
+    }
+
+    #[test]
+    fn writing_stops_at_the_end_of_the_row() {
+        let mut cells = row::<3>();
+        assert_eq!(cells.write("abcdef", None), 3);
+        assert_eq!(cells[2], Cell::new('c'));
+    }
+
+    /// Any source shape, not just text — the point of taking `IntoSources`.
+    #[test]
+    fn every_source_shape_writes() {
+        let mut cells = row::<8>();
+        assert_eq!(cells.write(['a', 'b'], None), 2);
+        assert_eq!(cells.write(Grapheme::SPACE, None), 1);
+        assert_eq!(cells.write(vec![String::from("x")], None), 1);
+        assert_eq!(cells.write("cd".chars().rev(), None), 2);
+        assert_eq!(cells[0], Cell::new('d'), "the last write starts at 0");
+    }
+
+    #[test]
+    fn a_style_applies_to_continuations_too() {
+        let mut cells = row::<4>();
+        let style = Style::None.background(Color::Red);
+        cells.write("中", Some(style));
+
+        assert_eq!(cells[0].style, style);
+        assert_eq!(cells[1].style, style, "a half-styled wide cell would tear");
+    }
+
+    /// Both ends of the iterator, over a row with a wide grapheme in it.
+    #[test]
+    fn cells_walk_from_either_end() {
+        let mut cells = row::<6>();
+        cells.write("a中b", None);
+
+        let forward: Vec<_> = cells
+            .graphemes()
+            .map(|c| c.as_cluster_or(" ").to_string())
+            .collect();
+        assert_eq!(
+            forward,
+            ["a", "中", "b", " ", " "],
+            "continuations are skipped"
+        );
+
+        let backward: Vec<_> = cells
+            .graphemes()
+            .rev()
+            .map(|c| c.as_cluster_or(" ").to_string())
+            .collect();
+        assert_eq!(backward, [" ", " ", "b", "中", "a"]);
+    }
+
+    #[test]
+    fn edges_find_the_cells_that_must_be_drawn() {
+        let mut cells = row::<6>();
+        assert_eq!(cells.right_edge(), None, "a blank row draws nothing");
+
+        cells[2..].write("ab", None);
+        assert_eq!(cells.left_edge(), Some(2));
+        assert_eq!(cells.right_edge(), Some(3));
     }
 }

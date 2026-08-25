@@ -67,7 +67,7 @@ pub trait AsSource {
 impl AsSource for char {
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
-        Some(Cluster::from_char(*self))
+        Some(Cluster::new(*self))
     }
 
     #[inline]
@@ -98,7 +98,7 @@ impl AsSource for char {
 impl AsSource for u8 {
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
-        Some(Cluster::from_byte(*self))
+        Some(Cluster::new(*self))
     }
 
     #[inline]
@@ -129,7 +129,7 @@ impl AsSource for u8 {
 impl AsSource for str {
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
-        Some(Cluster::from_str(self))
+        Some(Cluster::new(self))
     }
 
     #[inline]
@@ -319,7 +319,7 @@ mod tests {
             (&"中").as_cluster(),
             owned.as_cluster(),
             expected.as_cluster(),
-            Cluster::from_char('中').as_cluster(),
+            Cluster::new('中').as_cluster(),
         ].map(|c| c.unwrap()) {
             assert_eq!(source.try_extended(&mut arena).unwrap(), expected);
             assert_eq!(source.classify(), (2, GraphemeClass::Text));

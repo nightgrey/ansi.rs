@@ -45,7 +45,7 @@ pub trait GraphemeContext {
     /// `dyn`-compatible — not `dyn`-compatible at all. It silently wasn't, until
     /// `works_through_dyn` actually spelled out `&dyn GraphemeContext`.
     fn get_or<'a>(&'a self, grapheme: Grapheme, default: &'a str) -> Cluster<'a> {
-        self.get(grapheme).unwrap_or(Cluster::from_str(default))
+        self.get(grapheme).unwrap_or(Cluster::new(default))
     }
 
     /// `true` when this context can resolve `grapheme`.

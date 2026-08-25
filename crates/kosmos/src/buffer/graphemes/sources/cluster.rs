@@ -46,37 +46,6 @@ impl<'a> Cluster<'a> {
     /// behaviour for both.
     pub const EMPTY: Self = Self(Repr::Inline([0; 4], 0));
 
-    /// Materialise a scalar's UTF-8 into the cluster's own buffer.
-    #[inline]
-    pub fn from_char(c: char) -> Self {
-        let mut buf = [0u8; 4];
-        let len = c.encode_utf8(&mut buf).len() as u8;
-        Self(Repr::Inline(buf, len))
-    }
-
-    /// An ASCII byte, whose UTF-8 is itself.
-    ///
-    /// # Panics
-    ///
-    /// If the byte is not ASCII. A byte `>= 0x80` is not valid UTF-8 on its own,
-    /// and [`as_str`](Self::as_str) resolves `Inline` bytes with
-    /// [`str::from_utf8_unchecked`] — so storing one raw would be undefined
-    /// behaviour, not merely a wrong glyph. This mirrors
-    /// [`Grapheme::from_ascii`](Grapheme::from_ascii), which panics on
-    /// the same input; use [`from_char`](Self::from_char) to encode a scalar
-    /// above U+007F.
-    #[inline]
-    pub const fn from_byte(b: u8) -> Self {
-        assert!(b.is_ascii(), "Cluster::from_byte: byte is not ASCII");
-        Self(Repr::Inline([b, 0, 0, 0], 1))
-    }
-
-    /// Borrow already-encoded cluster bytes.
-    #[inline]
-    pub const fn from_str(s: &'a str) -> Self {
-        Self(Repr::Borrowed(s))
-    }
-
     /// Build from anything convertible — `char`, `&str`, `&String`.
     #[inline]
     pub fn new<T: Into<Self>>(source: T) -> Self {
@@ -131,27 +100,30 @@ impl<'a> Cluster<'a> {
 impl<'a> From<&'a str> for Cluster<'a> {
     #[inline]
     fn from(value: &'a str) -> Self {
-        Self::from_str(value)
+        Self(Repr::Borrowed(value))
     }
 }
 
 impl<'a> From<&'a String> for Cluster<'a> {
     #[inline]
     fn from(value: &'a String) -> Self {
-        Self::from_str(value)
+        Self::from(value)
     }
 }
 
 impl From<u8> for Cluster<'_> {
     #[inline]
     fn from(value: u8) -> Self {
-        Self::from_byte(value)
+        assert!(value.is_ascii(), "Cluster::from_byte: byte is not ASCII");
+        Self(Repr::Inline([value, 0, 0, 0], 1))
     }
 }
 impl From<char> for Cluster<'_> {
     #[inline]
     fn from(value: char) -> Self {
-        Self::from_char(value)
+        let mut buf = [0u8; 4];
+        let len = value.encode_utf8(&mut buf).len() as u8;
+        Self(Repr::Inline(buf, len))
     }
 }
 
@@ -272,8 +244,8 @@ mod tests {
 
     #[test]
     fn inline_and_borrowed_agree() {
-        let inline = Cluster::from_char('é');
-        let borrowed = Cluster::from_str("é");
+        let inline = Cluster::new('é');
+        let borrowed = Cluster::new("é");
         assert!(inline.is_inline() && !borrowed.is_inline());
         assert_eq!(inline, borrowed);
         assert_eq!(inline.as_str(), "é");
@@ -282,7 +254,7 @@ mod tests {
 
     #[test]
     fn four_byte_scalar_fits_inline() {
-        let c = Cluster::from_char('🎉');
+        let c = Cluster::new('🎉');
         assert_eq!(c.len(), 4);
         assert_eq!(c.as_str(), "🎉");
     }
@@ -296,9 +268,9 @@ mod tests {
 
     #[test]
     fn ascii_bytes_resolve() {
-        assert_eq!(Cluster::from_byte(b'a'), "a");
-        assert_eq!(Cluster::from_byte(0), "\0");
-        assert_eq!(Cluster::from_byte(0x7f).len(), 1);
+        assert_eq!(Cluster::new(b'a'), "a");
+        assert_eq!(Cluster::new(0), "\0");
+        assert_eq!(Cluster::new(0x7f).len(), 1);
     }
 
     /// A lone byte >= 0x80 is not valid UTF-8, and `as_str` resolves inline
@@ -307,12 +279,12 @@ mod tests {
     #[test]
     #[should_panic(expected = "not ASCII")]
     fn a_non_ascii_byte_is_rejected() {
-        let _ = Cluster::from_byte(0x80);
+        let _ = Cluster::new(0x80);
     }
 
     #[test]
     fn derefs_to_str() {
-        let c = Cluster::from_str("👍");
+        let c = Cluster::new("👍");
         assert!(c.starts_with('👍'));
         assert_eq!(&*c, "👍");
     }

@@ -88,7 +88,7 @@ impl<'a> BufferDebug<'a> {
                 Some(arena) => arena.get_or(run.grapheme, "�"),
                 // Without an arena only inline handles resolve; an extended
                 // one has no text to show here.
-                None => run.grapheme.as_cluster().unwrap_or(Cluster::from_str("�")),
+                None => run.grapheme.as_cluster().unwrap_or(Cluster::new("�")),
             };
             let styled = !run.style.is_none();
             if styled {

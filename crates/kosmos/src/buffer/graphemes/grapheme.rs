@@ -296,7 +296,7 @@ impl Grapheme {
         if self.is_empty() {
             return Some(Cluster::EMPTY);
         }
-        self.as_char().map(Cluster::from_char)
+        self.as_char().map(Cluster::new)
     }
 
     pub fn as_cluster_or<'a>(self, default: impl Into<Cluster<'a>>) -> Cluster<'a> {

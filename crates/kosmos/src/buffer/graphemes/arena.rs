@@ -120,7 +120,7 @@ impl Arena {
     #[must_use]
     pub fn get(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
         match grapheme.as_slot() {
-            Some(slot) => self.lookup(slot).map(Cluster::from_str),
+            Some(slot) => self.lookup(slot).map(Cluster::new),
             None => grapheme.as_cluster(),
         }
     }

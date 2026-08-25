@@ -168,7 +168,7 @@ impl Cell {
     /// [`as_cluster`](Self::as_cluster), falling back to a space.
     #[must_use]
     pub fn as_cluster_or<'a>(&self, default: &'a str) -> Cluster<'a> {
-        self.as_cluster().unwrap_or(Cluster::from_str(default))
+        self.as_cluster().unwrap_or(Cluster::new(default))
     }
 
     pub fn as_char(&self) -> Option<char> {

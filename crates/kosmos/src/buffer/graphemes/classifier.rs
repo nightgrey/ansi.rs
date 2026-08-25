@@ -293,7 +293,7 @@ mod tests {
             GraphemeClass::Continuation,
             GraphemeClass::Combining,
         ] {
-            assert_eq!(GraphemeClass::from_bits(class as u8), class);
+            assert_eq!(GraphemeClass::from(class as u8), class);
         }
     }
 }

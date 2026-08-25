@@ -93,9 +93,8 @@ impl AsSource for u8 {
 
     #[inline]
     fn classify(&self) -> (u8, GraphemeClass) {
-        GraphemeClassifier::char(*self as char)
+        GraphemeClassifier::ascii(*self)
     }
-
 
     #[inline]
     fn is_control(&self) -> bool {

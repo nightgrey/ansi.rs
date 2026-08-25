@@ -41,14 +41,9 @@ pub enum GraphemeClass {
     Combining = 5,
 }
 
-impl GraphemeClass {
-    /// Decode from the handle's 3 tag bits.
-    ///
-    /// Reserved bit patterns degrade to [`Text`](Self::Text) rather than
-    /// panicking: a handle is never untrusted input, and a wrong glyph beats a
-    /// panic in the render loop.
+const impl From<u8> for GraphemeClass {
     #[inline]
-    pub const fn from_bits(bits: u8) -> Self {
+    fn from(bits: u8) -> Self {
         match bits {
             0 => Self::Text,
             1 => Self::Emoji,
@@ -61,17 +56,10 @@ impl GraphemeClass {
     }
 }
 
-const impl From<u8> for GraphemeClass {
-    #[inline]
-    fn from(bits: u8) -> Self {
-        Self::from_bits(bits)
-    }
-}
-
 const impl From<u32> for GraphemeClass {
     #[inline]
     fn from(bits: u32) -> Self {
-        Self::from_bits(bits as u8)
+        Self::from(bits as u8)
     }
 }
 

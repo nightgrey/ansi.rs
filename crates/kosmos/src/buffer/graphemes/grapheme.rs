@@ -271,7 +271,7 @@ impl Grapheme {
 
     #[inline]
     pub const fn class(self) -> GraphemeClass {
-        GraphemeClass::from_bits(((self.0 >> Self::CLASS_SHIFT) & Self::CLASS_MASK) as u8)
+        GraphemeClass::from ((self.0 >> Self::CLASS_SHIFT) & Self::CLASS_MASK)
     }
 
     /// The scalar behind an inline handle, or `None` when extended.

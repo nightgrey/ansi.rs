@@ -522,7 +522,7 @@ forever, must release what it replaced. Growth is bounded by cluster *diversity*
 not text volume; `clear()` is the pressure valve. `Arena::MAX_LEN` (256 bytes)
 is the ZWJ-bomb guard.
 
-#### The two seams: `Source`/`IntoSource` (one) and `IntoSources`/`Graphemes` (many)
+#### The two seams: `Source`/`AsSource` (one) and `IntoSources`/`Graphemes` (many)
 
 **`Source<'a>` is an enum, not a trait** — `Char(char)`, `Str(&str)`,
 `Grapheme(Grapheme)`. Every source-side policy is an inherent method on it
@@ -531,7 +531,7 @@ so it exists exactly once. The predecessor was a `Source` *trait* restating the
 policy per input type, and it drifted twice in-tree — `char` and `&str`
 disagreeing about whether `'\n'` was whitespace or a control, which mints two
 handles for one scalar and silently breaks the handle equality cell diffing
-runs on. `IntoSource` is now conversion only (`fn into_source(&self) ->
+runs on. `AsSource` is now conversion only (`fn into_source(&self) ->
 Source<'_>`), one line per impl: `char`, `u8`, `str`, `String`, `Grapheme`,
 `Cluster`, `Source`, and a blanket for `&S`. A new input type can no longer get
 classification wrong; it can only convert wrong, which is loud.
@@ -543,7 +543,7 @@ It is also why the adaptors call `into_source()` *inside* the loop body — a
 
 **`IntoSources<Via>` carries an inference marker**, and the marker is forced by
 coherence, not taste. The three input families cannot be one impl:
-`ViaIterator` (any `IntoIterator` whose items are `IntoSource`), `ViaText`
+`ViaIterator` (any `IntoIterator` whose items are `AsSource`), `ViaText`
 (`&str`, `&String`, `&Cow<str>`, segmented into clusters), `ViaSource` (`char`,
 `u8`, `Grapheme`, `Cluster`, `Source` — a run of one). A blanket
 `impl<I: IntoIterator<Item: IntoSource>> IntoSources for I` **plus**
@@ -569,7 +569,7 @@ blanket impls make `&mut Arena` a context — so there is no `Option`, no extra
 lifetime parameter, and `.with_context(arena)` can change `C` after the fact
 (`sources.into_graphemes().with_context(&mut *self.arena)` is the idiom in the
 drawing contexts). Since it is an `Iterator<Item = Grapheme>` and `Grapheme` is
-`IntoSource`, it satisfies `IntoSources` through the ordinary iterator impl —
+`AsSource`, it satisfies `IntoSources` through the ordinary iterator impl —
 no special case downstream, and re-wrapping one is free because a handle passes
 through minting unchanged. `Graphemes::{inline, extended}` are the lossy tiers
 (`Grapheme::REPLACEMENT` substituted); `try_inline`/`try_extended` return
@@ -670,7 +670,7 @@ What the first run found, and what changed:
   `<&str as IntoSources>::Iter` is `Clusters`, an enum with an ASCII fast path:
   all-ASCII text has one cluster per byte, so it skips the segmenter entirely —
   1.31µs → 133ns (−90%), and a full row of handles 1.59µs → 180ns (−89%). It
-  was lost once, in the `IntoSource` rewrite, when `&str` went back to plain
+  was lost once, in the `AsSource` rewrite, when `&str` went back to plain
   `graphemes(true)`; the numbers above are the standing check that it is still
   there. The `\r` check is the load-bearing part: GB3 joins
   CRLF into *one* cluster, so ASCII alone does not license one-byte-per-cluster.
@@ -707,7 +707,7 @@ What the first run found, and what changed:
   O(perimeter) `put`s and each `put` interned a `char`, meaning five ICU trie
   lookups to re-derive that `'─'` is one cell of `Text`. The eight symbols are
   now minted once before the edge loops; since `Grapheme` is itself an
-  `IntoSource` whose `classify` reads its own tag bits, hoisting is the whole
+  `AsSource` whose `classify` reads its own tag bits, hoisting is the whole
   fix. Paint
   −7%. (Both `put` impls also classified *twice* — `display_width()` then
   `arena.insert()` — now once, reading the width off the handle.)

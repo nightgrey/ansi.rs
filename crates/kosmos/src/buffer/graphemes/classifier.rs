@@ -183,22 +183,22 @@ impl GraphemeClassifier {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Grapheme, IntoSource, Source};
+    use crate::{Grapheme, AsSource, Source};
 
     #[test]
     fn controls_beat_whitespace() {
         // '\n' is both `is_control` and `is_whitespace`; control wins.
-        assert_eq!('\n'.into_source().classify(), (0, GraphemeClass::Control));
-        assert_eq!('\t'.into_source().classify(), (0, GraphemeClass::Control));
-        assert_eq!(' '.into_source().classify(), (1, GraphemeClass::Whitespace));
+        assert_eq!('\n'.classify(), (0, GraphemeClass::Control));
+        assert_eq!('\t'.classify(), (0, GraphemeClass::Control));
+        assert_eq!(' '.classify(), (1, GraphemeClass::Whitespace));
     }
 
     #[test]
     fn widths() {
-        assert_eq!('a'.into_source().classify(), (1, GraphemeClass::Text));
-        assert_eq!('中'.into_source().classify(), (2, GraphemeClass::Text));
+        assert_eq!('a'.classify(), (1, GraphemeClass::Text));
+        assert_eq!('中'.classify(), (2, GraphemeClass::Text));
         assert_eq!(
-            '\u{0301}'.into_source().classify(),
+            '\u{0301}'.classify(),
             (0, GraphemeClass::Combining)
         );
     }
@@ -210,20 +210,20 @@ mod tests {
             let mut buf = [0u8; 4];
             let s = c.encode_utf8(&mut buf);
             assert_eq!(
-                s.into_source().classify(),
-                c.into_source().classify(),
+                s.classify(),
+                c.classify(),
                 "{c:?}"
             );
             // ...and the `Source` impls must agree with both, since they are
             // what mints handles.
             assert_eq!(
-                s.into_source().classify(),
-                c.into_source().classify(),
+                s.classify(),
+                c.classify(),
                 "{c:?}"
             );
             assert_eq!(
-                c.into_source().classify(),
-                c.into_source().classify(),
+                c.classify(),
+                c.classify(),
                 "{c:?}"
             );
         }
@@ -232,21 +232,21 @@ mod tests {
     #[test]
     fn zwj_and_vs16_are_wide_emoji() {
         assert_eq!(
-            "👨\u{200D}👩\u{200D}👧".into_source().classify(),
+            "👨\u{200D}👩\u{200D}👧".classify(),
             (2, GraphemeClass::Emoji)
         );
         assert_eq!(
-            "☺\u{FE0F}".into_source().classify(),
+            "☺\u{FE0F}".classify(),
             (2, GraphemeClass::Emoji)
         );
         assert_eq!(
-            "☺\u{FE0E}".into_source().classify(),
+            "☺\u{FE0E}".classify(),
             (1, GraphemeClass::Text)
         );
         // A ZWJ after a text-presentation selector still wins: the answer is
         // fixed the moment either emoji marker is seen.
         assert_eq!(
-            "☺\u{FE0E}\u{200D}☺".into_source().classify(),
+            "☺\u{FE0E}\u{200D}☺".classify(),
             (2, GraphemeClass::Emoji)
         );
     }
@@ -254,18 +254,18 @@ mod tests {
     #[test]
     fn combining_cluster_takes_the_base_width() {
         assert_eq!(
-            "e\u{0301}".into_source().classify(),
+            "e\u{0301}".classify(),
             (1, GraphemeClass::Text)
         );
         assert_eq!(
-            "中\u{0301}".into_source().classify(),
+            "中\u{0301}".classify(),
             (2, GraphemeClass::Text)
         );
     }
 
     #[test]
     fn an_empty_cluster_is_zero_width() {
-        assert_eq!("".into_source().classify(), (0, GraphemeClass::Control));
+        assert_eq!("".classify(), (0, GraphemeClass::Control));
     }
 
     #[test]
@@ -277,7 +277,7 @@ mod tests {
             let g = Grapheme::from_ascii(b);
             assert_eq!(
                 (g.display_width(), g.class()),
-                c.into_source().classify(),
+                c.classify(),
                 "{c:?}"
             );
         }

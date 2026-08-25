@@ -17,11 +17,11 @@
 //! ```
 //!
 //! Because `Encoded` is itself an `Iterator<Item = Grapheme>` and a
-//! `Grapheme` is an [`IntoSource`], it satisfies [`IntoSources`] through the
+//! `Grapheme` is an [`AsSource`], it satisfies [`IntoSources`] through the
 //! ordinary iterator impl — there is no special case anywhere downstream, and
 //! re-wrapping one costs nothing (a handle passes through minting unchanged).
 
-use crate::{Grapheme, GraphemeContextMut, GraphemeError, Null, IntoSource, IntoSources};
+use crate::{Grapheme, GraphemeContextMut, GraphemeError, Null, AsSource, IntoSources};
 use std::iter::FusedIterator;
 
 /// A handle per source, with controls dropped and a context to intern into.
@@ -69,7 +69,7 @@ impl<I, C> Graphemes<I, C> {
     }
 }
 
-impl<I: Iterator<Item: IntoSource>> Graphemes<I> {
+impl<I: Iterator<Item: AsSource>> Graphemes<I> {
     /// Wrap an iterator of sources directly. No arena: a cluster that needs one
     /// comes out as [`Grapheme::REPLACEMENT`].
     #[inline]
@@ -96,7 +96,7 @@ impl<I: Iterator<Item: IntoSource>> Graphemes<I> {
     }
 }
 
-impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Graphemes<I, C> {
+impl<I: Iterator<Item: AsSource>, C: GraphemeContextMut> Graphemes<I, C> {
     /// Mint from anything [`IntoSources`], interning what needs an arena.
     ///
     /// `ctx` is taken by value, so `&mut arena` works (a `&mut C` is itself a
@@ -133,7 +133,7 @@ impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Graphemes<I, C> {
     fn next_impl(&mut self) -> Option<Result<Grapheme, GraphemeError>> {
         loop {
             let item = self.iter.next()?;
-            let encoded = item.into_source().try_extended(&mut self.ctx);
+            let encoded = item.try_extended(&mut self.ctx);
 
             if matches!(encoded, Ok(grapheme) if grapheme.is_control()) {
                 continue;
@@ -144,7 +144,7 @@ impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Graphemes<I, C> {
     }
 }
 
-impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Iterator for Graphemes<I, C> {
+impl<I: Iterator<Item: AsSource>, C: GraphemeContextMut> Iterator for Graphemes<I, C> {
     type Item = Grapheme;
 
     #[inline]
@@ -159,7 +159,7 @@ impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Iterator for Grapheme
     }
 }
 
-impl<I: FusedIterator<Item: IntoSource>, C: GraphemeContextMut> FusedIterator for Graphemes<I, C> {}
+impl<I: FusedIterator<Item: AsSource>, C: GraphemeContextMut> FusedIterator for Graphemes<I, C> {}
 
 /// [`Graphemes`] with the errors surfaced instead of substituted.
 #[derive(Debug, Clone, Copy)]
@@ -179,7 +179,7 @@ impl<I, C> TryGraphemes<I, C> {
         TryGraphemes(self.0.with_context(ctx))
     }
 }
-impl<I: Iterator<Item: IntoSource>> TryGraphemes<I, Null> {
+impl<I: Iterator<Item: AsSource>> TryGraphemes<I, Null> {
     /// Wrap an iterator of sources directly. No arena: a cluster that needs one
     /// comes out as [`Grapheme::REPLACEMENT`].
     #[inline]
@@ -192,14 +192,14 @@ impl<I: Iterator<Item: IntoSource>> TryGraphemes<I, Null> {
         Self(Graphemes::extended(sources, Null))
     }
 }
-impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> TryGraphemes<I, C> {
+impl<I: Iterator<Item: AsSource>, C: GraphemeContextMut> TryGraphemes<I, C> {
     /// [`inline`](Self::inline), with the errors surfaced.
     #[inline]
     pub fn extended<S: IntoSources<K, Iter = I>, K>(sources: S, ctx: C) -> Self {
         Self(Graphemes::extended(sources, ctx))
     }
 }
-impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Iterator for TryGraphemes<I, C> {
+impl<I: Iterator<Item: AsSource>, C: GraphemeContextMut> Iterator for TryGraphemes<I, C> {
     type Item = Result<Grapheme, GraphemeError>;
 
     #[inline]
@@ -213,7 +213,7 @@ impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Iterator for TryGraph
     }
 }
 
-impl<I: FusedIterator<Item: IntoSource>, C: GraphemeContextMut> FusedIterator
+impl<I: FusedIterator<Item: AsSource>, C: GraphemeContextMut> FusedIterator
 for TryGraphemes<I, C>
 {
 }

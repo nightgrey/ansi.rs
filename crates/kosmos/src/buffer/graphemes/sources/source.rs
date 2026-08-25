@@ -2,7 +2,7 @@
 //!
 //! One enum, one conversion trait. Every source-side *policy* — classification,
 //! control-ness, the inline-or-intern decision — lives on the enum, written
-//! once. [`IntoSource`] only converts, so a new input type cannot get the
+//! once. [`AsSource`] only converts, so a new input type cannot get the
 //! policy subtly wrong; it can only convert wrong, which is loud.
 //!
 //! The predecessor was a `Source` *trait* that restated the policy once per
@@ -11,102 +11,140 @@
 //! equality, drift there silently broke cell diffing.
 
 use similar::DiffableStr;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use super::super::GraphemeClassifier;
 use crate::{Cluster, Grapheme, GraphemeClass, GraphemeContextExt, GraphemeContextMut, GraphemeError};
 
+pub trait AsSource: IntoSource {
 
-pub trait IntoSourceExt: IntoSource {
     fn as_cluster(&self) -> Option<Cluster<'_>>;
+
     fn classify(&self) -> (u8, GraphemeClass);
+
+    #[inline]
     fn class(&self) -> GraphemeClass {
         self.classify().1
     }
+
+    /// Display width in terminal cells, `0..=2`.
+    ///
+    /// Spelled `display_width` rather than `width` so it can never be ambiguous
+    /// with [`UnicodeWidthStr::width`](unicode_width::UnicodeWidthStr::width),
+    /// which is in scope wherever text is measured and answers a subtly
+    /// different question.
+    #[inline]
     fn display_width(&self) -> u8 {
         self.classify().0
     }
+    #[inline]
     fn column_width(&self) -> u8 {
         self.display_width().max(1)
     }
+
     fn is_control(&self) -> bool;
+
     fn len_utf8(&self) -> usize;
+
     fn is_empty(&self) -> bool {
         self.len_utf8() == 0
     }
 
+
     fn try_inline(&self) -> Result<Grapheme, GraphemeError>;
+
     fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError>;
 }
-impl IntoSourceExt for char {
+impl AsSource for char {
+    #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
         Some(Cluster::from_char(*self))
     }
 
+    #[inline]
     fn classify(&self) -> (u8, GraphemeClass) {
         GraphemeClassifier::char(*self)
     }
 
+    #[inline]
     fn is_control(&self) -> bool {
         char::is_control(*self)
     }
 
+    #[inline]
     fn len_utf8(&self) -> usize {
         char::len_utf8(*self)
     }
 
+    #[inline]
     fn try_inline(&self) -> Result<Grapheme, GraphemeError> {
         Ok(Grapheme::from_char(*self))
     }
 
+    #[inline]
     fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError> {
         self.try_inline()
     }
 }
-impl IntoSourceExt for u8 {
+impl AsSource for u8 {
+    #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
         Some(Cluster::from_byte(*self))
     }
 
+    #[inline]
     fn classify(&self) -> (u8, GraphemeClass) {
         GraphemeClassifier::char(*self as char)
     }
 
+
+    #[inline]
     fn is_control(&self) -> bool {
         char::is_control(*self as char)
     }
 
+    #[inline]
     fn len_utf8(&self) -> usize {
         char::len_utf8(*self as char)
     }
 
+    #[inline]
     fn try_inline(&self) -> Result<Grapheme, GraphemeError> {
         Ok(Grapheme::from_char(*self as char))
     }
 
+    #[inline]
     fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError> {
         self.try_inline()
     }
 }
-impl IntoSourceExt for str {
+impl AsSource for str {
+    #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
         Some(Cluster::from_str(self))
     }
 
+    #[inline]
     fn classify(&self) -> (u8, GraphemeClass) {
         GraphemeClassifier::str(self)
     }
 
+
+    #[inline]
     fn is_control(&self) -> bool {
         self.chars().any(char::is_control)
     }
 
+    #[inline]
     fn len_utf8(&self) -> usize {
         self.len()
     }
 
+    #[inline]
     fn try_inline(&self) -> Result<Grapheme, GraphemeError> {
         Grapheme::try_from_str(self)
     }
 
+    #[inline]
     fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError> {
         self.try_inline().or_else(|error| match error {
             GraphemeError::AllocationRequested { .. } => ctx.intern(self),
@@ -114,77 +152,105 @@ impl IntoSourceExt for str {
         })
     }
 }
-impl IntoSourceExt for String {
+impl AsSource for String {
+    #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
         str::as_cluster(self)
     }
 
+    #[inline]
     fn classify(&self) -> (u8, GraphemeClass) {
         str::classify(self)
     }
 
+    #[inline]
     fn is_control(&self) -> bool {
         str::is_control(self)
     }
 
+    #[inline]
     fn len_utf8(&self) -> usize {
         str::len_utf8(self)
     }
 
+    #[inline]
     fn try_inline(&self) -> Result<Grapheme, GraphemeError> {
         str::try_inline(self)
     }
 
+    #[inline]
     fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError> {
         str::try_extended(self, ctx)
     }
 }
-impl IntoSourceExt for Grapheme {
+impl AsSource for Grapheme {
+    #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
         Grapheme::as_cluster(*self)
     }
 
+    #[inline]
     fn classify(&self) -> (u8, GraphemeClass) {
         (self.display_width(), self.class())
     }
 
+    #[inline]
+    fn display_width(&self) -> u8 {
+        Grapheme::display_width(*self)
+    }
+
+    #[inline]
+    fn column_width(&self) -> u8 {
+        Grapheme::column_width(*self)
+    }
+
+    #[inline]
     fn is_control(&self) -> bool {
         Grapheme::is_control(*self)
     }
 
+    #[inline]
     fn len_utf8(&self) -> usize {
         Grapheme::len_utf8(*self).unwrap_or(0)
     }
 
+    #[inline]
     fn try_inline(&self) -> Result<Grapheme, GraphemeError> {
         Ok(*self)
     }
 
+    #[inline]
     fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError> {
         Ok(*self)
     }
 }
-impl IntoSourceExt for Cluster<'_> {
+impl AsSource for Cluster<'_> {
+    #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
         Some(*self)
     }
 
+    #[inline]
     fn classify(&self) -> (u8, GraphemeClass) {
-        <str as IntoSourceExt>::classify(self.as_str())
+        <str as AsSource>::classify(self.as_str())
     }
 
+    #[inline]
     fn is_control(&self) -> bool {
-        <str as IntoSourceExt>::is_control(self.as_str())
+        <str as AsSource>::is_control(self.as_str())
     }
 
+    #[inline]
     fn len_utf8(&self) -> usize {
-        <str as IntoSourceExt>::len_utf8(self.as_str())
+        <str as AsSource>::len_utf8(self.as_str())
     }
 
+    #[inline]
     fn try_inline(&self) -> Result<Grapheme, GraphemeError> {
         Grapheme::try_from_str(self.as_str())
     }
 
+    #[inline]
     fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError> {
         self.try_inline().or_else(|error| match error {
             GraphemeError::AllocationRequested { .. } => ctx.intern(self.as_str()),
@@ -192,25 +258,65 @@ impl IntoSourceExt for Cluster<'_> {
         })
     }
 }
-impl<S: IntoSourceExt + ?Sized> IntoSourceExt for &S {
+
+
+impl AsSource for Source<'_> {
+    #[inline]
+    fn as_cluster(&self) -> Option<Cluster<'_>> {
+        Self::as_cluster(self)
+    }
+
+    #[inline]
+    fn classify(&self) -> (u8, GraphemeClass) {
+        Self::classify(self)
+    }
+
+    #[inline]
+    fn is_control(&self) -> bool {
+        Self::is_control(self)
+    }
+
+    #[inline]
+    fn len_utf8(&self) -> usize {
+        Self::len_utf8(self)
+    }
+
+    #[inline]
+    fn try_inline(&self) -> Result<Grapheme, GraphemeError> {
+        Self::try_inline(self)
+    }
+
+    #[inline]
+    fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError> {
+        Self::try_extended(self, ctx)
+    }
+}
+impl<S: AsSource + ?Sized> AsSource for &S {
+    #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
         (**self).as_cluster()
     }
+    #[inline]
     fn classify(&self) -> (u8, GraphemeClass) {
         (**self).classify()
     }
+    #[inline]
     fn is_control(&self) -> bool {
         (**self).is_control()
     }
+    #[inline]
     fn len_utf8(&self) -> usize {
         (**self).len_utf8()
     }
+    #[inline]
     fn is_empty(&self) -> bool {
         (**self).is_empty()
     }
+    #[inline]
     fn try_inline(&self) -> Result<Grapheme, GraphemeError> {
         (**self).try_inline()
     }
+    #[inline]
     fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError> {
         (**self).try_extended(ctx)
     }

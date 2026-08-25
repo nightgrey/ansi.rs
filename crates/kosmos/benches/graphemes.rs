@@ -8,8 +8,8 @@
 //! table indirection in `classify` is worth naming.
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use kosmos::GraphemeClassifier;
-use kosmos::{Arena, Grapheme, Graphemes, IntoSource, IntoSources};
+use kosmos::{GraphemeClassifier, IntoSource};
+use kosmos::{Arena, Grapheme, Graphemes, AsSource, IntoSources};
 use std::hint::black_box;
 use std::time::Duration;
 
@@ -42,26 +42,26 @@ fn bench_classify(c: &mut Criterion) {
     g.warm_up_time(Duration::from_millis(200));
     g.measurement_time(Duration::from_millis(800));
 
-    g.bench_function("ascii_byte", |b| b.iter(|| black_box(b'x').into_source().classify()));
-    g.bench_function("ascii_char", |b| b.iter(|| black_box('x').into_source().classify()));
-    g.bench_function("latin1_char", |b| b.iter(|| black_box('é').into_source().classify()));
-    g.bench_function("cjk_char", |b| b.iter(|| black_box('中').into_source().classify()));
-    g.bench_function("emoji_char", |b| b.iter(|| black_box('🎉').into_source().classify()));
+    g.bench_function("ascii_byte", |b| b.iter(|| black_box(b'x').classify()));
+    g.bench_function("ascii_char", |b| b.iter(|| black_box('x').classify()));
+    g.bench_function("latin1_char", |b| b.iter(|| black_box('é').classify()));
+    g.bench_function("cjk_char", |b| b.iter(|| black_box('中').classify()));
+    g.bench_function("emoji_char", |b| b.iter(|| black_box('🎉').classify()));
     g.bench_function("combining_char", |b| {
-        b.iter(|| black_box('\u{0301}').into_source().classify())
+        b.iter(|| black_box('\u{0301}').classify())
     });
 
     // Cluster classification: the single-scalar fast path vs. the real walk.
     g.bench_function("cluster_single_scalar", |b| {
-        b.iter(|| black_box("a").into_source().classify())
+        b.iter(|| black_box("a").classify())
     });
     g.bench_function("cluster_combining", |b| {
-        b.iter(|| black_box("e\u{0301}").into_source().classify())
+        b.iter(|| black_box("e\u{0301}").classify())
     });
     g.bench_function("cluster_zwj_family", |b| {
-        b.iter(|| black_box("👨\u{200D}👩\u{200D}👧").into_source().classify())
+        b.iter(|| black_box("👨\u{200D}👩\u{200D}👧").classify())
     });
-    g.bench_function("cluster_flag", |b| b.iter(|| black_box("🇩🇪").into_source().classify()));
+    g.bench_function("cluster_flag", |b| b.iter(|| black_box("🇩🇪").classify()));
 
     // Straight at the classifier, bypassing the `Source` dispatch, so the
     // enum's overhead is visible as the difference.
@@ -77,7 +77,7 @@ fn bench_classify(c: &mut Criterion) {
         b.iter(|| {
             let mut total = 0u32;
             for ch in black_box(ASCII_ROW).chars() {
-                total += ch.into_source().classify().0 as u32;
+                total += ch.classify().0 as u32;
             }
             total
         })

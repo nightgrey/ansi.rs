@@ -1,6 +1,6 @@
 use crate::{
     Arena, Border, DrawingContext, DrawingContextError, DrawingContextExt, DrawingContextStacks,
-    DrawingContextState, Grapheme, IntoSource, IntoSources, RenderCommand,
+    DrawingContextState, Grapheme, AsSource, IntoSources, RenderCommand,
 };
 use ansi::{Attribute, Color};
 use geometry::{Bounded, Contains, Intersect, Outer, Point, Rect, Translate};
@@ -117,7 +117,7 @@ impl DrawingContext for CommandDrawingContext<'_> {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        source: impl IntoSource,
+        source: impl AsSource,
     ) -> Result<&mut Self, DrawingContextError> {
         let position = self.to_local(position);
         // One classification, not two. `display_width()` and `arena.insert()`

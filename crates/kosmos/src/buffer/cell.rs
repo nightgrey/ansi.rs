@@ -1,5 +1,5 @@
 use super::Grapheme;
-use crate::{Cluster, IntoSource};
+use crate::{Cluster, AsSource};
 use ansi::{Style, Styled};
 use maybe::Maybe;
 use std::fmt::{Debug, Write, from_fn};
@@ -59,7 +59,7 @@ impl Cell {
     /// If the source holds more than one scalar. The condition is obvious at
     /// the call sites this exists for, where the source is a literal.
     #[inline]
-    pub fn new(source: impl IntoSource) -> Self {
+    pub fn new(source: impl AsSource) -> Self {
         Self {
             grapheme: Grapheme::inline(source),
             style: Style::None,
@@ -195,7 +195,7 @@ const impl From<Cell> for Grapheme {
     }
 }
 
-impl<I: IntoSource> From<I> for Cell {
+impl<I: AsSource> From<I> for Cell {
     fn from(value: I) -> Self {
         Cell::new(value)
     }

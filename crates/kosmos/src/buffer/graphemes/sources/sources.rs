@@ -1,7 +1,7 @@
 //! [`IntoSources`] — the "this is a run of sources" input seam.
 //!
 //! Everything that can be encoded as graphemes arrives through here: text,
-//! containers of [`IntoSource`] items, arbitrary iterators, and a single source
+//! containers of [`AsSource`] items, arbitrary iterators, and a single source
 //! on its own. The trait's job is to hand back an iterator; turning that
 //! iterator into handles is [`Graphemes`]'s job, and
 //! [`into_graphemes`](IntoSources::encode) is the bridge.
@@ -40,7 +40,7 @@
 
 
 use super::{Graphemes, TryGraphemes};
-use crate::{Segmentation, IntoSource};
+use crate::{Segmentation, AsSource};
 use std::borrow::Cow;
 use std::iter;
 use unicode_segmentation::UnicodeSegmentation;
@@ -50,9 +50,9 @@ use unicode_segmentation::UnicodeSegmentation;
 /// See the [module docs](self) for what `Via` is and why it is there.
 pub trait IntoSources<Via = ViaIterator> {
     /// The iterator this source family produces. Its items are only required to
-    /// be [`IntoSource`]; conversion happens per item, inside the loop, so an
+    /// be [`AsSource`]; conversion happens per item, inside the loop, so an
     /// owned container can yield owned items without anything dangling.
-    type Iter: Iterator<Item: IntoSource>;
+    type Iter: Iterator<Item: AsSource>;
 
     /// Every source, verbatim — controls included, nothing encoded.
     ///
@@ -110,7 +110,7 @@ pub trait IntoSources<Via = ViaIterator> {
     }
 }
 
-/// Inference marker: the source is an [`IntoIterator`] of [`IntoSource`] items.
+/// Inference marker: the source is an [`IntoIterator`] of [`AsSource`] items.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct ViaIterator;
 
@@ -125,7 +125,7 @@ pub struct ViaSource;
 
 /// Any iterable of sources — `Vec<char>`, `&[Grapheme]`, `[&str; N]`,
 /// `Option<char>`, `text.chars().rev()`, and [`Graphemes`] itself.
-impl<I: IntoIterator<Item: IntoSource>> IntoSources<ViaIterator> for I {
+impl<I: IntoIterator<Item: AsSource>> IntoSources<ViaIterator> for I {
     type Iter = I::IntoIter;
 
     #[inline]

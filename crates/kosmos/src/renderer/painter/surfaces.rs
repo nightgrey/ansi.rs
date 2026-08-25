@@ -1,5 +1,5 @@
 use std::ops::Range;
-use crate::{Arena, Buffer, Surface, PainterError, RenderCommand, DrawingContextError, DrawingContextExt, Grapheme, IntoSource, DrawingContext, IntoSources, Graphemes, TryGraphemes, Cells};
+use crate::{Arena, Buffer, Surface, PainterError, RenderCommand, DrawingContextError, DrawingContextExt, Grapheme, AsSource, DrawingContext, IntoSources, Graphemes, TryGraphemes, Cells};
 use ansi::{Style};
 use geometry::{Bounded, Outer, Point, Rect};
 

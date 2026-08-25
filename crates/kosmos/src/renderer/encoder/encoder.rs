@@ -9,7 +9,7 @@ use ansi::{
 use geometry::{Bounded, Outer, Point};
 use std::io::{Cursor, Write};
 use std::ops::Deref;
-use crate::IntoSourceExt;
+use crate::AsSource;
 
 /// Turns [`RenderCommand`]s into bytes.
 ///

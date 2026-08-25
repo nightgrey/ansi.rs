@@ -1,7 +1,7 @@
 use crate::{
     Arena, Border, Buffer, Cell, DrawingContext, DrawingContextError, DrawingContextExt,
     DrawingContextStacks, DrawingContextState, FontStyle, FontWeight, Grapheme, Graphemes,
-    IntoSource,
+    AsSource,
 };
 use ansi::{Attribute, Color};
 use geometry::Contains;
@@ -142,7 +142,7 @@ impl DrawingContext for BufferDrawingContext<'_> {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        source: impl IntoSource,
+        source: impl AsSource,
     ) -> Result<&mut Self, DrawingContextError> {
         let position = self.to_local(position);
         let grapheme = self.arena.insert(source);

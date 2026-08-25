@@ -26,7 +26,7 @@
 //! | [`GraphemeClass`] | What a grapheme is — text, whitespace, control, … |
 //! | [`Arena`] | Append-only interner for extended clusters. |
 //! | [`Cluster`] | Resolved text: borrowed from an arena or materialised. |
-//! | [`Source`] / [`IntoSource`] | Exactly one grapheme, and what converts into it. |
+//! | [`Source`] / [`AsSource`] | Exactly one grapheme, and what converts into it. |
 //! | [`IntoSources`] | A run of them: text, containers, iterators, one source. |
 //! | [`Graphemes`] | Sources in, handles out, carrying the context. |
 //! | [`GraphemeContext`] / [`GraphemeContextMut`] | `dyn`-safe read / write sides. |
@@ -34,7 +34,7 @@
 //!
 //! # The two seams
 //!
-//! Minting *one* grapheme goes through [`IntoSource`] — pass a `char`, `&str`,
+//! Minting *one* grapheme goes through [`AsSource`] — pass a `char`, `&str`,
 //! `String`, [`Cluster`] or an existing [`Grapheme`] anywhere one is wanted —
 //! or explicitly through [`Grapheme::try_extended`] when you hold a context.
 //!

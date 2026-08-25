@@ -176,7 +176,7 @@ mod tests {
 
     #[test]
     fn empty_buffers_yield_no_diffs() {
-        let buf = Buffer::empty(5, 1);
+        let buf = Buffer::new(5, 1);
         let diff: Vec<_> = BufferDiff::new(&buf, &buf).collect();
         assert!(diff.is_empty());
     }

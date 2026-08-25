@@ -99,20 +99,9 @@ impl DrawingContext for CommandDrawingContext<'_> {
         &mut self.stacks
     }
 
-    fn intersect(&mut self, bounds: impl Bounded + Translate<Point>) -> &mut Self {
-        let origin = self.state.origin;
-        self.state.clip = self.state.clip.intersect(&bounds.translate(&origin));
-        self
-    }
-
-    fn translate(&mut self, point: impl Into<Point>) -> &mut Self {
-        self.state.origin += point.into();
-        self
-    }
-
     /// One [`RenderCommand::Fill`], not a command per cell — the rasterizer
     /// expands it, and a rectangle is what the caller meant.
-    fn rect(&mut self, rect: impl Into<Option<Rect>>) -> Result<&mut Self, DrawingContextError> {
+    fn fill(&mut self, rect: impl Into<Option<Rect>>) -> Result<&mut Self, DrawingContextError> {
         let rect: Rect = self.to_local(rect.into().unwrap_or(self.state.clip));
 
         if let Some(rect) = self.state.clip.try_intersect(&rect) {
@@ -125,7 +114,33 @@ impl DrawingContext for CommandDrawingContext<'_> {
         Ok(self)
     }
 
-    /// Segments `text` *now* and records one [`RenderCommand::Put`] per cluster.
+    fn put(
+        &mut self,
+        position: impl Into<Point>,
+        source: impl IntoSource,
+    ) -> Result<&mut Self, DrawingContextError> {
+        let position = self.to_local(position);
+        // One classification, not two. `display_width()` and `arena.insert()`
+        // each classify the source, so measuring first and interning afterwards
+        // ran the whole Unicode lookup twice per `put` — and the handle carries
+        // its width anyway.
+        let grapheme = self.arena.insert(source);
+        let width = u16::from(grapheme.column_width());
+
+        if !self.state.clip.contains(&position)
+            || position.x.saturating_add(width) > self.state.clip.right()
+        {
+            return Ok(self);
+        }
+
+        self.commands.push(RenderCommand::Move(position));
+        self.push_style();
+        self.commands.push(RenderCommand::Grapheme(grapheme));
+
+        Ok(self)
+    }
+
+    /// Segments `text` *now* and records one [`RenderCommand::Grapheme`] per cluster.
     ///
     /// The display list feeds the rasterizer, never the wire, so nothing is lost
     /// by not keeping runs whole — and keeping them whole is impossible anyway
@@ -159,109 +174,10 @@ impl DrawingContext for CommandDrawingContext<'_> {
 
             self.commands
                 .push(RenderCommand::Move(Point::new(x, position.y)));
-            self.commands.push(RenderCommand::Put(grapheme));
+            self.commands.push(RenderCommand::Grapheme(grapheme));
             x = x.saturating_add(width);
         }
 
         Ok(self)
-    }
-
-    fn put(
-        &mut self,
-        position: impl Into<Point>,
-        source: impl IntoSource,
-    ) -> Result<&mut Self, DrawingContextError> {
-        let position = self.to_local(position);
-        // One classification, not two. `display_width()` and `arena.insert()`
-        // each classify the source, so measuring first and interning afterwards
-        // ran the whole Unicode lookup twice per `put` — and the handle carries
-        // its width anyway.
-        let grapheme = self.arena.insert(source);
-        let width = u16::from(grapheme.column_width());
-
-        if !self.state.clip.contains(&position)
-            || position.x.saturating_add(width) > self.state.clip.right()
-        {
-            return Ok(self);
-        }
-
-        self.commands.push(RenderCommand::Move(position));
-        self.push_style();
-        self.commands.push(RenderCommand::Put(grapheme));
-
-        Ok(self)
-    }
-
-    fn save(&mut self) -> &mut Self {
-        let state = *self.state();
-        self.stacks_mut().push(state);
-        self
-    }
-
-    /// Restore the previous drawing state from the stack.
-    ///
-    /// Pops the most recently saved state from the stack and replaces the current
-    /// state with it. This undoes all changes made since the corresponding `save`.
-    ///
-    /// If the stack is empty, this method does nothing.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to `self` for chaining.
-    fn restore(&mut self) -> &mut Self {
-        if let Some(previous) = self.stacks_mut().pop() {
-            *self.state_mut() = previous;
-        }
-        self
-    }
-
-    fn end(&mut self) -> Result<&mut Self, DrawingContextError> {
-        Ok(self)
-    }
-
-    fn apply_style(&mut self, style: &crate::Style) -> &mut Self {
-        self.state.border = style.border.into();
-        self.state.foreground = style.color;
-        self.state.background = style.background;
-
-        if let Some(decoration) = style.text_decoration {
-            self.state
-                .attributes
-                .get_or_insert_default()
-                .insert(decoration.into());
-        }
-        if let Some(weight) = style.font_weight {
-            self.state
-                .attributes
-                .get_or_insert_default()
-                .insert(weight.into());
-        }
-        if let Some(slant) = style.font_style {
-            self.state
-                .attributes
-                .get_or_insert_default()
-                .insert(slant.into());
-        }
-        self
-    }
-
-    fn border(&mut self, border: impl Into<Option<Border>>) -> &mut Self {
-        self.state.border = border.into();
-        self
-    }
-
-    fn fg(&mut self, color: impl Into<Option<Color>>) -> &mut Self {
-        self.state.foreground = color.into();
-        self
-    }
-
-    fn bg(&mut self, background: impl Into<Option<Color>>) -> &mut Self {
-        self.state.background = background.into();
-        self
-    }
-
-    fn attributes(&mut self, attributes: Attribute) -> &mut Self {
-        self.state.attributes = Some(attributes);
-        self
     }
 }

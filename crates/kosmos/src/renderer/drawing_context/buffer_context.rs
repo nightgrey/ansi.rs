@@ -1,6 +1,6 @@
 use crate::{
     Arena, Border, Buffer, Cell, DrawingContext, DrawingContextError, DrawingContextExt,
-    DrawingContextStacks, DrawingContextState, FontStyle, FontWeight, Grapheme, Encoded,
+    DrawingContextStacks, DrawingContextState, FontStyle, FontWeight, Grapheme, Graphemes,
     IntoSource,
 };
 use ansi::{Attribute, Color};
@@ -54,17 +54,6 @@ impl DrawingContext for BufferDrawingContext<'_> {
         &mut self.stacks
     }
 
-    fn intersect(&mut self, bounds: impl Bounded + Translate<Point>) -> &mut Self {
-        let origin = self.state.origin;
-        self.state.clip = self.state.clip.intersect(&bounds.translate(&origin));
-        self
-    }
-
-    fn translate(&mut self, point: impl Into<Point>) -> &mut Self {
-        self.state.origin += point.into();
-        self
-    }
-
     /// Fills the rect with spaces in the current style, one **row slice** at a
     /// time.
     ///
@@ -78,7 +67,7 @@ impl DrawingContext for BufferDrawingContext<'_> {
     /// A `None` style keeps each cell's existing style and replaces only the
     /// grapheme, so that case cannot be a `fill` — but it is still one pass over
     /// a slice instead of 4800 index resolutions.
-    fn rect(&mut self, rect: impl Into<Option<Rect>>) -> Result<&mut Self, DrawingContextError> {
+    fn fill(&mut self, rect: impl Into<Option<Rect>>) -> Result<&mut Self, DrawingContextError> {
         let rect: Rect = self.to_local(rect.into().unwrap_or(self.state.clip));
 
         let Some(clipped) = self.state.clip.try_intersect(&rect) else {
@@ -143,7 +132,7 @@ impl DrawingContext for BufferDrawingContext<'_> {
         // bare `&str` (no context) would mean.
         self.buffer.set_string_unchecked(
             position..Point::new(clip.right().min(self.buffer.width), position.y),
-            Encoded::extended(text, &mut *self.arena),
+            Graphemes::extended(text, &mut *self.arena),
             style,
         );
 
@@ -173,78 +162,5 @@ impl DrawingContext for BufferDrawingContext<'_> {
             .set_grapheme_unchecked(position, grapheme, self.state.style());
 
         Ok(self)
-    }
-
-    fn save(&mut self) -> &mut Self {
-        let state = *self.state();
-        self.stacks_mut().push(state);
-        self
-    }
-
-    /// Restore the previous drawing state from the stack.
-    ///
-    /// Pops the most recently saved state from the stack and replaces the current
-    /// state with it. This undoes all changes made since the corresponding `save`.
-    ///
-    /// If the stack is empty, this method does nothing.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to `self` for chaining.
-    fn restore(&mut self) -> &mut Self {
-        if let Some(previous) = self.stacks_mut().pop() {
-            *self.state_mut() = previous;
-        }
-        self
-    }
-
-    fn end(&mut self) -> Result<&mut Self, DrawingContextError> {
-        Ok(self)
-    }
-
-    fn apply_style(&mut self, style: &crate::Style) -> &mut Self {
-        self.state.border = style.border.into();
-        self.state.foreground = style.color;
-        self.state.background = style.background;
-
-        if let Some(decoration) = style.text_decoration {
-            self.state
-                .attributes
-                .get_or_insert_default()
-                .insert(decoration.into());
-        }
-        if let Some(weight) = style.font_weight {
-            self.state
-                .attributes
-                .get_or_insert_default()
-                .insert(weight.into());
-        }
-        if let Some(slant) = style.font_style {
-            self.state
-                .attributes
-                .get_or_insert_default()
-                .insert(slant.into());
-        }
-        self
-    }
-
-    fn border(&mut self, border: impl Into<Option<Border>>) -> &mut Self {
-        self.state.border = border.into();
-        self
-    }
-
-    fn fg(&mut self, color: impl Into<Option<Color>>) -> &mut Self {
-        self.state.foreground = color.into();
-        self
-    }
-
-    fn bg(&mut self, background: impl Into<Option<Color>>) -> &mut Self {
-        self.state.background = background.into();
-        self
-    }
-
-    fn attributes(&mut self, attributes: Attribute) -> &mut Self {
-        self.state.attributes = Some(attributes);
-        self
     }
 }

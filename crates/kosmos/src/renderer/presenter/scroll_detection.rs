@@ -428,7 +428,7 @@ mod tests {
 
     /// One row per string, left-aligned, rest of the row blank.
     fn screen(width: u16, rows: &[&str]) -> Buffer {
-        let mut buffer = Buffer::empty(width, rows.len() as u16);
+        let mut buffer = Buffer::new(width, rows.len() as u16);
         for (y, text) in rows.iter().enumerate() {
             for (x, ch) in text.chars().enumerate() {
                 buffer[(x as u16, y as u16)] = Cell::new(ch);

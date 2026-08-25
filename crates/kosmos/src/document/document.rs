@@ -411,7 +411,7 @@ impl<'a> Document<'a> {
             ctx.try_with(|ctx| {
                 ctx.translate(border_bounds.min)
                     .intersect(Rect::from(border_bounds.size()))
-                    .apply_style(&style);
+                    .style(&style);
 
                 let local_bounds = Rect::from(border_bounds.size());
                 let content_clip = content_bounds - border_bounds.min;
@@ -419,11 +419,11 @@ impl<'a> Document<'a> {
                 if draws
                     && matches!(style.background, Some(background) if background != ansi::Color::None)
                 {
-                    ctx.rect(local_bounds)?;
+                    ctx.fill(local_bounds)?;
                 }
 
                 if draws && node.border != Border::None {
-                    ctx.rect_border(local_bounds)?;
+                    ctx.borders(local_bounds)?;
                 }
 
                 ctx.try_with(|ctx| {
@@ -667,7 +667,7 @@ mod tests {
     /// Lays out and paints `doc` into a fresh `width × height` buffer, then
     /// returns row 0 as a string — one char per cell, blanks as spaces.
     fn render_row0(doc: &mut Document<'_>, width: u16, height: u16) -> String {
-        let mut buffer = Buffer::empty(width, height);
+        let mut buffer = Buffer::new(width, height);
         let mut arena = Arena::new();
         doc.measure(Size::new(Space::Value(width), Space::Value(height)));
         let mut commands = Vec::new();

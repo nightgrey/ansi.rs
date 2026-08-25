@@ -46,13 +46,13 @@
 //!
 //! ```
 //! use ansi::Style;
-//! use kosmos::{Arena, Buffer, Encoded};
+//! use kosmos::{Arena, Buffer, Graphemes};
 //!
 //! let mut arena = Arena::new();
-//! let mut buf = Buffer::empty(80, 24);
+//! let mut buf = Buffer::new(80, 24);
 //!
 //! // The arena rides in with the text, so writing takes no extra parameter.
-//! buf.set_line(0, Encoded::extended("Hello, 世界!", &mut arena), Some(Style::None));
+//! buf.set_line(0, Graphemes::extended("Hello, 世界!", &mut arena), Some(Style::None));
 //! ```
 
 mod buffer;

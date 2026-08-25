@@ -3,7 +3,7 @@
 //! Everything that can be encoded as graphemes arrives through here: text,
 //! containers of [`IntoSource`] items, arbitrary iterators, and a single source
 //! on its own. The trait's job is to hand back an iterator; turning that
-//! iterator into handles is [`Encoded`]'s job, and
+//! iterator into handles is [`Graphemes`]'s job, and
 //! [`into_graphemes`](IntoSources::encode) is the bridge.
 //!
 //! # The `Via` parameter
@@ -39,7 +39,7 @@
 //! ```
 
 
-use super::{Encoded, TryEncoded};
+use super::{Graphemes, TryGraphemes};
 use crate::{Segmentation, IntoSource};
 use std::borrow::Cow;
 use std::iter;
@@ -71,7 +71,7 @@ pub trait IntoSources<Via = ViaIterator> {
     /// If the source does not bring an arena, graphemes that would need one are
     /// substituted with [`Grapheme::REPLACEMENT`](crate::Grapheme::REPLACEMENT).
     ///
-    /// Add an arena with [`Encoded::with_context`] and neither happens:
+    /// Add an arena with [`Graphemes::with_context`] and neither happens:
     ///
     /// ```
     /// # use kosmos::{Arena, IntoSources};
@@ -82,11 +82,11 @@ pub trait IntoSources<Via = ViaIterator> {
     /// assert_eq!(handles.len(), 2);
     /// ```
     #[inline]
-    fn encode(self) -> Encoded<Self::Iter>
+    fn encode(self) -> Graphemes<Self::Iter>
     where
         Self: Sized,
     {
-        Encoded::inline(self.into_sources())
+        Graphemes::inline(self.into_sources())
     }
 
 
@@ -102,11 +102,11 @@ pub trait IntoSources<Via = ViaIterator> {
     /// assert!(handles[0].is_ok());
     /// assert_eq!(handles.len(), 2);
     /// ```
-    fn try_encode(self) -> TryEncoded<Self::Iter>
+    fn try_encode(self) -> TryGraphemes<Self::Iter>
     where
         Self: Sized,
     {
-        TryEncoded::inline(self.into_sources())
+        TryGraphemes::inline(self.into_sources())
     }
 }
 
@@ -124,7 +124,7 @@ pub struct ViaSource;
 
 
 /// Any iterable of sources — `Vec<char>`, `&[Grapheme]`, `[&str; N]`,
-/// `Option<char>`, `text.chars().rev()`, and [`Encoded`] itself.
+/// `Option<char>`, `text.chars().rev()`, and [`Graphemes`] itself.
 impl<I: IntoIterator<Item: IntoSource>> IntoSources<ViaIterator> for I {
     type Iter = I::IntoIter;
 

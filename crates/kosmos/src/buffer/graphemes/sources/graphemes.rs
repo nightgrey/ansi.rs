@@ -1,4 +1,4 @@
-//! [`Encoded`] — sources in, handles out, with the arena riding along.
+//! [`Graphemes`] — sources in, handles out, with the arena riding along.
 //!
 //! This is the only place a run of text becomes a run of
 //! [`Grapheme`]s, and it carries its own [context](GraphemeContextMut). That is
@@ -6,14 +6,14 @@
 //! parameter:
 //!
 //! ```
-//! # use kosmos::{Arena, Buffer, Encoded, IntoSources};
-//! let mut buffer = Buffer::empty(20, 2);
+//! # use kosmos::{Arena, Buffer, Graphemes, IntoSources};
+//! let mut buffer = Buffer::new(20, 2);
 //! let mut arena = Arena::new();
 //!
 //! // No arena: single scalars mint inline, a cluster would be REPLACEMENT.
 //! buffer.set_line(0, "hello", None);
 //! // With one: extended clusters intern and render.
-//! buffer.set_line(1, Encoded::extended("héllo 👨\u{200D}👩", &mut arena), None);
+//! buffer.set_line(1, Graphemes::extended("héllo 👨\u{200D}👩", &mut arena), None);
 //! ```
 //!
 //! Because `Encoded` is itself an `Iterator<Item = Grapheme>` and a
@@ -30,12 +30,12 @@ use std::iter::FusedIterator;
 /// aligned — see [`Source::extended`](crate::Source::extended). Use
 /// [`fallible`](Self::fallible) to see them instead.
 #[derive(Debug, Clone, Copy)]
-pub struct Encoded<I, C = Null> {
+pub struct Graphemes<I, C = Null> {
     iter: I,
     ctx: C,
 }
 
-impl<I, C> Encoded<I, C> {
+impl<I, C> Graphemes<I, C> {
     /// Attach a context, replacing whatever this iterator had.
     ///
     /// The idiom for a consumer that owns an arena and is handed bare sources:
@@ -48,8 +48,8 @@ impl<I, C> Encoded<I, C> {
     /// }
     /// ```
     #[inline]
-    pub fn with_context<C2: GraphemeContextMut>(self, ctx: C2) -> Encoded<I, C2> {
-        Encoded {
+    pub fn with_context<C2: GraphemeContextMut>(self, ctx: C2) -> Graphemes<I, C2> {
+        Graphemes {
             iter: self.iter,
             ctx,
         }
@@ -58,8 +58,8 @@ impl<I, C> Encoded<I, C> {
     /// Surface minting errors instead of substituting
     /// [`Grapheme::REPLACEMENT`].
     #[inline]
-    pub fn fallible(self) -> TryEncoded<I, C> {
-        TryEncoded(self)
+    pub fn fallible(self) -> TryGraphemes<I, C> {
+        TryGraphemes(self)
     }
 
     /// The sources this was built from, unminted.
@@ -69,7 +69,7 @@ impl<I, C> Encoded<I, C> {
     }
 }
 
-impl<I: Iterator<Item: IntoSource>> Encoded<I> {
+impl<I: Iterator<Item: IntoSource>> Graphemes<I> {
     /// Wrap an iterator of sources directly. No arena: a cluster that needs one
     /// comes out as [`Grapheme::REPLACEMENT`].
     #[inline]
@@ -91,12 +91,12 @@ impl<I: Iterator<Item: IntoSource>> Encoded<I> {
 
     /// [`inline`](Self::inline), with the errors surfaced.
     #[inline]
-    pub fn try_inline<S: IntoSources<K, Iter = I>, K>(sources: S) -> TryEncoded<I> {
+    pub fn try_inline<S: IntoSources<K, Iter = I>, K>(sources: S) -> TryGraphemes<I> {
         Self::inline(sources).fallible()
     }
 }
 
-impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Encoded<I, C> {
+impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Graphemes<I, C> {
     /// Mint from anything [`IntoSources`], interning what needs an arena.
     ///
     /// `ctx` is taken by value, so `&mut arena` works (a `&mut C` is itself a
@@ -112,7 +112,7 @@ impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Encoded<I, C> {
 
     /// [`extended`](Self::extended), with the errors surfaced.
     #[inline]
-    pub fn try_extended<S: IntoSources<K, Iter = I>, K>(sources: S, ctx: C) -> TryEncoded<I, C> {
+    pub fn try_extended<S: IntoSources<K, Iter = I>, K>(sources: S, ctx: C) -> TryGraphemes<I, C> {
         Self::extended(sources, ctx).fallible()
     }
 
@@ -144,7 +144,7 @@ impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Encoded<I, C> {
     }
 }
 
-impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Iterator for Encoded<I, C> {
+impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Iterator for Graphemes<I, C> {
     type Item = Grapheme;
 
     #[inline]
@@ -159,41 +159,47 @@ impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Iterator for Encoded<
     }
 }
 
-impl<I: FusedIterator<Item: IntoSource>, C: GraphemeContextMut> FusedIterator for Encoded<I, C> {}
+impl<I: FusedIterator<Item: IntoSource>, C: GraphemeContextMut> FusedIterator for Graphemes<I, C> {}
 
-/// [`Encoded`] with the errors surfaced instead of substituted.
+/// [`Graphemes`] with the errors surfaced instead of substituted.
 #[derive(Debug, Clone, Copy)]
-pub struct TryEncoded<I, C = Null>(Encoded<I, C>);
+pub struct TryGraphemes<I, C = Null>(Graphemes<I, C>);
 
-impl<I, C> TryEncoded<I, C> {
+impl<I, C> TryGraphemes<I, C> {
 
     /// Substitute [`Grapheme::REPLACEMENT`] for errors after all.
     #[inline]
-    pub fn or_replacement(self) -> Encoded<I, C> {
+    pub fn or_replacement(self) -> Graphemes<I, C> {
         self.0
     }
 
     /// Attach a context, replacing whatever this iterator had.
     #[inline]
-    pub fn with_context<C2: GraphemeContextMut>(self, ctx: C2) -> TryEncoded<I, C2> {
-        TryEncoded(self.0.with_context(ctx))
+    pub fn with_context<C2: GraphemeContextMut>(self, ctx: C2) -> TryGraphemes<I, C2> {
+        TryGraphemes(self.0.with_context(ctx))
     }
 }
-impl<I: Iterator<Item: IntoSource>> TryEncoded<I, Null> {
+impl<I: Iterator<Item: IntoSource>> TryGraphemes<I, Null> {
+    /// Wrap an iterator of sources directly. No arena: a cluster that needs one
+    /// comes out as [`Grapheme::REPLACEMENT`].
+    #[inline]
+    pub fn new(sources: I) -> Self {
+        Self(Graphemes::new(sources))
+    }
     /// Mint from anything [`IntoSources`], without an arena.
     #[inline]
     pub fn inline<S: IntoSources<K, Iter = I>, K>(sources: S) -> Self {
-        Self(Encoded::extended(sources, Null))
+        Self(Graphemes::extended(sources, Null))
     }
 }
-impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> TryEncoded<I, C> {
+impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> TryGraphemes<I, C> {
     /// [`inline`](Self::inline), with the errors surfaced.
     #[inline]
     pub fn extended<S: IntoSources<K, Iter = I>, K>(sources: S, ctx: C) -> Self {
-        Self(Encoded::extended(sources, ctx))
+        Self(Graphemes::extended(sources, ctx))
     }
 }
-impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Iterator for TryEncoded<I, C> {
+impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Iterator for TryGraphemes<I, C> {
     type Item = Result<Grapheme, GraphemeError>;
 
     #[inline]
@@ -208,7 +214,7 @@ impl<I: Iterator<Item: IntoSource>, C: GraphemeContextMut> Iterator for TryEncod
 }
 
 impl<I: FusedIterator<Item: IntoSource>, C: GraphemeContextMut> FusedIterator
-for TryEncoded<I, C>
+for TryGraphemes<I, C>
 {
 }
 
@@ -229,14 +235,14 @@ mod tests {
 
     #[test]
     fn without_a_context_a_cluster_is_replaced() {
-        let handles: Vec<_> = Encoded::inline(FAMILY).collect();
+        let handles: Vec<_> = Graphemes::inline(FAMILY).collect();
         assert_eq!(handles, [Grapheme::REPLACEMENT]);
     }
 
     #[test]
     fn with_a_context_a_cluster_interns() {
         let mut arena = Arena::new();
-        let handles: Vec<_> = Encoded::extended(FAMILY, &mut arena).collect();
+        let handles: Vec<_> = Graphemes::extended(FAMILY, &mut arena).collect();
 
         assert_eq!(handles.len(), 1);
         assert!(handles[0].is_extended());
@@ -245,14 +251,14 @@ mod tests {
 
     #[test]
     fn the_fallible_tier_reports_what_the_lossy_one_substitutes() {
-        let results: Vec<_> = Encoded::try_inline(FAMILY).collect();
+        let results: Vec<_> = Graphemes::try_inline(FAMILY).collect();
         assert!(matches!(
             results.as_slice(),
             [Err(GraphemeError::AllocationRequested { .. })]
         ));
 
         let mut arena = Arena::new();
-        let results: Vec<_> = Encoded::try_extended(FAMILY, &mut arena).collect();
+        let results: Vec<_> = Graphemes::try_extended(FAMILY, &mut arena).collect();
         assert!(matches!(results.as_slice(), [Ok(g)] if g.is_extended()));
     }
 
@@ -261,8 +267,8 @@ mod tests {
     #[test]
     fn handles_round_trip_through_the_pipeline() {
         let mut arena = Arena::new();
-        let once: Vec<_> = Encoded::extended(FAMILY, &mut arena).collect();
-        let twice: Vec<_> = Encoded::inline(once.clone()).collect();
+        let once: Vec<_> = Graphemes::extended(FAMILY, &mut arena).collect();
+        let twice: Vec<_> = Graphemes::inline(once.clone()).collect();
 
         assert_eq!(once, twice);
         assert_eq!(arena.len(), 1, "a round trip must not re-intern");

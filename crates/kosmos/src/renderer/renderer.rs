@@ -1,4 +1,4 @@
-use crate::CommandDrawingContext;
+use crate::{Cell, CommandDrawingContext};
 use crate::{ChangeSet, DoubleBuffer, Encoder, FrameContext, Presenter, Scroll};
 use crate::{Buffer, DrawingContext, DrawingContextError, Grapheme, Spacing};
 use ansi::Style;
@@ -180,7 +180,8 @@ pub enum RenderError {
 pub enum RenderCommand {
     Move(Point),
     Style(Style),
-    Put(Grapheme),
+    Grapheme(Grapheme),
+    Cell(Cell),
     Fill(Size, Grapheme),
     Scroll(Scroll),
     /// Address the viewport origin and erase everything below it. Emitted

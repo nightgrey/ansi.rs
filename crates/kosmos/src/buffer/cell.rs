@@ -195,6 +195,11 @@ const impl From<Cell> for Grapheme {
     }
 }
 
+impl<I: IntoSource> From<I> for Cell {
+    fn from(value: I) -> Self {
+        Cell::new(value)
+    }
+}
 impl Debug for Cell {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.is_whitespace() && self.style.is_empty() {

@@ -15,8 +15,8 @@ impl DoubleBuffer {
     #[must_use]
     pub fn new(width: u16, height: u16) -> Self {
         Self {
-            front: Buffer::empty(width, height),
-            back: Buffer::empty(width, height),
+            front: Buffer::new(width, height),
+            back: Buffer::new(width, height),
         }
     }
 

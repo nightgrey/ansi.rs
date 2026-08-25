@@ -28,7 +28,7 @@
 //! | [`Cluster`] | Resolved text: borrowed from an arena or materialised. |
 //! | [`Source`] / [`IntoSource`] | Exactly one grapheme, and what converts into it. |
 //! | [`IntoSources`] | A run of them: text, containers, iterators, one source. |
-//! | [`Encoded`] | Sources in, handles out, carrying the context. |
+//! | [`Graphemes`] | Sources in, handles out, carrying the context. |
 //! | [`GraphemeContext`] / [`GraphemeContextMut`] | `dyn`-safe read / write sides. |
 //! | [`GraphemeError`] | Insertion and resolution failures. |
 //!
@@ -40,17 +40,17 @@
 //!
 //! Minting *many* goes through [`IntoSources`] and its
 //! [`into_graphemes`](IntoSources::encode), or explicitly through
-//! [`Encoded::extended`]. Because a [`Encoded`] carries its own context,
+//! [`Graphemes::extended`]. Because a [`Graphemes`] carries its own context,
 //! consumers take sources and **no separate arena parameter**:
 //!
 //! ```
-//! use kosmos::{Arena, Buffer, Encoded};
+//! use kosmos::{Arena, Buffer, Graphemes};
 //!
-//! let mut buffer = Buffer::empty(20, 2);
+//! let mut buffer = Buffer::new(20, 2);
 //! let mut arena = Arena::new();
 //!
 //! buffer.set_line(0, "no arena needed", None);
-//! buffer.set_line(1, Encoded::extended("family: 👨\u{200D}👩\u{200D}👧", &mut arena), None);
+//! buffer.set_line(1, Graphemes::extended("family: 👨\u{200D}👩\u{200D}👧", &mut arena), None);
 //! ```
 //!
 //! # Example

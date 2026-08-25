@@ -9,7 +9,7 @@
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use kosmos::GraphemeClassifier;
-use kosmos::{Arena, Grapheme, Encoded, IntoSource, IntoSources};
+use kosmos::{Arena, Grapheme, Graphemes, IntoSource, IntoSources};
 use std::hint::black_box;
 use std::time::Duration;
 
@@ -147,12 +147,12 @@ fn bench_handles(c: &mut Criterion) {
 
     let mut arena = Arena::new();
     g.bench_function("interned_ascii_120", |b| {
-        b.iter(|| Encoded::extended(black_box(ASCII_ROW), &mut arena).count())
+        b.iter(|| Graphemes::extended(black_box(ASCII_ROW), &mut arena).count())
     });
 
     let mut arena = Arena::new();
     g.bench_function("interned_unicode", |b| {
-        b.iter(|| Encoded::extended(black_box(UNICODE_ROW), &mut arena).count())
+        b.iter(|| Graphemes::extended(black_box(UNICODE_ROW), &mut arena).count())
     });
 
     g.finish();

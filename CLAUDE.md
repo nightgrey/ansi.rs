@@ -703,7 +703,7 @@ What the first run found, and what changed:
   over the same cells. It now takes one row slice at a time (`fill` when the
   style is definite, one pass when it must preserve existing styles) —
   3.77µs → 918ns (−76%).
-- **`rect_border` re-classified its box-drawing chars per cell.** A border is
+- **`borders` re-classified its box-drawing chars per cell.** A border is
   O(perimeter) `put`s and each `put` interned a `char`, meaning five ICU trie
   lookups to re-derive that `'─'` is one cell of `Text`. The eight symbols are
   now minted once before the edge loops; since `Grapheme` is itself an

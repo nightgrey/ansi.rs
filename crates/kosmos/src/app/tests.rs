@@ -185,7 +185,7 @@ fn recording_and_direct_painting_agree() {
 
     let mut arena = Arena::new();
     let mut output = Cursor::new(Vec::new());
-    let (mut direct, mut translated) = (Buffer::empty(width, height), Buffer::empty(width, height));
+    let (mut direct, mut translated) = (Buffer::new(width, height), Buffer::new(width, height));
 
     document
         .paint(&mut BufferDrawingContext::new(&mut direct, &mut arena))

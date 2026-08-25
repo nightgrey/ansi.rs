@@ -272,9 +272,11 @@ impl<'a, S: Surface> Painter<'a, S> {
     pub fn text(&mut self, position: impl Into<Point>, text: &str) -> &mut Self {
         let position: Point = self.to_absolute(position);
         let (clip, style) = (self.clip, self.resolve_style());
-        if clip.contains(&position) {
+        
+        let range = position..Point::new(clip.right(), position.y);
+        if clip.contains(&range.start) && range.end.x <= clip.right() {
             if let Err(error) = self.surface.text(
-                position..Point::new(clip.right(), position.y),
+                range,
                 text,
                 style,
             ) {

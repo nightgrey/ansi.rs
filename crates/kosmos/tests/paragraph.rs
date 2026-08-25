@@ -36,7 +36,7 @@ impl Painted {
 }
 
 fn paint(document: &mut Document, width: u16, height: u16) -> Painted {
-    let mut buffer = Buffer::empty(width, height);
+    let mut buffer = Buffer::new(width, height);
     let mut arena = Arena::new();
 
     let mut ctx = BufferDrawingContext::new(&mut buffer, &mut arena);

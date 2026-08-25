@@ -20,7 +20,7 @@
 //! callers that have a concrete context.
 
 use crate::{
-    Arena, Cluster, Grapheme, GraphemeError, IntoSource, IntoSources, Source, TryEncoded,
+    Arena, Cluster, Grapheme, GraphemeError, IntoSource, IntoSources, Source, TryGraphemes,
 };
 
 /// Read side: resolve handles to text.
@@ -106,7 +106,7 @@ pub trait GraphemeContextExt: GraphemeContextMut {
     fn try_insert_all<S: IntoSources<K>, K>(
         &mut self,
         sources: S,
-    ) -> TryEncoded<S::Iter, &mut Self> {
+    ) -> TryGraphemes<S::Iter, &mut Self> {
         sources.encode().with_context(self).fallible()
     }
 }
@@ -116,7 +116,7 @@ impl<C: GraphemeContextMut + ?Sized> GraphemeContextExt for C {}
 /// A borrowed context is a context — which is what lets [`Graphemes`] hold its
 /// context *by value* and still be handed `&mut arena`.
 ///
-/// [`Graphemes`]: crate::Encoded
+/// [`Graphemes`]: crate::Graphemes
 impl<C: GraphemeContext + ?Sized> GraphemeContext for &C {
     #[inline]
     fn get(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {

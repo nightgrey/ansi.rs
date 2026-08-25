@@ -77,7 +77,7 @@ fn main() {
     let space = Spacing::new(Space::Value(48), Space::Value(12));
     document.measure(space).unwrap();
 
-    let mut buffer = Buffer::empty(48, 12);
+    let mut buffer = Buffer::new(48, 12);
     let mut arena = Arena::new();
     document
         .paint(&mut BufferDrawingContext::new(&mut buffer, &mut arena))

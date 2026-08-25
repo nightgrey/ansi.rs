@@ -44,7 +44,7 @@ fn many_sources_mint_through_into_sources_or_graphemes() {
     assert_eq!("abc".encode().count(), 3);
 
     // The constructor, with one.
-    let handles: Vec<_> = Encoded::extended(FAMILY, &mut arena).collect();
+    let handles: Vec<_> = Graphemes::extended(FAMILY, &mut arena).collect();
     assert!(handles[0].is_extended());
 
     // The context attached after the fact — what a consumer that owns an arena
@@ -53,8 +53,8 @@ fn many_sources_mint_through_into_sources_or_graphemes() {
     assert_eq!(late, handles);
 
     // ...and the fallible tier, for callers that want the error.
-    assert!(Encoded::try_inline(FAMILY).any(|g| g.is_err()));
-    assert!(Encoded::try_extended(FAMILY, &mut arena).all(|g| g.is_ok()));
+    assert!(Graphemes::try_inline(FAMILY).any(|g| g.is_err()));
+    assert!(Graphemes::try_extended(FAMILY, &mut arena).all(|g| g.is_ok()));
 }
 
 /// One generic bound, every family — no turbofish, no named marker.
@@ -81,7 +81,7 @@ fn one_bound_accepts_every_source_family() {
     assert_eq!(count("xy".chars().rev()), 2);
     assert_eq!(count(std::iter::repeat_n('-', 4)), 4);
     // ...and a `Graphemes`, which is just an iterator of handles.
-    assert_eq!(count(Encoded::extended(FAMILY, &mut arena)), 1);
+    assert_eq!(count(Graphemes::extended(FAMILY, &mut arena)), 1);
 }
 
 /// The payoff: a consumer takes sources and needs no arena parameter, because
@@ -89,14 +89,14 @@ fn one_bound_accepts_every_source_family() {
 #[test]
 fn buffer_writes_take_sources_and_never_an_arena() {
     let mut arena = Arena::new();
-    let mut buffer = Buffer::empty(20, 4);
+    let mut buffer = Buffer::new(20, 4);
 
     // No arena in sight.
     assert_eq!(buffer.set_line(0, "abc", None), Some(3));
     assert_eq!(buffer[(0u16, 0u16)], Cell::new('a'));
 
     // The same call, now able to render an extended cluster.
-    buffer.set_line(1, Encoded::extended(FAMILY, &mut arena), None);
+    buffer.set_line(1, Graphemes::extended(FAMILY, &mut arena), None);
     assert_eq!(arena.get(buffer[(0u16, 1u16)].grapheme()).unwrap(), FAMILY);
 
     // Without one it degrades to the replacement rather than failing.

@@ -76,7 +76,7 @@ impl<W: Write + ansi::Write> Encoder<W> {
                         self.pen.style = style;
                     }
                 }
-                RenderCommand::Put(grapheme) => {
+                RenderCommand::Grapheme(grapheme) => {
                     match ctx.arena.get(grapheme) {
                         Some(cluster) => {
                             self.out.write_all(cluster.as_bytes())?;
@@ -152,7 +152,8 @@ impl<W: Write + ansi::Write> Encoder<W> {
                     self.reset_background()?;
                     self.out.write_escape(EraseDisplayToEnd)?;
                     self.pen.move_to(Point::ZERO);
-                }
+                },
+                _ => panic!("not impl")
             }
         }
 
@@ -733,7 +734,7 @@ mod tests {
         let g = crate::Cell::new('a').grapheme();
         encoder
             .encode(
-                &[RenderCommand::Put(g), RenderCommand::Move(Point::new(0, 1))],
+                &[RenderCommand::Grapheme(g), RenderCommand::Move(Point::new(0, 1))],
                 &mut FrameContext::new(&mut geometry, &mut arena),
             )
             .unwrap();

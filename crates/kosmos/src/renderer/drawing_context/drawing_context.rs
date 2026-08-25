@@ -184,34 +184,6 @@ pub trait DrawingContext {
     /// This is used internally by `save`/`restore` to push and pop states.
     fn stacks_mut(&mut self) -> &mut DrawingContextStacks;
 
-    /// Intersect the current clipping rectangle with the given rectangle.
-    ///
-    /// After calling this method, all drawing operations will be clipped to the intersection
-    /// of the previous clip and `rect`. This is applied in addition to any existing clip.
-    ///
-    /// # Arguments
-    ///
-    /// * `rect` – A rectangle to intersect with the current clip region.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to `self` for chaining.
-    fn intersect(&mut self, rect: impl Bounded + Translate<Point>) -> &mut Self;
-
-    /// Translate the coordinate system by the given point offset.
-    ///
-    /// All subsequent drawing operations will be offset by the cumulative translation.
-    /// This is additive – calling `translate` twice sums the offsets.
-    ///
-    /// # Arguments
-    ///
-    /// * `point` – An offset to apply to the origin.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to `self` for chaining.
-    fn translate(&mut self, point: impl Into<Point>) -> &mut Self;
-
     /// Draw a filled rectangle at the given position and size.
     ///
     /// The rectangle is filled using the current foreground and background colors.
@@ -228,7 +200,23 @@ pub trait DrawingContext {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn rect(&mut self, rect: impl Into<Option<Rect>>) -> Result<&mut Self, DrawingContextError>;
+    fn fill(&mut self, rect: impl Into<Option<Rect>>) -> Result<&mut Self, DrawingContextError>;
+
+    /// Draw a character (or grapheme) at the given position.
+    ///
+    /// # Arguments
+    ///
+    /// * `position` – The character position.
+    /// * `source` – The character or grapheme to draw.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the operation fails.
+    fn put(
+        &mut self,
+        position: impl Into<Point>,
+        source: impl IntoSource,
+    ) -> Result<&mut Self, DrawingContextError>;
 
     /// Draw a string of text starting at the given position until the end of the row.
     ///
@@ -258,22 +246,57 @@ pub trait DrawingContext {
         position: impl Into<Point>,
         text: &str,
     ) -> Result<&mut Self, DrawingContextError>;
+}
 
-    /// Draw a character (or grapheme) at the given position.
+/// Extension trait providing higher‑level drawing helpers built on top of `DrawingContext`.
+///
+/// These methods are automatically available for any type that implements `DrawingContext`.
+/// They provide convenient shorthands for common operations such as bold, italic,
+/// bordered rectangles, horizontal/vertical lines, and scoped state management.
+///
+/// # Examples
+///
+/// ```ignore
+/// fn draw_outlined(ctx: &mut impl DrawingContextExt) -> Result<(), <impl DrawingContext as DrawingContext>::Error> {
+///     ctx.rect(Rect::new(0, 0, 5, 5))?;
+///     ctx.bold().outline(Rect::new(1, 1, 3, 3))?;
+///     Ok(())
+/// }
+/// ```
+pub trait DrawingContextExt: DrawingContext {
+    /// Intersect the current clipping rectangle with the given rectangle.
+    ///
+    /// After calling this method, all drawing operations will be clipped to the intersection
+    /// of the previous clip and `rect`. This is applied in addition to any existing clip.
     ///
     /// # Arguments
     ///
-    /// * `position` – The character position.
-    /// * `source` – The character or grapheme to draw.
+    /// * `rect` – A rectangle to intersect with the current clip region.
     ///
-    /// # Errors
+    /// # Returns
     ///
-    /// Returns an error if the operation fails.
-    fn put(
-        &mut self,
-        position: impl Into<Point>,
-        source: impl IntoSource,
-    ) -> Result<&mut Self, DrawingContextError>;
+    /// A mutable reference to `self` for chaining.
+    fn intersect(&mut self, bounds: impl Bounded + Translate<Point>) -> &mut Self {
+        let origin =self.state().origin;
+        self.state_mut().clip = self.state().clip.intersect(&bounds.translate(&origin));
+        self
+    }
+    /// Translate the coordinate system by the given point offset.
+    ///
+    /// All subsequent drawing operations will be offset by the cumulative translation.
+    /// This is additive – calling `translate` twice sums the offsets.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` – An offset to apply to the origin.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    fn translate(&mut self, point: impl Into<Point>) -> &mut Self {
+        self.state_mut().origin += point.into();
+        self
+    }
 
     /// Save the current drawing state onto the state stack.
     ///
@@ -283,7 +306,12 @@ pub trait DrawingContext {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn save(&mut self) -> &mut Self;
+    fn save(&mut self) -> &mut Self {
+        let state = *self.state();
+        self.stacks_mut().push(state);
+        self
+    }
+
 
     /// Restore the previous drawing state from the stack.
     ///
@@ -295,7 +323,12 @@ pub trait DrawingContext {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn restore(&mut self) -> &mut Self;
+    fn restore(&mut self) -> &mut Self {
+        if let Some(previous) = self.stacks_mut().pop() {
+            *self.state_mut() = previous;
+        }
+        self
+    }
 
     /// Start drawing and initialise the context.
     ///
@@ -331,7 +364,31 @@ pub trait DrawingContext {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn apply_style(&mut self, style: &Style) -> &mut Self;
+    fn style(&mut self, style: &Style) -> &mut Self {
+        self.state_mut().border = style.border.into();
+        self.state_mut().foreground = style.color;
+        self.state_mut().background = style.background;
+
+        if let Some(decoration) = style.text_decoration {
+            self.state_mut()
+                .attributes
+                .get_or_insert_default()
+                .insert(decoration.into());
+        }
+        if let Some(weight) = style.font_weight {
+            self.state_mut()
+                .attributes
+                .get_or_insert_default()
+                .insert(weight.into());
+        }
+        if let Some(slant) = style.font_style {
+            self.state_mut()
+                .attributes
+                .get_or_insert_default()
+                .insert(slant.into());
+        }
+        self
+    }
 
     /// Set the border style for subsequent drawing operations.
     ///
@@ -342,8 +399,10 @@ pub trait DrawingContext {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn border(&mut self, border: impl Into<Option<Border>>) -> &mut Self;
-
+    fn border(&mut self, border: impl Into<Option<Border>>) -> &mut Self {
+        self.state_mut().border = border.into();
+        self
+    }
     /// Set the foreground color for subsequent drawing operations.
     ///
     /// # Arguments
@@ -353,8 +412,10 @@ pub trait DrawingContext {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn fg(&mut self, color: impl Into<Option<Color>>) -> &mut Self;
-
+    fn foreground(&mut self, color: impl Into<Option<Color>>) -> &mut Self {
+        self.state_mut().foreground = color.into();
+        self
+    }
     /// Set the background color for subsequent drawing operations.
     ///
     /// # Arguments
@@ -364,8 +425,10 @@ pub trait DrawingContext {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn bg(&mut self, background: impl Into<Option<Color>>) -> &mut Self;
-
+    fn background(&mut self, background: impl Into<Option<Color>>) -> &mut Self {
+        self.state_mut().background = background.into();
+        self
+    }
     /// Set the text attributes for subsequent text.
     ///
     /// # Arguments
@@ -375,25 +438,11 @@ pub trait DrawingContext {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn attributes(&mut self, attributes: Attribute) -> &mut Self;
-}
+    fn attributes(&mut self, attributes: Attribute) -> &mut Self {
+        self.state_mut().attributes = Some(attributes);
+        self
+    }
 
-/// Extension trait providing higher‑level drawing helpers built on top of `DrawingContext`.
-///
-/// These methods are automatically available for any type that implements `DrawingContext`.
-/// They provide convenient shorthands for common operations such as bold, italic,
-/// bordered rectangles, horizontal/vertical lines, and scoped state management.
-///
-/// # Examples
-///
-/// ```ignore
-/// fn draw_outlined(ctx: &mut impl DrawingContextExt) -> Result<(), <impl DrawingContext as DrawingContext>::Error> {
-///     ctx.rect(Rect::new(0, 0, 5, 5))?;
-///     ctx.bold().outline(Rect::new(1, 1, 3, 3))?;
-///     Ok(())
-/// }
-/// ```
-pub trait DrawingContextExt: DrawingContext {
     /// Convert a value from global to context-local coordinates.
     ///
     /// # Arguments
@@ -418,8 +467,8 @@ pub trait DrawingContextExt: DrawingContext {
     /// A mutable reference to `self` for chaining.
     fn apply_sgr(&mut self, style: &ansi::Style) -> &mut Self {
         self.attributes(style.attributes)
-            .fg(style.foreground)
-            .bg(style.background)
+            .foreground(style.foreground)
+            .background(style.background)
     }
 
     /// Set the text decoration (underline, strikethrough, etc.) for subsequent text.
@@ -574,7 +623,7 @@ pub trait DrawingContextExt: DrawingContext {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn rect_outline(
+    fn outline(
         &mut self,
         rect: impl Into<Option<Rect>>,
     ) -> Result<&mut Self, DrawingContextError> {
@@ -629,7 +678,7 @@ pub trait DrawingContextExt: DrawingContext {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn rect_border(
+    fn borders(
         &mut self,
         rect: impl Into<Option<Rect>>,
     ) -> Result<&mut Self, DrawingContextError> {
@@ -715,7 +764,7 @@ pub trait DrawingContextExt: DrawingContext {
         n: u16,
     ) -> Result<&mut Self, DrawingContextError> {
         let position = position.into();
-        self.rect(Rect::bounds(position.x, position.y, n, 1))
+        self.fill(Rect::bounds(position.x, position.y, n, 1))
     }
 
     /// Draw a vertical line from `position` downwards, `n` characters long.
@@ -740,7 +789,7 @@ pub trait DrawingContextExt: DrawingContext {
         n: u16,
     ) -> Result<&mut Self, DrawingContextError> {
         let position = position.into();
-        self.rect(Rect::bounds(position.x, position.y, 1, n))
+        self.fill(Rect::bounds(position.x, position.y, 1, n))
     }
 
     /// Clear the entire clipping region using the default background.
@@ -755,7 +804,7 @@ pub trait DrawingContextExt: DrawingContext {
     ///
     /// A mutable reference to `self` for chaining.
     fn clear(&mut self) -> Result<&mut Self, DrawingContextError> {
-        self.rect(self.state().clip)
+        self.fill(self.state().clip)
     }
 
     /// Execute a closure inside a `save`/`restore` pair.

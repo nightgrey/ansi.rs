@@ -17,7 +17,7 @@ fn paint_does_not_grow_the_arena_across_frames() {
     document.insert(Element::span("emoji 👨‍👩‍👦 👩‍🔬 🏳️‍🌈 each frame"));
     document.measure(Spacing::new(Space::Value(80), Space::Value(24)));
 
-    let mut buffer = Buffer::empty(80, 24);
+    let mut buffer = Buffer::new(80, 24);
     let mut arena = Arena::new();
     let mut occupied = Vec::new();
     for _ in 0..100 {
@@ -39,10 +39,10 @@ fn single_scalar_writes_never_touch_the_arena() {
     // Stronger than the ASCII case this started as: the payload holds a
     // *scalar*, so anything one `char` wide stays inline — CJK and lone emoji
     // included. Only multi-scalar clusters can reach the arena at all.
-    let mut buffer = Buffer::empty(80, 24);
+    let mut buffer = Buffer::new(80, 24);
     let mut arena = Arena::new();
     for _ in 0..100 {
-        buffer.set_line(0, Encoded::extended("plain ascii text 中文 🎉", &mut arena), None);
+        buffer.set_line(0, Graphemes::extended("plain ascii text 中文 🎉", &mut arena), None);
     }
     assert!(arena.is_empty());
     assert_eq!(arena.count(), 0);

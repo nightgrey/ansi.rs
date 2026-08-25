@@ -196,7 +196,7 @@ impl Grapheme {
     /// Any [`Source`], interning into `ctx` whatever cannot be inlined.
     ///
     /// This and [`try_inline`](Self::try_inline) are the two front doors for
-    /// minting one handle; [`Graphemes`](crate::Encoded) is the front door for
+    /// minting one handle; [`Graphemes`](crate::Graphemes) is the front door for
     /// minting many.
     #[inline]
     pub fn try_extended(

@@ -1,6 +1,6 @@
 use crate::{
     Arena, Border, DrawingContext, DrawingContextError, DrawingContextExt, DrawingContextStacks,
-    DrawingContextState, Grapheme, IntoSource, IntoSources, next::RenderCommand,
+    DrawingContextState, Grapheme, IntoSource, IntoSources, RenderCommand,
 };
 use ansi::{Attribute, Color};
 use geometry::{Bounded, Contains, Intersect, Outer, Point, Rect, Translate};

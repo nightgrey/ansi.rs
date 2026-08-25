@@ -1,19 +1,36 @@
 use super::*;
-use crate::{Border, DrawingContext, DrawingContextError, DrawingContextState, FontStyle, FontWeight, Grapheme, IntoSource, Source, Style, TextDecoration};
-use ansi::{Attribute, Color};
-use geometry::{Bounded, Contains, Intersect, Outer, Point, Rect, Size, Translate};
+use crate::{Border, DrawingContext,  FontStyle, FontWeight, TextDecoration};
+use ansi::{Attribute, Color, PartialStyle, Style};
+use geometry::{Bounded, Contains, Intersect, Outer, Point, Rect, Translate};
 use maybe::Maybe;
 use number::Zero;
 use unicode_width::UnicodeWidthChar;
+use std::io;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum PainterError {
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error("failed to draw character")]
+    Char,
+    #[error("failed to draw text")]
+    Text,
+    #[error("failed to draw")]
+    Draw,
+    #[error("other error")]
+    Other,
+}
+
 
 pub struct Painter<'a, S: Surface> {
-    surface: &'a mut S,
     pub clip: Rect,
     pub origin: Point,
     pub foreground: Option<Color>,
     pub background: Option<Color>,
     pub attributes: Option<Attribute>,
     pub border: Option<Border>,
+    surface: &'a mut S,
     error: Option<PainterError>,
 }
 
@@ -28,6 +45,45 @@ impl<'a, S: Surface> Painter<'a, S> {
             attributes: None,
             border: None,
             error: None,
+        }
+    }
+
+    /// Record an error for later retrieval.
+    fn fail(&mut self, error: PainterError) -> &mut Self {
+        self.error = Some(error);
+        self
+    }
+
+    /// Convert the given value to an absolute point.
+    fn to_absolute<T: Translate<Point>, I: Into<T>>(&self, value: I) -> T {
+        value.into().translate(&self.origin)
+    }
+
+    fn resolve_clip(&self, rect: impl Into<Option<Rect>>) -> Rect {
+        rect.into().unwrap_or(self.clip)
+    }
+
+    fn resolve_style(&self) -> Option<Style> {
+        if self.attributes.is_some() && self.background.is_some() && self.foreground.is_some() {
+            Some(Style {
+                attributes: self.attributes.unwrap_or_default(),
+                background: self.background.unwrap_or_default(),
+                foreground: self.foreground.unwrap_or_default()
+            })
+        } else {
+            None
+        }
+    }
+
+    fn resolve_partial_style(&self) -> Option<PartialStyle> {
+        if self.attributes.is_some() && self.background.is_some() && self.foreground.is_some() {
+            Some(PartialStyle {
+                attributes: self.attributes,
+                background: self.background,
+                foreground: self.foreground
+            })
+        } else {
+            None
         }
     }
 
@@ -103,9 +159,9 @@ impl<'a, S: Surface> Painter<'a, S> {
         rect: impl Into<Option<Rect>>,
         f: impl FnOnce(&mut Painter<'_, S>),
     ) -> &mut Self {
-        let rect = rect.into().unwrap_or(self.clip);
+        let rect = self.resolve_clip(rect);
         self.with(|p| {
-            p.translate(rect.min).intersect(Rect::from(rect.size()));
+            p.translate(rect.min).intersect(rect.size());
             f(p);
         })
     }
@@ -134,7 +190,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn clear(&mut self) -> &mut Self {
+    pub fn clear(&mut self) -> &mut Self {
         self.fill(self.clip)
     }
 
@@ -150,7 +206,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn translate(&mut self, point: impl Into<Point>) -> &mut Self {
+    pub fn translate(&mut self, point: impl Into<Point>) -> &mut Self {
         self.origin += point.into();
         self
     }
@@ -167,7 +223,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn intersect(&mut self, bounds: impl Bounded + Translate<Point>) -> &mut Self {
+    pub fn intersect(&mut self, bounds: impl Bounded + Translate<Point>) -> &mut Self {
         let origin = self.origin;
         self.clip = self.clip.intersect(&bounds.translate(&origin));
         self
@@ -190,10 +246,12 @@ impl<'a, S: Surface> Painter<'a, S> {
     ///
     /// A mutable reference to `self` for chaining.
     pub fn fill(&mut self, rect: impl Into<Option<Rect>>) -> &mut Self {
-        let rect: Rect = self.to_absolute(rect.into().unwrap_or(self.clip));
+        let rect: Rect = self.to_absolute(self.resolve_clip(rect));
         if let Some(clipped) = self.clip.try_intersect(&rect) {
-            let style = self.style();
-            self.surface.fill(clipped, ' ', style);
+            let style = self.resolve_style();
+            if let Err(error) = self.surface.fill(clipped, ' ', style) {
+                self.fail(error);
+            }
         }
         self
     }
@@ -211,11 +269,17 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Errors
     ///
     /// Returns an error if the operation fails.
-    fn text(&mut self, position: impl Into<Point>, text: &str) -> &mut Self {
+    pub fn text(&mut self, position: impl Into<Point>, text: &str) -> &mut Self {
         let position: Point = self.to_absolute(position);
-        let (clip, style) = (self.clip, self.style());
+        let (clip, style) = (self.clip, self.resolve_style());
         if clip.contains(&position) {
-            self.surface.text(position, text, clip.width(), style);
+            if let Err(error) = self.surface.text(
+                position..Point::new(clip.right(), position.y),
+                text,
+                style,
+            ) {
+                self.fail(error);
+            }
         }
         self
     }
@@ -230,14 +294,19 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Errors
     ///
     /// Returns an error if the operation fails.
-    fn put(&mut self, position: impl Into<Point>, char: char) -> &mut Self {
+    pub fn put(&mut self, position: impl Into<Point>, char: char) -> &mut Self {
         let position: Point = self.to_absolute(position);
-        let width = char.width().unwrap_or(1);
-        let (clip, style) = (self.clip, self.style());
+        let width = char.width().unwrap_or(0);
+        if width == 0 {
+            return self;
+        }
+        let (clip, style) = (self.clip, self.resolve_style());
         if !clip.contains(&position) || position.x.saturating_add(width as u16) > clip.right() {
             return self;
         }
-        self.surface.put(position, char, style);
+        if let Err(e) = self.surface.put(position, char, style) {
+            self.fail(PainterError::from(e));
+        }
         self
     }
 
@@ -250,7 +319,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn border(&mut self, border: impl Into<Option<Border>>) -> &mut Self {
+    pub fn border(&mut self, border: impl Into<Option<Border>>) -> &mut Self {
         self.border = border.into();
         self
     }
@@ -264,7 +333,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn fg(&mut self, color: impl Into<Option<Color>>) -> &mut Self {
+    pub fn foreground(&mut self, color: impl Into<Option<Color>>) -> &mut Self {
         self.foreground = color.into();
         self
     }
@@ -278,7 +347,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn bg(&mut self, background: impl Into<Option<Color>>) -> &mut Self {
+    pub fn background(&mut self, background: impl Into<Option<Color>>) -> &mut Self {
         self.background = background.into();
         self
     }
@@ -292,7 +361,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn attributes(&mut self, attributes: impl Into<Option<Attribute>>) -> &mut Self {
+    pub fn attributes(&mut self, attributes: impl Into<Option<Attribute>>) -> &mut Self {
         self.attributes = attributes.into();
         self
     }
@@ -306,11 +375,11 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn add(&mut self, attributes: Attribute) -> &mut Self {
-        self
-            .attributes
-            .get_or_insert_default()
-            .insert(attributes);
+    pub fn add(&mut self, attributes: Attribute) -> &mut Self {
+        match self.attributes.as_mut() {
+            Some(a) => a.insert(attributes),
+            None => self.attributes = Some(attributes)
+        };
         self
     }
 
@@ -323,28 +392,93 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn remove(&mut self, attributes: Attribute) -> &mut Self {
-        self
-            .attributes
-            .get_or_insert_default()
-            .remove(attributes);
+    pub fn remove(&mut self, attributes: Attribute) -> &mut Self {
+        match self.attributes.as_mut() {
+            Some(a) => a.remove(attributes),
+            None => ()
+        };
         self
     }
+
+
+    /// Set the font weight to bold.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    pub fn bold(&mut self) -> &mut Self {
+        self.add(Attribute::Bold)
+    }
+
+    /// Set the font style to italic.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    pub fn italic(&mut self) -> &mut Self {
+        self.add(Attribute::Italic)
+    }
+
+    /// Reset both font style and weight to normal.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    pub fn normal(&mut self) -> &mut Self {
+        self.remove(Attribute::Bold | Attribute::Italic)
+    }
+
+    /// Set the text decoration to underline.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    pub fn underline(&mut self) -> &mut Self {
+        self.add(Attribute::Underline)
+    }
+
+    /// Set the text decoration to underline.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    pub fn no_underline(&mut self) -> &mut Self {
+        self.remove(Attribute::Underline)
+    }
+
+    /// Set the text decoration to strikethrough.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    pub fn strikethrough(&mut self) -> &mut Self {
+        self.add(Attribute::Strikethrough)
+    }
+
+    /// Set the text decoration to strikethrough.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    pub fn no_strikethrough(&mut self) -> &mut Self {
+        self.remove(Attribute::Strikethrough)
+    }
+
 
     /// Set the style for subsequent text.
     ///
     /// # Arguments
     ///
-    /// * `style` – A `ansi::Style` value.
+    /// * `style` – A `Style` value.
     ///
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn apply_sgr(&mut self, style: impl Into<Option<ansi::Style>>) -> &mut Self {
+    pub fn style(&mut self, style: impl Into<Option<PartialStyle>>) -> &mut Self {
         if let Some(style) = style.into() {
-            self.attributes = Some(style.attributes);
-            self.foreground = Some(style.foreground);
-            self.background = Some(style.background);
+            self.attributes = style.attributes;
+            self.foreground = style.foreground;
+            self.background = style.background;
         } else {
             self.attributes = None;
             self.foreground = None;
@@ -362,7 +496,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn text_decoration(&mut self, decoration: impl Into<Option<TextDecoration>>) -> &mut Self {
+    pub fn text_decoration(&mut self, decoration: impl Into<Option<TextDecoration>>) -> &mut Self {
         match decoration.into() {
             Some(decoration) => match decoration {
                 TextDecoration::None => {
@@ -384,7 +518,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn font_style(&mut self, style: impl Into<Option<FontStyle>>) -> &mut Self {
+    pub fn font_style(&mut self, style: impl Into<Option<FontStyle>>) -> &mut Self {
         match style.into() {
             Some(style) => match style {
                 FontStyle::Normal => self.remove(Attribute::Italic),
@@ -403,7 +537,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn font_weight(&mut self, weight: impl Into<Option<FontWeight>>) -> &mut Self {
+    pub fn font_weight(&mut self, weight: impl Into<Option<FontWeight>>) -> &mut Self {
         match weight.into() {
             Some(weight) => match weight {
                 FontWeight::Normal => self.remove(Attribute::Bold),
@@ -411,63 +545,6 @@ impl<'a, S: Surface> Painter<'a, S> {
             },
             None => self.remove(Attribute::Bold),
         }
-    }
-
-    /// Set the font weight to bold.
-    ///
-    /// This is a shorthand for [`crate::drawing::DrawingContext::font_weight`]`(FontWeight::Bold)`.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to `self` for chaining.
-    fn bold(&mut self) -> &mut Self {
-        self.font_weight(FontWeight::Bold)
-    }
-
-    /// Set the font style to italic.
-    ///
-    /// This is a shorthand for [`crate::drawing::DrawingContext::font_style`]`(FontStyle::Italic)`.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to `self` for chaining.
-    fn italic(&mut self) -> &mut Self {
-        self.font_style(FontStyle::Italic)
-    }
-
-    /// Reset both font style and weight to normal.
-    ///
-    /// This is equivalent to calling `font_style(FontStyle::Normal)` and
-    /// `font_weight(FontWeight::Normal)`.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to `self` for chaining.
-    fn normal(&mut self) -> &mut Self {
-        self.font_style(FontStyle::Normal)
-            .font_weight(FontWeight::Normal)
-    }
-
-    /// Set the text decoration to underline.
-    ///
-    /// This is a shorthand for [`crate::drawing::DrawingContext::text_decoration`]`(TextDecoration::Underline)`.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to `self` for chaining.
-    fn underline(&mut self) -> &mut Self {
-        self.text_decoration(TextDecoration::Underline)
-    }
-
-    /// Set the text decoration to strikethrough.
-    ///
-    /// This is a shorthand for [`crate::drawing::DrawingContext::text_decoration`]`(TextDecoration::Strikethrough)`.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to `self` for chaining.
-    fn strikethrough(&mut self) -> &mut Self {
-        self.text_decoration(TextDecoration::Strikethrough)
     }
 
     /// Draw the outline of a rectangle using the current border style.
@@ -496,8 +573,8 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn outline(&mut self, rect: impl Into<Option<Rect>>) -> &mut Self {
-        let rect = rect.into().unwrap_or(self.clip);
+    pub fn outline(&mut self, rect: impl Into<Option<Rect>>) -> &mut Self {
+        let rect = self.resolve_clip(rect);
 
         self.horizontal_line(rect.min, rect.width());
 
@@ -548,33 +625,45 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn borders(&mut self, rect: impl Into<Option<Rect>>) -> &mut Self {
-        let mut rect = rect.into().unwrap_or(self.clip);
-        let border = self.border.unwrap_or(Border::None).into_symbols();
+    pub fn borders(&mut self, rect: impl Into<Option<Rect>>) -> &mut Self {
+        let rect = rect.into().unwrap_or(self.clip);
+        let border = match self.border {
+            Some(b) => b.into_symbols(),
+            None => return self,
+        };
 
-        rect.max.x = rect.max.x.saturating_sub(border.right_width() as u16);
-        rect.max.y = rect.max.y.saturating_sub(border.bottom_width() as u16);
+        // Adjust the rectangle to the interior of the border.
+        let left = rect.left();
+        let top = rect.top();
+        let right = rect.right().saturating_sub(border.right_width() as u16);
+        let bottom = rect.bottom().saturating_sub(border.bottom_width() as u16);
 
-        if rect.is_empty() {
+        if right <= left || bottom <= top {
             return self;
         }
 
-        self.put(Point::new(rect.left(), rect.top()), border.top_left);
-        self.put(Point::new(rect.right(), rect.top()), border.top_right);
-        self.put(Point::new(rect.left(), rect.bottom()), border.bottom_left);
-        self.put(Point::new(rect.right(), rect.bottom()), border.bottom_right);
+        // Corners
+        self.put(Point::new(left, top), border.top_left);
+        self.put(Point::new(right - 1, top), border.top_right);
+        self.put(Point::new(left, bottom - 1), border.bottom_left);
+        self.put(Point::new(right - 1, bottom - 1), border.bottom_right);
 
-        let left_offset = border.left_width() as u16;
-        for x in (rect.left() + left_offset)..rect.right() {
-            self.put(Point::new(x, rect.top()), border.top);
-            self.put(Point::new(x, rect.bottom()), border.bottom);
+        // Top and bottom edges
+        let x_start = left.saturating_add(border.left_width() as u16);
+        let x_end = right.saturating_sub(border.right_width() as u16);
+        for x in x_start..x_end {
+            self.put(Point::new(x, top), border.top);
+            self.put(Point::new(x, bottom - 1), border.bottom);
         }
 
-        let top_offset = border.top_width() as u16;
-        for y in (rect.top() + top_offset)..rect.bottom() {
-            self.put(Point::new(rect.left(), y), border.left);
-            self.put(Point::new(rect.right(), y), border.right);
+        // Left and right edges
+        let y_start = top.saturating_add(border.top_width() as u16);
+        let y_end = bottom.saturating_sub(border.bottom_width() as u16);
+        for y in y_start..y_end {
+            self.put(Point::new(left, y), border.left);
+            self.put(Point::new(right - 1, y), border.right);
         }
+
         self
     }
 
@@ -594,7 +683,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn horizontal_line(&mut self, position: impl Into<Point>, width: u16) -> &mut Self {
+    pub fn horizontal_line(&mut self, position: impl Into<Point>, width: u16) -> &mut Self {
         let position = position.into();
         self.fill(Rect::bounds(position.x, position.y, width, 1))
     }
@@ -615,33 +704,8 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    fn vertical_line(&mut self, position: impl Into<Point>, height: u16) -> &mut Self {
+    pub fn vertical_line(&mut self, position: impl Into<Point>, height: u16) -> &mut Self {
         let position = position.into();
         self.fill(Rect::bounds(position.x, position.y, 1, height))
-    }
-
-    /// Record an error for later retrieval.
-    fn fail(&mut self, error: PainterError) -> &mut Self {
-        self.error = Some(error);
-        self
-    }
-
-    /// Convert the given value to an absolute point.
-    fn to_absolute<T: Translate<Point>, I: Into<T>>(&self, value: I) -> T {
-        value.into().translate(&self.origin)
-    }
-    
-    fn style(&self) -> Option<ansi::Style> {
-        if self.attributes.is_none() && self.foreground.is_none() && self.background.is_none() {
-            return  None;
-        }
-        
-        Some(
-            ansi::Style {
-                attributes: self.attributes.unwrap_or_default(),
-                background: self.background.unwrap_or_default(),
-                foreground: self.foreground.unwrap_or_default()
-            }
-        )
     }
 }

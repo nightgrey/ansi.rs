@@ -4,7 +4,6 @@
 //! `Cells::write` arena-allocated every grapheme (even ASCII), and repaints
 //! re-inserted extended clusters without interning.
 
-use kosmos::next::RenderSource;
 use kosmos::*;
 
 // Text painting is stubbed out while the text engine is out of the tree

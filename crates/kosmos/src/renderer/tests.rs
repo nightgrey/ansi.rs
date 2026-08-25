@@ -26,7 +26,7 @@
 //!   "23" to *set* UnderlineCurly, so the random alphabet below excludes
 //!   UnderlineCurly (and its cousins with ambiguous codes).
 
-use crate::next::{Encoder, FrameContext, Geometry, Mode, Presenter};
+use crate::{Encoder, FrameContext, Geometry, Mode, Presenter};
 use crate::{Arena, Buffer, Cell};
 use ansi::{Attribute, Capabilities, Color, Style, Styled};
 use geometry::Size;

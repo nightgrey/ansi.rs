@@ -1,6 +1,6 @@
 use super::spans::Spans;
 use crate::Buffer;
-use crate::next::{RenderCommand, ScrollDetection};
+use crate::{RenderCommand, ScrollDetection};
 use ansi::{Capabilities, Style, Styled};
 use geometry::Point;
 use smallvec::SmallVec;
@@ -131,7 +131,7 @@ impl Presenter {
 mod tests {
     use super::*;
     use crate::Cell;
-    use crate::next::Scroll;
+    use crate::Scroll;
 
     fn buffer(width: u16, height: u16, rows: &[(u16, u16, &str)]) -> Buffer {
         let mut buffer = Buffer::empty(width, height);

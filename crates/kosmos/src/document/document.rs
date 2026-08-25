@@ -1,5 +1,5 @@
-use crate::command_context::CommandDrawingContext;
-use crate::next::{RenderCommand, RenderError, RenderSource};
+use crate::CommandDrawingContext;
+use crate::{RenderCommand, RenderError, RenderSource};
 use crate::{
     Border, DrawingContext, DrawingContextError, DrawingContextExt, Element, ElementId,
     ElementKind, Layer, LayerId, Layers, Layout, LayoutContext, Length, Space, Spacing, Style,
@@ -10,7 +10,7 @@ use number::{Max, Zero};
 use smallvec::SmallVec;
 use std::ops::{Index, IndexMut};
 use tree::{
-    Ancestors, At, Children, Descendants, FollowingSiblings, Id, NodeEdge, NodePosition,
+    Ancestors, At, Children, Descendants, FollowingSiblings, Id, NodeEdge,
     PrecedingSiblings, Predecessors, ReverseTraverse, Secondary, Traverse, Tree,
 };
 
@@ -593,7 +593,7 @@ impl<'a> Document<'a> {
 
     /// Measures the intrinsic size of a leaf node. All the actual text policy
     /// (line breaking, tab stops, grapheme widths) lives in the shared engine
-    /// at [`crate::layout::text`] — paint runs the same engine, which is what
+    /// at [`crate::document::layout::text`] — paint runs the same engine, which is what
     /// keeps measured and painted line breaks identical.
     pub fn measure_node(
         known: taffy::Size<Option<f32>>,
@@ -661,7 +661,7 @@ impl RenderSource for Document<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, Buffer, BufferDrawingContext, Space};
+    use crate::{Arena, Buffer, Space};
     use geometry::Contains;
 
     /// Lays out and paints `doc` into a fresh `width × height` buffer, then

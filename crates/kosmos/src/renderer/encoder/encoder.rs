@@ -1,5 +1,5 @@
 use super::pen::Pen;
-use crate::next::{Anchor, FrameContext, Mode, RenderCommand, RenderError, Scroll};
+use crate::{Anchor, FrameContext, Mode, RenderCommand, RenderError, Scroll};
 use ansi::{
     Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition, CursorUp,
     EraseDisplayToEnd, Escape, Home, HorizontalPositionAbsolute, ReverseIndex, Style,
@@ -473,7 +473,7 @@ impl Escape for Plan {
 mod tests {
     use super::Encoder;
     use crate::Arena;
-    use crate::next::{FrameContext, Geometry, Mode, RenderCommand, Scroll};
+    use crate::{FrameContext, Geometry, Mode, RenderCommand, Scroll};
     use ansi::Capabilities;
     use geometry::{Point, Size};
     use std::io::Cursor;

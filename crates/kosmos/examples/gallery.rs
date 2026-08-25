@@ -9,8 +9,8 @@
 //! failures").
 
 use ansi::Color;
-use kosmos::next::RenderSource;
 use kosmos::{
+    RenderSource,
     Arena, Border, Buffer, BufferDrawingContext, Document, Element, Layer, Space, Spacing, Stylize,
 };
 use tree::At;

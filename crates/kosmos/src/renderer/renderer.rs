@@ -1,5 +1,5 @@
-use crate::command_context::CommandDrawingContext;
-use crate::next::{ChangeSet, DoubleBuffer, Encoder, FrameContext, Presenter, Scroll};
+use crate::CommandDrawingContext;
+use crate::{ChangeSet, DoubleBuffer, Encoder, FrameContext, Presenter, Scroll};
 use crate::{Buffer, DrawingContext, DrawingContextError, Grapheme, Spacing};
 use ansi::Style;
 use geometry::{Bounded, Point, Size};

@@ -1,4 +1,4 @@
-use super::{ChangeSet, Geometry, Mode, RenderError, RenderSource, Renderer};
+use crate::{ChangeSet, Geometry, Mode, RenderError, RenderSource, Renderer};
 use crate::Arena;
 use derive_more::{Deref, DerefMut};
 use geometry::{Bounded, Point, Size};

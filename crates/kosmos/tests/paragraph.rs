@@ -3,7 +3,6 @@
 //! says they do — wrapping, alignment, hard breaks, and wide graphemes.
 
 use geometry::Bounded;
-use kosmos::next::RenderSource;
 use kosmos::*;
 use tree::At;
 

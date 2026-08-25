@@ -16,15 +16,13 @@
 //!
 //! Reachable as `kosmos::next::*` while it is built out; the crate root still
 //! re-exports the current pipeline.
+
 mod app;
 mod double_buffer;
-pub mod renderer;
 mod screen;
-
-#[cfg(test)]
-mod tests;
 
 pub use app::*;
 pub use double_buffer::*;
-pub use renderer::*;
 pub use screen::*;
+#[cfg(test)]
+mod tests;

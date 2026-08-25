@@ -1,4 +1,4 @@
-use crate::BorderSymbols;
+use crate::symbols::BorderSymbols;
 use ansi::Attribute;
 use maybe::Maybe;
 use number::{Max, Min, Number, One, TryFromAny, Zero};

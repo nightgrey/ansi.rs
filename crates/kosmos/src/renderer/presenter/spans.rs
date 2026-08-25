@@ -1,5 +1,5 @@
 use crate::Buffer;
-use crate::next::renderer::encoder::pen::Span;
+use crate::renderer::encoder::pen::Span;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Spans<'a> {

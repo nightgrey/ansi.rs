@@ -1,17 +1,16 @@
-use super::*;
-use crate::command_context::CommandDrawingContext;
-use crate::{Arena, Buffer, Document, Element, Length, Stylize};
+use crate::{Arena, Buffer, Document, Element, Encoder, FrameContext, Geometry, Length, Mode, RenderSource, Renderer, Stylize};
 use ::geometry::{Bounded, Size};
 use ansi::{Color, Styled as _};
 use derive_more::{Deref, DerefMut};
 use std::io::Cursor;
 use tree::At;
 use utils::Delta;
+use crate::CommandDrawingContext;
 
 /// Drives a real [`Renderer`] over a `Cursor<Vec<u8>>`, so a test can assert on
 /// the bytes a frame actually costs.
 #[derive(Debug, Deref, DerefMut)]
-pub(super) struct RenderHarness<D: RenderSource> {
+pub(crate) struct RenderHarness<D: RenderSource> {
     #[deref]
     #[deref_mut]
     renderer: Renderer<D, Cursor<Vec<u8>>>,

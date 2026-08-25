@@ -7,7 +7,6 @@
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use geometry::{Point, Rect, Size};
-use kosmos::next::RenderSource;
 use kosmos::*;
 use std::hint::black_box;
 use std::time::Duration;

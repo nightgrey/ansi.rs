@@ -10,7 +10,6 @@
 //! `'\n'` was whitespace or a control), and since handle equality *is* text
 //! equality, drift there silently broke cell diffing.
 
-use similar::DiffableStr;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use super::super::GraphemeClassifier;
 use crate::{Cluster, Grapheme, GraphemeClass, GraphemeContextExt, GraphemeContextMut, GraphemeError};

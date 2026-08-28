@@ -454,9 +454,9 @@ can only come from `char::encode_utf8`. `EMPTY`/`CONTINUATION` resolve to
 `Cluster::EMPTY`, so writing one emits nothing rather than a stray NUL. Equality
 and `Hash` are by *content*, never representation.
 
-**One classification policy, in `class.rs`.** `classify_char` /
-`cluster` are the only places width and class are decided, and
-`cluster` delegates to `classify_char` for single-scalar input — the
+**One classification policy, in `classifier.rs`.** `GraphemeClassifier::char` /
+`::str` are the only places width and class are decided, and the cluster one
+delegates to the scalar one for single-scalar input — the
 invariant being that the same text must mint the same handle whether it went
 inline or through the arena. It previously did not: `char` and the arena's
 private `classify_char` disagreed about `Combining`, which silently broke
@@ -465,8 +465,11 @@ one duplicate, because it must be `const` and `unicode_width` isn't;
 `ascii_agrees_with_classify_char` pins the two together over all 128 bytes.
 Control is tested **before** whitespace — `'\t'`/`'\n'` are both, and a cell
 holding one is a bug that should render as a replacement. `GraphemeClass::Emoji`
-is only set from ZWJ/VS16 evidence (no emoji-property table in-tree), so a bare
-`'🎉'` is `Text` with width 2; nothing branches on the variant.
+comes from ZWJ/VS16 evidence, a regional-indicator pair, **or** the Unicode
+`Emoji_Presentation` property — so a bare `'🎉'` is `(2, Emoji)`, not `Text`.
+(This doc and `class.rs` both claimed the opposite, and that there was no
+emoji-property table in-tree; the classifier has consulted `EmojiPresentation`
+all along. Nothing branches on the variant, which is why the drift survived.)
 
 It drifted a **second** time and in exactly the predicted way: `cluster`
 had migrated into `<str as Source>::classify` and `<char as Source>::classify`
@@ -480,17 +483,107 @@ the per-type copies is now the `Source` *enum*, whose single `classify` is the
 only caller — there is no longer a per-type impl that *could* restate them. Two related fixes in the same pass: `<Grapheme as Source>::classify`
 re-derived from the payload instead of reading the tag bits, so an interned ZWJ
 sequence round-tripped as `Text` (losing `Emoji`) and an extended handle had no
-scalar to re-derive from at all — it is now `(self.width(), self.class())`,
-which is the entire point of packing them into the handle. And
+scalar to re-derive from at all — it reads the tag bits now, which is the entire
+point of packing them into the handle. And
 `<str as Source>::is_control` scanned the whole cluster; a control is always its
 own cluster, so only the base scalar can decide, which makes the
 `Sources::sources` filter O(1) per cluster.
 
-`cluster` also stops scanning the moment it sees ZWJ or VS16 (nothing
+**Both of those regressed, and one of them was a stack overflow.** The fix above
+was written `(self.display_width(), self.class())` inside
+`impl AsSource for Grapheme` — and there `self` is a `&Grapheme`, so
+`self.class()` does *not* reach the inherent by-value `Grapheme::class`. The
+trait's own provided `class(&self)` matches by value at the first autoderef
+step and wins; it calls `classify`, which is the method being defined. Every
+`Grapheme` fed back in as a source recursed until the stack died
+(`grapheme::tests::debug_output` aborted the whole test binary, taking the rest
+of the suite's results with it — which is why the other failures below went
+unnoticed). Both calls are now spelled `Grapheme::display_width(*self)` /
+`Grapheme::class(*self)`. The rule to keep: **inside an `AsSource` impl, every
+call to an inherent method of the same name must be fully qualified** — the
+receiver is a reference, and the trait method is the better match.
+Meanwhile `<str as AsSource>::is_control` had gone back to
+`chars().any(char::is_control)` — the O(cluster) full scan, which also answered
+`false` for `""` where the contract is `true` (an empty cluster paints nothing).
+It is `chars().next().is_none_or(char::is_control)` now, and dropping the scan
+is worth −46% on `segment/into_sources_ascii_120` by itself.
+
+**`AsSource::extended` panicked instead of substituting.** Its whole contract is
+`try_extended` with `Grapheme::REPLACEMENT` swapped in for a cluster the context
+won't take — that is what keeps a row's columns aligned when an arena refuses —
+but it was a copy of `inline`'s `unwrap_or_else(|_| panic!(...))`, so
+`GraphemeContextExt::insert` and `Source::extended` aborted on exactly the input
+they exist to absorb. `inline` stays panicking (it is the lossless tier and has
+no context to intern into); only `extended` substitutes.
+
+The cluster path also stops scanning the moment it sees ZWJ or VS16 (nothing
 later can change a `(2, Emoji)` answer) and short-circuits single-scalar input
-to `classify_char`. That fast path existed before but was dead: it read
+to the scalar path. That fast path existed before but was dead: it read
 `self.floor_char_boundary(0) == self.len()`, which is `0 == len` — true only for
 the empty string, already handled. The `VS15` match arm was also duplicated.
+
+#### How the classifier gets to an answer (`classifier.rs`)
+
+Above Latin-1 the answer comes from ICU property tries, and a trie probe is
+~4.5ns. The original code made **five** of them — `General_Category`,
+`White_Space`, `Grapheme_Cluster_Break`, `East_Asian_Width`,
+`Emoji_Presentation` — unconditionally, for every character. It now makes one
+and then *guards* the rest with what that one said:
+
+- **`White_Space` is gone entirely.** Above ASCII it is exactly `Zs ∪ Zl ∪ Zp`;
+  the only other white space up there is `U+0085`, which is `Cc` and already
+  returned as a control. So the category lookup subsumes the set, and the
+  `ws` field came off the struct.
+- **`Mn`/`Me` return `Combining` straight from the category.** `Grapheme_Extend`
+  is *defined* as `Me + Mn + Other_Grapheme_Extend`, so the cluster-break trie
+  could only agree.
+- **`may_compose(category, code)`** gates the cluster-break probe on the
+  categories that can still be `Extend`/`V`/`T` once the above have returned:
+  `Mc`, `Sk`, `Lm`, and `Lo` narrowed to `COMPOSING_LETTER_BLOCKS`. That last
+  narrowing is the CJK win — jamo are `Lo`, and so is every ideograph.
+- **`Emoji_Presentation ⊆ Wide ∪ Regional_Indicator`**, so a narrow non-RI
+  character needs no set probe. That is what takes the cost off Greek, Cyrillic,
+  Arabic, Hebrew, Thai and Devanagari.
+- **`Regional_Indicator` is replaced, not guarded** — it is the block
+  `U+1F1E6..=U+1F1FF` by definition, so the cluster path range-tests instead of
+  probing.
+
+**Every guard is a superset, never a substitute**, so one that is too generous
+costs a lookup and can never change an answer. That is the property the tests
+pin, and they pin it *exhaustively*: `the_fast_paths_agree_with_the_slow_ones`
+re-implements the original five-lookup classifier as an oracle and compares it
+against the real one for all of `U+0000..=U+10FFFF`, and
+`the_prefilters_never_hide_a_property` walks the same space asserting each
+containment separately so a Unicode data bump reports *which* assumption broke.
+Both are worth their runtime (~1.4s): guessing the ranges by hand got two of
+them wrong on the first attempt — `Emoji_Presentation` is **not** a subset of
+Wide (the regional indicators are narrow), and `Lo` composers are **not** only
+Hangul (Kirat Rai's vowel signs are `Lo` and `Extend`). Both were found by the
+oracle, not by reasoning.
+
+**The table runs to `U+00FF`, not `U+007F`.** 256 more bytes removes all five
+lookups from every accented Latin character; `é` cost 17.7ns against ASCII's
+0.2ns purely for sitting one byte higher. `GraphemeClassifier::str` decodes a
+two-byte Latin-1 scalar itself for the same reason, so `"é"` never touches the
+lazy Unicode data either. The upper half is hand-written policy —
+`the_latin1_table_agrees_with_the_unicode_tables` checks all 256 entries against
+the real property data, the same deal `Grapheme::from_ascii` already had.
+
+Two things deliberately **not** changed: `U+3000` IDEOGRAPHIC SPACE stays
+whitespace at width 1 (the old `White_Space`-before-`East_Asian_Width` ordering
+said so, and width policy is frozen into every minted handle — changing it is a
+format break, not a cleanup); and `Emoji_Presentation` stays consulted, because
+dropping it would reclass every bare emoji.
+
+**`char_impl`/`cluster_impl` are `#[inline(never)]`, and that is measured** —
+same category of decision as the `#[cold]` on `Arena::intern`. They are the slow
+paths (Latin-1 is answered from the table before either is called), and once
+`char_impl` grew the guard logic, inlining it pushed the *table lookup* out of
+the callers: `drawing/put_ascii` went 2.92ns → 3.11ns and
+`buffer/set_screen_ascii_120x40` 11.65µs → 12.25µs from nothing but this
+function getting bigger. Out of line they sit at 2.57ns and 10.96µs — ahead of
+where they started. The ASCII path's cost is decided by what the caller can
+hold, so the guard is to keep this code out of it.
 
 **DRY split, the `io::Read` shape.** `GraphemeContext`/`GraphemeContextMut`
 declare only primitives — `get`/`len` and `intern(&mut self, cluster: &str)` —
@@ -676,6 +769,21 @@ What the first run found, and what changed:
   CRLF into *one* cluster, so ASCII alone does not license one-byte-per-cluster.
   `the_ascii_fast_path_agrees_with_segmentation` pins both directions against
   `graphemes(true)`. Non-ASCII pays ~1% for the probe.
+
+  **And the `\r` check did not actually look at most of the string.** Both bulk
+  loops in `is_ascii_without_cr` — the word-at-a-time one and the SSE2 one —
+  tested only the high bit and left `\r` to the scalar remainder, so a `\r`
+  anywhere inside a full chunk slipped through: *every* string of 8 bytes or
+  more with an early CRLF took the one-byte-per-cluster path and split it into
+  two clusters, which is the single case the check exists to prevent. The
+  existing test never caught it because every string in it is shorter than one
+  chunk. The `\r` test now rides along in the same word/vector math — the
+  has-a-zero-byte trick on `word ^ 0x0d0d…0d`, and `_mm_cmpeq_epi8` OR'd into
+  the mask the non-ASCII check already produces — and
+  `crlf_is_one_cluster_at_every_length` walks the lengths that put a `\r` in
+  each loop in turn. (While in there: the SSE2 helper was `cfg`-gated but called
+  unconditionally, so the crate did not build on any non-x86_64 target. The
+  portable word scan is now the fallback *and* the tail of the vector one.)
 - **ASCII classification paid for a `LazyLock`.** The ASCII table is a
   compile-time `const`, but it lived as a *field* on the lazily-initialised
   `GraphemeClassifier`, so every classify did an acquire load plus a branch plus
@@ -711,6 +819,38 @@ What the first run found, and what changed:
   fix. Paint
   −7%. (Both `put` impls also classified *twice* — `display_width()` then
   `arena.insert()` — now once, reading the width off the handle.)
+
+- **Classification above ASCII made five trie probes to answer one question.**
+  Guarding four of them on the first one's result (see "How the classifier gets
+  to an answer" above) and extending the const table through Latin-1:
+  `latin1_char` 17.7ns → 0.31ns (−98%), `cjk_char` 23.2 → 17.2ns, `emoji_char`
+  24.0 → 14.9ns, `combining_char` 7.57 → 1.82ns (−76%), `cluster_zwj_family`
+  33.6 → 17.4ns (−45%), `cluster_flag` 31.1 → 17.7ns (−43%). At frame scale:
+  `paint/paint_5x4_120x40` 7.22 → 4.40µs and `paint/paint_10x8_240x80` 28.2 →
+  16.7µs, both **−39%**; `drawing/text_full_screen_120x40` −13%,
+  `drawing/text_ascii_row_120` −14%, `buffer/set_line_ascii_120` −10%,
+  `drawing/put_ascii` −10%, `text_unicode_row` −10%.
+- **`is_control` was the cost of `into_sources`, not segmentation.** Restoring
+  the base-scalar-only rule (see above) took `segment/into_sources_ascii_120`
+  240 → 129ns (−46%) and `into_sources_unicode` 2.25 → 1.37µs (−39%).
+
+Read the ASCII picture off the *render* suite, not `classify/ascii_byte`: at
+~210ps that microbenchmark moves several percent from code layout alone, and it
+moved in the opposite direction to `set_line_ascii_120` between two builds of
+the same change. Machine noise also swamps `buffer/clear`, `resize`,
+`rect_fill` and `measure_cold` — those swung 15–64% between two runs of one
+binary while the text benches held to ±1%. Re-run before believing any of them.
+
+**Still the dominant cost for non-ASCII text: UAX #29 segmentation.**
+`into_sources_unicode` is 1.37µs of `interned_unicode`'s 1.67µs, i.e. ~82% —
+the same ratio the ASCII fast path was built to escape, still fully paid by any
+row with one non-ASCII character in it, because a single non-ASCII byte sends
+the *whole* string down the general path. A per-run hybrid (walk ASCII bytes
+directly, hand off to `GraphemeCursor` only around non-ASCII) is the obvious
+next step and was deliberately not attempted here: it has to get GB3, GB9 and
+GB9a right at every handoff and keep `DoubleEndedIterator` working, so it wants
+its own oracle test against `unicode-segmentation` rather than a tail-end
+change.
 
 Not touched, and the biggest number in either suite: **`document/measure_cold_5x4`
 is ~105µs**, 14× a full paint of the same tree. That is taffy plus the layout

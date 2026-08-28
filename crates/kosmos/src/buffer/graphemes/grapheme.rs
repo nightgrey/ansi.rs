@@ -31,8 +31,8 @@ use std::fmt;
 ///
 /// # Two accepted costs
 ///
-/// - **Width policy is frozen at mint time.** Changing [`classify_char`] or
-///   [`classify_cluster`](super::classify_cluster) means rebuilding every
+/// - **Width policy is frozen at mint time.** Changing
+///   [`GraphemeClassifier`](super::GraphemeClassifier) means rebuilding every
 ///   arena and buffer.
 /// - **Handles carry no arena provenance.** A handle from one arena resolved
 ///   against another yields the wrong text. This is fine for one arena per
@@ -106,8 +106,9 @@ impl Grapheme {
 
     /// An ASCII byte, classified in `const`.
     ///
-    /// The classification duplicates [`classify_char`]'s ASCII arm, which is
-    /// only reachable at runtime; `ascii_agrees_with_classify_char` pins them
+    /// The classification duplicates the ASCII half of
+    /// [`GraphemeClassifier`](super::GraphemeClassifier)'s table, which is only
+    /// reachable at runtime; `ascii_agrees_with_classify_char` pins them
     /// together.
     ///
     /// # Panics

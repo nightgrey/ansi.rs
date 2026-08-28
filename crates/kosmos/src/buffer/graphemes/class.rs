@@ -1,12 +1,13 @@
 //! Grapheme classification — the one place width and class policy lives.
 //!
-//! Every [`Grapheme`](super::Grapheme) is minted from [`classify_char`] or
-//! [`classify_cluster`], and the width/class they return is *frozen into the
-//! handle*. Two call sites disagreeing here would mint unequal handles for
-//! equal text, which silently breaks `PartialEq` on handles — and with it cell
-//! diffing, damage tracking and scroll detection. So there are exactly these
-//! two functions, and `classify_cluster` delegates to `classify_char` for
-//! single-scalar input rather than reimplementing it.
+//! Every [`Grapheme`](super::Grapheme) is minted from
+//! [`GraphemeClassifier::char`] or [`GraphemeClassifier::str`], and the
+//! width/class they return is *frozen into the handle*. Two call sites
+//! disagreeing here would mint unequal handles for equal text, which silently
+//! breaks `PartialEq` on handles — and with it cell diffing, damage tracking
+//! and scroll detection. So there are exactly those two entry points, and the
+//! cluster one delegates to the scalar one for single-scalar input rather than
+//! reimplementing it.
 
 use super::GraphemeClassifier;
 
@@ -21,13 +22,16 @@ use super::GraphemeClassifier;
 pub enum GraphemeClass {
     /// Ordinary printable content.
     Text = 0,
-    /// Known emoji presentation — a ZWJ sequence or an explicit VS16 selector.
+    /// Known emoji presentation: a ZWJ sequence, an explicit VS16 selector, a
+    /// regional-indicator pair, or a scalar whose Unicode `Emoji_Presentation`
+    /// property is set — so a bare `'🎉'` *is* `Emoji`, at width 2.
     ///
-    /// Deliberately *not* "this is an emoji": recognising a lone emoji scalar
-    /// needs an emoji-property table, which this crate does not carry. A bare
-    /// `'🎉'` classes as [`Text`](Self::Text) with width 2. Nothing in the
+    /// Still not quite "this is an emoji", and it must not be read as
+    /// exhaustive: `Emoji_Presentation` is the narrower of the two emoji
+    /// properties, so a text-presentation scalar like `'☺'` classes as
+    /// [`Text`](Self::Text) until a selector says otherwise. Nothing in the
     /// render path branches on this variant; it exists for callers that want
-    /// the hint, and it must not be read as exhaustive.
+    /// the hint.
     Emoji = 1,
     /// U+0020 and other blanks. Split out because clear/trim/damage paths
     /// branch on it constantly.

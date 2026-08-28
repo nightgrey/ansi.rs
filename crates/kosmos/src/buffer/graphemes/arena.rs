@@ -425,7 +425,7 @@ mod tests {
 
     #[test]
     fn interned_width_matches_the_inline_width() {
-        // The invariant `classify_cluster` exists to hold: a single scalar must
+        // The invariant the classifier exists to hold: a single scalar must
         // classify the same whether it went inline or through the arena.
         let mut arena = Arena::new();
         for s in ["a", "中", "🎉"] {

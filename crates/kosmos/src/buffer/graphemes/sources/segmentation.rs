@@ -131,87 +131,6 @@ impl iter::FusedIterator for Segmentation<'_> {}
 /// in each loop in turn.
 #[inline]
 fn is_ascii_without_cr(bytes: &[u8]) -> bool {
-
-    /// Portable word-at-a-time scan — and the tail of every wider one.
-    #[inline]
-    fn is_ascii_without_cr_words(bytes: &[u8]) -> bool {
-        const USIZE_SIZE: usize = size_of::<usize>();
-        /// `0x0101…01` — one in the low bit of every byte.
-        const LOW_ONES: usize = usize::MAX / 255;
-        /// `0x8080…80` — the high bit of every byte, i.e. "this byte is not ASCII".
-        const NONASCII_MASK: usize = LOW_ONES * 0x80;
-        /// `0x0d0d…0d` — `\r` in every byte.
-        const CR_MASK: usize = LOW_ONES * b'\r' as usize;
-
-        /// `true` when any byte of `word` is `\r`.
-        ///
-        /// The standard has-a-zero-byte test applied to `word ^ CR_MASK`: the XOR
-        /// turns each `\r` into a zero byte, and `(x - 0x01…01) & !x & 0x80…80` is
-        /// non-zero exactly when some byte of `x` is zero. Endianness is irrelevant
-        /// — the question is "any byte", not "which".
-        #[inline]
-        const fn has_cr(word: usize) -> bool {
-            let x = word ^ CR_MASK;
-            x.wrapping_sub(LOW_ONES) & !x & NONASCII_MASK != 0
-        }
-
-        let (chunks, remainder) = bytes.as_chunks::<USIZE_SIZE>();
-
-        for chunk in chunks {
-            let word = usize::from_ne_bytes(*chunk);
-            if word & NONASCII_MASK != 0 || has_cr(word) {
-                return false;
-            }
-        }
-
-        remainder.iter().all(|b| b.is_ascii() && *b != b'\r')
-    }
-
-
-    /// 64 bytes per iteration, with the `\r` test riding along as a compare.
-    ///
-    /// `_mm_cmpeq_epi8` sets every bit of a byte that equals `\r`, so its high bit
-    /// carries the same "reject" signal the non-ASCII OR already produces — one
-    /// `movemask` answers both questions.
-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-    #[inline]
-    fn is_ascii_without_cr_sse2(bytes: &[u8], chunk_size: usize) -> bool {
-        use core::arch::x86_64::{
-            __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128, _mm_set1_epi8,
-        };
-
-        debug_assert_eq!(chunk_size, 64);
-        let (chunks, rest) = bytes.as_chunks::<64>();
-
-        for chunk in chunks {
-            let ptr = chunk.as_ptr();
-            // SAFETY: `chunk` is exactly 64 bytes and SSE2 is baseline on x86_64,
-            // so four unaligned 16-byte loads stay inside it.
-            let mask = unsafe {
-                let cr = _mm_set1_epi8(b'\r' as i8);
-                let a1 = _mm_loadu_si128(ptr as *const __m128i);
-                let a2 = _mm_loadu_si128(ptr.add(16) as *const __m128i);
-                let b1 = _mm_loadu_si128(ptr.add(32) as *const __m128i);
-                let b2 = _mm_loadu_si128(ptr.add(48) as *const __m128i);
-
-                // High bit set in any byte that is >= 0x80.
-                let non_ascii = _mm_or_si128(_mm_or_si128(a1, a2), _mm_or_si128(b1, b2));
-                // ...and in every byte that is `\r`.
-                let carriage_returns = _mm_or_si128(
-                    _mm_or_si128(_mm_cmpeq_epi8(a1, cr), _mm_cmpeq_epi8(a2, cr)),
-                    _mm_or_si128(_mm_cmpeq_epi8(b1, cr), _mm_cmpeq_epi8(b2, cr)),
-                );
-
-                _mm_movemask_epi8(_mm_or_si128(non_ascii, carriage_returns))
-            };
-
-            if mask != 0 {
-                return false;
-            }
-        }
-
-        is_ascii_without_cr_words(rest)
-    }
     const SSE2_CHUNK_SIZE: usize = 64;
 
     // Below the vector width the setup costs more than it saves, so the
@@ -225,6 +144,85 @@ fn is_ascii_without_cr(bytes: &[u8]) -> bool {
     is_ascii_without_cr_words(bytes)
 }
 
+/// Portable word-at-a-time scan — and the tail of every wider one.
+#[inline]
+fn is_ascii_without_cr_words(bytes: &[u8]) -> bool {
+    const USIZE_SIZE: usize = size_of::<usize>();
+    /// `0x0101…01` — one in the low bit of every byte.
+    const LOW_ONES: usize = usize::MAX / 255;
+    /// `0x8080…80` — the high bit of every byte, i.e. "this byte is not ASCII".
+    const NONASCII_MASK: usize = LOW_ONES * 0x80;
+    /// `0x0d0d…0d` — `\r` in every byte.
+    const CR_MASK: usize = LOW_ONES * b'\r' as usize;
+
+    /// `true` when any byte of `word` is `\r`.
+    ///
+    /// The standard has-a-zero-byte test applied to `word ^ CR_MASK`: the XOR
+    /// turns each `\r` into a zero byte, and `(x - 0x01…01) & !x & 0x80…80` is
+    /// non-zero exactly when some byte of `x` is zero. Endianness is irrelevant
+    /// — the question is "any byte", not "which".
+    #[inline]
+    const fn has_cr(word: usize) -> bool {
+        let x = word ^ CR_MASK;
+        x.wrapping_sub(LOW_ONES) & !x & NONASCII_MASK != 0
+    }
+
+    let (chunks, remainder) = bytes.as_chunks::<USIZE_SIZE>();
+
+    for chunk in chunks {
+        let word = usize::from_ne_bytes(*chunk);
+        if word & NONASCII_MASK != 0 || has_cr(word) {
+            return false;
+        }
+    }
+
+    remainder.iter().all(|b| b.is_ascii() && *b != b'\r')
+}
+
+/// 64 bytes per iteration, with the `\r` test riding along as a compare.
+///
+/// `_mm_cmpeq_epi8` sets every bit of a byte that equals `\r`, so its high bit
+/// carries the same "reject" signal the non-ASCII OR already produces — one
+/// `movemask` answers both questions.
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+#[inline]
+fn is_ascii_without_cr_sse2(bytes: &[u8], chunk_size: usize) -> bool {
+    use core::arch::x86_64::{
+        __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128, _mm_set1_epi8,
+    };
+
+    debug_assert_eq!(chunk_size, 64);
+    let (chunks, rest) = bytes.as_chunks::<64>();
+
+    for chunk in chunks {
+        let ptr = chunk.as_ptr();
+        // SAFETY: `chunk` is exactly 64 bytes and SSE2 is baseline on x86_64,
+        // so four unaligned 16-byte loads stay inside it.
+        let mask = unsafe {
+            let cr = _mm_set1_epi8(b'\r' as i8);
+            let a1 = _mm_loadu_si128(ptr as *const __m128i);
+            let a2 = _mm_loadu_si128(ptr.add(16) as *const __m128i);
+            let b1 = _mm_loadu_si128(ptr.add(32) as *const __m128i);
+            let b2 = _mm_loadu_si128(ptr.add(48) as *const __m128i);
+
+            // High bit set in any byte that is >= 0x80.
+            let non_ascii = _mm_or_si128(_mm_or_si128(a1, a2), _mm_or_si128(b1, b2));
+            // ...and in every byte that is `\r`.
+            let carriage_returns = _mm_or_si128(
+                _mm_or_si128(_mm_cmpeq_epi8(a1, cr), _mm_cmpeq_epi8(a2, cr)),
+                _mm_or_si128(_mm_cmpeq_epi8(b1, cr), _mm_cmpeq_epi8(b2, cr)),
+            );
+
+            _mm_movemask_epi8(_mm_or_si128(non_ascii, carriage_returns))
+        };
+
+        if mask != 0 {
+            return false;
+        }
+    }
+
+    is_ascii_without_cr_words(rest)
+}
 
 #[cfg(test)]
 mod tests {

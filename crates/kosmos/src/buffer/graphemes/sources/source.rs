@@ -52,16 +52,36 @@ pub trait AsSource {
 
     fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError>;
 
+    /// Infallible [`try_inline`](Self::try_inline), for literals where the
+    /// caller can see the source is a single scalar.
+    ///
+    /// # Panics
+    ///
+    /// If the source holds more than one scalar and so needs an arena. This is
+    /// the one lossless tier that *cannot* substitute: with no context to
+    /// intern into there is no handle that means "this text", and silently
+    /// returning [`REPLACEMENT`](Grapheme::REPLACEMENT) from a method whose
+    /// whole contract is exactness would hide the mistake at the call site.
+    /// Reach for [`extended`](Self::extended) when substitution is acceptable.
     #[inline]
     fn inline(&self) -> Grapheme {
         self.try_inline()
-            .unwrap_or_else(|e| panic!("Source::inline: Needs an arena."))
+            .unwrap_or_else(|error| panic!("Source::inline: needs an arena: {error}"))
     }
 
+    /// [`try_extended`](Self::try_extended) with
+    /// [`REPLACEMENT`](Grapheme::REPLACEMENT) substituted for a cluster `ctx`
+    /// will not take.
+    ///
+    /// Lossy rather than panicking, and deliberately asymmetric with
+    /// [`inline`](Self::inline): a full context is the normal case, so a
+    /// refusal here is a capacity condition (an oversized cluster, a
+    /// [`Null`](crate::Null) context) rather than a call-site mistake — and
+    /// `REPLACEMENT` is one cell wide, so the row's columns stay aligned where
+    /// dropping the cluster would shift every later one left.
     #[inline]
     fn extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Grapheme {
-        self.try_extended(ctx)
-            .unwrap_or_else(|e| panic!("Source::inline: Needs an arena."))
+        self.try_extended(ctx).unwrap_or(Grapheme::REPLACEMENT)
     }
 }
 impl AsSource for char {
@@ -137,6 +157,14 @@ impl AsSource for str {
         GraphemeClassifier::str(self)
     }
 
+
+    /// Only the **base** scalar decides.
+    ///
+    /// A cluster is one grapheme, and a control is always a cluster of its own,
+    /// so nothing after the base can make one — `"e\u{0301}"` is not a control
+    /// because of its combining mark. Scanning the whole cluster was both wrong
+    /// on that count and O(cluster) on the hottest filter in the crate; this is
+    /// O(1). An empty cluster paints nothing, so it answers `true`.
     #[inline]
     fn is_control(&self) -> bool {
         self.chars().next().is_none_or(char::is_control)
@@ -196,6 +224,17 @@ impl AsSource for Grapheme {
         Grapheme::as_cluster(*self)
     }
 
+    /// The handle already carries both answers; read the tag bits back rather
+    /// than re-derive from the payload (an extended handle has no scalar to
+    /// re-derive *from*).
+    ///
+    /// Both calls are spelled as fully-qualified inherent calls on purpose.
+    /// `self` is a `&Grapheme` here, and the trait's own provided
+    /// `class`/`display_width` take `&self` — so they match *by value* at the
+    /// first autoderef step and beat the inherent by-value methods, which need
+    /// a deref to apply. Written `self.class()`, this method called
+    /// `AsSource::class`, which calls `classify`: unbounded recursion, and a
+    /// stack overflow for every `Grapheme` fed back in as a source.
     #[inline]
     fn classify(&self) -> (u8, GraphemeClass) {
         (Grapheme::display_width(*self), Grapheme::class(*self))

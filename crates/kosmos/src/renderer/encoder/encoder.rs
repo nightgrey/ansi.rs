@@ -20,7 +20,7 @@ use crate::AsSource;
 ///
 #[derive(Debug)]
 pub struct Encoder<W> {
-    pub(crate) out: W,
+    pub out: W,
     pub capabilities: Capabilities,
     pen: Pen,
     anchor: Anchor,

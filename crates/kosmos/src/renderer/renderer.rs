@@ -4,7 +4,7 @@ use crate::{Buffer, DrawingContext, DrawingContextError, Grapheme, Spacing};
 use ansi::Style;
 use geometry::{Bounded, Point, Size};
 use std::fmt::Debug;
-use std::io::{Cursor, Write};
+use std::io::{self, Cursor, Write};
 use derive_more::{Deref, DerefMut};
 use thiserror::Error;
 
@@ -101,6 +101,7 @@ impl<R: RenderSource, W: Write> Renderer<R, W> {
         } else {
             encoder.encode(commands, ctx)?;
         }
+
         encoder.flush()?;
 
         // Only after the bytes are out: `front` now models the screen.
@@ -192,11 +193,18 @@ pub enum RenderError {
     #[error("encoder error")]
     Encode,
     #[error("I/O error")]
-    Io(#[from] std::io::Error),
+    Io(#[from] io::Error),
     #[error("other error")]
     Other,
 }
-
+impl From<RenderError> for io::Error {
+    fn from(value: RenderError) -> Self {
+        match value {
+            RenderError::Io(io) => io,
+            _ => io::ErrorKind::Other.into()
+        }
+    }
+}
 /// One drawing operation, already resolved to absolute cells.
 ///
 /// `Copy` and free of lifetimes on purpose: a recorder reuses one `Vec` across

@@ -1,4 +1,5 @@
-use crate::{ChangeSet, Geometry, Mode, RenderError, RenderSource, Renderer};
+use std::io;
+use crate::{ChangeSet, Geometry, Mode, RenderError, RenderSource, Renderer, Spacing};
 use crate::Arena;
 use derive_more::{Deref, DerefMut};
 use geometry::{Bounded, Point, Size};
@@ -6,6 +7,7 @@ use std::io::Write;
 use std::ops::Deref;
 use terminal::{Session, SessionOptions};
 use thiserror::Error;
+use ansi::Key::Space;
 use utils::{Delta, Diff};
 
 #[derive(Debug, Clone)]
@@ -16,6 +18,9 @@ pub struct AppOptions {
 }
 
 impl AppOptions {
+    pub fn new() -> Self {
+        AppOptions::default()
+    }
     pub fn mode(mut self, mode: Mode) -> Self {
         self.mode = Some(mode);
         self
@@ -76,7 +81,7 @@ impl<D: RenderSource, W: Write> App<D, W> {
     }
 
     /// Exogenous: the terminal changed.
-    pub fn resize(&mut self, size: Size) {
+    pub fn resize(&mut self, size: impl Bounded) {
         self.geometry.resize(size);
         self.renderer.resize(self.geometry.size());
     }
@@ -91,6 +96,10 @@ impl<D: RenderSource, W: Write> App<D, W> {
         self.renderer.invalidate();
     }
 
+    pub fn measure(&mut self) -> Result<(), RenderError> {
+        self.renderer.measure(Spacing::from(self.geometry.bounds.size))?;
+        Ok(())
+    }
     /// One frame, end to end.
     ///
     /// `measure → fit → re-read` is the inline feedback loop: the content
@@ -150,4 +159,13 @@ pub enum AppError {
     Render(#[from] RenderError),
     #[error("IO error")]
     Io(#[from] std::io::Error),
+}
+
+impl From<AppError> for io::Error {
+    fn from(value: AppError) -> Self {
+        match value {
+            AppError::Io(io) => io,
+            _ => io::ErrorKind::Other.into()
+        }
+    }
 }

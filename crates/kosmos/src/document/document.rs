@@ -410,8 +410,8 @@ impl<'a> Document<'a> {
             let style = node.style.inherit(&parent_style);
             let partial_style = PartialStyle::from(style);
 
-            ctx.try_with(|ctx| {
-                ctx.translate(border_bounds.min)
+                let mut node_ctx = ctx.save();
+            node_ctx.translate(border_bounds.min)
                     .intersect(Rect::from(border_bounds.size()))
                     .style(partial_style);
 
@@ -421,15 +421,15 @@ impl<'a> Document<'a> {
                 if draws
                     && matches!(style.background, Some(background) if background != ansi::Color::None)
                 {
-                    ctx.fill(local_bounds);
+                    node_ctx.fill(local_bounds);
                 }
 
                 if draws && node.border != Border::None {
-                    ctx.borders(local_bounds);
+                    node_ctx.borders(local_bounds);
                 }
 
-                ctx.try_with(|ctx| {
-                    ctx.intersect(content_clip);
+            let mut content_ctx = node_ctx.save();
+                    content_ctx.intersect(content_clip);
 
                     match &node.kind {
                         // A paragraph draws its span children itself, as runs of
@@ -467,21 +467,17 @@ impl<'a> Document<'a> {
                             // }
 
                             for child in document.children(id) {
-                                paint_node(document, ctx, child, style, pass)?;
+                                paint_node(document, &mut content_ctx, child, style, pass)?;
                             }
                         }
                         ElementKind::Div => {
                             for child in document.children(id) {
-                                paint_node(document, ctx, child, style, pass)?;
+                                paint_node(document, &mut content_ctx, child, style, pass)?;
                             }
                         }
-                    };
-                    ctx.finish()
-                });
-                ctx.finish()
-            });
+                    }
             
-            ctx.finish()
+            node_ctx.finish()
         }
 
         match self.layers.order() {

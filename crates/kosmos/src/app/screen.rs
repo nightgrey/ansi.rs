@@ -72,14 +72,16 @@ impl Geometry {
         self.spacing
     }
 
-    pub fn resize(&mut self, global: Size) {
+    pub fn resize(&mut self, global: impl Bounded) {
+        let global = global.size();
         if self.global != global {
             self.global = global;
             self.compute();
         }
     }
 
-    pub fn fit(&mut self, local: Size) {
+    pub fn fit(&mut self, local: impl Bounded) {
+        let local = local.size();
         if self.local != local {
             self.local = local;
             self.compute();

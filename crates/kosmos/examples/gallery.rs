@@ -8,13 +8,22 @@
 //! with the paint-path fix (see ROADMAP.md, "known pre-existing
 //! failures").
 
+use std::io;
 use std::io::stdout;
-use ansi::Color;
-use kosmos::{RenderSource, Arena, Border, Buffer, BufferDrawingContext, Document, Element, Layer, Space, Spacing, Stylize, Encoder, Renderer, Canvas, BufferPainter, BufferSurface};
+use std::thread::sleep;
+use std::time::Duration;
+use ansi::{escape, Color, Write};
+use geometry::{Bounded, Rect, Size};
+use kosmos::{RenderSource, Arena, Border, Document, Element, Layer, Space, Spacing, Stylize, Encoder, Renderer, Canvas, BufferPainter, BufferSurface, FrameContext, Geometry, Mode, App, AppOptions};
 use tree::At;
 
-fn main() {
-    let mut document = Document::new();
+fn main() -> io::Result<()> {
+
+    let mut stdout = stdout();
+    escape!(&mut stdout, ansi::Mode::AlternateScreen.set(), ansi::Mode::TextCursor.reset())?;
+    let mut app = App::new(Document::new(), stdout.lock(), AppOptions::new().mode(Mode::Fullscreen).size(Size::new(80, 24)))?;
+
+    let mut document = app.source_mut();
 
     // Three strata over one tree: the modal is the *first* child inserted
     // and still paints last; a z:20 badge cuts through the z:10 modal.
@@ -71,16 +80,11 @@ fn main() {
         At::Child(badge),
     );
     document.assign(badge, badge_layer);
+    app.resize(Size::new(80, 24));
 
-    let space = Spacing::new(Space::Value(48), Space::Value(12));
-    document.measure(space).unwrap();
+    app.measure()?;
+    app.frame()?;
 
-    let mut buffer = Buffer::new(48, 12);
-    let mut arena = Arena::new();
-    document
-        .paint(&mut BufferPainter::new(&mut BufferSurface::new(&mut buffer, &mut arena)))
-        .unwrap();
-    let renderer = Renderer::new(Canvas { arena: &mut arena, buffer: &mut buffer }, stdout());
-
-    println!("{}", buffer.debug().plain());
+    sleep(Duration::from_millis(1000));
+    Ok(())
 }

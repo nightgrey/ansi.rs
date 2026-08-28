@@ -1,6 +1,7 @@
 mod painter;
 mod surface;
-pub mod surfaces;
+mod buffer_painter;
 
 pub use painter::*;
 pub use surface::*;
+pub use buffer_painter::*;

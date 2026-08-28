@@ -1,10 +1,11 @@
-use crate::{Cell, CommandDrawingContext};
+use crate::{Arena, BufferSurface, Cell, Painter, PainterError, Surface};
 use crate::{ChangeSet, DoubleBuffer, Encoder, FrameContext, Presenter, Scroll};
 use crate::{Buffer, DrawingContext, DrawingContextError, Grapheme, Spacing};
 use ansi::Style;
 use geometry::{Bounded, Point, Size};
 use std::fmt::Debug;
 use std::io::{Cursor, Write};
+use derive_more::{Deref, DerefMut};
 use thiserror::Error;
 
 /// Owns one frame's worth of machinery: the content, the double buffer it is
@@ -13,17 +14,17 @@ use thiserror::Error;
 /// Generic over [`RenderSource`] rather than over a separate "renders commands" trait —
 /// those collapsed once `paint` started returning a display list instead of
 /// writing cells.
-pub struct Renderer<D: RenderSource, W: Write> {
+pub struct Renderer<R, W> {
     buffer: DoubleBuffer,
-    source: D,
+    source: R,
     commands: Vec<RenderCommand>,
 
     pub presenter: Presenter,
     pub encoder: Encoder<W>,
 }
 
-impl<D: RenderSource, W: Write> Renderer<D, W> {
-    pub fn new(source: D, out: W) -> Self {
+impl<R: RenderSource, W: Write> Renderer<R, W> {
+    pub fn new(source: R, out: W) -> Self {
         Self {
             buffer: DoubleBuffer::new(0, 0),
             source,
@@ -32,11 +33,11 @@ impl<D: RenderSource, W: Write> Renderer<D, W> {
             encoder: Encoder::new(out),
         }
     }
-    pub fn source(&self) -> &D {
+    pub fn source(&self) -> &R {
         &self.source
     }
 
-    pub fn source_mut(&mut self) -> &mut D {
+    pub fn source_mut(&mut self) -> &mut R {
         &mut self.source
     }
 
@@ -84,7 +85,11 @@ impl<D: RenderSource, W: Write> Renderer<D, W> {
 
         buffer.back.clear();
         commands.clear();
-        source.paint(&mut CommandDrawingContext::new(commands, &mut ctx.arena))?;
+        let clip = ctx.rect();
+        source.render(&mut RenderCtx {
+            painter: Painter::new(&mut BufferSurface { buffer: &mut buffer.back, arena: ctx.arena }),
+            front: &mut buffer.front
+        })?;
         let commands = presenter.present(&mut buffer.front, &buffer.back);
         if invalidated {
             // The ED mirrors the front clear: rows below a shrunk viewport
@@ -143,9 +148,31 @@ pub trait RenderSource {
     /// The size this content wants under `space`, in cells.
     fn measure(&mut self, space: Spacing) -> Result<Size, RenderError>;
     /// Paints this content.
-    fn paint(&mut self, ctx: &mut impl DrawingContext) -> Result<(), RenderError>;
+    fn render(&mut self, painter: &mut RenderCtx) -> Result<(), RenderError>;
     fn finish(&mut self) -> Result<(), RenderError> {
         Ok(())
+    }
+}
+
+
+#[derive(Deref, DerefMut, Debug)]
+pub struct RenderCtx<'a> {
+    #[deref]
+    #[deref_mut]
+    painter: Painter<'a, BufferSurface<'a>>,
+    front: &'a Buffer,
+}
+impl RenderCtx<'_> {
+    pub fn front(&self) -> &Buffer {
+        self.front
+    }
+
+    pub fn back_mut(&mut self) -> &mut Buffer {
+        self.painter.as_surface().buffer
+    }
+
+    pub fn arena_mut(&mut self) -> &mut Arena {
+        self.painter.as_surface().arena
     }
 }
 
@@ -160,7 +187,7 @@ pub enum RenderError {
     #[error("layout failed")]
     Layout,
     #[error("drawing context error")]
-    Drawing(#[from] DrawingContextError),
+    Paint(#[from] PainterError),
 
     #[error("encoder error")]
     Encode,

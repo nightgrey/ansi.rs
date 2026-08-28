@@ -106,6 +106,31 @@ impl DrawingContext for BufferDrawingContext<'_> {
         Ok(self)
     }
 
+    fn put(
+        &mut self,
+        position: impl Into<Point>,
+        source: impl AsSource,
+    ) -> Result<&mut Self, DrawingContextError> {
+        let position = self.to_local(position);
+        let grapheme = self.arena.insert(source);
+        let width = u16::from(grapheme.column_width());
+
+        // The width check is not cosmetic: `set_grapheme_unchecked` slices
+        // `index..index + width` through `get_many_unchecked_mut`, so a wide
+        // grapheme in the last column spills into the next row — and in the
+        // buffer's very last cell, out of the allocation entirely.
+        if !self.state.clip.contains(&position)
+            || position.x.saturating_add(width) > self.state.clip.right().min(self.buffer.width)
+        {
+            return Ok(self);
+        }
+
+        self.buffer
+            .set_grapheme_unchecked(position, grapheme, self.state.style());
+
+        Ok(self)
+    }
+
     /// Draws `text` from `position` to the **clip's** right edge.
     ///
     /// Not the buffer's: running to `buffer.width` (as this used to) let text
@@ -135,31 +160,6 @@ impl DrawingContext for BufferDrawingContext<'_> {
             Graphemes::extended(text, &mut *self.arena),
             style,
         );
-
-        Ok(self)
-    }
-
-    fn put(
-        &mut self,
-        position: impl Into<Point>,
-        source: impl AsSource,
-    ) -> Result<&mut Self, DrawingContextError> {
-        let position = self.to_local(position);
-        let grapheme = self.arena.insert(source);
-        let width = u16::from(grapheme.column_width());
-
-        // The width check is not cosmetic: `set_grapheme_unchecked` slices
-        // `index..index + width` through `get_many_unchecked_mut`, so a wide
-        // grapheme in the last column spills into the next row — and in the
-        // buffer's very last cell, out of the allocation entirely.
-        if !self.state.clip.contains(&position)
-            || position.x.saturating_add(width) > self.state.clip.right().min(self.buffer.width)
-        {
-            return Ok(self);
-        }
-
-        self.buffer
-            .set_grapheme_unchecked(position, grapheme, self.state.style());
 
         Ok(self)
     }

@@ -8,11 +8,9 @@
 //! with the paint-path fix (see ROADMAP.md, "known pre-existing
 //! failures").
 
+use std::io::stdout;
 use ansi::Color;
-use kosmos::{
-    RenderSource,
-    Arena, Border, Buffer, BufferDrawingContext, Document, Element, Layer, Space, Spacing, Stylize,
-};
+use kosmos::{RenderSource, Arena, Border, Buffer, BufferDrawingContext, Document, Element, Layer, Space, Spacing, Stylize, Encoder, Renderer, Canvas, BufferPainter, BufferSurface};
 use tree::At;
 
 fn main() {
@@ -80,8 +78,9 @@ fn main() {
     let mut buffer = Buffer::new(48, 12);
     let mut arena = Arena::new();
     document
-        .paint(&mut BufferDrawingContext::new(&mut buffer, &mut arena))
+        .paint(&mut BufferPainter::new(&mut BufferSurface::new(&mut buffer, &mut arena)))
         .unwrap();
+    let renderer = Renderer::new(Canvas { arena: &mut arena, buffer: &mut buffer }, stdout());
 
     println!("{}", buffer.debug().plain());
 }

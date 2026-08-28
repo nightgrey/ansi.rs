@@ -31,7 +31,7 @@ use super::{BufferIndex, BufferIndexExt, BufferIndexMany, Cell};
 use crate::{CellsExt, Grapheme, GraphemeError, IntoSources};
 use ansi::{Style, Styled};
 use derive_more::{Deref, DerefMut, IntoIterator};
-use geometry::{Bounded, Contains, Point, Row, Size};
+use geometry::{Bounded, Contains, Point, Rect, Row, Size};
 use std::borrow::{Borrow, BorrowMut};
 use std::fmt::{Debug, Display, Formatter, Write};
 use std::ops;
@@ -91,6 +91,20 @@ impl Buffer {
             width,
             height,
         }
+    }
+
+    /// Create a buffer filled with [`Cell::EMPTY`] cells, based on the given [`Bounded`].
+    ///
+    /// # Example
+    ///
+    /// ```ignore
+    /// let mut buf = Buffer::bounded(Rect::new(Point::Zero, Point::new(80, 24));
+    /// assert_eq!(buf.width(), 80);
+    /// assert_eq!(buf.height(), 24);
+    /// assert_eq!(buf.len(), 80 * 24);
+    /// ```
+    pub fn bounds(bounded: impl Bounded) -> Self {
+        Self::new(bounded.width(), bounded.height())
     }
 
     /// Create a buffer from a slice of `(index, char, style)` tuples.
@@ -771,7 +785,6 @@ const impl BorrowMut<[Cell]> for Buffer {
         self.as_mut()
     }
 }
-
 impl Debug for Buffer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "[")?;

@@ -1,9 +1,9 @@
 use super::*;
-use crate::{Border, DrawingContext,  FontStyle, FontWeight, TextDecoration};
+use crate::{Border, DrawingContext, DrawingContextError, FontStyle, FontWeight, TextDecoration};
 use ansi::{Attribute, Color, PartialStyle, Style};
 use geometry::{Bounded, Contains, Intersect, Outer, Point, Rect, Translate};
 use maybe::Maybe;
-use number::Zero;
+use number::{Max, Zero};
 use unicode_width::UnicodeWidthChar;
 use std::io;
 use thiserror::Error;
@@ -22,7 +22,7 @@ pub enum PainterError {
     Other,
 }
 
-
+#[derive(Debug)]
 pub struct Painter<'a, S: Surface> {
     pub clip: Rect,
     pub origin: Point,
@@ -35,10 +35,11 @@ pub struct Painter<'a, S: Surface> {
 }
 
 impl<'a, S: Surface> Painter<'a, S> {
-    pub fn new(surface: &'a mut S, clip: impl Bounded) -> Self {
+    pub fn new(surface: &'a mut S) -> Self {
+        let clip = surface.bounds().unwrap_or(Rect::MAX);
         Self {
             surface,
-            clip: clip.rect(),
+            clip,
             origin: Point::ZERO,
             foreground: None,
             background: None,
@@ -135,6 +136,24 @@ impl<'a, S: Surface> Painter<'a, S> {
         self
     }
 
+    pub fn try_with<R, E>(
+        &mut self,
+        f: impl FnOnce(&mut Painter<'_, S>) -> Result<R, E>,
+    ) -> &mut Self {
+        let mut child = self.save();
+        let result = f(&mut child);
+        let error = child.error;
+
+        if let Some(error) = error {
+            self.fail(error);
+        }
+        if result.is_err() {
+            self.fail(PainterError::Other);
+        }
+
+        self
+    }
+
     /// Execute a closure inside a translated and clipped region.
     ///
     /// The origin is translated to `rect.min` and the clipping rectangle is set to
@@ -194,6 +213,61 @@ impl<'a, S: Surface> Painter<'a, S> {
         self.fill(self.clip)
     }
 
+    /// Set the surface of the painter.
+    ///
+    /// All subsequent drawing operations will be on the given `surface`.
+    ///
+    /// # Arguments
+    ///
+    /// - `surface` - The new surface.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    pub fn surface<S2: Surface>(&mut self, surface: &'a mut S2) -> Painter<'a, S2> {
+        Painter {
+            surface,
+            clip: self.clip,
+            origin: self.origin,
+            foreground: self.foreground,
+            background: self.background,
+            attributes: self.attributes,
+            border: self.border,
+            error: self.error.take(),
+        }
+    }
+    /// Set the origin of the coordinate system. Unlike [`Self::translate`], this method overrides.
+    ///
+    /// All subsequent drawing operations will be offset by `point`.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` – The new origin.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    pub fn origin(&mut self, point: impl Into<Point>) -> &mut Self {
+        self.origin = point.into();
+        self
+    }
+
+    /// Sets the current clipping rectangle. Unlike [`Self::intersect`], this method overrides.
+    ///
+    /// After calling this method, all drawing operations will be clipped to this `bounds`.
+    ///
+    /// # Arguments
+    ///
+    /// * `rect` – The new clipping rectangle.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    pub fn clip(&mut self, bounds: impl Bounded + Translate<Point>) -> &mut Self {
+        self.clip = bounds.rect().translate(&self.origin);
+        self
+    }
+
     /// Translate the coordinate system by the given point offset.
     ///
     /// All subsequent drawing operations will be offset by the cumulative translation.
@@ -224,8 +298,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     ///
     /// A mutable reference to `self` for chaining.
     pub fn intersect(&mut self, bounds: impl Bounded + Translate<Point>) -> &mut Self {
-        let origin = self.origin;
-        self.clip = self.clip.intersect(&bounds.translate(&origin));
+        self.clip = self.clip.intersect(&bounds.translate(&self.origin));
         self
     }
 
@@ -273,10 +346,9 @@ impl<'a, S: Surface> Painter<'a, S> {
         let position: Point = self.to_absolute(position);
         let (clip, style) = (self.clip, self.resolve_style());
         
-        let range = position..Point::new(clip.right(), position.y);
-        if clip.contains(&range.start) && range.end.x <= clip.right() {
+        if clip.contains(&position) {
             if let Err(error) = self.surface.text(
-                range,
+                position..Point::new(clip.right(), position.y),
                 text,
                 style,
             ) {
@@ -709,5 +781,11 @@ impl<'a, S: Surface> Painter<'a, S> {
     pub fn vertical_line(&mut self, position: impl Into<Point>, height: u16) -> &mut Self {
         let position = position.into();
         self.fill(Rect::bounds(position.x, position.y, 1, height))
+    }
+
+}
+impl<'a, S: SurfaceMut> Painter<'a, S> {
+    pub fn as_surface(&mut self) -> &mut S {
+        self.surface
     }
 }

@@ -1,7 +1,7 @@
-use crate::CommandDrawingContext;
+use crate::{CommandDrawingContext, Painter, RenderCtx, Surface};
 use crate::{RenderCommand, RenderError, RenderSource};
 use crate::{
-    Border, DrawingContext, DrawingContextError, DrawingContextExt, Element, ElementId,
+    Border, DrawingContext, PainterError, DrawingContextExt, Element, ElementId,
     ElementKind, Layer, LayerId, Layers, Layout, LayoutContext, Length, Space, Spacing, Style,
     Stylize,
 };
@@ -9,6 +9,7 @@ use geometry::{Bounded, Point, Rect, Size, Union};
 use number::{Max, Zero};
 use smallvec::SmallVec;
 use std::ops::{Index, IndexMut};
+use ansi::PartialStyle;
 use tree::{
     Ancestors, At, Children, Descendants, FollowingSiblings, Id, NodeEdge,
     PrecedingSiblings, Predecessors, ReverseTraverse, Secondary, Traverse, Tree,
@@ -323,10 +324,10 @@ impl<'a> Document<'a> {
     ///
     /// This is the walk itself, against any [`DrawingContext`] — a
     /// [`BufferDrawingContext`](crate::BufferDrawingContext) to write cells
-    /// directly, or the recorder that [`paint`](RenderSource::paint) uses to build a
+    /// directly, or the recorder that [`paint`](RenderSource::render) uses to build a
     /// display list. Having both go through one walk is what keeps the two
     /// paths from drifting.
-    pub fn paint(&self, ctx: &mut impl DrawingContext) -> Result<(), DrawingContextError> {
+    pub fn paint(&self, ctx: &mut Painter<impl Surface>) -> Result<(), PainterError> {
         /// The layer being drawn, or `None` for "draw every element" — the
         /// single-layer fast path, which is also what keeps `paint` correct
         /// when called without [`prepare_paint`](Document::measure)
@@ -344,7 +345,7 @@ impl<'a> Document<'a> {
         //     runs: impl Iterator<Item = (Cow<'p, str>, Style)> + Clone,
         //     style: Style,
         //     content: Rect,
-        // ) -> Result<(), DrawingContextError> {
+        // ) -> Result<(), PainterError> {
         //     let runs = runs.collect::<SmallVec<_, 8>>();
         //
         //     // Cache hit ([`prepare_paint`]) skips the text engine entirely; the
@@ -392,11 +393,11 @@ impl<'a> Document<'a> {
 
         fn paint_node(
             document: &Document<'_>,
-            ctx: &mut impl DrawingContext,
+            ctx: &mut Painter<impl Surface>,
             id: ElementId,
             parent_style: Style,
             pass: Pass,
-        ) -> Result<(), DrawingContextError> {
+        ) -> Result<(), PainterError> {
             let node = &document[id];
             // Descend regardless — a child may be in `pass` even when its
             // parent is not — but only draw what this layer owns.
@@ -407,11 +408,12 @@ impl<'a> Document<'a> {
             let border_bounds = computed.local_border_bounds();
             let content_bounds = computed.local_content_bounds();
             let style = node.style.inherit(&parent_style);
+            let partial_style = PartialStyle::from(style);
 
             ctx.try_with(|ctx| {
                 ctx.translate(border_bounds.min)
                     .intersect(Rect::from(border_bounds.size()))
-                    .style(&style);
+                    .style(partial_style);
 
                 let local_bounds = Rect::from(border_bounds.size());
                 let content_clip = content_bounds - border_bounds.min;
@@ -419,11 +421,11 @@ impl<'a> Document<'a> {
                 if draws
                     && matches!(style.background, Some(background) if background != ansi::Color::None)
                 {
-                    ctx.fill(local_bounds)?;
+                    ctx.fill(local_bounds);
                 }
 
                 if draws && node.border != Border::None {
-                    ctx.borders(local_bounds)?;
+                    ctx.borders(local_bounds);
                 }
 
                 ctx.try_with(|ctx| {
@@ -450,7 +452,6 @@ impl<'a> Document<'a> {
                             //             _ => None,
                             //         }
                             //     }), style, content_clip)
-                            Ok(())
                         }
                         // A bare span is a single-run paragraph.
                         ElementKind::Span(text) => {
@@ -468,19 +469,19 @@ impl<'a> Document<'a> {
                             for child in document.children(id) {
                                 paint_node(document, ctx, child, style, pass)?;
                             }
-
-                            Ok(())
                         }
                         ElementKind::Div => {
                             for child in document.children(id) {
                                 paint_node(document, ctx, child, style, pass)?;
                             }
-
-                            Ok(())
                         }
-                    }
-                })
-            })
+                    };
+                    ctx.finish()
+                });
+                ctx.finish()
+            });
+            
+            ctx.finish()
         }
 
         match self.layers.order() {
@@ -495,8 +496,7 @@ impl<'a> Document<'a> {
             }
         }
 
-        ctx.end()?;
-        Ok(())
+        ctx.finish()
     }
 
     /// Assigns every node its absolute origin — the one place the
@@ -651,17 +651,16 @@ impl RenderSource for Document<'_> {
         Document::measure(self, space)
     }
 
-    fn paint(&mut self, ctx: &mut impl DrawingContext) -> Result<(), RenderError> {
-        Document::paint(self, ctx)?;
-
-        Ok(())
+    fn render(&mut self, ctx: &mut RenderCtx) -> Result<(), RenderError> {
+        Ok(Document::paint(self, ctx)?)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use vt_push_parser::ascii::AsciiControl::Si;
     use super::*;
-    use crate::{Arena, Buffer, Space};
+    use crate::{Arena, Buffer, CommandPainter, CommandSurface, Space};
     use geometry::Contains;
 
     /// Lays out and paints `doc` into a fresh `width × height` buffer, then
@@ -671,8 +670,9 @@ mod tests {
         let mut arena = Arena::new();
         doc.measure(Size::new(Space::Value(width), Space::Value(height)));
         let mut commands = Vec::new();
-        let mut ctx = CommandDrawingContext::new(&mut commands, &mut arena);
-        doc.paint(&mut ctx).unwrap();
+        let mut surface = CommandSurface { commands: &mut commands, arena: &mut arena };
+        let mut painter = CommandPainter::new(&mut surface);
+        doc.paint(&mut painter).unwrap();
         (0..width)
             .map(|x| {
                 arena

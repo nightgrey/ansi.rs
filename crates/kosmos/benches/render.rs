@@ -81,48 +81,54 @@ fn bench_drawing(c: &mut Criterion) {
 
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
+    let mut surface = BufferSurface::new(&mut buf, &mut arena);
+    let mut ctx = Painter::new(&mut surface);
     g.bench_function("text_ascii_row_120", |b| {
-        let mut ctx = BufferDrawingContext::new(&mut buf, &mut arena);
+
         b.iter(|| {
-            ctx.text(Point::new(0, 0), black_box(row.as_str())).unwrap();
+            ctx.text(Point::new(0, 0), black_box(row.as_str()));
         })
     });
 
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
+    let mut surface = BufferSurface::new(&mut buf, &mut arena);
+    let mut ctx = Painter::new(&mut surface);
+    
     g.bench_function("text_unicode_row", |b| {
-        let mut ctx = BufferDrawingContext::new(&mut buf, &mut arena);
         b.iter(|| {
-            ctx.text(Point::new(0, 0), black_box(UNICODE)).unwrap();
+            ctx.text(Point::new(0, 0), black_box(UNICODE));
         })
     });
 
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
-    g.bench_function("put_ascii", |b| {
-        let mut ctx = BufferDrawingContext::new(&mut buf, &mut arena);
+    let mut surface = BufferSurface::new(&mut buf, &mut arena);
+    let mut ctx = Painter::new(&mut surface);g.bench_function("put_ascii", |b| {
         b.iter(|| {
-            ctx.put(Point::new(5, 5), black_box('x')).unwrap();
+            ctx.put(Point::new(5, 5), black_box('x'));
         })
     });
 
     // Rect fill — every cell of the screen, one `set_grapheme` at a time.
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
+    let mut surface = BufferSurface::new(&mut buf, &mut arena);
+    let mut ctx = Painter::new(&mut surface);
     g.bench_function("rect_fill_120x40", |b| {
-        let mut ctx = BufferDrawingContext::new(&mut buf, &mut arena);
         b.iter(|| {
-            ctx.fill(black_box(Rect::bounds(0, 0, 120, 40))).unwrap();
+            ctx.fill(black_box(Rect::bounds(0, 0, 120, 40)));
         })
     });
 
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
+    let mut surface = BufferSurface::new(&mut buf, &mut arena);
+    let mut ctx = Painter::new(&mut surface);
     g.bench_function("text_full_screen_120x40", |b| {
-        let mut ctx = BufferDrawingContext::new(&mut buf, &mut arena);
         b.iter(|| {
             for y in 0..40u16 {
-                ctx.text(Point::new(0, y), black_box(row.as_str())).unwrap();
+                ctx.text(Point::new(0, y), black_box(row.as_str()));
             }
         })
     });
@@ -219,7 +225,7 @@ fn bench_paint(c: &mut Criterion) {
         b.iter(|| {
             buf.clear();
             document
-                .paint(&mut BufferDrawingContext::new(&mut buf, &mut arena))
+                .paint(&mut Painter::new(&mut BufferSurface::new(&mut buf, &mut arena)))
                 .unwrap();
         })
     });
@@ -235,7 +241,7 @@ fn bench_paint(c: &mut Criterion) {
         b.iter(|| {
             buf.clear();
             document
-                .paint(&mut BufferDrawingContext::new(&mut buf, &mut arena))
+                .paint(&mut Painter::new(&mut BufferSurface::new(&mut buf, &mut arena)))
                 .unwrap();
         })
     });

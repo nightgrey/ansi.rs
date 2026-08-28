@@ -19,14 +19,14 @@ use crate::AsSource;
 /// other is belief, and they are wrong in different ways.**
 ///
 #[derive(Debug)]
-pub struct Encoder<W: Write> {
+pub struct Encoder<W> {
     pub(crate) out: W,
     pub capabilities: Capabilities,
     pen: Pen,
     anchor: Anchor,
 }
 
-impl<W: Write + ansi::Write> Encoder<W> {
+impl<W: Write> Encoder<W> {
     pub fn new(out: W) -> Self {
         Self {
             out,

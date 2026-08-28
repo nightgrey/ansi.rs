@@ -5,7 +5,7 @@ use super::{
     TextAlign, TextDecoration,
 };
 use crate::{Sizing, Space};
-use ansi::Color;
+use ansi::{Attribute, Color};
 use compact_str::CompactString;
 use number::Zero;
 use taffy::prelude::TaffyZero;
@@ -175,6 +175,88 @@ impl From<Style> for ansi::Style {
             foreground: style.color.unwrap_or_default(),
             background: style.background.unwrap_or_default(),
         }
+    }
+}
+
+impl From<ansi::PartialStyle> for Style {
+    fn from(style: ansi::PartialStyle) -> Self {
+        let mut result = Self::DEFAULT;
+        
+        if let Some(attr) = style.attributes {
+            if attr.contains(ansi::Attribute::Bold) {
+                result.font_weight = Some(FontWeight::Bold);
+            }
+            if attr.contains(ansi::Attribute::Italic) {
+                result.font_style = Some(FontStyle::Italic);
+            }
+            if attr.contains(ansi::Attribute::Underline) {
+                result.text_decoration = Some(TextDecoration::Underline);
+            }
+            if attr.contains(ansi::Attribute::Strikethrough) {
+                result.text_decoration = Some(TextDecoration::Strikethrough);
+            }
+        }
+        result.color = style.foreground;
+        result.background = style.background;
+
+        result
+    }
+}
+
+impl From<Style> for ansi::PartialStyle {
+    fn from(value: Style) -> Self {
+        let mut style = ansi::PartialStyle::None;
+        if value.is_default() {
+            return style;
+        }
+        
+        if let Some(FontWeight::Bold) = value.font_weight {
+            style.insert(Attribute::Bold);
+        }
+
+        match value.text_decoration {
+            Some(TextDecoration::Underline) => style.insert(ansi::Attribute::Underline),
+            Some(TextDecoration::Strikethrough) => {
+                style.insert(ansi::Attribute::Strikethrough);
+            }
+            _ => (),
+        }
+
+        if let Some(FontStyle::Italic) = value.font_style {
+            style.insert(ansi::Attribute::Italic);
+        }
+
+        style.foreground = value.color;
+        style.background = value.background;
+        style
+    }
+}
+impl From<Style> for Option<ansi::PartialStyle> {
+    fn from(value: Style) -> Self {
+        if value.is_default() {
+            return None;
+        }
+        let mut style = ansi::PartialStyle::None;
+
+        if let Some(FontWeight::Bold) = value.font_weight {
+            style.insert(Attribute::Bold);
+        }
+
+        match value.text_decoration {
+            Some(TextDecoration::Underline) => style.insert(ansi::Attribute::Underline),
+            Some(TextDecoration::Strikethrough) => {
+                style.insert(ansi::Attribute::Strikethrough);
+            }
+            _ => (),
+        }
+
+        if let Some(FontStyle::Italic) = value.font_style {
+            style.insert(ansi::Attribute::Italic);
+        }
+
+        style.foreground = value.color;
+        style.background = value.background;
+        Some(style)
     }
 }
 

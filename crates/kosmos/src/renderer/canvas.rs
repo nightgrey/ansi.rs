@@ -1,11 +1,25 @@
 use std::ops::{Deref, DerefMut, Range};
-use crate::{PainterError, Surface};
-use crate::{Arena, Buffer, Cell, Grapheme};
-use geometry::{Outer, Point, Rect};
-use ansi::{PartialStyle, Style};
+use crate::{PainterError, RenderCtx, RenderError, RenderSource, Spacing, Surface};
+use crate::{Arena, Buffer};
+use geometry::{Bounded, Outer, Point, Rect, Size};
+use ansi::{Style};
+
 pub struct Canvas<'a> {
-    buffer: &'a mut Buffer,
+    pub buffer: &'a mut Buffer,
     pub arena: &'a mut Arena,
+}
+
+impl RenderSource for Canvas<'_> {
+    fn measure(&mut self, space: Spacing) -> Result<Size, RenderError> {
+        Ok(self.buffer.size())
+    }
+
+    fn render(&mut self, ctx: &mut RenderCtx) -> Result<(), RenderError> {
+        ctx.back_mut().clone_from(self.buffer);
+            ctx.arena_mut().clone_from(self.arena);
+        Ok(())  
+    }
+
 }
 impl Surface for Canvas<'_> {
     fn fill(&mut self, rect: Rect, grapheme: char, style:  Option<Style>) -> Result<(), PainterError> {

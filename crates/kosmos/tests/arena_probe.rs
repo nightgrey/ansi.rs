@@ -4,6 +4,8 @@
 //! `Cells::write` arena-allocated every grapheme (even ASCII), and repaints
 //! re-inserted extended clusters without interning.
 
+use vt_push_parser::ascii::AsciiControl::Si;
+use geometry::{Bounded, Size};
 use kosmos::*;
 
 // Text painting is stubbed out while the text engine is out of the tree
@@ -23,7 +25,7 @@ fn paint_does_not_grow_the_arena_across_frames() {
     for _ in 0..100 {
         buffer.clear();
         document
-            .paint(&mut BufferDrawingContext::new(&mut buffer, &mut arena))
+            .paint(&mut Painter::new(&mut BufferSurface { buffer: &mut buffer, arena: &mut arena }))
             .unwrap();
         occupied.push(arena.count());
     }

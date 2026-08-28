@@ -1,8 +1,9 @@
-use crate::{Arena, Buffer, Document, Element, Encoder, FrameContext, Geometry, Length, Mode, RenderSource, Renderer, Stylize};
+use crate::{Arena, Buffer, BufferSurface, CommandSurface, Document, Element, Encoder, FrameContext, Geometry, Length, Mode, Painter, RenderSource, Renderer, Stylize};
 use ::geometry::{Bounded, Size};
 use ansi::{Color, Styled as _};
 use derive_more::{Deref, DerefMut};
 use std::io::Cursor;
+use vt_push_parser::ascii::AsciiControl::Si;
 use tree::At;
 use utils::Delta;
 use crate::CommandDrawingContext;
@@ -165,7 +166,7 @@ fn a_shrinking_element_leaves_no_tail() {
 #[test]
 fn recording_and_direct_painting_agree() {
     use crate::{Border, BufferDrawingContext, Space, Spacing};
-    let (width, height) = (24u16, 10u16);
+    let size = Size::new(24, 16);
     let mut document = Document::new();
     let panel = document.insert(
         Element::div()
@@ -180,30 +181,38 @@ fn recording_and_direct_painting_agree() {
         At::Child(panel),
     );
     document
-        .measure(Spacing::new(Space::Value(width), Space::Value(height)))
+        .measure(Spacing::from(size))
         .unwrap();
 
     let mut arena = Arena::new();
     let mut output = Cursor::new(Vec::new());
-    let (mut direct, mut translated) = (Buffer::new(width, height), Buffer::new(width, height));
-
-    document
-        .paint(&mut BufferDrawingContext::new(&mut direct, &mut arena))
-        .unwrap();
-
+    let (mut direct, mut translated) = (Buffer::bounds(size), Buffer::bounds(size));
     let mut commands = Vec::new();
+
+    let mut buffer_surface = BufferSurface::new(&mut direct, &mut arena);
+
     document
-        .paint(&mut CommandDrawingContext::new(&mut commands, &mut arena))
-        .unwrap();
-    Encoder::new(&mut output)
+        .paint(&mut Painter::new(&mut buffer_surface)).unwrap();
+
+    let mut command_surface = CommandSurface::new(&mut commands, &mut arena);
+    document
+        .paint(&mut Painter::new(&mut command_surface)).unwrap();
+
+
+    let mut encoder = Encoder::new(&mut output);
+    dbg!(&command_surface.commands);
+
+    encoder
         .encode(
             &commands,
             &mut FrameContext::new(
-                &mut Delta::from(Geometry::new(Size::new(width, height), Mode::Fullscreen)),
+                &mut Delta::from(Geometry::new(size, Mode::Fullscreen)),
                 &mut arena,
             ),
         )
         .unwrap();
+
+
 
     assert!(
         direct

@@ -1,4 +1,4 @@
-use crate::{IntoSources, Cell, Grapheme, Graphemes};
+use crate::{Cell, Grapheme, Graphemes, IntoSources};
 use ansi::Style;
 use std::iter::FusedIterator;
 
@@ -23,7 +23,6 @@ pub trait CellsExt {
     /// clipped; a grapheme straddling the edge is written with its continuation
     /// cells truncated. Returns the column span actually written.
     fn write(&mut self, sources: impl IntoSources, style: Option<Style>) -> Option<usize>;
-
 }
 
 impl CellsExt for [Cell] {
@@ -55,15 +54,15 @@ impl CellsExt for [Cell] {
                         i += 1;
                     }
                     i
-                },
-                _ => 0
+                }
+                _ => 0,
             };
 
             cells = &mut cells[n..];
             count += n;
         }
 
-        Some(0)
+        Some(count)
     }
 }
 

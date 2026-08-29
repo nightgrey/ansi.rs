@@ -16,9 +16,9 @@ fn buffers_larger_than_u16_cells() {
     buffer.set_grapheme((490u16, 150u16), Grapheme::inline('中'), None);
     assert_eq!(buffer[(0u16, 199u16)].as_cluster_or(" "), ("b"));
     assert_eq!(buffer[(490u16, 150u16)].as_cluster_or(" "), ("中"));
-
     // The drawing context takes the same index path.
-    let mut ctx = BufferDrawingContext::new(&mut buffer, &mut arena);
+    let mut surface = BufferSurface::new(&mut buffer, &mut arena);
+    let mut ctx = Painter::new(&mut surface);
     (ctx).text(Point::new(3, 180), "deep write");
     assert_eq!(buffer[(3u16, 180u16)].as_cluster_or(" "), ("d"));
 

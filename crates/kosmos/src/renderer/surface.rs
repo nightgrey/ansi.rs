@@ -1,7 +1,21 @@
 use std::ops::Range;
-use crate::{Arena, Buffer, Surface, PainterError, RenderCommand, DrawingContextError, DrawingContextExt, Grapheme, Source, DrawingContext, IntoSources, Graphemes, TryGraphemes, Cells, Painter, SurfaceMut, Cell};
-use ansi::{Style};
+use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect};
+use crate::{Source, IntoSources, Grapheme, Arena, Buffer, PainterError, RenderCommand,Graphemes, Cells,  Cell};
+
+pub trait Surface {
+    fn bounds(&self) -> Option<Rect> {
+        None
+    }
+    fn fill(&mut self, rect: Rect, grapheme: impl Source, style: Option<Style>) -> Result<(), PainterError>;
+    fn put(&mut self, position: Point, grapheme: impl Source, style: Option<Style>) -> Result<(), PainterError>;
+    fn text(&mut self, position: Range<Point>, text: impl IntoSources, style: Option<Style>) -> Result<(), PainterError>;
+}
+
+
+
+pub trait SurfaceMut: Surface {
+}
 
 #[derive(Debug)]
 pub struct BufferSurface<'a> {
@@ -89,9 +103,9 @@ impl Surface for CommandSurface<'_> {
     fn fill(&mut self, rect: Rect, grapheme: impl Source, style: Option<Style>) -> Result<(), PainterError> {
         self.commands
             .push(RenderCommand::Style(style.unwrap_or_default()));
-            self.commands.push(RenderCommand::Move(rect.top_left()));
-            self.commands
-                .push(RenderCommand::Fill(rect.size(), Grapheme::inline(grapheme)));
+        self.commands.push(RenderCommand::Move(rect.top_left()));
+        self.commands
+            .push(RenderCommand::Fill(rect.size(), Grapheme::inline(grapheme)));
 
         Ok(())
     }
@@ -121,7 +135,7 @@ impl Surface for CommandSurface<'_> {
     ) -> Result<(), PainterError> {
         self.commands
             .push(RenderCommand::Style(style.unwrap_or_default()));
-        
+
         for (x, grapheme) in Cells::new(Graphemes::extended(text, &mut *self.arena)) {
             let width = u16::from(grapheme.column_width());
             if range.start.x.saturating_add(width) > range.end.x {

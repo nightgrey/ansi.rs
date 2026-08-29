@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Border, DrawingContext, DrawingContextError, FontStyle, FontWeight, Source, TextDecoration};
+use crate::{Border, FontStyle, FontWeight, Source, Surface, SurfaceMut, TextDecoration};
 use ansi::{Attribute, Color, PartialStyle, Style};
 use geometry::{Bounded, Contains, Intersect, Outer, Point, Rect, Translate};
 use maybe::Maybe;
@@ -655,7 +655,6 @@ impl<'a, S: Surface> Painter<'a, S> {
         let position = position.into();
         self.fill(Rect::bounds(position.x, position.y, 1, height), char)
     }
-
 }
 impl<'a, S: SurfaceMut> Painter<'a, S> {
     pub fn as_surface(&mut self) -> &mut S {

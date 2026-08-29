@@ -1,6 +1,6 @@
 use crate::{Arena, BufferSurface, Cell, Painter, PainterError, Surface};
 use crate::{ChangeSet, DoubleBuffer, Encoder, FrameContext, Presenter, Scroll};
-use crate::{Buffer, DrawingContext, DrawingContextError, Grapheme, Spacing};
+use crate::{Buffer, Grapheme, Spacing};
 use ansi::Style;
 use geometry::{Bounded, Point, Size};
 use std::fmt::Debug;

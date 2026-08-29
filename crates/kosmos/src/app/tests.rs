@@ -3,10 +3,8 @@ use ::geometry::{Bounded, Size};
 use ansi::{Color, Styled as _};
 use derive_more::{Deref, DerefMut};
 use std::io::Cursor;
-use vt_push_parser::ascii::AsciiControl::Si;
 use tree::At;
 use utils::Delta;
-use crate::CommandDrawingContext;
 
 /// Drives a real [`Renderer`] over a `Cursor<Vec<u8>>`, so a test can assert on
 /// the bytes a frame actually costs.
@@ -165,7 +163,7 @@ fn a_shrinking_element_leaves_no_tail() {
 /// useful.
 #[test]
 fn recording_and_direct_painting_agree() {
-    use crate::{Border, BufferDrawingContext, Space, Spacing};
+    use crate::{Border, Spacing};
     let size = Size::new(24, 16);
     let mut document = Document::new();
     let panel = document.insert(

@@ -17,7 +17,6 @@ use thiserror::Error;
 pub struct Renderer<R, W> {
     buffer: DoubleBuffer,
     source: R,
-    commands: Vec<RenderCommand>,
 
     pub presenter: Presenter,
     pub encoder: Encoder<W>,
@@ -28,7 +27,6 @@ impl<R: RenderSource, W: Write> Renderer<R, W> {
         Self {
             buffer: DoubleBuffer::new(0, 0),
             source,
-            commands: Vec::new(),
             presenter: Presenter::new(),
             encoder: Encoder::new(out),
         }
@@ -62,7 +60,6 @@ impl<R: RenderSource, W: Write> Renderer<R, W> {
             source,
             presenter,
             encoder,
-            commands,
         } = self;
 
         if ctx.change_set.contains(ChangeSet::Size) {
@@ -84,7 +81,6 @@ impl<R: RenderSource, W: Write> Renderer<R, W> {
         source.measure(ctx.spacing())?;
 
         buffer.back.clear();
-        commands.clear();
         let clip = ctx.rect();
         source.render(&mut RenderCtx {
             painter: Painter::new(&mut BufferSurface { buffer: &mut buffer.back, arena: ctx.arena }),
@@ -169,11 +165,11 @@ impl RenderCtx<'_> {
     }
 
     pub fn back_mut(&mut self) -> &mut Buffer {
-        self.painter.as_surface().buffer
+        self.painter.surface().buffer
     }
 
     pub fn arena_mut(&mut self) -> &mut Arena {
-        self.painter.as_surface().arena
+        self.painter.surface().arena
     }
 }
 

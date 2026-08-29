@@ -657,7 +657,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     }
 }
 impl<'a, S: SurfaceMut> Painter<'a, S> {
-    pub fn as_surface(&mut self) -> &mut S {
+    pub fn surface(&mut self) -> &mut S {
         self.surface
     }
 }

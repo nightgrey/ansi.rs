@@ -33,7 +33,7 @@ impl BorderSymbols {
         bottom_right: char,
         left: char,
         horizontal: char,
-        vertical: char
+        vertical: char,
     ) -> Self {
         Self {
             top_left,
@@ -45,7 +45,7 @@ impl BorderSymbols {
             bottom_right,
             left,
             horizontal,
-            vertical
+            vertical,
         }
     }
 
@@ -509,7 +509,7 @@ impl BorderSymbols {
         top: ' ',
         bottom: ' ',
         horizontal: ' ',
-        vertical: ' '
+        vertical: ' ',
     };
     pub const NONE: Self = BorderSymbols {
         top_left: ' ',
@@ -521,7 +521,7 @@ impl BorderSymbols {
         top: ' ',
         bottom: ' ',
         horizontal: ' ',
-        vertical: ' '
+        vertical: ' ',
     };
 }
 

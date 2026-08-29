@@ -10,9 +10,11 @@
 //! `'\n'` was whitespace or a control), and since handle equality *is* text
 //! equality, drift there silently broke cell diffing.
 
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use super::super::GraphemeClassifier;
-use crate::{Cluster, Grapheme, GraphemeClass, GraphemeContextExt, GraphemeContextMut, GraphemeError};
+use crate::{
+    Cluster, Grapheme, GraphemeClass, GraphemeContextExt, GraphemeContextMut, GraphemeError,
+};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub trait Source {
     fn as_cluster(&self) -> Option<Cluster<'_>>;
@@ -47,10 +49,12 @@ pub trait Source {
         self.len_utf8() == 0
     }
 
-
     fn try_inline(&self) -> Result<Grapheme, GraphemeError>;
 
-    fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError>;
+    fn try_extended<C: GraphemeContextMut + ?Sized>(
+        &self,
+        ctx: &mut C,
+    ) -> Result<Grapheme, GraphemeError>;
 
     /// Infallible [`try_inline`](Self::try_inline), for literals where the
     /// caller can see the source is a single scalar.
@@ -111,7 +115,10 @@ impl Source for char {
     }
 
     #[inline]
-    fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError> {
+    fn try_extended<C: GraphemeContextMut + ?Sized>(
+        &self,
+        ctx: &mut C,
+    ) -> Result<Grapheme, GraphemeError> {
         self.try_inline()
     }
 }
@@ -142,7 +149,10 @@ impl Source for u8 {
     }
 
     #[inline]
-    fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError> {
+    fn try_extended<C: GraphemeContextMut + ?Sized>(
+        &self,
+        ctx: &mut C,
+    ) -> Result<Grapheme, GraphemeError> {
         self.try_inline()
     }
 }
@@ -156,7 +166,6 @@ impl Source for str {
     fn classify(&self) -> (u8, GraphemeClass) {
         GraphemeClassifier::str(self)
     }
-
 
     /// Only the **base** scalar decides.
     ///
@@ -180,7 +189,10 @@ impl Source for str {
     }
 
     #[inline]
-    fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError> {
+    fn try_extended<C: GraphemeContextMut + ?Sized>(
+        &self,
+        ctx: &mut C,
+    ) -> Result<Grapheme, GraphemeError> {
         self.try_inline().or_else(|error| match error {
             GraphemeError::AllocationRequested { .. } => ctx.intern(self),
             _ => Err(error),
@@ -214,7 +226,10 @@ impl Source for String {
     }
 
     #[inline]
-    fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError> {
+    fn try_extended<C: GraphemeContextMut + ?Sized>(
+        &self,
+        ctx: &mut C,
+    ) -> Result<Grapheme, GraphemeError> {
         str::try_extended(self, ctx)
     }
 }
@@ -265,7 +280,10 @@ impl Source for Grapheme {
     }
 
     #[inline]
-    fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError> {
+    fn try_extended<C: GraphemeContextMut + ?Sized>(
+        &self,
+        ctx: &mut C,
+    ) -> Result<Grapheme, GraphemeError> {
         Ok(*self)
     }
 }
@@ -296,7 +314,10 @@ impl Source for Cluster<'_> {
     }
 
     #[inline]
-    fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError> {
+    fn try_extended<C: GraphemeContextMut + ?Sized>(
+        &self,
+        ctx: &mut C,
+    ) -> Result<Grapheme, GraphemeError> {
         self.try_inline().or_else(|error| match error {
             GraphemeError::AllocationRequested { .. } => ctx.intern(self.as_str()),
             _ => Err(error),
@@ -329,7 +350,10 @@ impl<S: Source + ?Sized> Source for &S {
         (**self).try_inline()
     }
     #[inline]
-    fn try_extended<C: GraphemeContextMut + ?Sized>(&self, ctx: &mut C) -> Result<Grapheme, GraphemeError> {
+    fn try_extended<C: GraphemeContextMut + ?Sized>(
+        &self,
+        ctx: &mut C,
+    ) -> Result<Grapheme, GraphemeError> {
         (**self).try_extended(ctx)
     }
 }
@@ -337,9 +361,8 @@ impl<S: Source + ?Sized> Source for &S {
 #[cfg(test)]
 mod tests {
 
-    use super::*;
     use super::super::super::*;
-
+    use super::*;
 
     const FAMILY: &str = "👨\u{200D}👩\u{200D}👧";
 
@@ -356,7 +379,9 @@ mod tests {
             owned.as_cluster(),
             expected.as_cluster(),
             Cluster::new('中').as_cluster(),
-        ].map(|c| c.unwrap()) {
+        ]
+        .map(|c| c.unwrap())
+        {
             assert_eq!(source.try_extended(&mut arena).unwrap(), expected);
             assert_eq!(source.classify(), (2, GraphemeClass::Text));
         }
@@ -373,20 +398,9 @@ mod tests {
             let mut buf = [0u8; 4];
             let s: &str = c.encode_utf8(&mut buf);
 
-            assert_eq!(
-                c.classify(),
-                (0, GraphemeClass::Control),
-                "{c:?}"
-            );
-            assert_eq!(
-                s.classify(),
-                (0, GraphemeClass::Control),
-                "{c:?}"
-            );
-            assert!(
-                c.is_control() && s.is_control(),
-                "{c:?}"
-            );
+            assert_eq!(c.classify(), (0, GraphemeClass::Control), "{c:?}");
+            assert_eq!(s.classify(), (0, GraphemeClass::Control), "{c:?}");
+            assert!(c.is_control() && s.is_control(), "{c:?}");
             assert_eq!(
                 Grapheme::from_char(c).classify(),
                 (0, GraphemeClass::Control)
@@ -405,11 +419,7 @@ mod tests {
         for text in ["a", " ", "中", "\u{0301}", "\x01"] {
             let g = arena.insert(text);
             assert!(g.is_inline(), "{text:?}");
-            assert_eq!(
-                g.classify(),
-                text.classify(),
-                "{text:?}"
-            );
+            assert_eq!(g.classify(), text.classify(), "{text:?}");
         }
 
         let family = arena.insert(FAMILY);
@@ -428,10 +438,7 @@ mod tests {
         assert!("\x1b".is_control());
         assert!(!"e\u{0301}".is_control());
         assert!(!FAMILY.is_control());
-        assert!(
-            "".is_control(),
-            "an empty cluster paints nothing"
-        );
+        assert!("".is_control(), "an empty cluster paints nothing");
     }
 
     #[test]

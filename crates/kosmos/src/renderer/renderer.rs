@@ -1,11 +1,11 @@
 use crate::{Arena, BufferSurface, Cell, Painter, PainterError, Surface};
-use crate::{ChangeSet, DoubleBuffer, Encoder, FrameContext, Presenter, Scroll};
 use crate::{Buffer, Grapheme, Spacing};
+use crate::{ChangeSet, DoubleBuffer, Encoder, FrameContext, Presenter, Scroll};
 use ansi::Style;
+use derive_more::{Deref, DerefMut};
 use geometry::{Bounded, Point, Size};
 use std::fmt::Debug;
 use std::io::{self, Cursor, Write};
-use derive_more::{Deref, DerefMut};
 use thiserror::Error;
 
 /// Owns one frame's worth of machinery: the content, the double buffer it is
@@ -83,8 +83,11 @@ impl<R: RenderSource, W: Write> Renderer<R, W> {
         buffer.back.clear();
         let clip = ctx.rect();
         source.render(&mut RenderCtx {
-            painter: Painter::new(&mut BufferSurface { buffer: &mut buffer.back, arena: ctx.arena }),
-            front: &mut buffer.front
+            painter: Painter::new(&mut BufferSurface {
+                buffer: &mut buffer.back,
+                arena: ctx.arena,
+            }),
+            front: &mut buffer.front,
         })?;
         let commands = presenter.present(&mut buffer.front, &buffer.back);
         if invalidated {
@@ -151,7 +154,6 @@ pub trait RenderSource {
     }
 }
 
-
 #[derive(Deref, DerefMut, Debug)]
 pub struct RenderCtx<'a> {
     #[deref]
@@ -197,7 +199,7 @@ impl From<RenderError> for io::Error {
     fn from(value: RenderError) -> Self {
         match value {
             RenderError::Io(io) => io,
-            _ => io::ErrorKind::Other.into()
+            _ => io::ErrorKind::Other.into(),
         }
     }
 }

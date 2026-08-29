@@ -19,9 +19,7 @@
 //! [`GraphemeContextExt`] adds the generic conveniences back on top, for
 //! callers that have a concrete context.
 
-use crate::{
-    Arena, Cluster, Grapheme, GraphemeError, Source, IntoSources, TryGraphemes,
-};
+use crate::{Arena, Cluster, Grapheme, GraphemeError, IntoSources, Source, TryGraphemes};
 
 /// Read side: resolve handles to text.
 ///
@@ -103,10 +101,7 @@ pub trait GraphemeContextExt: GraphemeContextMut {
     /// Equivalent to `sources.into_graphemes().with_context(self)`, which is
     /// the spelling to prefer when the context is not already the receiver.
     #[inline]
-    fn try_insert_all<S: IntoSources>(
-        &mut self,
-        sources: S,
-    ) -> TryGraphemes<S::Iter, &mut Self> {
+    fn try_insert_all<S: IntoSources>(&mut self, sources: S) -> TryGraphemes<S::Iter, &mut Self> {
         sources.graphemes().with_context(self).fallible()
     }
 }
@@ -150,8 +145,8 @@ impl<C: GraphemeContextMut + ?Sized> GraphemeContextMut for &mut C {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::super::*;
+    use super::*;
 
     const FAMILY: &str = "👨\u{200D}👩";
 

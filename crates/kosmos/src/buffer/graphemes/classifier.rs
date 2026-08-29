@@ -362,7 +362,7 @@ const fn is_regional_indicator(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Source, Grapheme};
+    use crate::{Grapheme, Source};
     use icu_properties::props::WhiteSpace;
 
     /// Every code point, assigned or not. The property data answers for all of
@@ -447,10 +447,7 @@ mod tests {
             // consulted for every character, carried no information the
             // category lookup did not already have.
             if code > 0x7F
-                && !matches!(
-                    category,
-                    GeneralCategory::Control | GeneralCategory::Format
-                )
+                && !matches!(category, GeneralCategory::Control | GeneralCategory::Format)
             {
                 assert_eq!(
                     ws.contains(c),

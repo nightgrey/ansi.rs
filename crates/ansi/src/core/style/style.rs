@@ -1,4 +1,3 @@
-
 use crate::{Attribute, Color};
 use maybe::Maybe;
 use std::cmp::PartialEq;

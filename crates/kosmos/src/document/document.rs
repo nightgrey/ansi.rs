@@ -1,18 +1,17 @@
+use crate::{
+    Border, Element, ElementId, ElementKind, Layer, LayerId, Layers, Layout, LayoutContext, Length,
+    PainterError, Space, Spacing, Style, Stylize,
+};
 use crate::{Painter, RenderCtx, Surface};
 use crate::{RenderCommand, RenderError, RenderSource};
-use crate::{
-    Border, PainterError, Element, ElementId,
-    ElementKind, Layer, LayerId, Layers, Layout, LayoutContext, Length, Space, Spacing, Style,
-    Stylize,
-};
+use ansi::PartialStyle;
 use geometry::{Bounded, Point, Rect, Size, Union};
 use number::{Max, Zero};
 use smallvec::SmallVec;
 use std::ops::{Index, IndexMut};
-use ansi::PartialStyle;
 use tree::{
-    Ancestors, At, Children, Descendants, FollowingSiblings, Id, NodeEdge,
-    PrecedingSiblings, Predecessors, ReverseTraverse, Secondary, Traverse, Tree,
+    Ancestors, At, Children, Descendants, FollowingSiblings, Id, NodeEdge, PrecedingSiblings,
+    Predecessors, ReverseTraverse, Secondary, Traverse, Tree,
 };
 
 #[derive(Debug, Clone)]
@@ -409,73 +408,74 @@ impl<'a> Document<'a> {
             let content_bounds = computed.local_content_bounds();
             let style = node.style.inherit(&parent_style);
 
-                let mut node_ctx = ctx.save();
-            node_ctx.translate(border_bounds.min)
-                    .intersect(Rect::from(border_bounds.size()))
-                    .style(style);
+            let mut node_ctx = ctx.save();
+            node_ctx
+                .translate(border_bounds.min)
+                .intersect(Rect::from(border_bounds.size()))
+                .style(style);
 
-                let local_bounds = Rect::from(border_bounds.size());
-                let content_clip = content_bounds - border_bounds.min;
+            let local_bounds = Rect::from(border_bounds.size());
+            let content_clip = content_bounds - border_bounds.min;
 
-                if draws
-                    && matches!(style.background, Some(background) if background != ansi::Color::None)
-                {
-                    node_ctx.fill(local_bounds, ' ');
-                }
+            if draws
+                && matches!(style.background, Some(background) if background != ansi::Color::None)
+            {
+                node_ctx.fill(local_bounds, ' ');
+            }
 
-                if draws && node.border != Border::None {
-                    node_ctx.border(local_bounds, node.border);
-                }
+            if draws && node.border != Border::None {
+                node_ctx.border(local_bounds, node.border);
+            }
 
             let mut content_ctx = node_ctx.save();
-                    content_ctx.intersect(content_clip);
+            content_ctx.intersect(content_clip);
 
-                    match &node.kind {
-                        // A paragraph draws its span children itself, as runs of
-                        // one text style; they are not painted as boxes. Its
-                        // runs go wherever the paragraph goes: an inline
-                        // formatting context is one thing to lay out, so
-                        // splitting it across strata has no meaning.
-                        ElementKind::Paragraph => {
-                            // if !draws {
-                            //     return Ok(());
-                            // }
-                            // 
-                            // paint_runs(document, ctx, id, document
-                            //     .children(id)
-                            //     .filter_map(|child| {
-                            //         let kind = &document[child].kind;
-                            //         let style = document[child].style.inherit(&style);
-                            //         match kind {
-                            //          t           ElementKind::Span(text) => Some((text, style)),
-                            //             _ => None,
-                            //         }
-                            //     }), style, content_clip)
-                        }
-                        // A bare span is a single-run paragraph.
-                        ElementKind::Span(text) => {
-                            // if draws {
-                            //     paint_runs(
-                            //         document,
-                            //         ctx,
-                            //         id,
-                            //         iter::once((text, style)),
-                            //         style,
-                            //         content_clip,
-                            //     )?;
-                            // }
+            match &node.kind {
+                // A paragraph draws its span children itself, as runs of
+                // one text style; they are not painted as boxes. Its
+                // runs go wherever the paragraph goes: an inline
+                // formatting context is one thing to lay out, so
+                // splitting it across strata has no meaning.
+                ElementKind::Paragraph => {
+                    // if !draws {
+                    //     return Ok(());
+                    // }
+                    //
+                    // paint_runs(document, ctx, id, document
+                    //     .children(id)
+                    //     .filter_map(|child| {
+                    //         let kind = &document[child].kind;
+                    //         let style = document[child].style.inherit(&style);
+                    //         match kind {
+                    //          t           ElementKind::Span(text) => Some((text, style)),
+                    //             _ => None,
+                    //         }
+                    //     }), style, content_clip)
+                }
+                // A bare span is a single-run paragraph.
+                ElementKind::Span(text) => {
+                    // if draws {
+                    //     paint_runs(
+                    //         document,
+                    //         ctx,
+                    //         id,
+                    //         iter::once((text, style)),
+                    //         style,
+                    //         content_clip,
+                    //     )?;
+                    // }
 
-                            for child in document.children(id) {
-                                paint_node(document, &mut content_ctx, child, style, pass)?;
-                            }
-                        }
-                        ElementKind::Div => {
-                            for child in document.children(id) {
-                                paint_node(document, &mut content_ctx, child, style, pass)?;
-                            }
-                        }
+                    for child in document.children(id) {
+                        paint_node(document, &mut content_ctx, child, style, pass)?;
                     }
-            
+                }
+                ElementKind::Div => {
+                    for child in document.children(id) {
+                        paint_node(document, &mut content_ctx, child, style, pass)?;
+                    }
+                }
+            }
+
             node_ctx.finish()
         }
 
@@ -653,10 +653,10 @@ impl RenderSource for Document<'_> {
 
 #[cfg(test)]
 mod tests {
-    use vt_push_parser::ascii::AsciiControl::Si;
     use super::*;
     use crate::{Arena, Buffer, CommandSurface, Space};
     use geometry::Contains;
+    use vt_push_parser::ascii::AsciiControl::Si;
 
     /// Lays out and paints `doc` into a fresh `width × height` buffer, then
     /// returns row 0 as a string — one char per cell, blanks as spaces.
@@ -665,7 +665,10 @@ mod tests {
         let mut arena = Arena::new();
         doc.measure(Size::new(Space::Value(width), Space::Value(height)));
         let mut commands = Vec::new();
-        let mut surface = CommandSurface { commands: &mut commands, arena: &mut arena };
+        let mut surface = CommandSurface {
+            commands: &mut commands,
+            arena: &mut arena,
+        };
         let mut painter = Painter::new(&mut surface);
         doc.paint(&mut painter).unwrap();
         (0..width)

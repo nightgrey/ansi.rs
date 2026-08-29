@@ -1,3 +1,4 @@
+use crate::Point;
 use derive_more::{Deref, DerefMut};
 use number::Number;
 use std::fmt::{Debug, Display, Formatter};
@@ -5,7 +6,6 @@ use std::hash::{Hash, Hasher};
 use std::marker::Destruct;
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Sub, SubAssign};
 use std::str::FromStr;
-use crate::Point;
 
 /// A row in index coordinates.
 #[derive_const(Deref, DerefMut)]

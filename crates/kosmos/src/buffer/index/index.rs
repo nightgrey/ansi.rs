@@ -198,7 +198,6 @@ pub trait BufferIndex: Clone + Debug {
     }
 }
 
-
 impl BufferIndex for usize {
     type Output = Cell;
     type SliceIndex = usize;

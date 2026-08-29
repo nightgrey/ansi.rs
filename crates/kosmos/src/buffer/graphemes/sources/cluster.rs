@@ -17,12 +17,12 @@
 //! constructor of `Repr::Inline` writes valid UTF-8 — [`char::encode_utf8`], or
 //! a byte that has been checked ASCII.
 
+use crate::{Arena, Grapheme};
 use std::borrow::Borrow;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::ops::Deref;
 use unicode_width::UnicodeWidthStr;
-use crate::{Arena, Grapheme};
 
 /// Resolved text for one grapheme cluster.
 #[derive(Clone, Copy)]

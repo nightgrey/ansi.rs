@@ -1,4 +1,5 @@
 use super::pen::Pen;
+use crate::Source;
 use crate::{Anchor, FrameContext, Mode, RenderCommand, RenderError, Scroll};
 use ansi::{
     Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition, CursorUp,
@@ -9,7 +10,6 @@ use ansi::{
 use geometry::{Bounded, Outer, Point};
 use std::io::{Cursor, Write};
 use std::ops::Deref;
-use crate::Source;
 
 /// Turns [`RenderCommand`]s into bytes.
 ///
@@ -85,8 +85,10 @@ impl<W: Write> Encoder<W> {
                                 // kept in the coordinate rather than a separate flag:
                                 // the row stays exact, and the next `Move` compares
                                 // unequal and re-addresses.
-                                point.x =
-                                    point.x.saturating_add(grapheme.display_width() as u16).min(width);
+                                point.x = point
+                                    .x
+                                    .saturating_add(grapheme.display_width() as u16)
+                                    .min(width);
                             }
                         }
                         None => return Err(RenderError::Encode),
@@ -152,8 +154,8 @@ impl<W: Write> Encoder<W> {
                     self.reset_background()?;
                     self.out.write_escape(EraseDisplayToEnd)?;
                     self.pen.move_to(Point::ZERO);
-                },
-                _ => panic!("not impl")
+                }
+                _ => panic!("not impl"),
             }
         }
 
@@ -734,7 +736,10 @@ mod tests {
         let g = crate::Cell::new('a').grapheme();
         encoder
             .encode(
-                &[RenderCommand::Grapheme(g), RenderCommand::Move(Point::new(0, 1))],
+                &[
+                    RenderCommand::Grapheme(g),
+                    RenderCommand::Move(Point::new(0, 1)),
+                ],
                 &mut FrameContext::new(&mut geometry, &mut arena),
             )
             .unwrap();

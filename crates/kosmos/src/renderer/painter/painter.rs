@@ -4,9 +4,9 @@ use ansi::{Attribute, Color, PartialStyle, Style};
 use geometry::{Bounded, Contains, Intersect, Outer, Point, Rect, Translate};
 use maybe::Maybe;
 use number::{Max, Zero};
-use unicode_width::UnicodeWidthChar;
 use std::io;
 use thiserror::Error;
+use unicode_width::UnicodeWidthChar;
 
 #[derive(Debug, Error)]
 pub enum PainterError {
@@ -21,7 +21,6 @@ pub enum PainterError {
     #[error("other error")]
     Other,
 }
-
 
 pub struct Painter<'a, S: Surface> {
     pub clip: Rect,
@@ -142,11 +141,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     ///
     /// The translation and clipping are temporary, applied via `with`. After the
     /// closure returns, the previous translation and clip are restored.
-    pub fn within(
-        &mut self,
-        rect: impl Bounded,
-        f: impl FnOnce(&mut Painter<'_, S>),
-    ) -> &mut Self {
+    pub fn within(&mut self, rect: impl Bounded, f: impl FnOnce(&mut Painter<'_, S>)) -> &mut Self {
         self.with(|p| {
             p.translate(rect.min()).intersect(rect.size());
             f(p);
@@ -290,13 +285,12 @@ impl<'a, S: Surface> Painter<'a, S> {
     pub fn text(&mut self, position: impl Into<Point>, text: &str) -> &mut Self {
         let position: Point = self.to_absolute(position);
         let (clip, style) = (self.clip, self.resolve_style());
-        
+
         if clip.contains(&position) {
-            if let Err(error) = self.surface.text(
-                position..Point::new(clip.right(), position.y),
-                text,
-                style,
-            ) {
+            if let Err(error) =
+                self.surface
+                    .text(position..Point::new(clip.right(), position.y), text, style)
+            {
                 self.fail(error);
             }
         }
@@ -381,7 +375,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     ///
     /// A mutable reference to `self` for chaining.
     pub fn add(&mut self, attributes: Attribute) -> &mut Self {
-         self.style.insert(attributes);
+        self.style.insert(attributes);
         self
     }
 
@@ -398,7 +392,6 @@ impl<'a, S: Surface> Painter<'a, S> {
         self.style.remove(attributes);
         self
     }
-
 
     /// Set the font weight to bold.
     ///
@@ -463,7 +456,6 @@ impl<'a, S: Surface> Painter<'a, S> {
         self.remove(Attribute::Strikethrough)
     }
 
-
     /// Resets the style.
     ///
     /// # Returns
@@ -473,7 +465,6 @@ impl<'a, S: Surface> Painter<'a, S> {
         self.style = PartialStyle::None;
         self
     }
-
 
     /// Set the style for subsequent text.
     ///
@@ -585,13 +576,12 @@ impl<'a, S: Surface> Painter<'a, S> {
             (_, 1) => self.horizontal_line(rect.top_left(), rect.width(), border.top), // was bottom
             (1, _) => self.vertical_line(rect.top_left(), rect.height(), border.left), // was vertical
             (w, h) => self
-                .horizontal_line((l + 1, t), w - 2, border.top)      // was bottom
+                .horizontal_line((l + 1, t), w - 2, border.top) // was bottom
                 .horizontal_line((l + 1, b), w - 2, border.bottom)
-                .vertical_line((l, t + 1), h - 2, border.left)       // was vertical
-                .vertical_line((r, t + 1), h - 2, border.right)      // was vertical
-            // ... corners unchanged
+                .vertical_line((l, t + 1), h - 2, border.left) // was vertical
+                .vertical_line((r, t + 1), h - 2, border.right), // was vertical
+                                                                                        // ... corners unchanged
         }
-
     }
 
     /// Draw a border (four corners, top, bottom, left, right).
@@ -630,7 +620,12 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    pub fn horizontal_line(&mut self, position: impl Into<Point>, width: u16, char: impl Source) -> &mut Self {
+    pub fn horizontal_line(
+        &mut self,
+        position: impl Into<Point>,
+        width: u16,
+        char: impl Source,
+    ) -> &mut Self {
         let position = position.into();
         self.fill(Rect::bounds(position.x, position.y, width, 1), char)
     }
@@ -651,7 +646,12 @@ impl<'a, S: Surface> Painter<'a, S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    pub fn vertical_line(&mut self, position: impl Into<Point>, height: u16, char: impl Source) -> &mut Self {
+    pub fn vertical_line(
+        &mut self,
+        position: impl Into<Point>,
+        height: u16,
+        char: impl Source,
+    ) -> &mut Self {
         let position = position.into();
         self.fill(Rect::bounds(position.x, position.y, 1, height), char)
     }

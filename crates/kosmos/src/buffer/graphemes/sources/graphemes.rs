@@ -31,12 +31,11 @@ use std::iter::FusedIterator;
 /// [`fallible`](Self::fallible) to see them instead.
 #[derive(Debug, Clone, Copy)]
 pub struct Graphemes<I, C = Null> {
-    pub(super)  iter: I,
-    pub(super)  ctx: C,
+    pub(super) iter: I,
+    pub(super) ctx: C,
 }
 
 impl<I: Iterator<Item: Source>> Graphemes<I, Null> {
-
     /// Mint from anything [`IntoSources`], without an arena.
     #[inline]
     pub fn inline<S: IntoSources<Iter = I>>(sources: S) -> Self {

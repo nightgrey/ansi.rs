@@ -1,8 +1,10 @@
-use std::ops::{Deref, DerefMut, Range};
-use crate::{PainterError, RenderCtx, RenderError, RenderSource, Source, IntoSources, Spacing, Surface};
 use crate::{Arena, Buffer};
+use crate::{
+    IntoSources, PainterError, RenderCtx, RenderError, RenderSource, Source, Spacing, Surface,
+};
+use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect, Size};
-use ansi::{Style};
+use std::ops::{Deref, DerefMut, Range};
 
 pub struct Canvas<'a> {
     pub buffer: &'a mut Buffer,
@@ -16,13 +18,17 @@ impl RenderSource for Canvas<'_> {
 
     fn render(&mut self, ctx: &mut RenderCtx) -> Result<(), RenderError> {
         ctx.back_mut().clone_from(self.buffer);
-            ctx.arena_mut().clone_from(self.arena);
+        ctx.arena_mut().clone_from(self.arena);
         Ok(())
     }
-
 }
 impl Surface for Canvas<'_> {
-    fn fill(&mut self, rect: Rect, grapheme: impl Source, style:  Option<Style>) -> Result<(), PainterError> {
+    fn fill(
+        &mut self,
+        rect: Rect,
+        grapheme: impl Source,
+        style: Option<Style>,
+    ) -> Result<(), PainterError> {
         let grapheme = self.arena.insert(&grapheme);
         for y in rect.top()..rect.bottom() {
             for x in rect.left()..rect.right() {
@@ -33,7 +39,12 @@ impl Surface for Canvas<'_> {
         Ok(())
     }
 
-    fn put(&mut self, position: Point, grapheme: impl Source, style: Option<Style>) -> Result<(), PainterError> {
+    fn put(
+        &mut self,
+        position: Point,
+        grapheme: impl Source,
+        style: Option<Style>,
+    ) -> Result<(), PainterError> {
         let grapheme = self.arena.insert(&grapheme);
 
         self.buffer
@@ -42,12 +53,13 @@ impl Surface for Canvas<'_> {
         Ok(())
     }
 
-    fn text(&mut self, position: Range<Point>, text: impl IntoSources, style: Option<Style>) -> Result<(), PainterError> {
-        self.set_text_unchecked(
-            position,
-            text,
-            style,
-        );
+    fn text(
+        &mut self,
+        position: Range<Point>,
+        text: impl IntoSources,
+        style: Option<Style>,
+    ) -> Result<(), PainterError> {
+        self.set_text_unchecked(position, text, style);
 
         Ok(())
     }

@@ -274,7 +274,6 @@ const impl Styled for Cell {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use ansi::{Attribute, Color};

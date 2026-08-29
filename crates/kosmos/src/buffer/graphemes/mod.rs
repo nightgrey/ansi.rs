@@ -89,7 +89,7 @@ mod sources;
 
 pub use arena::*;
 pub use class::*;
+pub use classifier::*;
 pub use error::*;
 pub use grapheme::*;
 pub use sources::*;
-pub use classifier::*;

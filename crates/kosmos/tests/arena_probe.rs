@@ -4,9 +4,9 @@
 //! `Cells::write` arena-allocated every grapheme (even ASCII), and repaints
 //! re-inserted extended clusters without interning.
 
-use vt_push_parser::ascii::AsciiControl::Si;
 use geometry::{Bounded, Size};
 use kosmos::*;
+use vt_push_parser::ascii::AsciiControl::Si;
 
 // Text painting is stubbed out while the text engine is out of the tree
 // (`layout/measure/inline.rs` deleted, `Document::paint_runs` commented, the
@@ -25,7 +25,10 @@ fn paint_does_not_grow_the_arena_across_frames() {
     for _ in 0..100 {
         buffer.clear();
         document
-            .paint(&mut Painter::new(&mut BufferSurface { buffer: &mut buffer, arena: &mut arena }))
+            .paint(&mut Painter::new(&mut BufferSurface {
+                buffer: &mut buffer,
+                arena: &mut arena,
+            }))
             .unwrap();
         occupied.push(arena.count());
     }
@@ -44,7 +47,11 @@ fn single_scalar_writes_never_touch_the_arena() {
     let mut buffer = Buffer::new(80, 24);
     let mut arena = Arena::new();
     for _ in 0..100 {
-        buffer.set_line(0, Graphemes::extended("plain ascii text 中文 🎉", &mut arena), None);
+        buffer.set_line(
+            0,
+            Graphemes::extended("plain ascii text 中文 🎉", &mut arena),
+            None,
+        );
     }
     assert!(arena.is_empty());
     assert_eq!(arena.count(), 0);

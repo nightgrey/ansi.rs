@@ -28,7 +28,7 @@
 //! [`Cell::EMPTY`].
 
 use super::{BufferIndex, BufferIndexExt, BufferIndexMany, Cell};
-use crate::{CellsExt, Grapheme, GraphemeError, Source, IntoSources, BufferSingleIndex};
+use crate::{BufferSingleIndex, CellsExt, Grapheme, GraphemeError, IntoSources, Source};
 use ansi::{Style, Styled};
 use derive_more::{Deref, DerefMut, IntoIterator};
 use geometry::{Bounded, Contains, Outer, Point, Rect, Row, Size};
@@ -114,7 +114,7 @@ impl Buffer {
     /// a region.
     ///
     /// Mostly used for constructing expected buffers in tests.
-    pub fn from_elements<I: BufferIndexExt<Output= Cell>, const N: usize>(
+    pub fn from_elements<I: BufferIndexExt<Output = Cell>, const N: usize>(
         width: u16,
         height: u16,
         elements: [(I, impl TryInto<Grapheme, Error = GraphemeError>, Style); N],
@@ -258,7 +258,6 @@ impl Buffer {
         self.height
     }
 
-
     /// Returns a shared reference to the output at this location, if in
     /// bounds.
     #[inline]
@@ -312,7 +311,6 @@ impl Buffer {
     pub fn get_iter_mut(&mut self, index: impl BufferIndexExt) -> impl Iterator<Item = &mut Cell> {
         index.get_iter_mut(self)
     }
-
 
     /// Returns a pointer to the output at this location, without
     /// performing any bounds checking.
@@ -448,7 +446,7 @@ impl Buffer {
     /// ```
     pub fn set_grapheme(
         &mut self,
-        index: impl BufferIndexExt<Output= Cell>,
+        index: impl BufferIndexExt<Output = Cell>,
         grapheme: Grapheme,
         style: Option<Style>,
     ) -> Option<usize> {
@@ -479,7 +477,7 @@ impl Buffer {
     /// ```
     pub fn set_grapheme_unchecked(
         &mut self,
-        index: impl BufferIndexExt<Output= Cell>,
+        index: impl BufferIndexExt<Output = Cell>,
         source: impl Source,
         style: Option<Style>,
     ) -> usize {
@@ -559,9 +557,7 @@ impl Buffer {
         let start = self.point_of(&index);
         let end = Point::new(self.width, start.y);
 
-        unsafe { self.get_unchecked_mut(
-            start..end
-        ) }.write(sources, style)
+        unsafe { self.get_unchecked_mut(start..end) }.write(sources, style)
     }
 
     /// Resize the buffer to new dimensions, preserving existing content.
@@ -889,8 +885,8 @@ impl Bounded<u16> for Buffer {
 
 #[cfg(test)]
 mod tests {
-    use crate::{IntoSources, Sources};
     use super::*;
+    use crate::{IntoSources, Sources};
 
     fn buf(rows: [&str; 4]) -> Buffer {
         Buffer::from_lines(rows)

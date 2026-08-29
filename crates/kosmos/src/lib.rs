@@ -29,15 +29,14 @@
 #![feature(const_closures)]
 extern crate core;
 
+mod app;
 mod buffer;
 mod document;
 mod renderer;
-mod app;
 
+pub use app::*;
 pub use buffer::*;
 pub use document::*;
 pub use renderer::*;
-pub use app::*;
-
 
 pub mod symbols;

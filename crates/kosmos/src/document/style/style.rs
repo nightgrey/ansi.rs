@@ -181,7 +181,7 @@ impl From<Style> for ansi::Style {
 impl From<ansi::PartialStyle> for Style {
     fn from(style: ansi::PartialStyle) -> Self {
         let mut result = Self::DEFAULT;
-        
+
         if let Some(attr) = style.attributes {
             if attr.contains(ansi::Attribute::Bold) {
                 result.font_weight = Some(FontWeight::Bold);
@@ -209,7 +209,7 @@ impl From<Style> for ansi::PartialStyle {
         if value.is_default() {
             return style;
         }
-        
+
         if let Some(FontWeight::Bold) = value.font_weight {
             style.insert(Attribute::Bold);
         }

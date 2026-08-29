@@ -35,10 +35,10 @@
 //! If your source type needs an arena to represent multi-`char` graphemes,
 //! attach one with [`Graphemes::with_context`].
 
+use crate::RenderCommand::Grapheme;
 use crate::{Graphemes, Null, Segmentation, Source, TryGraphemes};
 use std::borrow::Cow;
 use std::str::Chars;
-use crate::RenderCommand::Grapheme;
 
 /// An adapter for wrapping any iterator as a source of [`Source`]s.
 ///
@@ -69,9 +69,10 @@ pub struct Sources<I>(pub I);
 
 impl<I: Iterator<Item: Source>> IntoSources for Sources<I> {
     type Iter = I;
-    fn into_sources(self) -> I { self.0 }
+    fn into_sources(self) -> I {
+        self.0
+    }
 }
-
 
 /// A type that can be converted into an iterator of [`Source`]s.
 ///

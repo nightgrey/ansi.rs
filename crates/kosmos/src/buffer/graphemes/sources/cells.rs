@@ -1,6 +1,5 @@
-
-use std::iter::FusedIterator;
 use crate::Grapheme;
+use std::iter::FusedIterator;
 
 /// Iterator that flattens graphemes into individual cells.
 ///

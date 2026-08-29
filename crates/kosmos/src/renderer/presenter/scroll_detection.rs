@@ -423,8 +423,8 @@ impl ScrollDetection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::renderer::presenter::spans::Spans;
     use crate::Buffer;
+    use crate::renderer::presenter::spans::Spans;
 
     /// One row per string, left-aligned, rest of the row blank.
     fn screen(width: u16, rows: &[&str]) -> Buffer {

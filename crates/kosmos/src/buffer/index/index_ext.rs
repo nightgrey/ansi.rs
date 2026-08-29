@@ -34,7 +34,7 @@ pub trait BufferIndexExt: BufferIndex + BufferIndexMany + BufferIndexIter {
     fn len(&self, context: &Buffer) -> usize;
 
     /// Returns the first element covered by this index.
-    fn  start(&self, context: &Buffer) -> usize;
+    fn start(&self, context: &Buffer) -> usize;
 
     /// Returns the last element covered by this index.
     fn end(&self, context: &Buffer) -> usize;
@@ -84,10 +84,10 @@ pub trait BufferIndexExt: BufferIndex + BufferIndexMany + BufferIndexIter {
         self.clone().into_range(context)
     }
 }
-pub trait BufferSingleIndex: BufferIndexExt<Output= Cell> {}
-impl<B: BufferIndexExt<Output= Cell>> BufferSingleIndex for B {}
-pub trait BufferManyIndex: BufferIndexExt<Output= [Cell]> {}
-impl<B: BufferIndexExt<Output= [Cell]>> BufferManyIndex for B {}
+pub trait BufferSingleIndex: BufferIndexExt<Output = Cell> {}
+impl<B: BufferIndexExt<Output = Cell>> BufferSingleIndex for B {}
+pub trait BufferManyIndex: BufferIndexExt<Output = [Cell]> {}
+impl<B: BufferIndexExt<Output = [Cell]>> BufferManyIndex for B {}
 // --------------------------------------------------------------------------
 // usize, Point, PointLike, Row
 // --------------------------------------------------------------------------

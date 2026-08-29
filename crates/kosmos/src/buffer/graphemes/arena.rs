@@ -1,4 +1,4 @@
-use super::{Grapheme};
+use super::Grapheme;
 use crate::{Cluster, GraphemeContext, GraphemeContextMut, GraphemeError, Source};
 use smallvec::SmallVec;
 use std::collections::BTreeMap;
@@ -282,10 +282,10 @@ impl GraphemeContextMut for Arena {
         // `self.index` before `self.slots` is touched.
         if let Some(candidates) = self.index.get(&hash)
             && let Some(handle) = candidates
-            .iter()
-            .find(|&&slot| self.lookup(slot) == Some(cluster))
-            .and_then(|&slot| self.slots.get(slot as usize))
-            .map(|slot| slot.handle)
+                .iter()
+                .find(|&&slot| self.lookup(slot) == Some(cluster))
+                .and_then(|&slot| self.slots.get(slot as usize))
+                .map(|slot| slot.handle)
         {
             return Ok(handle);
         }

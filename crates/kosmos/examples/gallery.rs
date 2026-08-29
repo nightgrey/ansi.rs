@@ -8,20 +8,27 @@
 //! with the paint-path fix (see ROADMAP.md, "known pre-existing
 //! failures").
 
+use ansi::{Color, ModeSetting, Write, escape};
+use geometry::{Bounded, Rect, Size};
+use kosmos::{
+    App, AppOptions, Arena, Border, BufferSurface, Canvas, Document, Element, Encoder,
+    FrameContext, Geometry, Layer, Mode, RenderSource, Renderer, Space, Spacing, Stylize,
+};
 use std::io;
 use std::io::stdout;
 use std::thread::sleep;
 use std::time::Duration;
-use ansi::{escape, Color, Write, ModeSetting};
-use geometry::{Bounded, Rect, Size};
-use kosmos::{RenderSource, Arena, Border, Document, Element, Layer, Space, Spacing, Stylize, Encoder, Renderer, Canvas, BufferSurface, FrameContext, Geometry, Mode, App, AppOptions};
 use terminal::SessionOptions;
 use tree::At;
 
 fn main() -> io::Result<()> {
-
     let mut stdout = stdout();
-    let mut app = App::new(Document::new(), stdout.lock(), AppOptions::default().session(SessionOptions::default().alternate_screen(ModeSetting::Reset)))?;
+    let mut app = App::new(
+        Document::new(),
+        stdout.lock(),
+        AppOptions::default()
+            .session(SessionOptions::default().alternate_screen(ModeSetting::Reset)),
+    )?;
 
     let mut document = app.source_mut();
 

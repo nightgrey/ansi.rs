@@ -1,6 +1,6 @@
 use crate::{Attribute, Color, Style};
-use std::fmt::{from_fn, Debug, Formatter};
 use maybe::Maybe;
+use std::fmt::{Debug, Formatter, from_fn};
 
 #[derive_const(Eq, Clone, PartialEq)]
 #[derive(Copy, Hash)]
@@ -21,7 +21,7 @@ const impl PartialStyle {
     pub const Reset: Self = Self {
         attributes: Some(Attribute::None),
         foreground: Some(Color::None),
-        background: Some(Color::None)
+        background: Some(Color::None),
     };
 
     pub const Bold: Self = Self {
@@ -112,7 +112,7 @@ const impl PartialStyle {
     pub fn contains(&self, attribute: Attribute) -> bool {
         match self.attributes {
             Some(attributes) => attributes.contains(attribute),
-            None => false
+            None => false,
         }
     }
 
@@ -120,7 +120,7 @@ const impl PartialStyle {
     pub fn insert(&mut self, attribute: Attribute) {
         match self.attributes.as_mut() {
             Some(attributes) => attributes.insert(attribute),
-            None => self.attributes = Some(attribute)
+            None => self.attributes = Some(attribute),
         };
     }
 
@@ -129,7 +129,7 @@ const impl PartialStyle {
     pub fn remove(&mut self, attribute: Attribute) {
         match self.attributes.as_mut() {
             Some(attributes) => attributes.remove(attribute),
-            None => ()
+            None => (),
         };
     }
 
@@ -347,7 +347,11 @@ const impl PartialStyle {
             attributes: match (self.attributes, other.attributes) {
                 (Some(a), Some(b)) => {
                     let diff = a.difference(b);
-                    if diff == Attribute::None { None } else { Some(diff) }
+                    if diff == Attribute::None {
+                        None
+                    } else {
+                        Some(diff)
+                    }
                 }
                 (Some(a), None) => Some(a),
                 _ => None,
@@ -355,7 +359,11 @@ const impl PartialStyle {
             foreground: match (self.foreground, other.foreground) {
                 (Some(a), Some(b)) => {
                     let diff = a.difference(b);
-                    if diff == Color::None { None } else { Some(diff) }
+                    if diff == Color::None {
+                        None
+                    } else {
+                        Some(diff)
+                    }
                 }
                 (Some(a), None) => Some(a),
                 _ => None,
@@ -363,7 +371,11 @@ const impl PartialStyle {
             background: match (self.background, other.background) {
                 (Some(a), Some(b)) => {
                     let diff = a.difference(b);
-                    if diff == Color::None { None } else { Some(diff) }
+                    if diff == Color::None {
+                        None
+                    } else {
+                        Some(diff)
+                    }
                 }
                 (Some(a), None) => Some(a),
                 _ => None,
@@ -378,21 +390,33 @@ const impl PartialStyle {
             attributes: match (self.attributes, other.attributes) {
                 (Some(a), Some(b)) => {
                     let inter = a.intersection(b);
-                    if inter == Attribute::None { None } else { Some(inter) }
+                    if inter == Attribute::None {
+                        None
+                    } else {
+                        Some(inter)
+                    }
                 }
                 _ => None,
             },
             foreground: match (self.foreground, other.foreground) {
                 (Some(a), Some(b)) => {
                     let inter = a.intersection(b);
-                    if inter == Color::None { None } else { Some(inter) }
+                    if inter == Color::None {
+                        None
+                    } else {
+                        Some(inter)
+                    }
                 }
                 _ => None,
             },
             background: match (self.background, other.background) {
                 (Some(a), Some(b)) => {
                     let inter = a.intersection(b);
-                    if inter == Color::None { None } else { Some(inter) }
+                    if inter == Color::None {
+                        None
+                    } else {
+                        Some(inter)
+                    }
                 }
                 _ => None,
             },
@@ -406,7 +430,11 @@ const impl PartialStyle {
             attributes: match (self.attributes, other.attributes) {
                 (Some(a), Some(b)) => {
                     let union = a.union(b);
-                    if union == Attribute::None { None } else { Some(union) }
+                    if union == Attribute::None {
+                        None
+                    } else {
+                        Some(union)
+                    }
                 }
                 (Some(a), None) => Some(a),
                 (None, Some(b)) => Some(b),
@@ -458,9 +486,7 @@ const impl PartialStyle {
     /// Returns `true` if all attributes and some colors are set.
     #[must_use]
     pub fn is_all(&self) -> bool {
-        self.attributes.is_some()
-            && self.foreground.is_some()
-            && self.background.is_some()
+        self.attributes.is_some() && self.foreground.is_some() && self.background.is_some()
     }
 
     /// Clears the style.
@@ -489,7 +515,11 @@ const impl PartialStyle {
 
 const impl Default for PartialStyle {
     fn default() -> Self {
-        Self {foreground: None, background: None, attributes: None }
+        Self {
+            foreground: None,
+            background: None,
+            attributes: None,
+        }
     }
 }
 
@@ -528,7 +558,7 @@ const impl From<Style> for PartialStyle {
         PartialStyle {
             attributes: Some(value.attributes),
             foreground: Some(value.foreground),
-            background: Some(value.background)
+            background: Some(value.background),
         }
     }
 }
@@ -540,8 +570,8 @@ const impl From<PartialStyle> for Style {
 
         Style {
             attributes: value.attributes.unwrap_or(Attribute::None),
-            foreground:value.foreground.unwrap_or(Color::None),
-            background: value.background.unwrap_or(Color::None)
+            foreground: value.foreground.unwrap_or(Color::None),
+            background: value.background.unwrap_or(Color::None),
         }
     }
 }
@@ -554,7 +584,9 @@ impl Debug for PartialStyle {
 
         let mut debug = f.debug_tuple("Style");
 
-        if let Some(attributes) = self.attributes && attributes.is_some() {
+        if let Some(attributes) = self.attributes
+            && attributes.is_some()
+        {
             debug.field(&from_fn(|f| f.write_str(&attributes.to_string())));
         }
 

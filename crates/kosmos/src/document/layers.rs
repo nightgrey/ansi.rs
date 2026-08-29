@@ -1,9 +1,8 @@
-use crate::{ElementId};
-use std::ops::{Index, IndexMut};
-use tree::{Id, NodeEdge, Partition, Secondary, Tree};
+use crate::ElementId;
 use geometry::Rect;
+use std::ops::{Index, IndexMut};
 use tree::id;
-
+use tree::{Id, NodeEdge, Partition, Secondary, Tree};
 
 id!(LayerId);
 

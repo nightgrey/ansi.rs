@@ -1,5 +1,5 @@
-use std::iter;
 use similar::DiffableStr;
+use std::iter;
 use unicode_segmentation::UnicodeSegmentation;
 
 pub trait GraphemeSegmentation {
@@ -43,12 +43,13 @@ impl<'a> Segmentation<'a> {
     #[inline]
     #[must_use]
     pub fn new(text: &'a str) -> Self {
-
         if is_ascii_without_cr(text.as_bytes()) {
             return Self::Ascii(text, 0, text.len());
         } else {
             use unicode_segmentation::Graphemes;
-            Self::Unicode(unicode_segmentation::UnicodeSegmentation::graphemes(text, true))
+            Self::Unicode(unicode_segmentation::UnicodeSegmentation::graphemes(
+                text, true,
+            ))
         }
     }
 
@@ -226,9 +227,9 @@ fn is_ascii_without_cr_sse2(bytes: &[u8], chunk_size: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::borrow::Cow;
-    use super::*;
     use super::super::super::*;
+    use super::*;
+    use std::borrow::Cow;
 
     use crate::{Arena, BufferIndexIter, Grapheme};
     use smallvec::SmallVec;
@@ -287,8 +288,7 @@ mod tests {
     #[test]
     fn a_context_is_added_after_the_fact() {
         let mut arena = Arena::new();
-        let handles: Vec<_> = Graphemes::extended("a👨\u{200D}👩中", &mut arena)
-            .collect();
+        let handles: Vec<_> = Graphemes::extended("a👨\u{200D}👩中", &mut arena).collect();
 
         assert_eq!(handles.len(), 3);
         assert!(handles[0].is_inline());
@@ -355,7 +355,6 @@ mod tests {
         assert_eq!(clusters.next_back(), None);
     }
 
-
     #[test]
     fn crlf_is_one_cluster_at_every_length() {
         // The word-at-a-time and SSE2 scans check only the high bit, so a `\r`
@@ -364,7 +363,8 @@ mod tests {
         // counterexample and the entire reason this scan looks for `\r`.
         for pad in 0..200 {
             let text = format!("\r\n{}", "a".repeat(pad));
-            let expected: Vec<&str> = unicode_segmentation::UnicodeSegmentation::graphemes(text.as_str(), true).collect();
+            let expected: Vec<&str> =
+                unicode_segmentation::UnicodeSegmentation::graphemes(text.as_str(), true).collect();
             assert_eq!(
                 Segmentation::new(&text).collect::<Vec<_>>(),
                 expected,

@@ -1,4 +1,7 @@
-use crate::{Arena, Buffer, BufferSurface, CommandSurface, Document, Element, Encoder, FrameContext, Geometry, Length, Mode, Painter, RenderSource, Renderer, Stylize};
+use crate::{
+    Arena, Buffer, BufferSurface, CommandSurface, Document, Element, Encoder, FrameContext,
+    Geometry, Length, Mode, Painter, RenderSource, Renderer, Stylize,
+};
 use ::geometry::{Bounded, Size};
 use ansi::{Color, Styled as _};
 use derive_more::{Deref, DerefMut};
@@ -178,9 +181,7 @@ fn recording_and_direct_painting_agree() {
             .bg(Color::Green),
         At::Child(panel),
     );
-    document
-        .measure(Spacing::from(size))
-        .unwrap();
+    document.measure(Spacing::from(size)).unwrap();
 
     let mut arena = Arena::new();
     let mut output = Cursor::new(Vec::new());
@@ -190,12 +191,13 @@ fn recording_and_direct_painting_agree() {
     let mut buffer_surface = BufferSurface::new(&mut direct, &mut arena);
 
     document
-        .paint(&mut Painter::new(&mut buffer_surface)).unwrap();
+        .paint(&mut Painter::new(&mut buffer_surface))
+        .unwrap();
 
     let mut command_surface = CommandSurface::new(&mut commands, &mut arena);
     document
-        .paint(&mut Painter::new(&mut command_surface)).unwrap();
-
+        .paint(&mut Painter::new(&mut command_surface))
+        .unwrap();
 
     let mut encoder = Encoder::new(&mut output);
     dbg!(&command_surface.commands);
@@ -209,8 +211,6 @@ fn recording_and_direct_painting_agree() {
             ),
         )
         .unwrap();
-
-
 
     assert!(
         direct

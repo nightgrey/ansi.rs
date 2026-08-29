@@ -1,14 +1,14 @@
-use std::io;
-use crate::{ChangeSet, Geometry, Mode, RenderError, RenderSource, Renderer, Spacing};
 use crate::Arena;
+use crate::{ChangeSet, Geometry, Mode, RenderError, RenderSource, Renderer, Spacing};
+use ansi::Key::Space;
 use derive_more::{Deref, DerefMut};
 use geometry::{Bounded, Point, Size};
+use std::io;
 use std::io::Write;
 use std::ops::Deref;
+use terminal::ops::TerminalOps;
 use terminal::{Session, SessionOptions};
 use thiserror::Error;
-use ansi::Key::Space;
-use terminal::ops::TerminalOps;
 use utils::{Delta, Diff};
 
 #[derive(Debug, Clone)]
@@ -61,7 +61,9 @@ impl<D: RenderSource, W: Write> App<D, W> {
     /// renderer, and the arena — or the error that prevented it.
     pub fn new(source: D, out: W, options: AppOptions) -> Result<Self, AppError> {
         let session = Session::try_new(options.session.unwrap_or_default())?;
-        let size = options.size.unwrap_or_else(|| session.size().unwrap_or_default());
+        let size = options
+            .size
+            .unwrap_or_else(|| session.size().unwrap_or_default());
         let mode = options.mode.unwrap_or_default();
         Ok(Self {
             geometry: Geometry::new(size, mode).into_delta(),
@@ -96,7 +98,8 @@ impl<D: RenderSource, W: Write> App<D, W> {
     }
 
     pub fn measure(&mut self) -> Result<(), RenderError> {
-        self.renderer.measure(Spacing::from(self.geometry.bounds.size))?;
+        self.renderer
+            .measure(Spacing::from(self.geometry.bounds.size))?;
         Ok(())
     }
     /// One frame, end to end.
@@ -164,7 +167,7 @@ impl From<AppError> for io::Error {
     fn from(value: AppError) -> Self {
         match value {
             AppError::Io(io) => io,
-            _ => io::ErrorKind::Other.into()
+            _ => io::ErrorKind::Other.into(),
         }
     }
 }

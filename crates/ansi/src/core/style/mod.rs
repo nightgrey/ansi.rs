@@ -1,9 +1,9 @@
 mod attribute;
+mod partial;
 mod style;
 mod styled;
-mod partial;
 
 pub use attribute::*;
+pub use partial::*;
 pub use style::*;
 pub use styled::*;
-pub use partial::*;

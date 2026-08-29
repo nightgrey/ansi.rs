@@ -135,21 +135,21 @@ impl<'a> BufferDebug<'a> {
 impl Display for BufferDebug<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let buffer = self.buffer;
-        writeln!(f, "Buffer {}×{}", buffer.width, buffer.height)?;
-        if buffer.width == 0 || buffer.height == 0 {
+        writeln!(f, "Buffer {}×{}", buffer.width(), buffer.height())?;
+        if buffer.width() == 0 || buffer.height() == 0 {
             return Ok(());
         }
 
         let mut directory = Directory::default();
         let mut lines = Vec::new();
         let blank = |y: u16| buffer.get_row(y).iter().all(|c| *c == Cell::EMPTY);
-        let inner = PITCH * buffer.width as usize - 1;
+        let inner = PITCH * buffer.width() as usize - 1;
 
         let mut y = 0;
-        while y < buffer.height {
+        while y < buffer.height() {
             if blank(y) {
                 let start = y;
-                while y + 1 < buffer.height && blank(y + 1) {
+                while y + 1 < buffer.height() && blank(y + 1) {
                     y += 1;
                 }
                 lines.push(Line {
@@ -193,7 +193,7 @@ impl Display for BufferDebug<'_> {
 
             let merged = merge_regions(regions);
             for region in merged.iter().take(MAX_REGIONS) {
-                write!(f, " {} ", format_region(region, buffer.width))?;
+                write!(f, " {} ", format_region(region, buffer.width()))?;
             }
             if merged.len() > MAX_REGIONS {
                 write!(f, "+{} more", merged.len() - MAX_REGIONS)?;
@@ -347,7 +347,7 @@ mod tests {
     fn rle_blank_row_compaction_and_gutter() {
         let mut tail = vec![Cell::EMPTY; 5];
         tail[0] = Cell::new('x');
-        let buf = Buffer::from_grid([
+        let buf = Buffer::from_cells([
             row("Hello"),
             vec![Cell::EMPTY; 5],
             vec![Cell::EMPTY; 5],
@@ -371,7 +371,7 @@ Buffer 5×4
             foreground: Color::Red,
             background: Color::None,
         };
-        let buf = Buffer::from_grid([
+        let buf = Buffer::from_cells([
             vec![Cell::new('a').styled(styled), Cell::new('b').styled(styled)],
             vec![Cell::new('c').styled(styled), Cell::new('d').styled(styled)],
             row("ef"),
@@ -387,7 +387,7 @@ Buffer 5×4
 
     #[test]
     fn colored_view_styles_the_cells() {
-        let buf = Buffer::from_grid([vec![Cell::new('a').foreground(Color::Red), Cell::new('b')]]);
+        let buf = Buffer::from_cells([vec![Cell::new('a').foreground(Color::Red), Cell::new('b')]]);
         let out = buf.debug().to_string();
         assert!(out.contains("\x1b["), "cells must carry real SGR:\n{out:?}");
         assert!(out.contains(RESET), "styles must be reset:\n{out:?}");
@@ -395,7 +395,7 @@ Buffer 5×4
 
     #[test]
     fn wide_graphemes_absorb_continuations() {
-        let buf = Buffer::from_grid([vec![
+        let buf = Buffer::from_cells([vec![
             Cell::new('a'),
             Cell::new('世'),
             Cell::CONTINUATION,
@@ -416,7 +416,7 @@ Buffer 5×4
         };
         let mut cells = vec![Cell::EMPTY.styled(bg); 4];
         cells.push(Cell::new('x'));
-        let buf = Buffer::from_grid([cells]);
+        let buf = Buffer::from_cells([cells]);
         let out = buf.debug().plain().to_string();
         // the styled blank run is open space; borders resume at the style
         // boundary before 'x'

@@ -40,12 +40,6 @@ pub trait Surface {
     ) -> Result<(), PainterError>;
 }
 
-/// Marker trait for surfaces that own mutable access.
-///
-/// Currently empty; reserved for future bounds that distinguish owned
-/// surfaces (like [`BufferSurface`]) from borrowed ones.
-pub trait SurfaceMut: Surface {}
-
 /// A [`Surface`] that writes directly into a [`Buffer`] with an [`Arena`]
 /// for grapheme interning.
 #[derive(Debug)]
@@ -69,7 +63,7 @@ impl Surface for BufferSurface<'_> {
         let left = rect.left();
         let right = rect.right();
         for y in rect.range_y() {
-            let start = y * self.buffer.width + left;
+            let start = y * self.buffer.width() + left;
             let row = &mut self.buffer[start..start + (right - left)];
 
             match style {
@@ -113,7 +107,6 @@ impl Surface for BufferSurface<'_> {
         Ok(())
     }
 }
-impl SurfaceMut for BufferSurface<'_> {}
 
 /// A [`Surface`] that records drawing operations as [`RenderCommand`]s.
 ///

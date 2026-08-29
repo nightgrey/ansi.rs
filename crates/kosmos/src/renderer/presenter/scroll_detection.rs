@@ -169,7 +169,7 @@ impl ScrollDetection {
         k: i16,
         width: u16,
     ) -> Option<Scroll> {
-        let h = next.height as i16;
+        let h = next.height() as i16;
         let run = Self::longest_true_run(span, |y| {
             let py = y as i16 + k;
             (0..h).contains(&py) && next.get_row(y) == prev.get_row(py as u16)
@@ -190,7 +190,7 @@ impl ScrollDetection {
         } else {
             ((run.start as i16 + k) as u16, run.end - 1)
         };
-        debug_assert!(bottom < next.height && top <= bottom);
+        debug_assert!(bottom < next.height() && top <= bottom);
 
         Some(Scroll { top, bottom, by: k })
     }
@@ -265,15 +265,15 @@ impl ScrollDetection {
 
     fn rehash(into: &mut Vec<u64>, buf: &Buffer) {
         into.clear();
-        into.extend((0..buf.height).map(|y| Self::hash(buf.get_row(y))));
+        into.extend((0..buf.height()).map(|y| Self::hash(buf.get_row(y))));
     }
 
     fn run_impl(&mut self, prev: &Buffer, next: &Buffer, spans: impl IntoIterator<Item = Span>) {
-        let (w, h) = (next.width, next.height);
+        let (w, h) = (next.width(), next.height());
 
         // Geometry change: nothing meaningful to scroll, and the cache
         // describes a buffer that no longer exists.
-        if prev.width != w || prev.height != h {
+        if prev.width() != w || prev.height() != h {
             Self::rehash(&mut self.hashes, next);
             return;
         }

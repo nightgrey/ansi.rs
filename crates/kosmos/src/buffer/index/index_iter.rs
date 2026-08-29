@@ -117,7 +117,7 @@ impl BufferIndexIter for Rect {
         BufferIndexRectIterMut {
             ptr: context.as_mut_slice().as_mut_ptr(),
             len: context.inner.len(),
-            buffer_width: context.width as usize,
+            buffer_width: context.width() as usize,
             iter: BufferIndexRectIter::new(self),
             _marker: PhantomData,
         }

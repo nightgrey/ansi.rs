@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Border, FontStyle, FontWeight, Source, Surface, SurfaceMut, TextDecoration};
+use crate::{Border, FontStyle, FontWeight, Source, Surface, TextDecoration};
 use ansi::{Attribute, Color, PartialStyle, Style};
 use geometry::{Bounded, Contains, Intersect, Outer, Point, Rect, Translate};
 use maybe::Maybe;
@@ -26,7 +26,7 @@ pub struct Painter<'a, S: Surface> {
     pub clip: Rect,
     pub origin: Point,
     pub style: PartialStyle,
-    surface: &'a mut S,
+    pub surface: &'a mut S,
     error: Option<PainterError>,
 }
 
@@ -654,11 +654,6 @@ impl<'a, S: Surface> Painter<'a, S> {
     ) -> &mut Self {
         let position = position.into();
         self.fill(Rect::bounds(position.x, position.y, 1, height), char)
-    }
-}
-impl<'a, S: SurfaceMut> Painter<'a, S> {
-    pub fn surface(&mut self) -> &mut S {
-        self.surface
     }
 }
 impl<S: Surface> std::fmt::Debug for Painter<'_, S> {

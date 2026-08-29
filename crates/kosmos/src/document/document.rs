@@ -642,12 +642,13 @@ impl IndexMut<LayerId> for Document<'_> {
 }
 
 impl RenderSource for Document<'_> {
-    fn measure(&mut self, space: Spacing) -> Result<Size, RenderError> {
-        Document::measure(self, space)
+    fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError> {
+        Document::measure(self, spacing)
     }
 
-    fn render(&mut self, ctx: &mut RenderCtx) -> Result<(), RenderError> {
-        Ok(Document::paint(self, ctx)?)
+    fn render(&mut self, ctx: &mut RenderCtx<'_>) -> Result<(), RenderError> {
+        let mut painter = ctx.painter();
+        Ok(Document::paint(self, &mut painter)?)
     }
 }
 

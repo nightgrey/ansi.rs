@@ -2,7 +2,7 @@
 //!
 //! One enum, one conversion trait. Every source-side *policy* — classification,
 //! control-ness, the inline-or-intern decision — lives on the enum, written
-//! once. [`AsSource`] only converts, so a new input type cannot get the
+//! once. [`Source`] only converts, so a new input type cannot get the
 //! policy subtly wrong; it can only convert wrong, which is loud.
 //!
 //! The predecessor was a `Source` *trait* that restated the policy once per
@@ -14,7 +14,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use super::super::GraphemeClassifier;
 use crate::{Cluster, Grapheme, GraphemeClass, GraphemeContextExt, GraphemeContextMut, GraphemeError};
 
-pub trait AsSource {
+pub trait Source {
     fn as_cluster(&self) -> Option<Cluster<'_>>;
 
     fn classify(&self) -> (u8, GraphemeClass);
@@ -84,7 +84,7 @@ pub trait AsSource {
         self.try_extended(ctx).unwrap_or(Grapheme::REPLACEMENT)
     }
 }
-impl AsSource for char {
+impl Source for char {
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
         Some(Cluster::new(*self))
@@ -115,7 +115,7 @@ impl AsSource for char {
         self.try_inline()
     }
 }
-impl AsSource for u8 {
+impl Source for u8 {
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
         Some(Cluster::new(*self))
@@ -146,7 +146,7 @@ impl AsSource for u8 {
         self.try_inline()
     }
 }
-impl AsSource for str {
+impl Source for str {
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
         Some(Cluster::new(self))
@@ -187,7 +187,7 @@ impl AsSource for str {
         })
     }
 }
-impl AsSource for String {
+impl Source for String {
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
         str::as_cluster(self)
@@ -218,7 +218,7 @@ impl AsSource for String {
         str::try_extended(self, ctx)
     }
 }
-impl AsSource for Grapheme {
+impl Source for Grapheme {
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
         Grapheme::as_cluster(*self)
@@ -269,7 +269,7 @@ impl AsSource for Grapheme {
         Ok(*self)
     }
 }
-impl AsSource for Cluster<'_> {
+impl Source for Cluster<'_> {
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
         Some(*self)
@@ -277,17 +277,17 @@ impl AsSource for Cluster<'_> {
 
     #[inline]
     fn classify(&self) -> (u8, GraphemeClass) {
-        <str as AsSource>::classify(self.as_str())
+        <str as Source>::classify(self.as_str())
     }
 
     #[inline]
     fn is_control(&self) -> bool {
-        <str as AsSource>::is_control(self.as_str())
+        <str as Source>::is_control(self.as_str())
     }
 
     #[inline]
     fn len_utf8(&self) -> usize {
-        <str as AsSource>::len_utf8(self.as_str())
+        <str as Source>::len_utf8(self.as_str())
     }
 
     #[inline]
@@ -303,7 +303,7 @@ impl AsSource for Cluster<'_> {
         })
     }
 }
-impl<S: AsSource + ?Sized> AsSource for &S {
+impl<S: Source + ?Sized> Source for &S {
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
         (**self).as_cluster()

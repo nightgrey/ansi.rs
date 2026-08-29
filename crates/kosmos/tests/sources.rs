@@ -41,7 +41,7 @@ fn many_sources_mint_through_into_sources_or_graphemes() {
     let mut arena = Arena::new();
 
     // The trait, with no arena.
-    assert_eq!("abc".encode().count(), 3);
+    assert_eq!("abc".graphemes().count(), 3);
 
     // The constructor, with one.
     let handles: Vec<_> = Graphemes::extended(FAMILY, &mut arena).collect();
@@ -49,7 +49,7 @@ fn many_sources_mint_through_into_sources_or_graphemes() {
 
     // The context attached after the fact — what a consumer that owns an arena
     // does with sources it was handed.
-    let late: Vec<_> = FAMILY.encode().with_context(&mut arena).collect();
+    let late: Vec<_> = FAMILY.graphemes().with_context(&mut arena).collect();
     assert_eq!(late, handles);
 
     // ...and the fallible tier, for callers that want the error.
@@ -60,8 +60,8 @@ fn many_sources_mint_through_into_sources_or_graphemes() {
 /// One generic bound, every family — no turbofish, no named marker.
 #[test]
 fn one_bound_accepts_every_source_family() {
-    fn count<S: IntoSources<K>, K>(sources: S) -> usize {
-        sources.encode().count()
+    fn count(sources: impl IntoSources) -> usize {
+        sources.graphemes().count()
     }
 
     let owned = String::from("ab");
@@ -78,8 +78,8 @@ fn one_bound_accepts_every_source_family() {
     assert_eq!(count(vec.clone()), 3);
     assert_eq!(count(&vec), 3);
     assert_eq!(count(["ab", "cd"]), 2);
-    assert_eq!(count("xy".chars().rev()), 2);
-    assert_eq!(count(std::iter::repeat_n('-', 4)), 4);
+    assert_eq!(count(Sources("xy".chars().rev())), 2);
+    assert_eq!(count(Sources(std::iter::repeat_n('-', 4))), 4);
     // ...and a `Graphemes`, which is just an iterator of handles.
     assert_eq!(count(Graphemes::extended(FAMILY, &mut arena)), 1);
 }
@@ -105,7 +105,7 @@ fn buffer_writes_take_sources_and_never_an_arena() {
 
     // Sources that are not text at all.
     assert_eq!(buffer.set_line(3, ['x', 'y'], None), Some(2));
-    assert_eq!(buffer.set_string(0.., "hi", None), Some(2));
+    assert_eq!(buffer.set_text(0.., "hi", None), Some(2));
 
     // Out of bounds is `None`, not a panic — `set_line` used to slice the row
     // unchecked.

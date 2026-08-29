@@ -1,7 +1,7 @@
 use crate::{
     Arena, Border, Buffer, Cell, DrawingContext, DrawingContextError, DrawingContextExt,
     DrawingContextStacks, DrawingContextState, FontStyle, FontWeight, Grapheme, Graphemes,
-    AsSource,
+    Source,
 };
 use ansi::{Attribute, Color};
 use geometry::Contains;
@@ -109,7 +109,7 @@ impl DrawingContext for BufferDrawingContext<'_> {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        source: impl AsSource,
+        source: impl Source,
     ) -> Result<&mut Self, DrawingContextError> {
         let position = self.to_local(position);
         let grapheme = self.arena.insert(source);
@@ -155,7 +155,7 @@ impl DrawingContext for BufferDrawingContext<'_> {
         // `Graphemes` carries the arena, so a cluster that needs interning gets
         // it here rather than silently landing as REPLACEMENT — which is what a
         // bare `&str` (no context) would mean.
-        self.buffer.set_string_unchecked(
+        self.buffer.set_text_unchecked(
             position..Point::new(clip.right().min(self.buffer.width), position.y),
             Graphemes::extended(text, &mut *self.arena),
             style,

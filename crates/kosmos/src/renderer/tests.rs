@@ -479,7 +479,7 @@ impl Rig {
         if got != self.front {
             let mut diff = String::new();
             for y in 0..self.front.height() {
-                for (x, (t, e)) in got.row(y).iter().zip(self.front.row(y)).enumerate() {
+                for (x, (t, e)) in got.get_row(y).iter().zip(self.front.get_row(y)).enumerate() {
                     if t != e {
                         diff += &format!("({x}, {y}): terminal {t:?} ≠ expected {e:?}\n");
                     }

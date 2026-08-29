@@ -1,7 +1,4 @@
-use crate::{
-    Arena, Border, DrawingContext, DrawingContextError, DrawingContextExt, DrawingContextStacks,
-    DrawingContextState, Grapheme, AsSource, IntoSources, RenderCommand,
-};
+use crate::{Arena, Border, DrawingContext, DrawingContextError, DrawingContextExt, DrawingContextStacks, DrawingContextState, Grapheme, Source, IntoSources, RenderCommand, GraphemeSegmentation, Graphemes};
 use ansi::{Attribute, Color};
 use geometry::{Bounded, Contains, Intersect, Outer, Point, Rect, Translate};
 use unicode_segmentation::UnicodeSegmentation;
@@ -117,7 +114,7 @@ impl DrawingContext for CommandDrawingContext<'_> {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        source: impl AsSource,
+        source: impl Source,
     ) -> Result<&mut Self, DrawingContextError> {
         let position = self.to_local(position);
         // One classification, not two. `display_width()` and `arena.insert()`
@@ -166,7 +163,7 @@ impl DrawingContext for CommandDrawingContext<'_> {
         // The arena rides along with the sources, so this is one iterator and
         // no second parameter — and the reborrow keeps `self.commands` free to
         // be pushed into inside the loop.
-        for grapheme in text.encode().with_context(&mut *self.arena) {
+        for grapheme in Graphemes::extended(text, &mut *self.arena) {
             let width = u16::from(grapheme.column_width());
             if x.saturating_add(width) > clip.right() {
                 break;

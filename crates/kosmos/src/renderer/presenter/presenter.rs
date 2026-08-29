@@ -74,10 +74,10 @@ impl Presenter {
 
         for span in spans {
             let y = span.y;
-            let next = back.row(y);
+            let next = back.get_row(y);
             // A shorter front means those rows have never been drawn
             let previous: &[_] = if y < front.height() {
-                front.row(y)
+                front.get_row(y)
             } else {
                 &[]
             };

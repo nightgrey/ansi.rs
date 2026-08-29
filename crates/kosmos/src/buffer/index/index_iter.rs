@@ -29,11 +29,11 @@ use std::ops;
 pub trait BufferIndexIter {
     /// Returns an iterator over shared references to the cells covered by this
     /// index. Out-of-bounds indices produce an empty iterator.
-    fn iter(self, context: &Buffer) -> impl ExactSizeIterator<Item = &Cell>;
+    fn get_iter(self, context: &Buffer) -> impl ExactSizeIterator<Item = &Cell>;
 
     /// Returns an iterator over mutable references to the cells covered by this
     /// index. Out-of-bounds indices produce an empty iterator.
-    fn iter_mut(self, context: &mut Buffer) -> impl ExactSizeIterator<Item = &mut Cell>;
+    fn get_iter_mut(self, context: &mut Buffer) -> impl ExactSizeIterator<Item = &mut Cell>;
 }
 
 /// Single-cell indices (`Output = Cell`): the option's own iterator yields the
@@ -42,12 +42,12 @@ macro_rules! impl_single {
     ($($ty:ty),* $(,)?) => {$(
         impl BufferIndexIter for $ty {
             #[inline]
-            fn iter(self, context: &Buffer) -> impl ExactSizeIterator<Item = &Cell> {
+            fn get_iter(self, context: &Buffer) -> impl ExactSizeIterator<Item = &Cell> {
                 self.get(context).into_iter()
             }
 
             #[inline]
-            fn iter_mut(self, context: &mut Buffer) -> impl ExactSizeIterator<Item = &mut Cell> {
+            fn get_iter_mut(self, context: &mut Buffer) -> impl ExactSizeIterator<Item = &mut Cell> {
                 self.get_mut(context).into_iter()
             }
         }
@@ -60,12 +60,12 @@ macro_rules! impl_slice {
     ($($ty:ty),* $(,)?) => {$(
         impl BufferIndexIter for $ty {
             #[inline]
-            fn iter(self, context: &Buffer) -> impl ExactSizeIterator<Item = &Cell> {
+            fn get_iter(self, context: &Buffer) -> impl ExactSizeIterator<Item = &Cell> {
                 self.get(context).unwrap_or(&[]).iter()
             }
 
             #[inline]
-            fn iter_mut(self, context: &mut Buffer) -> impl ExactSizeIterator<Item = &mut Cell> {
+            fn get_iter_mut(self, context: &mut Buffer) -> impl ExactSizeIterator<Item = &mut Cell> {
                 self.get_mut(context).unwrap_or(&mut []).iter_mut()
             }
         }
@@ -77,12 +77,12 @@ macro_rules! impl_slice_generic {
     ($($ty:ty),* $(,)?) => {$(
         impl<T: BufferIndex<SliceIndex = usize>> BufferIndexIter for $ty {
             #[inline]
-            fn iter(self, context: &Buffer) -> impl ExactSizeIterator<Item = &Cell> {
+            fn get_iter(self, context: &Buffer) -> impl ExactSizeIterator<Item = &Cell> {
                 self.get(context).unwrap_or(&[]).iter()
             }
 
             #[inline]
-            fn iter_mut(self, context: &mut Buffer) -> impl ExactSizeIterator<Item = &mut Cell> {
+            fn get_iter_mut(self, context: &mut Buffer) -> impl ExactSizeIterator<Item = &mut Cell> {
                 self.get_mut(context).unwrap_or(&mut []).iter_mut()
             }
         }
@@ -108,12 +108,12 @@ impl_slice_generic!(
 );
 impl BufferIndexIter for Rect {
     #[inline]
-    fn iter(self, context: &Buffer) -> impl ExactSizeIterator<Item = &Cell> {
+    fn get_iter(self, context: &Buffer) -> impl ExactSizeIterator<Item = &Cell> {
         BufferIndexRectIter::new(self).map(|p| &context[p])
     }
 
     #[inline]
-    fn iter_mut(self, context: &mut Buffer) -> impl ExactSizeIterator<Item = &mut Cell> {
+    fn get_iter_mut(self, context: &mut Buffer) -> impl ExactSizeIterator<Item = &mut Cell> {
         BufferIndexRectIterMut {
             ptr: context.as_mut_slice().as_mut_ptr(),
             len: context.inner.len(),
@@ -246,35 +246,35 @@ mod tests {
     #[test]
     fn single_index_yields_one_cell() {
         let buf = buffer();
-        assert_eq!(BufferIndexIter::iter(0usize, &buf).count(), 1);
-        assert_eq!(BufferIndexIter::iter(Point::new(1, 0), &buf).count(), 1);
+        assert_eq!(BufferIndexIter::get_iter(0usize, &buf).count(), 1);
+        assert_eq!(BufferIndexIter::get_iter(Point::new(1, 0), &buf).count(), 1);
     }
 
     #[test]
     fn row_yields_full_width() {
         let buf = buffer();
-        assert_eq!(BufferIndexIter::iter(Row(1), &buf).count(), 3);
+        assert_eq!(BufferIndexIter::get_iter(Row(1), &buf).count(), 3);
     }
 
     #[test]
     fn range_yields_slice() {
         let buf = buffer();
-        assert_eq!(BufferIndexIter::iter(0usize..3usize, &buf).count(), 3);
+        assert_eq!(BufferIndexIter::get_iter(0usize..3usize, &buf).count(), 3);
     }
 
     #[test]
     fn out_of_bounds_is_empty() {
         let buf = buffer();
-        assert_eq!(BufferIndexIter::iter(999usize, &buf).count(), 0);
-        assert_eq!(BufferIndexIter::iter(0usize..999usize, &buf).count(), 0);
+        assert_eq!(BufferIndexIter::get_iter(999usize, &buf).count(), 0);
+        assert_eq!(BufferIndexIter::get_iter(0usize..999usize, &buf).count(), 0);
     }
 
     #[test]
-    fn iter_mut_can_write() {
+    fn get_iter_mut_can_write() {
         let mut buf = buffer();
-        for cell in BufferIndexIter::iter_mut(Row(0), &mut buf) {
+        for cell in BufferIndexIter::get_iter_mut(Row(0), &mut buf) {
             *cell = Cell::new('z');
         }
-        assert!(BufferIndexIter::iter(Row(0), &buf).all(|c| *c == Cell::new('z')));
+        assert!(BufferIndexIter::get_iter(Row(0), &buf).all(|c| *c == Cell::new('z')));
     }
 }

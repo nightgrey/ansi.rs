@@ -17,7 +17,7 @@ impl Painted {
     fn cell(&self, x: u16, y: u16) -> Cluster<'_> {
         let cell = self
             .buffer
-            .row(y)
+            .get_row(y)
             .get(x as usize)
             .copied()
             .expect("cell in range");
@@ -28,7 +28,7 @@ impl Painted {
     /// graphemes resolve to spaces, so only use this on narrow-only rows.
     fn row(&self, y: u16) -> String {
         let mut text = String::new();
-        for x in 0..self.buffer.row(y).len() as u16 {
+        for x in 0..self.buffer.get_row(y).len() as u16 {
             text.push_str(&self.cell(x, y));
         }
         text.trim_end().to_string()

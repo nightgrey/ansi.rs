@@ -1,6 +1,6 @@
 
 
-use crate::{Border, FontStyle, FontWeight, Grapheme, AsSource, Style, TextDecoration};
+use crate::{Border, FontStyle, FontWeight, Grapheme, Source, Style, TextDecoration};
 use ansi::{Attribute, Color};
 use derive_more::{AsMut, AsRef, Deref, DerefMut, From, Index, IndexMut, Into, IntoIterator};
 use geometry::Translate;
@@ -215,7 +215,7 @@ pub trait DrawingContext {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        source: impl AsSource,
+        source: impl Source,
     ) -> Result<&mut Self, DrawingContextError>;
 
     /// Draw a string of text starting at the given position until the end of the row.

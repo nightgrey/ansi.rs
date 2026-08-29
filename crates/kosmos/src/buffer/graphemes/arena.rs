@@ -1,5 +1,5 @@
 use super::{Grapheme};
-use crate::{Cluster, GraphemeContext, GraphemeContextMut, GraphemeError, AsSource};
+use crate::{Cluster, GraphemeContext, GraphemeContextMut, GraphemeError, Source};
 use smallvec::SmallVec;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -138,7 +138,7 @@ impl Arena {
     /// [`GraphemeContextExt::try_insert`]: crate::GraphemeContextExt::try_insert
     /// [`Source::try_extended`]: crate::Source::try_extended
     #[inline]
-    pub fn try_insert(&mut self, source: impl AsSource) -> Result<Grapheme, GraphemeError> {
+    pub fn try_insert(&mut self, source: impl Source) -> Result<Grapheme, GraphemeError> {
         source.try_extended(self)
     }
 
@@ -146,7 +146,7 @@ impl Arena {
     /// substituted for a cluster the arena won't take (full, or past
     /// [`MAX_LEN`](Self::MAX_LEN)).
     #[inline]
-    pub fn insert(&mut self, source: impl AsSource) -> Grapheme {
+    pub fn insert(&mut self, source: impl Source) -> Grapheme {
         source.extended(self)
     }
 

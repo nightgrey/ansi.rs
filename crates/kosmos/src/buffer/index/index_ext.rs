@@ -10,10 +10,9 @@
 //! Implementations for `usize`, `Point`, `PointLike`, `Row`, and all
 //! `Range` types are provided below.
 
-use crate::{Buffer, BufferIndex, BufferIndexIter, BufferIndexMany};
+use crate::{Buffer, BufferIndex, BufferIndexIter, BufferIndexMany, Cell};
 use geometry::{Point, PointLike, Resolve, Row};
 use std::ops;
-use std::ops::Add;
 
 /// Geometry-aware extension to [`BufferIndex`].
 ///
@@ -23,19 +22,19 @@ use std::ops::Add;
 pub trait BufferIndexExt: BufferIndex + BufferIndexMany + BufferIndexIter {
     /// Returns the column (`x`) of the first cell covered by this index.
     fn x(&self, context: &Buffer) -> u16 {
-        (self.as_index(context) % context.width() as usize) as u16
+        (self.to_index(context) % context.width() as usize) as u16
     }
 
     /// Returns the row (`y`) of the first cell covered by this index.
     fn y(&self, context: &Buffer) -> u16 {
-        (self.as_index(context) / context.width() as usize) as u16
+        (self.to_index(context) / context.width() as usize) as u16
     }
 
     /// Returns the number of elements covered by this index.
     fn len(&self, context: &Buffer) -> usize;
 
     /// Returns the first element covered by this index.
-    fn start(&self, context: &Buffer) -> usize;
+    fn  start(&self, context: &Buffer) -> usize;
 
     /// Returns the last element covered by this index.
     fn end(&self, context: &Buffer) -> usize;
@@ -54,7 +53,7 @@ pub trait BufferIndexExt: BufferIndex + BufferIndexMany + BufferIndexIter {
     }
 
     /// Returns `self` as a `usize` index.
-    fn as_index(&self, context: &Buffer) -> usize {
+    fn to_index(&self, context: &Buffer) -> usize {
         self.clone().into_index(context)
     }
 
@@ -71,7 +70,7 @@ pub trait BufferIndexExt: BufferIndex + BufferIndexMany + BufferIndexIter {
     }
 
     /// Returns `self` as a [`Point`].
-    fn as_point(&self, context: &Buffer) -> Point {
+    fn to_point(&self, context: &Buffer) -> Point {
         self.clone().into_point(context)
     }
 
@@ -81,11 +80,14 @@ pub trait BufferIndexExt: BufferIndex + BufferIndexMany + BufferIndexIter {
     }
 
     /// Returns `self` as a [`Range<usize>`].
-    fn as_range(&self, context: &Buffer) -> ops::Range<usize> {
+    fn to_range(&self, context: &Buffer) -> ops::Range<usize> {
         self.clone().into_range(context)
     }
 }
-
+pub trait BufferSingleIndex: BufferIndexExt<Output= Cell> {}
+impl<B: BufferIndexExt<Output= Cell>> BufferSingleIndex for B {}
+pub trait BufferManyIndex: BufferIndexExt<Output= [Cell]> {}
+impl<B: BufferIndexExt<Output= [Cell]>> BufferManyIndex for B {}
 // --------------------------------------------------------------------------
 // usize, Point, PointLike, Row
 // --------------------------------------------------------------------------

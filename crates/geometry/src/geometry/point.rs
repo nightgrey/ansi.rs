@@ -7,6 +7,11 @@ use std::ops::{Add, AddAssign, Sub, SubAssign};
 /// Type alias for tuple-based points: `(x, y)`.
 pub type PointLike<T = u16> = (T, T);
 
+impl<T: Copy> From<Point<T>> for PointLike<T> {
+    fn from(value: Point<T>) -> Self {
+        (value.x, value.y)
+    }
+}
 impl<T: Copy> From<PointLike<T>> for Point<T> {
     fn from(value: PointLike<T>) -> Self {
         Self::new(value.0, value.1)

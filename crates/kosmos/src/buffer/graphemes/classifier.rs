@@ -362,7 +362,7 @@ const fn is_regional_indicator(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AsSource, Grapheme};
+    use crate::{Source, Grapheme};
     use icu_properties::props::WhiteSpace;
 
     /// Every code point, assigned or not. The property data answers for all of

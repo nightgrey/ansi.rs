@@ -5,6 +5,7 @@ use std::hash::{Hash, Hasher};
 use std::marker::Destruct;
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Sub, SubAssign};
 use std::str::FromStr;
+use crate::{Point, Row};
 
 /// A column in index coordinates.
 #[derive_const(Deref, DerefMut)]
@@ -102,5 +103,15 @@ const impl<T: [const] Div<T, Output = T> + [const] Destruct> Div for Column<T> {
 const impl<T: [const] DivAssign + [const] Destruct> DivAssign for Column<T> {
     fn div_assign(&mut self, other: Self) {
         self.0 /= other.0;
+    }
+}
+const impl From<Column> for Point {
+    fn from(value: Column) -> Self {
+        Point::new(value.into_inner(), 0)
+    }
+}
+const impl From<Point> for Column {
+    fn from(value: Point) -> Self {
+        Column(value.x)
     }
 }

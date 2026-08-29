@@ -399,7 +399,7 @@ maintained by every mutation and its sole reader, `is_dirty()`, has no call
 sites; `Layer::dirty` likewise. Deliberately kicked rather than deleted —
 rationale and the conditions for resolving it in `NEXT.md`.
 
-### `buffer::index` (`BufferIndex` + `Ext`/`Sources`/`Iter`)
+### `buffer::index` (`BufferIndex` + `Ext`/`IntoSources`/`Iter`)
 
 One trait family maps every index shape (`usize`, `Point`, `(x, y)` tuples,
 `Row`, all `Range` kinds) onto the flat `Vec<Cell>`. Bounds rule (enforced by
@@ -499,7 +499,7 @@ step and wins; it calls `classify`, which is the method being defined. Every
 (`grapheme::tests::debug_output` aborted the whole test binary, taking the rest
 of the suite's results with it — which is why the other failures below went
 unnoticed). Both calls are now spelled `Grapheme::display_width(*self)` /
-`Grapheme::class(*self)`. The rule to keep: **inside an `AsSource` impl, every
+`Grapheme::class(*self)`. The rule to keep: **inside an `Source` impl, every
 call to an inherent method of the same name must be fully qualified** — the
 receiver is a reference, and the trait method is the better match.
 Meanwhile `<str as AsSource>::is_control` had gone back to
@@ -615,7 +615,7 @@ forever, must release what it replaced. Growth is bounded by cluster *diversity*
 not text volume; `clear()` is the pressure valve. `Arena::MAX_LEN` (256 bytes)
 is the ZWJ-bomb guard.
 
-#### The two seams: `Source`/`AsSource` (one) and `IntoSources`/`Graphemes` (many)
+#### The two seams: `Source`/`Source` (one) and `IntoSources`/`Graphemes` (many)
 
 **`Source<'a>` is an enum, not a trait** — `Char(char)`, `Str(&str)`,
 `Grapheme(Grapheme)`. Every source-side policy is an inherent method on it
@@ -624,7 +624,7 @@ so it exists exactly once. The predecessor was a `Source` *trait* restating the
 policy per input type, and it drifted twice in-tree — `char` and `&str`
 disagreeing about whether `'\n'` was whitespace or a control, which mints two
 handles for one scalar and silently breaks the handle equality cell diffing
-runs on. `AsSource` is now conversion only (`fn into_source(&self) ->
+runs on. `Source` is now conversion only (`fn into_source(&self) ->
 Source<'_>`), one line per impl: `char`, `u8`, `str`, `String`, `Grapheme`,
 `Cluster`, `Source`, and a blanket for `&S`. A new input type can no longer get
 classification wrong; it can only convert wrong, which is loud.
@@ -636,7 +636,7 @@ It is also why the adaptors call `into_source()` *inside* the loop body — a
 
 **`IntoSources<Via>` carries an inference marker**, and the marker is forced by
 coherence, not taste. The three input families cannot be one impl:
-`ViaIterator` (any `IntoIterator` whose items are `AsSource`), `ViaText`
+`ViaIterator` (any `IntoIterator` whose items are `Source`), `ViaText`
 (`&str`, `&String`, `&Cow<str>`, segmented into clusters), `ViaSource` (`char`,
 `u8`, `Grapheme`, `Cluster`, `Source` — a run of one). A blanket
 `impl<I: IntoIterator<Item: IntoSource>> IntoSources for I` **plus**
@@ -662,7 +662,7 @@ blanket impls make `&mut Arena` a context — so there is no `Option`, no extra
 lifetime parameter, and `.with_context(arena)` can change `C` after the fact
 (`sources.into_graphemes().with_context(&mut *self.arena)` is the idiom in the
 drawing contexts). Since it is an `Iterator<Item = Grapheme>` and `Grapheme` is
-`AsSource`, it satisfies `IntoSources` through the ordinary iterator impl —
+`Source`, it satisfies `IntoSources` through the ordinary iterator impl —
 no special case downstream, and re-wrapping one is free because a handle passes
 through minting unchanged. `Graphemes::{inline, extended}` are the lossy tiers
 (`Grapheme::REPLACEMENT` substituted); `try_inline`/`try_extended` return
@@ -701,7 +701,7 @@ context becomes `Grapheme::REPLACEMENT`, which keeps one cell per cluster so the
 text after it is neither dropped (shifts the rest left) nor truncated (loses the
 tail). Tests in `cells.rs`.
 
-More in the same area. `Cells::last`/`right_edge` is documented as the last cell
+More in the same area. `Cells::last`/`right` is documented as the last cell
 that must be **drawn** but was `rposition(Cell::is_empty)` — the last *blank*,
 the opposite answer; and once fixed it was still `rposition` over the
 grapheme-skipping iterator, whose index counts *graphemes*, so every column
@@ -763,7 +763,7 @@ What the first run found, and what changed:
   `<&str as IntoSources>::Iter` is `Clusters`, an enum with an ASCII fast path:
   all-ASCII text has one cluster per byte, so it skips the segmenter entirely —
   1.31µs → 133ns (−90%), and a full row of handles 1.59µs → 180ns (−89%). It
-  was lost once, in the `AsSource` rewrite, when `&str` went back to plain
+  was lost once, in the `Source` rewrite, when `&str` went back to plain
   `graphemes(true)`; the numbers above are the standing check that it is still
   there. The `\r` check is the load-bearing part: GB3 joins
   CRLF into *one* cluster, so ASCII alone does not license one-byte-per-cluster.
@@ -815,7 +815,7 @@ What the first run found, and what changed:
   O(perimeter) `put`s and each `put` interned a `char`, meaning five ICU trie
   lookups to re-derive that `'─'` is one cell of `Text`. The eight symbols are
   now minted once before the edge loops; since `Grapheme` is itself an
-  `AsSource` whose `classify` reads its own tag bits, hoisting is the whole
+  `Source` whose `classify` reads its own tag bits, hoisting is the whole
   fix. Paint
   −7%. (Both `put` impls also classified *twice* — `display_width()` then
   `arena.insert()` — now once, reading the width off the handle.)

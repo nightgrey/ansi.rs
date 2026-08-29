@@ -1,9 +1,8 @@
 use std::ops::Range;
-use crate::{Arena, Buffer, Surface, PainterError, RenderCommand, DrawingContextError, DrawingContextExt, Grapheme, AsSource, DrawingContext, IntoSources, Graphemes, TryGraphemes, Cells, Painter, SurfaceMut};
+use crate::{Arena, Buffer, Surface, PainterError, RenderCommand, DrawingContextError, DrawingContextExt, Grapheme, Source, DrawingContext, IntoSources, Graphemes, TryGraphemes, Cells, Painter, SurfaceMut, Cell};
 use ansi::{Style};
 use geometry::{Bounded, Outer, Point, Rect};
-
-pub type BufferPainter<'a> = Painter<'a, BufferSurface<'a>>;
+use utils::Offset;
 
 #[derive(Debug)]
 pub struct BufferSurface<'a> {
@@ -19,55 +18,36 @@ impl<'a> BufferSurface<'a> {
     }
 }
 
-impl Surface for Buffer {
-    fn bounds(&self) -> Option<Rect> {
-        Some(self.rect())
-    }
-    fn fill(&mut self, rect: Rect, grapheme: char, style:  Option<Style>) -> Result<(), PainterError> {
-        let grapheme = Grapheme::inline(grapheme);
-        for y in rect.top()..rect.bottom() {
-            for x in rect.left()..rect.right() {
-                self.set_grapheme((x, y), grapheme, style);
-            }
-        }
-
-        Ok(())
-    }
-
-    fn put(&mut self, position: Point, grapheme: char, style: Option<Style>) -> Result<(), PainterError> {
-
-        self
-            .set_grapheme_unchecked(position, Grapheme::inline(grapheme), style); // + width bookkeeping
-
-        Ok(())
-    }
-
-    fn text(&mut self, position: Range<Point>, text: &str, style: Option<Style>) -> Result<(), PainterError> {
-        self.set_string_unchecked(
-            position,
-            text,
-            style,
-        );
-
-        Ok(())
-    }
-}
 impl Surface for BufferSurface<'_> {
-    fn bounds(&self) -> Option<Rect> {
+    fn default_clip(&self) -> Option<Rect> {
         Some(self.buffer.rect())
     }
-    fn fill(&mut self, rect: Rect, grapheme: char, style:  Option<Style>) -> Result<(), PainterError> {
+    fn fill(&mut self, rect: Rect, grapheme: impl Source, style:  Option<Style>) -> Result<(), PainterError> {
         let grapheme = self.arena.insert(grapheme);
-        for y in rect.top()..rect.bottom() {
-            for x in rect.left()..rect.right() {
-                self.buffer.set_grapheme((x, y), grapheme, style);
+
+        let left = rect.left();
+        let right = rect.right();
+        for y in rect.range_y() {
+            let start = y * self.buffer.width + left;
+            let row = &mut self.buffer[start..start + (right - left)];
+
+            match style {
+                Some(style) => row.fill(Cell {
+                    grapheme: Grapheme::SPACE,
+                    style,
+                }),
+                None => {
+                    for cell in row {
+                        cell.grapheme = Grapheme::SPACE;
+                    }
+                }
             }
         }
 
         Ok(())
     }
 
-    fn put(&mut self, position: Point, grapheme: char, style: Option<Style>) -> Result<(), PainterError> {
+    fn put(&mut self, position: Point, grapheme: impl Source, style: Option<Style>) -> Result<(), PainterError> {
         let grapheme = self.arena.insert(grapheme);
 
         self.buffer
@@ -76,8 +56,8 @@ impl Surface for BufferSurface<'_> {
         Ok(())
     }
 
-    fn text(&mut self, position: Range<Point>, text: &str, style: Option<Style>) -> Result<(), PainterError> {
-        self.buffer.set_string_unchecked(
+    fn text(&mut self, position: Range<Point>, text: impl IntoSources, style: Option<Style>) -> Result<(), PainterError> {
+        self.buffer.set_text_unchecked(
             position,
             text,
             style,
@@ -110,7 +90,7 @@ impl Surface for CommandSurface<'_> {
 
     /// One [`RenderCommand::Fill`], not a command per cell — the rasterizer
     /// expands it, and a rectangle is what the caller meant.
-    fn fill(&mut self, rect: Rect, grapheme: char, style: Option<Style>) -> Result<(), PainterError> {
+    fn fill(&mut self, rect: Rect, grapheme: impl Source, style: Option<Style>) -> Result<(), PainterError> {
         self.commands
             .push(RenderCommand::Style(style.unwrap_or_default()));
             self.commands.push(RenderCommand::Move(rect.top_left()));
@@ -122,7 +102,7 @@ impl Surface for CommandSurface<'_> {
 
     fn put(
         &mut self,
-        position: Point, grapheme: char, style: Option<Style>
+        position: Point, grapheme: impl Source, style: Option<Style>
     ) -> Result<(), PainterError> {
         self.commands.push(RenderCommand::Move(position));
         self.commands
@@ -141,7 +121,7 @@ impl Surface for CommandSurface<'_> {
     /// Zero-width clusters and control characters are dropped; a cluster wider
     /// than the remaining clip is not split, it is simply where drawing stops.
     fn text(
-        &mut self, range: Range<Point>, text: &str, style: Option<Style>
+        &mut self, range: Range<Point>, text: impl IntoSources, style: Option<Style>
     ) -> Result<(), PainterError> {
         self.commands
             .push(RenderCommand::Style(style.unwrap_or_default()));
@@ -163,7 +143,7 @@ impl Surface for CommandSurface<'_> {
 impl Surface for Vec<RenderCommand> {
     /// One [`RenderCommand::Fill`], not a command per cell — the rasterizer
     /// expands it, and a rectangle is what the caller meant.
-    fn fill(&mut self, rect: Rect, grapheme: char, style: Option<Style>) -> Result<(), PainterError> {
+    fn fill(&mut self, rect: Rect, grapheme: impl Source, style: Option<Style>) -> Result<(), PainterError> {
         self
             .push(RenderCommand::Style(style.unwrap_or_default()));
         self.push(RenderCommand::Move(rect.top_left()));
@@ -175,7 +155,7 @@ impl Surface for Vec<RenderCommand> {
 
     fn put(
         &mut self,
-        position: Point, grapheme: char, style: Option<Style>
+        position: Point, grapheme: impl Source, style: Option<Style>
     ) -> Result<(), PainterError> {
         self.push(RenderCommand::Move(position));
         self
@@ -194,7 +174,7 @@ impl Surface for Vec<RenderCommand> {
     /// Zero-width clusters and control characters are dropped; a cluster wider
     /// than the remaining clip is not split, it is simply where drawing stops.
     fn text(
-        &mut self, range: Range<Point>, text: &str, style: Option<Style>
+        &mut self, range: Range<Point>, text: impl IntoSources, style: Option<Style>
     ) -> Result<(), PainterError> {
         self
             .push(RenderCommand::Style(style.unwrap_or_default()));
@@ -209,6 +189,41 @@ impl Surface for Vec<RenderCommand> {
                 .push(RenderCommand::Move(Point::new(x as u16, range.start.y)));
             self.push(RenderCommand::Grapheme(grapheme));
         }
+
+        Ok(())
+    }
+}
+
+impl Surface for Buffer {
+    fn default_clip(&self) -> Option<Rect> {
+        Some(self.rect())
+    }
+    fn fill(&mut self, rect: Rect, grapheme: impl Source, style:  Option<Style>) -> Result<(), PainterError> {
+        let grapheme = grapheme.try_inline().map_err(|e| PainterError::Char)?;
+        for y in rect.top()..rect.bottom() {
+            for x in rect.left()..rect.right() {
+                self.set_grapheme((x, y), grapheme, style);
+            }
+        }
+
+        Ok(())
+    }
+
+    fn put(&mut self, position: Point, grapheme: impl Source, style: Option<Style>) -> Result<(), PainterError> {
+        let grapheme = grapheme.try_inline().map_err(|e| PainterError::Char)?;
+
+        self
+            .set_grapheme_unchecked(position, grapheme, style); // + width bookkeeping
+
+        Ok(())
+    }
+
+    fn text(&mut self, position: Range<Point>, text: impl IntoSources, style: Option<Style>) -> Result<(), PainterError> {
+        self.set_text_unchecked(
+            position,
+            text,
+            style,
+        );
 
         Ok(())
     }

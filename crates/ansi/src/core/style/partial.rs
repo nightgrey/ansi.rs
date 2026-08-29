@@ -476,6 +476,12 @@ const impl PartialStyle {
     }
 }
 
+const impl Default for PartialStyle {
+    fn default() -> Self {
+        Self {foreground: None, background: None, attributes: None }
+    }
+}
+
 // Convenience: allow applying a PartialStyle directly to a Style using the `|` operator
 // or by calling `style.with_partial(partial)`.
 impl Style {

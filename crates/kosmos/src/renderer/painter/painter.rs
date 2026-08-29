@@ -36,7 +36,7 @@ pub struct Painter<'a, S: Surface> {
 
 impl<'a, S: Surface> Painter<'a, S> {
     pub fn new(surface: &'a mut S) -> Self {
-        let clip = surface.bounds().unwrap_or(Rect::MAX);
+        let clip = surface.default_clip().unwrap_or(Rect::MAX);
         Self {
             surface,
             clip,
@@ -65,7 +65,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     }
 
     fn resolve_style(&self) -> Option<Style> {
-        if self.attributes.is_some() && self.background.is_some() && self.foreground.is_some() {
+        if self.attributes.is_some()  ||self.background.is_some() || self.foreground.is_some() {
             Some(Style {
                 attributes: self.attributes.unwrap_or_default(),
                 background: self.background.unwrap_or_default(),
@@ -77,7 +77,7 @@ impl<'a, S: Surface> Painter<'a, S> {
     }
 
     fn resolve_partial_style(&self) -> Option<PartialStyle> {
-        if self.attributes.is_some() && self.background.is_some() && self.foreground.is_some() {
+        if self.attributes.is_some() || self.background.is_some() || self.foreground.is_some() {
             Some(PartialStyle {
                 attributes: self.attributes,
                 background: self.background,

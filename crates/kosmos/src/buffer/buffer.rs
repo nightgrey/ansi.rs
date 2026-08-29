@@ -15,7 +15,7 @@
 //!
 //! # Text writing
 //!
-//! [`set_string`](Buffer::set_string) and [`set_line`](Buffer::set_line) accept
+//! [`set_string`](Buffer::set_text) and [`set_line`](Buffer::set_line) accept
 //! any index type and any [`IntoSources`] — text, containers, iterators, or a
 //! [`Graphemes`](crate::Graphemes) carrying an arena — delegate the writing to
 //! [`CellsExt::write`], and clip gracefully at the end of the row.
@@ -28,10 +28,10 @@
 //! [`Cell::EMPTY`].
 
 use super::{BufferIndex, BufferIndexExt, BufferIndexMany, Cell};
-use crate::{CellsExt, Grapheme, GraphemeError, IntoSources};
+use crate::{CellsExt, Grapheme, GraphemeError, Source, IntoSources, BufferSingleIndex};
 use ansi::{Style, Styled};
 use derive_more::{Deref, DerefMut, IntoIterator};
-use geometry::{Bounded, Contains, Point, Rect, Row, Size};
+use geometry::{Bounded, Contains, Outer, Point, Rect, Row, Size};
 use std::borrow::{Borrow, BorrowMut};
 use std::fmt::{Debug, Display, Formatter, Write};
 use std::ops;
@@ -52,7 +52,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 ///
 /// let mut buf = Buffer::new(10, 3);
 /// buf[(0u16, 0u16)] = Cell::new('>').foreground(Color::Green);
-/// buf.set_string(1.., "Hello!", None);
+/// buf.set_text(1.., "Hello!", None);
 /// ```
 pub struct Buffer {
     #[deref(forward)]
@@ -114,7 +114,7 @@ impl Buffer {
     /// a region.
     ///
     /// Mostly used for constructing expected buffers in tests.
-    pub fn from_elements<I: BufferIndexExt<Output = Cell>, const N: usize>(
+    pub fn from_elements<I: BufferIndexExt<Output= Cell>, const N: usize>(
         width: u16,
         height: u16,
         elements: [(I, impl TryInto<Grapheme, Error = GraphemeError>, Style); N],
@@ -258,6 +258,7 @@ impl Buffer {
         self.height
     }
 
+
     /// Returns a shared reference to the output at this location, if in
     /// bounds.
     #[inline]
@@ -286,17 +287,6 @@ impl Buffer {
         index.get_many_mut(self)
     }
 
-    #[inline]
-    #[must_use]
-    pub fn row(&self, y: u16) -> &[Cell] {
-        &self[Row(y)]
-    }
-
-    #[inline]
-    pub fn col(&self, x: u16) -> impl Iterator<Item = &Cell> {
-        self.inner[x as usize..].iter().step_by(self.width as usize)
-    }
-
     /// Iterate over the cells covered by `index`.
     ///
     /// Out-of-bounds indices produce an empty iterator — no panic, no `None`
@@ -312,7 +302,7 @@ impl Buffer {
     /// ```
     #[inline]
     pub fn get_iter(&self, index: impl BufferIndexExt) -> impl Iterator<Item = &Cell> {
-        index.iter(self)
+        index.get_iter(self)
     }
 
     /// Iterate mutably over the cells covered by `index`.
@@ -320,8 +310,9 @@ impl Buffer {
     /// See [`get_iter`](Self::get_iter) for the borrowing equivalent.
     #[inline]
     pub fn get_iter_mut(&mut self, index: impl BufferIndexExt) -> impl Iterator<Item = &mut Cell> {
-        index.iter_mut(self)
+        index.get_iter_mut(self)
     }
+
 
     /// Returns a pointer to the output at this location, without
     /// performing any bounds checking.
@@ -369,6 +360,23 @@ impl Buffer {
     #[inline]
     pub unsafe fn get_many_unchecked_mut<I: BufferIndexMany>(&mut self, index: I) -> &mut [Cell] {
         index.get_many_unchecked_mut(self).as_mut_unchecked()
+    }
+
+    /// Returns a slice of the given row.
+    #[inline]
+    pub fn get_row(&self, y: u16) -> &[Cell] {
+        &self[Row(y)]
+    }
+
+    /// Returns a mutable slice of the given row.
+    #[inline]
+    pub fn get_row_mut(&mut self, y: u16) -> &mut [Cell] {
+        &mut self[Row(y)]
+    }
+
+    #[inline]
+    pub fn get_col(&self, x: u16) -> impl Iterator<Item = &Cell> {
+        self.inner[x as usize..].iter().step_by(self.width as usize)
     }
 
     /// Returns `true` if `index` lies within the buffer's bounds.
@@ -440,7 +448,7 @@ impl Buffer {
     /// ```
     pub fn set_grapheme(
         &mut self,
-        index: impl BufferIndexExt<Output = Cell>,
+        index: impl BufferIndexExt<Output= Cell>,
         grapheme: Grapheme,
         style: Option<Style>,
     ) -> Option<usize> {
@@ -471,16 +479,17 @@ impl Buffer {
     /// ```
     pub fn set_grapheme_unchecked(
         &mut self,
-        index: impl BufferIndexExt<Output = Cell>,
-        grapheme: Grapheme,
+        index: impl BufferIndexExt<Output= Cell>,
+        source: impl Source,
         style: Option<Style>,
     ) -> usize {
+        let grapheme = source.inline();
         let width = grapheme.column_width() as usize;
         let index = self.index_of(&index);
         if let Some((cell, rest)) =
             unsafe { self.get_many_unchecked_mut(index..index + width) }.split_first_mut()
         {
-            cell.set(grapheme);
+            cell.set(grapheme.inline());
             if let Some(style) = style {
                 cell.style = style;
             }
@@ -507,47 +516,52 @@ impl Buffer {
     /// let mut buf = Buffer::new(20, 2);
     /// let mut arena = Arena::new();
     ///
-    /// assert_eq!(buf.set_string(0.., "Hello World", None), Some(11));
+    /// assert_eq!(buf.set_text(0.., "Hello World", None), Some(11));
     /// assert_eq!(buf[0], Cell::new("H"));
     ///
     /// // A multi-scalar cluster needs a context; it rides in with the sources.
-    /// buf.set_string(20.., Graphemes::extended("e\u{0301}", &mut arena), None);
+    /// buf.set_text(20.., Graphemes::extended("e\u{0301}", &mut arena), None);
     /// assert_eq!(arena.get(buf[20usize].grapheme()).unwrap(), "e\u{0301}");
     /// ```
-    pub fn set_string<S: IntoSources<K>, K>(
+    pub fn set_text(
         &mut self,
         index: impl BufferIndexExt,
-        sources: S,
+        sources: impl IntoSources,
         style: Option<Style>,
     ) -> Option<usize> {
         if !self.contains(&index) {
             return None;
         }
 
-        Some(self.set_string_unchecked(index, sources, style))
+        self.set_text_unchecked(index, sources, style)
     }
 
-    pub fn set_string_unchecked<S: IntoSources<K>, K>(
+    pub fn set_text_unchecked(
         &mut self,
         index: impl BufferIndexExt,
-        sources: S,
+        sources: impl IntoSources,
         style: Option<Style>,
-    ) -> usize {
+    ) -> Option<usize> {
         unsafe { self.get_many_unchecked_mut(index) }.write(sources, style)
     }
 
     /// Write sources across row `y`, from column 0 to the row's end.
-    pub fn set_line<Via>(
+    pub fn set_line(
         &mut self,
-        y: usize,
-        sources: impl IntoSources<Via>,
+        index: impl BufferSingleIndex,
+        sources: impl IntoSources,
         style: Option<Style>,
     ) -> Option<usize> {
-        if y >= self.height as usize {
+        if !self.contains(&index) {
             return None;
         }
 
-        Some(unsafe { self.get_many_unchecked_mut(Row(y as u16)) }.write(sources, style))
+        let start = self.point_of(&index);
+        let end = Point::new(self.width, start.y);
+
+        unsafe { self.get_unchecked_mut(
+            start..end
+        ) }.write(sources, style)
     }
 
     /// Resize the buffer to new dimensions, preserving existing content.
@@ -643,7 +657,7 @@ impl Buffer {
     /// [`within`](BufferIndexExt::within) first if needed.
     #[inline]
     pub fn index_of(&self, index: &impl BufferIndexExt) -> usize {
-        index.as_index(self)
+        index.to_index(self)
     }
 
     /// Convert `index` to a [`Point`] representing the first cell covered.
@@ -651,7 +665,7 @@ impl Buffer {
     /// For range indices this returns the `(x, y)` of the range's start.
     #[inline]
     pub fn point_of(&self, index: &impl BufferIndexExt) -> Point {
-        index.as_point(self)
+        index.to_point(self)
     }
 
     /// The column (`x`) of the first cell covered by `index`.
@@ -669,7 +683,7 @@ impl Buffer {
     /// Convert `index` to a `Range<usize>` in flat storage.
     #[inline]
     pub fn range_of(&self, index: &impl BufferIndexExt) -> ops::Range<usize> {
-        index.as_range(self)
+        index.to_range(self)
     }
 
     /// The number of cells covered by `index`.
@@ -875,6 +889,7 @@ impl Bounded<u16> for Buffer {
 
 #[cfg(test)]
 mod tests {
+    use crate::{IntoSources, Sources};
     use super::*;
 
     fn buf(rows: [&str; 4]) -> Buffer {

@@ -14,7 +14,7 @@ use std::thread::sleep;
 use std::time::Duration;
 use ansi::{escape, Color, Write};
 use geometry::{Bounded, Rect, Size};
-use kosmos::{RenderSource, Arena, Border, Document, Element, Layer, Space, Spacing, Stylize, Encoder, Renderer, Canvas, BufferPainter, BufferSurface, FrameContext, Geometry, Mode, App, AppOptions};
+use kosmos::{RenderSource, Arena, Border, Document, Element, Layer, Space, Spacing, Stylize, Encoder, Renderer, Canvas, BufferSurface, FrameContext, Geometry, Mode, App, AppOptions};
 use tree::At;
 
 fn main() -> io::Result<()> {

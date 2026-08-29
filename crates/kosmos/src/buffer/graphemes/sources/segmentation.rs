@@ -237,7 +237,7 @@ mod tests {
     /// claim the `Via` parameter makes. The container impls used to recurse
     /// until the stack gave out (the `into_sources` naming), so merely *calling*
     /// each one is the regression guard.
-    fn count<S: IntoSources<K>, K>(sources: S) -> usize {
+    fn count(sources: impl IntoSources) -> usize {
         sources.into_sources().count()
     }
 
@@ -258,16 +258,15 @@ mod tests {
         assert_eq!(count(Grapheme::SPACE), 1);
         // ViaIterator
         assert_eq!(count(vec.clone()), 2);
-        assert_eq!(count(&vec), 2);
         assert_eq!(count(vec.as_slice()), 2);
         assert_eq!(count(['a', 'b', 'c']), 3);
-        assert_eq!(count(small.iter()), 4);
+        assert_eq!(count(Sources(small.iter())), 4);
         assert_eq!(count(Some('a')), 1);
         assert_eq!(count(None::<char>), 0);
-        assert_eq!(count("ab".chars().rev()), 2);
+        assert_eq!(count(Sources("ab".chars().rev())), 2);
         assert_eq!(count(vec![String::from("👍"), String::from("b")]), 2);
         // ...including a Graphemes, which is just an iterator of handles.
-        assert_eq!(count("ab".encode()), 2);
+        assert_eq!(count(Graphemes::inline("ab")), 2);
     }
 
     #[test]
@@ -278,7 +277,7 @@ mod tests {
 
     #[test]
     fn into_graphemes_needs_no_arena_for_scalars() {
-        let handles: Vec<_> = "a中".encode().collect();
+        let handles: Vec<_> = Graphemes::inline("a中").collect();
         assert_eq!(
             handles,
             [Grapheme::from_char('a'), Grapheme::from_char('中')]
@@ -288,9 +287,7 @@ mod tests {
     #[test]
     fn a_context_is_added_after_the_fact() {
         let mut arena = Arena::new();
-        let handles: Vec<_> = "a👨\u{200D}👩中"
-            .encode()
-            .with_context(&mut arena)
+        let handles: Vec<_> = Graphemes::extended("a👨\u{200D}👩中", &mut arena)
             .collect();
 
         assert_eq!(handles.len(), 3);

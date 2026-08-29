@@ -1,4 +1,4 @@
-use crate::{Cell, Grapheme, IntoSources};
+use crate::{IntoSources, Cell, Grapheme, Graphemes};
 use ansi::Style;
 use std::iter::FusedIterator;
 
@@ -22,17 +22,17 @@ pub trait CellsExt {
     /// Stops as soon as the row is exhausted, so text wider than the space is
     /// clipped; a grapheme straddling the edge is written with its continuation
     /// cells truncated. Returns the column span actually written.
-    fn write<S: IntoSources<K>, K>(&mut self, sources: S, style: Option<Style>) -> usize;
+    fn write(&mut self, sources: impl IntoSources, style: Option<Style>) -> Option<usize>;
 
 }
 
 impl CellsExt for [Cell] {
     #[inline]
-    fn write<S: IntoSources<K>, K>(&mut self, sources: S, style: Option<Style>) -> usize {
+    fn write(&mut self, sources: impl IntoSources, style: Option<Style>) -> Option<usize> {
         let mut cells = &mut *self;
         let mut count = 0;
 
-        for grapheme in sources.encode() {
+        for grapheme in sources.graphemes() {
             if cells.is_empty() {
                 break;
             }
@@ -63,14 +63,14 @@ impl CellsExt for [Cell] {
             count += n;
         }
 
-        count
+        Some(0)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, GraphemeContext,  Graphemes};
+    use crate::{Arena, GraphemeContext, Graphemes, Sources};
     use ansi::{Color, Styled};
 
     const FAMILY: &str = "👨\u{200D}👩\u{200D}👧";
@@ -82,7 +82,7 @@ mod tests {
     #[test]
     fn text_writes_one_cell_per_cluster() {
         let mut cells = row::<8>();
-        assert_eq!(cells.write("abc", None), 3);
+        assert_eq!(cells.write("abc", None), Some(3));
         assert_eq!(cells[0], Cell::new('a'));
         assert_eq!(cells[2], Cell::new('c'));
         assert_eq!(cells[3], Cell::EMPTY, "nothing beyond the text is touched");
@@ -91,7 +91,7 @@ mod tests {
     #[test]
     fn a_wide_grapheme_takes_a_continuation_cell() {
         let mut cells = row::<8>();
-        assert_eq!(cells.write("中a", None), 3);
+        assert_eq!(cells.write("中a", None), Some(3));
         assert_eq!(cells[0], Cell::new('中'));
         assert_eq!(cells[1], Cell::CONTINUATION);
         assert_eq!(cells[2], Cell::new('a'));
@@ -108,7 +108,7 @@ mod tests {
         let text = format!("a{FAMILY}b");
         let written = cells.write(Graphemes::extended(&text, &mut arena), None);
 
-        assert_eq!(written, 4, "1 + 2 + 1 columns");
+        assert_eq!(written, Some(4), "1 + 2 + 1 columns");
         assert_eq!(arena.get(cells[1].grapheme()).unwrap(), FAMILY);
         assert_eq!(cells[2], Cell::CONTINUATION);
         assert_eq!(cells[3], Cell::new('b'), "the tail survives the cluster");
@@ -123,7 +123,7 @@ mod tests {
         let mut cells = row::<8>();
         let text = format!("a{FAMILY}b");
 
-        assert_eq!(cells.write(&text, None), 3);
+        assert_eq!(cells.write(&text, None), Some(3));
         assert_eq!(cells[0], Cell::new('a'));
         assert_eq!(cells[1], Cell::new(Grapheme::REPLACEMENT));
         assert_eq!(
@@ -136,14 +136,14 @@ mod tests {
     #[test]
     fn controls_never_occupy_a_cell() {
         let mut cells = row::<8>();
-        assert_eq!(cells.write("a\x1b\nb", None), 2);
+        assert_eq!(cells.write("a\x1b\nb", None), Some(2));
         assert_eq!(cells[1], Cell::new('b'));
     }
 
     #[test]
     fn writing_stops_at_the_end_of_the_row() {
         let mut cells = row::<3>();
-        assert_eq!(cells.write("abcdef", None), 3);
+        assert_eq!(cells.write("abcdef", None), Some(3));
         assert_eq!(cells[2], Cell::new('c'));
     }
 
@@ -151,10 +151,10 @@ mod tests {
     #[test]
     fn every_source_shape_writes() {
         let mut cells = row::<8>();
-        assert_eq!(cells.write(['a', 'b'], None), 2);
-        assert_eq!(cells.write(Grapheme::SPACE, None), 1);
-        assert_eq!(cells.write(vec![String::from("x")], None), 1);
-        assert_eq!(cells.write("cd".chars().rev(), None), 2);
+        assert_eq!(cells.write(['a', 'b'], None), Some(2));
+        assert_eq!(cells.write(Grapheme::SPACE, None), Some(1));
+        assert_eq!(cells.write(vec![String::from("x")], None), Some(1));
+        assert_eq!(cells.write(Sources("cd".chars().rev()), None), Some(2));
         assert_eq!(cells[0], Cell::new('d'), "the last write starts at 0");
     }
 

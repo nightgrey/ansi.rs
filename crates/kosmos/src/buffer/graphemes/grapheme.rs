@@ -1,5 +1,5 @@
 use super::{Cluster, GraphemeClass, GraphemeError};
-use crate::{GraphemeContextMut, AsSource};
+use crate::{GraphemeContextMut, Source};
 use std::fmt;
 
 /// A compact grapheme cluster handle.
@@ -179,7 +179,7 @@ impl Grapheme {
     /// Returns [`AllocationRequested`](GraphemeError::AllocationRequested) for
     /// sources that must intern.
     #[inline]
-    pub fn try_inline(source: impl AsSource) -> Result<Self, GraphemeError> {
+    pub fn try_inline(source: impl Source) -> Result<Self, GraphemeError> {
         source.try_inline()
     }
 
@@ -190,7 +190,7 @@ impl Grapheme {
     ///
     /// If the source holds more than one scalar and so needs an arena.
     #[inline]
-    pub fn inline(source: impl AsSource) -> Self {
+    pub fn inline(source: impl Source) -> Self {
         source.inline()
     }
 
@@ -201,7 +201,7 @@ impl Grapheme {
     /// minting many.
     #[inline]
     pub fn try_extended(
-        source: impl AsSource,
+        source: impl Source,
         ctx: &mut impl GraphemeContextMut,
     ) -> Result<Self, GraphemeError> {
         source.try_extended(ctx)
@@ -210,7 +210,7 @@ impl Grapheme {
     /// [`try_extended`](Self::try_extended) with [`REPLACEMENT`](Self::REPLACEMENT)
     /// substituted for a cluster the context won't take.
     #[inline]
-    pub fn extended(source: impl AsSource, ctx: &mut impl GraphemeContextMut) -> Self {
+    pub fn extended(source: impl Source, ctx: &mut impl GraphemeContextMut) -> Self {
         source.extended(ctx)
     }
 

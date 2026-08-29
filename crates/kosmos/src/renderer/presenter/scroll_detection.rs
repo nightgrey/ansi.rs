@@ -172,7 +172,7 @@ impl ScrollDetection {
         let h = next.height as i16;
         let run = Self::longest_true_run(span, |y| {
             let py = y as i16 + k;
-            (0..h).contains(&py) && next.row(y) == prev.row(py as u16)
+            (0..h).contains(&py) && next.get_row(y) == prev.get_row(py as u16)
         })?;
 
         let len = run.end - run.start;
@@ -265,7 +265,7 @@ impl ScrollDetection {
 
     fn rehash(into: &mut Vec<u64>, buf: &Buffer) {
         into.clear();
-        into.extend((0..buf.height).map(|y| Self::hash(buf.row(y))));
+        into.extend((0..buf.height).map(|y| Self::hash(buf.get_row(y))));
     }
 
     fn run_impl(&mut self, prev: &Buffer, next: &Buffer, spans: impl IntoIterator<Item = Span>) {
@@ -288,7 +288,7 @@ impl ScrollDetection {
         let mut changed = 0u32;
         for span in spans {
             changed += 1;
-            self.scratch[(span.y) as usize] = Self::hash(next.row(span.y));
+            self.scratch[(span.y) as usize] = Self::hash(next.get_row(span.y));
         }
         // Commit before any early return: `hashes` = next, `scratch` = prev.
         std::mem::swap(&mut self.hashes, &mut self.scratch);

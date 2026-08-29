@@ -61,7 +61,7 @@ impl<D: RenderSource, W: Write> App<D, W> {
     /// renderer, and the arena — or the error that prevented it.
     pub fn new(source: D, out: W, options: AppOptions) -> Result<Self, AppError> {
         let session = Session::try_new(options.session.unwrap_or_default())?;
-        let size = options.size.unwrap_or(session.size()?);
+        let size = options.size.unwrap_or_else(|| session.size().unwrap_or_default());
         let mode = options.mode.unwrap_or_default();
         Ok(Self {
             geometry: Geometry::new(size, mode).into_delta(),

@@ -1,6 +1,6 @@
 use super::Grapheme;
 use crate::{Cluster, Source};
-use ansi::{Style, Styled};
+use ansi::{PartialStyle, Style, Styled};
 use maybe::Maybe;
 use std::fmt::{Debug, Write, from_fn};
 use std::marker::Destruct;
@@ -273,6 +273,7 @@ const impl Styled for Cell {
         &mut self.style
     }
 }
+
 
 #[cfg(test)]
 mod tests {

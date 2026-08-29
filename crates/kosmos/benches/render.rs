@@ -94,7 +94,7 @@ fn bench_drawing(c: &mut Criterion) {
     let mut arena = Arena::new();
     let mut surface = BufferSurface::new(&mut buf, &mut arena);
     let mut ctx = Painter::new(&mut surface);
-    
+
     g.bench_function("text_unicode_row", |b| {
         b.iter(|| {
             ctx.text(Point::new(0, 0), black_box(UNICODE));
@@ -117,7 +117,7 @@ fn bench_drawing(c: &mut Criterion) {
     let mut ctx = Painter::new(&mut surface);
     g.bench_function("rect_fill_120x40", |b| {
         b.iter(|| {
-            ctx.fill(black_box(Rect::bounds(0, 0, 120, 40)));
+            ctx.fill(black_box(Rect::bounds(0, 0, 120, 40)), ' ');
         })
     });
 

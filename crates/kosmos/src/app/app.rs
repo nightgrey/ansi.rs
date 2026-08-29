@@ -47,10 +47,8 @@ impl Default for AppOptions {
     }
 }
 
-#[derive(Debug, Deref, DerefMut)]
+#[derive(Debug)]
 pub struct App<D: RenderSource, W: Write> {
-    #[deref]
-    #[deref_mut]
     pub geometry: Delta<Geometry>,
     pub renderer: Renderer<D, W>,
     pub session: Session,

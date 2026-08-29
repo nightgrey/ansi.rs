@@ -408,12 +408,11 @@ impl<'a> Document<'a> {
             let border_bounds = computed.local_border_bounds();
             let content_bounds = computed.local_content_bounds();
             let style = node.style.inherit(&parent_style);
-            let partial_style = PartialStyle::from(style);
 
                 let mut node_ctx = ctx.save();
             node_ctx.translate(border_bounds.min)
                     .intersect(Rect::from(border_bounds.size()))
-                    .style(partial_style);
+                    .style(style);
 
                 let local_bounds = Rect::from(border_bounds.size());
                 let content_clip = content_bounds - border_bounds.min;
@@ -421,11 +420,11 @@ impl<'a> Document<'a> {
                 if draws
                     && matches!(style.background, Some(background) if background != ansi::Color::None)
                 {
-                    node_ctx.fill(local_bounds);
+                    node_ctx.fill(local_bounds, ' ');
                 }
 
                 if draws && node.border != Border::None {
-                    node_ctx.borders(local_bounds);
+                    node_ctx.border(local_bounds, node.border);
                 }
 
             let mut content_ctx = node_ctx.save();
@@ -656,7 +655,7 @@ impl RenderSource for Document<'_> {
 mod tests {
     use vt_push_parser::ascii::AsciiControl::Si;
     use super::*;
-    use crate::{Arena, Buffer, CommandPainter, CommandSurface, Space};
+    use crate::{Arena, Buffer, CommandSurface, Space};
     use geometry::Contains;
 
     /// Lays out and paints `doc` into a fresh `width × height` buffer, then
@@ -667,7 +666,7 @@ mod tests {
         doc.measure(Size::new(Space::Value(width), Space::Value(height)));
         let mut commands = Vec::new();
         let mut surface = CommandSurface { commands: &mut commands, arena: &mut arena };
-        let mut painter = CommandPainter::new(&mut surface);
+        let mut painter = Painter::new(&mut surface);
         doc.paint(&mut painter).unwrap();
         (0..width)
             .map(|x| {

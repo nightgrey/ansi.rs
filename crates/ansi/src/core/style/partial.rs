@@ -18,6 +18,12 @@ const impl PartialStyle {
         background: None,
     };
 
+    pub const Reset: Self = Self {
+        attributes: Some(Attribute::None),
+        foreground: Some(Color::None),
+        background: Some(Color::None)
+    };
+
     pub const Bold: Self = Self {
         attributes: Some(Attribute::Bold),
         ..Self::None
@@ -399,8 +405,8 @@ const impl PartialStyle {
         Self {
             attributes: match (self.attributes, other.attributes) {
                 (Some(a), Some(b)) => {
-                    let uni = a.union(b);
-                    if uni == Attribute::None { None } else { Some(uni) }
+                    let union = a.union(b);
+                    if union == Attribute::None { None } else { Some(union) }
                 }
                 (Some(a), None) => Some(a),
                 (None, Some(b)) => Some(b),
@@ -436,6 +442,11 @@ const impl PartialStyle {
     #[must_use]
     pub fn is_none(&self) -> bool {
         self == &Self::None
+    }
+    /// Returns `true` if the style is none.
+    #[must_use]
+    pub fn is_some(&self) -> bool {
+        !self.is_none()
     }
 
     /// Returns `true` if no attributes or colors are set.
@@ -518,6 +529,19 @@ const impl From<Style> for PartialStyle {
             attributes: Some(value.attributes),
             foreground: Some(value.foreground),
             background: Some(value.background)
+        }
+    }
+}
+const impl From<PartialStyle> for Style {
+    fn from(value: PartialStyle) -> Self {
+        if value.is_none() {
+            return Style::None;
+        }
+
+        Style {
+            attributes: value.attributes.unwrap_or(Attribute::None),
+            foreground:value.foreground.unwrap_or(Color::None),
+            background: value.background.unwrap_or(Color::None)
         }
     }
 }

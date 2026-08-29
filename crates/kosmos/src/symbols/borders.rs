@@ -16,6 +16,9 @@ pub struct BorderSymbols {
     pub bottom_right: char,
 
     pub left: char,
+
+    pub horizontal: char,
+    pub vertical: char,
 }
 
 impl BorderSymbols {
@@ -29,6 +32,8 @@ impl BorderSymbols {
         bottom: char,
         bottom_right: char,
         left: char,
+        horizontal: char,
+        vertical: char
     ) -> Self {
         Self {
             top_left,
@@ -39,6 +44,8 @@ impl BorderSymbols {
             bottom,
             bottom_right,
             left,
+            horizontal,
+            vertical
         }
     }
 
@@ -124,6 +131,8 @@ impl BorderSymbols {
             right: line.vertical,
             top: line.horizontal,
             bottom: line.horizontal,
+            vertical: line.vertical,
+            horizontal: line.horizontal,
         }
     }
 }
@@ -302,6 +311,9 @@ impl BorderSymbols {
         right: Block::RIGHT.four_eighth,
         top: Block::TOP.four_eighth,
         bottom: Block::BOTTOM.four_eighth,
+
+        horizontal: Block::BOTTOM.four_eighth,
+        vertical: Block::BOTTOM.four_eighth,
     };
 
     /// A thick border using block characters pointing inward
@@ -326,6 +338,9 @@ impl BorderSymbols {
         right: Block::LEFT.four_eighth,
         top: Block::BOTTOM.four_eighth,
         bottom: Block::TOP.four_eighth,
+
+        horizontal: Block::BOTTOM.four_eighth,
+        vertical: Block::RIGHT.four_eighth,
     };
 
     /// A thin border using thin one-eighth block characters
@@ -350,6 +365,8 @@ impl BorderSymbols {
         right: Block::RIGHT.one_eighth,
         top: Block::TOP.one_eighth,
         bottom: Block::BOTTOM.one_eighth,
+        horizontal: Block::TOP.one_eighth,
+        vertical: Block::LEFT.one_eighth,
     };
     /// A tall thin border using the `McGugan` rendering technique
     ///
@@ -373,6 +390,8 @@ impl BorderSymbols {
         right: Block::RIGHT.one_eighth,
         top: Block::TOP.one_eighth,
         bottom: Block::BOTTOM.one_eighth,
+        horizontal: Block::TOP.one_eighth,
+        vertical: Block::LEFT.one_eighth,
     };
 
     /// A proportional border with balanced visual weight
@@ -401,6 +420,8 @@ impl BorderSymbols {
         bottom_right: Block::TOP.four_eighth,
 
         left: Block::BOTTOM.eight_eighth,
+        horizontal: Block::BOTTOM.four_eighth,
+        vertical: Block::BOTTOM.eight_eighth,
     };
 
     /// A tall proportional border with enhanced vertical balance
@@ -429,6 +450,9 @@ impl BorderSymbols {
         bottom_right: Block::TOP.eight_eighth,
 
         left: Block::BOTTOM.eight_eighth,
+
+        horizontal: Block::BOTTOM.eight_eighth,
+        vertical: Block::BOTTOM.four_eighth,
     };
 
     /// A solid block border using full-width characters
@@ -456,6 +480,9 @@ impl BorderSymbols {
         bottom_right: Block::BOTTOM.eight_eighth,
 
         left: Block::BOTTOM.eight_eighth,
+
+        horizontal: Block::BOTTOM.eight_eighth,
+        vertical: Block::BOTTOM.eight_eighth,
     };
 
     /// An invisible border using whitespace
@@ -481,16 +508,20 @@ impl BorderSymbols {
         right: ' ',
         top: ' ',
         bottom: ' ',
+        horizontal: ' ',
+        vertical: ' '
     };
     pub const NONE: Self = BorderSymbols {
-        top_left: char::MIN,
-        top_right: char::MIN,
-        bottom_left: char::MIN,
-        bottom_right: char::MIN,
-        left: char::MIN,
-        right: char::MIN,
-        top: char::MIN,
-        bottom: char::MIN,
+        top_left: ' ',
+        top_right: ' ',
+        bottom_left: ' ',
+        bottom_right: ' ',
+        left: ' ',
+        right: ' ',
+        top: ' ',
+        bottom: ' ',
+        horizontal: ' ',
+        vertical: ' '
     };
 }
 

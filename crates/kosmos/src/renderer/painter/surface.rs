@@ -1,11 +1,11 @@
 use std::ops::Range;
 use ansi::Style;
 use geometry::{Point, Rect};
-use crate::{Source, IntoSources};
+use crate::{Source, IntoSources, Grapheme};
 use super::PainterError;
 
 pub trait Surface {
-    fn default_clip(&self) -> Option<Rect> {
+    fn bounds(&self) -> Option<Rect> {
         None
     }
     fn fill(&mut self, rect: Rect, grapheme: impl Source, style: Option<Style>) -> Result<(), PainterError>;

@@ -12,17 +12,18 @@ use std::io;
 use std::io::stdout;
 use std::thread::sleep;
 use std::time::Duration;
-use ansi::{escape, Color, Write};
+use ansi::{escape, Color, Write, ModeSetting};
 use geometry::{Bounded, Rect, Size};
 use kosmos::{RenderSource, Arena, Border, Document, Element, Layer, Space, Spacing, Stylize, Encoder, Renderer, Canvas, BufferSurface, FrameContext, Geometry, Mode, App, AppOptions};
+use terminal::SessionOptions;
 use tree::At;
 
 fn main() -> io::Result<()> {
 
     let mut stdout = stdout();
-    escape!(&mut stdout, ansi::Mode::AlternateScreen.set(), ansi::Mode::TextCursor.reset())?;
-    let mut app = App::new(Document::new(), stdout.lock(), AppOptions::new().mode(Mode::Fullscreen).size(Size::new(80, 24)))?;
+    let mut app = App::new(Document::new(), stdout.lock(), AppOptions::default().session(SessionOptions::default().alternate_screen(ModeSetting::Reset)))?;
 
+    dbg!(app.geometry);
     let mut document = app.source_mut();
 
     // Three strata over one tree: the modal is the *first* child inserted
@@ -80,10 +81,9 @@ fn main() -> io::Result<()> {
         At::Child(badge),
     );
     document.assign(badge, badge_layer);
-    app.resize(Size::new(80, 24));
-
-    app.measure()?;
-    app.frame()?;
+    //
+    // app.measure()?;
+    // app.frame()?;
 
     sleep(Duration::from_millis(1000));
     Ok(())

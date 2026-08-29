@@ -2,7 +2,6 @@ use std::ops::Range;
 use crate::{Arena, Buffer, Surface, PainterError, RenderCommand, DrawingContextError, DrawingContextExt, Grapheme, Source, DrawingContext, IntoSources, Graphemes, TryGraphemes, Cells, Painter, SurfaceMut, Cell};
 use ansi::{Style};
 use geometry::{Bounded, Outer, Point, Rect};
-use utils::Offset;
 
 #[derive(Debug)]
 pub struct BufferSurface<'a> {
@@ -19,7 +18,7 @@ impl<'a> BufferSurface<'a> {
 }
 
 impl Surface for BufferSurface<'_> {
-    fn default_clip(&self) -> Option<Rect> {
+    fn bounds(&self) -> Option<Rect> {
         Some(self.buffer.rect())
     }
     fn fill(&mut self, rect: Rect, grapheme: impl Source, style:  Option<Style>) -> Result<(), PainterError> {
@@ -67,9 +66,6 @@ impl Surface for BufferSurface<'_> {
     }
 }
 impl SurfaceMut for BufferSurface<'_> {}
-
-
-pub type CommandPainter<'a> = Painter<'a, CommandSurface<'a>>;
 
 #[derive(Debug)]
 pub struct CommandSurface<'a> {
@@ -195,7 +191,7 @@ impl Surface for Vec<RenderCommand> {
 }
 
 impl Surface for Buffer {
-    fn default_clip(&self) -> Option<Rect> {
+    fn bounds(&self) -> Option<Rect> {
         Some(self.rect())
     }
     fn fill(&mut self, rect: Rect, grapheme: impl Source, style:  Option<Style>) -> Result<(), PainterError> {

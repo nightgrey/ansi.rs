@@ -7,21 +7,31 @@ use geometry::{Bounded, Outer, Point, Rect};
 use std::ops::Range;
 
 pub trait Surface {
+    /// The bounded region of this surface, if known.
+    ///
+    /// Returns `None` for unbounded surfaces (e.g., a recording surface).
     fn bounds(&self) -> Option<Rect> {
         None
     }
+    /// Fill a rectangle with the given grapheme and style.
     fn fill(
         &mut self,
         rect: Rect,
         grapheme: impl Source,
         style: Option<Style>,
     ) -> Result<(), PainterError>;
+    /// Place one grapheme at the given position.
     fn put(
         &mut self,
         position: Point,
         grapheme: impl Source,
         style: Option<Style>,
     ) -> Result<(), PainterError>;
+    /// Write text across a row range, starting at `position.start`.
+    ///
+    /// Text is segmented into grapheme clusters, and each cluster is placed
+    /// at the next available column. Drawing stops when the range end is
+    /// reached or the text is exhausted.
     fn text(
         &mut self,
         position: Range<Point>,
@@ -30,18 +40,18 @@ pub trait Surface {
     ) -> Result<(), PainterError>;
 }
 
+/// Marker trait for surfaces that own mutable access.
+///
+/// Currently empty; reserved for future bounds that distinguish owned
+/// surfaces (like [`BufferSurface`]) from borrowed ones.
 pub trait SurfaceMut: Surface {}
 
+/// A [`Surface`] that writes directly into a [`Buffer`] with an [`Arena`]
+/// for grapheme interning.
 #[derive(Debug)]
 pub struct BufferSurface<'a> {
     pub buffer: &'a mut Buffer,
     pub arena: &'a mut Arena,
-}
-
-impl<'a> BufferSurface<'a> {
-    pub fn new(buffer: &'a mut Buffer, arena: &'a mut Arena) -> Self {
-        Self { buffer, arena }
-    }
 }
 
 impl Surface for BufferSurface<'_> {
@@ -105,20 +115,20 @@ impl Surface for BufferSurface<'_> {
 }
 impl SurfaceMut for BufferSurface<'_> {}
 
+/// A [`Surface`] that records drawing operations as [`RenderCommand`]s.
+///
+/// Text segmentation happens immediately, with one [`RenderCommand::Grapheme`]
+/// per cluster. The display list feeds the encoder, never the wire, so
+/// nothing is lost by not keeping runs whole. An [`Arena`] is required for
+/// grapheme interning.
 #[derive(Debug)]
 pub struct CommandSurface<'a> {
     pub commands: &'a mut Vec<RenderCommand>,
     pub arena: &'a mut Arena,
 }
 
-impl<'a> CommandSurface<'a> {
-    pub fn new(commands: &'a mut Vec<RenderCommand>, arena: &'a mut Arena) -> Self {
-        Self { commands, arena }
-    }
-}
-
 impl Surface for CommandSurface<'_> {
-    /// One [`RenderCommand::Fill`], not a command per cell — the rasterizer
+    /// One [`RenderCommand::Fill`], not a command per cell — the encoder
     /// expands it, and a rectangle is what the caller meant.
     fn fill(
         &mut self,
@@ -152,9 +162,9 @@ impl Surface for CommandSurface<'_> {
 
     /// Segments `text` *now* and records one [`RenderCommand::Grapheme`] per cluster.
     ///
-    /// The display list feeds the rasterizer, never the wire, so nothing is lost
+    /// The display list feeds the encoder, never the wire directly, so nothing
     /// by not keeping runs whole — and keeping them whole is impossible anyway
-    /// while the list outlives the call (see [`DrawingContext::text`]).
+    /// while the list outlives the call (see [`RenderCommand`]).
     ///
     /// Zero-width clusters and control characters are dropped; a cluster wider
     /// than the remaining clip is not split, it is simply where drawing stops.
@@ -181,8 +191,13 @@ impl Surface for CommandSurface<'_> {
         Ok(())
     }
 }
+/// Record drawing operations as [`RenderCommand`]s without arena dependency.
+///
+/// Text segmentation uses [`Graphemes::inline`], so graphemes must be single
+/// characters. Use [`CommandSurface`] when you need arena-based interning for
+/// extended clusters.
 impl Surface for Vec<RenderCommand> {
-    /// One [`RenderCommand::Fill`], not a command per cell — the rasterizer
+    /// One [`RenderCommand::Fill`], not a command per cell — the encoder
     /// expands it, and a rectangle is what the caller meant.
     fn fill(
         &mut self,
@@ -212,9 +227,9 @@ impl Surface for Vec<RenderCommand> {
 
     /// Segments `text` *now* and records one [`RenderCommand::Grapheme`] per cluster.
     ///
-    /// The display list feeds the rasterizer, never the wire, so nothing is lost
+    /// The display list feeds the encoder, never the wire directly, so nothing
     /// by not keeping runs whole — and keeping them whole is impossible anyway
-    /// while the list outlives the call (see [`DrawingContext::text`]).
+    /// while the list outlives the call (see [`RenderCommand`]).
     ///
     /// Zero-width clusters and control characters are dropped; a cluster wider
     /// than the remaining clip is not split, it is simply where drawing stops.
@@ -240,6 +255,10 @@ impl Surface for Vec<RenderCommand> {
     }
 }
 
+/// Direct write into a [`Buffer`] without arena support.
+///
+/// All graphemes must be inline (single-char). Extended clusters will
+/// fail with [`PainterError::Char`].
 impl Surface for Buffer {
     fn bounds(&self) -> Option<Rect> {
         Some(self.rect())

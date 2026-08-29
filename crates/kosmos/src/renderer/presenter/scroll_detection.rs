@@ -515,10 +515,10 @@ mod tests {
     #[test]
     fn a_scroll_too_small_to_pay_for_itself_is_left_to_the_diff() {
         // Same shape as the ordinary case, but three moved rows on a narrow
-        // pane save 120 cells — under the floor, so the plain diff is cheaper
-        // than DECSTBM plus repainting the exposed rows.
-        let front = screen(40, &["one", "two", "three", "four", "five"]);
-        let back = screen(40, &["three", "four", "five", "six", "seven"]);
+        // pane save only 60 cells — under the THRESHOLD (100), so the plain
+        // diff is cheaper than DECSTBM plus repainting the exposed rows.
+        let front = screen(20, &["one", "two", "three", "four", "five"]);
+        let back = screen(20, &["three", "four", "five", "six", "seven"]);
 
         assert_eq!(detect(&front, &back), []);
     }

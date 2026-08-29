@@ -141,7 +141,12 @@ impl<D: RenderSource + Debug, W: Write + Debug> Debug for Renderer<D, W> {
     }
 }
 
+/// Content that can be measured and painted.
+///
+/// A full frame lifecycle runs `start()` → `measure()` → `render()` → `finish()`.
+/// The default implementations of `start` and `finish` are no-ops.
 pub trait RenderSource {
+    /// Called before the first frame. Default is a no-op.
     fn start(&mut self) -> Result<(), RenderError> {
         Ok(())
     }
@@ -149,11 +154,16 @@ pub trait RenderSource {
     fn measure(&mut self, space: Spacing) -> Result<Size, RenderError>;
     /// Paints this content.
     fn render(&mut self, painter: &mut RenderCtx) -> Result<(), RenderError>;
+    /// Called after the last frame. Default is a no-op.
     fn finish(&mut self) -> Result<(), RenderError> {
         Ok(())
     }
 }
 
+/// Drawing context for a [`RenderSource::render`] call.
+///
+/// Deref'd to a [`Painter`] that draws into the back buffer. The front buffer
+/// is accessible via [`Self::front`] for reference during painting.
 #[derive(Deref, DerefMut, Debug)]
 pub struct RenderCtx<'a> {
     #[deref]
@@ -208,14 +218,20 @@ impl From<RenderError> for io::Error {
 /// `Copy` and free of lifetimes on purpose: a recorder reuses one `Vec` across
 /// frames, so nothing here may borrow the content it came from. Element text is
 /// `Cow<'_, str>` and may be owned, which makes borrowing impossible rather than
-/// merely awkward — see [`DrawingContext::text`](crate::DrawingContext::text).
+/// merely awkward.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenderCommand {
+    /// Move the cursor to the given cell position (0-indexed).
     Move(Point),
+    /// Change the active style for subsequent output.
     Style(Style),
+    /// Print one grapheme at the cursor position.
     Grapheme(Grapheme),
+    /// Print one cell (grapheme + style) at the cursor position.
     Cell(Cell),
+    /// Fill a rectangle with the given grapheme, row by row.
     Fill(Size, Grapheme),
+    /// Scroll a region up (positive `by`) or down (negative `by`).
     Scroll(Scroll),
     /// Address the viewport origin and erase everything below it. Emitted
     /// at the head of a frame that invalidated the screen model (resize,

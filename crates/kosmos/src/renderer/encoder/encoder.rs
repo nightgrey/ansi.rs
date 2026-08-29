@@ -3,7 +3,7 @@ use crate::Source;
 use crate::{Anchor, FrameContext, Mode, RenderCommand, RenderError, Scroll};
 use ansi::{
     Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition, CursorUp,
-    EraseDisplayToEnd, Escape, Home, HorizontalPositionAbsolute, ReverseIndex, Style,
+    EraseDisplayToEnd, Escape, Home, HorizontalPositionAbsolute, ReverseIndex, Style, Styled,
     VerticalPositionAbsolute, Write as _,
     control::{BS, CR, LF},
 };
@@ -155,7 +155,38 @@ impl<W: Write> Encoder<W> {
                     self.out.write_escape(EraseDisplayToEnd)?;
                     self.pen.move_to(Point::ZERO);
                 }
-                _ => panic!("not impl"),
+                RenderCommand::Cell(cell) => {
+                    if cell.is_continuation() {
+                        // Continuation cells are advanced over, not printed:
+                        // the head grapheme covers both columns.
+                        if let Some(point) = self.pen.as_mut() {
+                            point.x = point.x.saturating_add(1);
+                        }
+                    } else {
+                        // Cell carries its own style; push it before printing.
+                        let cell_style = cell.as_style();
+                        if self.pen.style != cell_style {
+                            self.out.write_escape(ansi::SelectGraphicRendition::Diff(
+                                self.pen.style,
+                                cell_style,
+                            ))?;
+                            self.pen.style = cell_style;
+                        }
+                        let grapheme = cell.grapheme;
+                        match ctx.arena.get(grapheme) {
+                            Some(cluster) => {
+                                self.out.write_all(cluster.as_bytes())?;
+                                if let Some(point) = self.pen.as_mut() {
+                                    point.x = point
+                                        .x
+                                        .saturating_add(grapheme.display_width() as u16)
+                                        .min(width);
+                                }
+                            }
+                            None => return Err(RenderError::Encode),
+                        }
+                    }
+                }
             }
         }
 

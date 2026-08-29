@@ -39,7 +39,10 @@ fn paint(document: &mut Document, width: u16, height: u16) -> Painted {
     let mut buffer = Buffer::new(width, height);
     let mut arena = Arena::new();
 
-    let mut surface = BufferSurface::new(&mut buffer, &mut arena);
+    let mut surface = BufferSurface {
+        buffer: &mut buffer,
+        arena: &mut arena,
+    };
     let mut ctx = Painter::new(&mut surface);
     document.paint(&mut ctx).unwrap();
 

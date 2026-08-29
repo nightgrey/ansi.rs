@@ -188,13 +188,19 @@ fn recording_and_direct_painting_agree() {
     let (mut direct, mut translated) = (Buffer::bounds(size), Buffer::bounds(size));
     let mut commands = Vec::new();
 
-    let mut buffer_surface = BufferSurface::new(&mut direct, &mut arena);
+    let mut buffer_surface = BufferSurface {
+        buffer: &mut direct,
+        arena: &mut arena,
+    };
 
     document
         .paint(&mut Painter::new(&mut buffer_surface))
         .unwrap();
 
-    let mut command_surface = CommandSurface::new(&mut commands, &mut arena);
+    let mut command_surface = CommandSurface {
+        commands: &mut commands,
+        arena: &mut arena,
+    };
     document
         .paint(&mut Painter::new(&mut command_surface))
         .unwrap();

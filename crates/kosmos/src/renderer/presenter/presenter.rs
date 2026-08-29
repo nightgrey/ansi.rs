@@ -246,7 +246,10 @@ mod tests {
 
     #[test]
     fn a_taller_back_buffer_draws_the_rows_the_front_never_had() {
-        let back = Buffer::from_elements(4, 3, [((0, 2), "abc", Style::None)]);
+        let mut back = Buffer::new(4, 3);
+        back[(0, 2)] = Cell::new('a');
+        back[(1, 2)] = Cell::new('b');
+        back[(2, 2)] = Cell::new('c');
         let mut front = back.clone();
         front.clear();
 

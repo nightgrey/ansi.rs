@@ -6,6 +6,12 @@ use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect, Size};
 use std::ops::{Deref, DerefMut, Range};
 
+/// A pre-baked [`RenderSource`] and [`Surface`] backed by an existing [`Buffer`].
+///
+/// The canvas clones its buffer into the renderer's back buffer during the
+/// render pass, and reports its own size during measure. This is useful for
+/// content that has already been rasterized elsewhere and needs to be fed
+/// through the presenter and encoder.
 pub struct Canvas<'a> {
     pub buffer: &'a mut Buffer,
     pub arena: &'a mut Arena,

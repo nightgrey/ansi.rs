@@ -13,3 +13,4 @@ pub use renderer::*;
 pub use surface::*;
 #[cfg(test)]
 mod tests;
+pub mod double_buffer;

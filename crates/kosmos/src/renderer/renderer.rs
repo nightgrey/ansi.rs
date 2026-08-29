@@ -1,12 +1,15 @@
-use crate::{Arena, BufferSurface, Cell, Painter, PainterError, Surface};
+use crate::{Arena, BufferSurface, Cell, IntoSources, Painter, PainterError, Screen, Source, Surface};
 use crate::{Buffer, Grapheme, Spacing};
-use crate::{ChangeSet, DoubleBuffer, Encoder, FrameContext, Presenter, Scroll};
+use crate::{ChangeSet, DoubleBuffer, Encoder, ScreenContext, Presenter, Scroll};
 use ansi::Style;
 use derive_more::{Deref, DerefMut};
-use geometry::{Bounded, Point, Size};
+use geometry::{Bounded, Bounds, Outer, Point, Rect, Size};
 use std::fmt::Debug;
 use std::io::{self, Cursor, Write};
+use std::ops::Range;
+use taffy::prelude::fr;
 use thiserror::Error;
+use utils::Delta;
 
 /// Owns one frame's worth of machinery: the content, the double buffer it is
 /// rasterized into, the diff, and the writer.
@@ -22,8 +25,8 @@ pub struct Renderer<R, W> {
     pub encoder: Encoder<W>,
 }
 
-impl<R: RenderSource, W: Write> Renderer<R, W> {
-    pub fn new(source: R, out: W) -> Self {
+impl<S: RenderSource, W: Write> Renderer<S, W> {
+    pub fn new(source: S, out: W) -> Self {
         Self {
             buffer: DoubleBuffer::new(0, 0),
             source,
@@ -31,11 +34,11 @@ impl<R: RenderSource, W: Write> Renderer<R, W> {
             encoder: Encoder::new(out),
         }
     }
-    pub fn source(&self) -> &R {
+    pub fn source(&self) -> &S {
         &self.source
     }
 
-    pub fn source_mut(&mut self) -> &mut R {
+    pub fn source_mut(&mut self) -> &mut S {
         &mut self.source
     }
 
@@ -52,7 +55,7 @@ impl<R: RenderSource, W: Write> Renderer<R, W> {
     }
 
     /// One frame, end to end: paint → rasterize → diff → encode → swap.
-    pub fn render(&mut self, ctx: &mut FrameContext) -> Result<(), RenderError> {
+    pub fn render(&mut self, frame: &mut ScreenContext) -> Result<(), RenderError> {
         // Disjoint field borrows: the display list borrows `source` while the
         // rasterizer writes `buffer`, and both outlive neither.
         let Self {
@@ -62,49 +65,43 @@ impl<R: RenderSource, W: Write> Renderer<R, W> {
             encoder,
         } = self;
 
-        if ctx.change_set.contains(ChangeSet::Size) {
-            buffer.resize(ctx.size());
+        if frame.change_set.contains(ChangeSet::Size) {
+            buffer.resize(frame.size());
         }
         // A sibling of the size branch, not nested inside it: a mode switch at
         // constant size changes what the terminal is showing just as completely,
         // and nesting meant it never dropped the screen model at all.
-        let invalidated = ctx.change_set.is_invalid();
+        let invalidated = frame.change_set.is_invalid();
         if invalidated {
             buffer.front.clear();
         }
-
+        let spacing = frame.spacing();
         // `measure` is also the layout pass — paint reads the boxes it leaves+
         // behind, so skipping it paints an unlaid-out tree, which is to say
         // nothing at all. The measured size is deliberately dropped: feeding it
         // back into the viewport is inline mode's business, and that is being
         // reworked separately.
-        source.measure(ctx.spacing())?;
+        let mut ctx = RenderCtx::new(frame, buffer);
+        source.begin(&mut ctx)?;
+        source.measure(spacing)?;
+        source.render(&mut ctx)?;
+        source.end(&mut ctx)?;
 
-        buffer.back.clear();
-        let clip = ctx.rect();
-        source.render(&mut RenderCtx {
-            painter: Painter::new(&mut BufferSurface {
-                buffer: &mut buffer.back,
-                arena: ctx.arena,
-            }),
-            front: &mut buffer.front,
-        })?;
         let commands = presenter.present(&mut buffer.front, &buffer.back);
         if invalidated {
             // The ED mirrors the front clear: rows below a shrunk viewport
             // are erased on the wire, not just in the model.
             encoder.encode(
                 std::iter::once(&RenderCommand::ClearToEnd).chain(commands),
-                ctx,
+                frame,
             )?;
         } else {
-            encoder.encode(commands, ctx)?;
+            encoder.encode(commands, frame)?;
         }
-
         encoder.flush()?;
-
         // Only after the bytes are out: `front` now models the screen.
         buffer.swap();
+
         Ok(())
     }
 
@@ -142,38 +139,158 @@ impl<D: RenderSource + Debug, W: Write + Debug> Debug for Renderer<D, W> {
 }
 
 pub trait RenderSource {
-    fn start(&mut self) -> Result<(), RenderError> {
+    fn begin(&mut self, ctx: &mut RenderCtx<'_>) -> Result<(), RenderError> {
+        ctx.back().clear();
         Ok(())
     }
     /// The size this content wants under `space`, in cells.
-    fn measure(&mut self, space: Spacing) -> Result<Size, RenderError>;
+    fn measure(&mut self, ctx: Spacing) -> Result<Size, RenderError>;
     /// Paints this content.
-    fn render(&mut self, painter: &mut RenderCtx) -> Result<(), RenderError>;
-    fn finish(&mut self) -> Result<(), RenderError> {
+    fn render(&mut self, ctx: &mut RenderCtx<'_>) -> Result<(), RenderError>;
+    fn end(&mut self, ctx: &mut RenderCtx<'_>) -> Result<(), RenderError> {
         Ok(())
     }
 }
 
-#[derive(Deref, DerefMut, Debug)]
+#[derive(Debug)]
 pub struct RenderCtx<'a> {
-    #[deref]
-    #[deref_mut]
-    painter: Painter<'a, BufferSurface<'a>>,
     front: &'a Buffer,
+    back: &'a mut Buffer,
+    arena: &'a mut Arena,
+    screen: &'a Screen
 }
-impl RenderCtx<'_> {
+impl<'a> RenderCtx<'a> {
+    pub fn new(ctx: &'a mut ScreenContext, buffer: &'a mut DoubleBuffer) -> Self {
+        Self {
+            front: &buffer.front, back: &mut buffer.back, arena: &mut *ctx.arena, screen: &ctx.screen,
+        }
+    }
     pub fn front(&self) -> &Buffer {
         self.front
     }
 
-    pub fn back_mut(&mut self) -> &mut Buffer {
-        self.painter.surface().buffer
+    pub fn back(&mut self) -> &mut Buffer {
+        self.back
     }
 
-    pub fn arena_mut(&mut self) -> &mut Arena {
-        self.painter.surface().arena
+    pub fn arena(&mut self) -> &mut Arena {
+        self.arena
+    }
+
+    pub fn screen(&self) -> &Screen {
+        self.screen
+    }
+
+    pub fn painter(&mut self) -> Painter<'_, RenderCtx<'a>> {
+        Painter::new(self)
     }
 }
+
+impl Surface for RenderCtx<'_> {
+    fn bounds(&self) -> Option<Rect> {
+        Some(self.back.rect())
+    }
+    fn fill(
+        &mut self,
+        rect: Rect,
+        grapheme: impl Source,
+        style: Option<Style>,
+    ) -> Result<(), PainterError> {
+        let grapheme = self.arena.insert(grapheme);
+
+        let left = rect.left();
+        let right = rect.right();
+        for y in rect.range_y() {
+            let start = y * self.back.width() + left;
+            let row = &mut self.back[start..start + (right - left)];
+
+            match style {
+                Some(style) => row.fill(Cell {
+                    grapheme: Grapheme::SPACE,
+                    style,
+                }),
+                None => {
+                    for cell in row {
+                        cell.grapheme = Grapheme::SPACE;
+                    }
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    fn put(
+        &mut self,
+        position: Point,
+        grapheme: impl Source,
+        style: Option<Style>,
+    ) -> Result<(), PainterError> {
+        let grapheme = self.arena.insert(grapheme);
+
+        self.back
+            .set_text_unchecked(position, grapheme, style); // + width bookkeeping
+
+        Ok(())
+    }
+
+    fn text(
+        &mut self,
+        position: Range<Point>,
+        text: impl IntoSources,
+        style: Option<Style>,
+    ) -> Result<(), PainterError> {
+        self.back.set_text_unchecked(position, text, style);
+
+        Ok(())
+    }
+}
+
+impl Bounded<u16> for RenderCtx<'_> {
+    fn min_x(&self) -> u16 {
+        self.screen.min_x()
+    }
+    fn min_y(&self) -> u16 {
+        self.screen.min_y()
+    }
+    fn max_x(&self) -> u16 {
+        self.screen.max_x()
+    }
+    fn max_y(&self) -> u16 {
+        self.screen.max_y()
+    }
+    fn min(&self) -> Point {
+        self.screen.min()
+    }
+    fn max(&self) -> Point {
+        self.screen.max()
+    }
+    fn width(&self) -> u16 {
+        self.screen.width()
+    }
+    fn height(&self) -> u16 {
+        self.screen.height()
+    }
+    fn len(&self) -> usize {
+        self.screen.len()
+    }
+    fn is_empty(&self) -> bool {
+        self.screen.is_empty()
+    }
+    fn rect(&self) -> Rect {
+        self.screen.rect()
+    }
+    fn bounds(&self) -> Bounds {
+        self.screen.bounds()
+    }
+    fn origin(&self) -> Point {
+        self.screen.origin()
+    }
+    fn size(&self) -> Size {
+        self.screen.size()
+    }
+}
+
 
 /// Anything that can go wrong producing a frame.
 ///

@@ -168,7 +168,7 @@ user-facing API, exclusive-max never leaks, internal representation stays free t
 
 ## 4. `Mode` and the solver
 
-**Status: implemented and tested** — see `screen.rs` (`Geometry`), with three
+**Status: implemented and tested** — see `screen.rs` (`Screen`), with three
 divergences from the sketch below: the exogenous field is `window` (mode-neutral,
 and it reads as the thing it is), `Mode::Inline`'s cap field is `max`, and
 `scroll` is **not** implemented — see §12.
@@ -338,7 +338,7 @@ pub struct TermState {
 }
 ```
 
-Naming `TermState` separately from `Geometry` is worth it: **one is intent, the other is
+Naming `TermState` separately from `Screen` is worth it: **one is intent, the other is
 belief, and they're wrong in different ways.**
 
 ### The split that matters
@@ -736,7 +736,7 @@ pub enum Anchor { Absolute, Origin(Point) }
 ```
 
 `Encoder::reanchor` is the one place this is decided, and it is the only other
-place `Geometry` is read. `Anchor::Origin` translates viewport-local points into
+place `Screen` is read. `Anchor::Origin` translates viewport-local points into
 screen addresses and then still emits `CUP` — which is correct **only while the
 region's absolute origin is known**. It does not yet do the genuinely hard
 thing: addressing with no absolute form at all (CR + relative planning,
@@ -886,7 +886,7 @@ all-axes — the wrong question now that resolution is per axis. Replaced by
 `true` exactly when the dimension was *not* resolvable by arithmetic. A predicate
 whose name means its opposite is a bug with a fuse in it; §7.3 lit it.
 - `impl Bounded for Geometry` was 65 lines forwarding to `self.viewport`, and its
-`size()` shadow-collided with the inherent `Geometry::size()`. `Geometry` is not a
+`size()` shadow-collided with the inherent `Geometry::size()`. `Screen` is not a
 rectangle; it *has* one (`viewport()`). Gone — the one real consumer was
 `geometry.width()` in the encoder, now `geometry.size().width`.
 

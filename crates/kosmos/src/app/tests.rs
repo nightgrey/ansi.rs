@@ -1,6 +1,6 @@
 use crate::{
-    Arena, Buffer, BufferSurface, CommandSurface, Document, Element, Encoder, FrameContext,
-    Geometry, Length, Mode, Painter, RenderSource, Renderer, Stylize,
+    Arena, Buffer, BufferSurface, CommandSurface, Document, Element, Encoder, ScreenContext,
+    Screen, Length, Mode, Painter, RenderSource, Renderer, Stylize,
 };
 use ::geometry::{Bounded, Size};
 use ansi::{Color, Styled as _};
@@ -12,17 +12,17 @@ use utils::Delta;
 /// Drives a real [`Renderer`] over a `Cursor<Vec<u8>>`, so a test can assert on
 /// the bytes a frame actually costs.
 #[derive(Debug, Deref, DerefMut)]
-pub(crate) struct RenderHarness<D: RenderSource> {
+pub(crate) struct Harness<D: RenderSource> {
     #[deref]
     #[deref_mut]
     renderer: Renderer<D, Cursor<Vec<u8>>>,
     graphemes: Arena,
-    geometry: Delta<Geometry>,
+    geometry: Delta<Screen>,
 }
 
-impl<D: RenderSource> RenderHarness<D> {
+impl<D: RenderSource> Harness<D> {
     fn new(source: D, size: Size) -> Self {
-        let geometry = Geometry::new(size, Mode::Fullscreen);
+        let geometry = Screen::new(size, Mode::Fullscreen);
         Self {
             renderer: Renderer::new(source, Cursor::new(Vec::new())).resized(geometry.size()),
             graphemes: Arena::new(),
@@ -40,7 +40,7 @@ impl<D: RenderSource> RenderHarness<D> {
 
     pub fn render(&mut self) {
         self.renderer
-            .render(&mut FrameContext::new(
+            .render(&mut ScreenContext::new(
                 &mut self.geometry,
                 &mut self.graphemes,
             ))
@@ -73,7 +73,7 @@ impl<D: RenderSource> RenderHarness<D> {
     }
 }
 
-impl<'a> RenderHarness<Document<'a>> {
+impl<'a> Harness<Document<'a>> {
     fn document(size: Size) -> Self {
         Self::new(Document::new(), size)
     }
@@ -97,7 +97,7 @@ fn filled(width: u16, height: u16) -> Element<'static> {
 fn a_painted_frame_reaches_the_back_buffer() {
     // The pipeline used to discard the display list entirely and diff a back
     // buffer nothing composed into, so every frame was empty by construction.
-    let mut harness = RenderHarness::document(Size::new(20, 4));
+    let mut harness = Harness::document(Size::new(20, 4));
     harness.document_mut().insert(filled(4, 2));
 
     harness.render();
@@ -107,7 +107,7 @@ fn a_painted_frame_reaches_the_back_buffer() {
 
 #[test]
 fn a_clean_frame_costs_nothing() {
-    let mut harness = RenderHarness::document(Size::new(20, 4));
+    let mut harness = Harness::document(Size::new(20, 4));
     harness.document_mut().insert(filled(4, 2));
 
     let first = harness.render_and_take_last();
@@ -122,7 +122,7 @@ fn a_clean_frame_costs_nothing() {
 
 #[test]
 fn a_resize_repaints_in_full() {
-    let mut harness = RenderHarness::document(Size::new(20, 4));
+    let mut harness = Harness::document(Size::new(20, 4));
     harness.document_mut().insert(filled(4, 2));
     harness.render();
     harness.take_last();
@@ -141,7 +141,7 @@ fn a_shrinking_element_leaves_no_tail() {
     // The compose target holds the frame from *two* frames ago, because the
     // swap alternates between the pair. Without the clear before painting, the
     // part of the old frame this one no longer covers survives.
-    let mut harness = RenderHarness::document(Size::new(20, 4));
+    let mut harness = Harness::document(Size::new(20, 4));
     let block = harness.document_mut().insert(filled(8, 1));
     harness.render();
     harness.render();
@@ -205,8 +205,8 @@ fn recording_and_direct_painting_agree() {
     encoder
         .encode(
             &commands,
-            &mut FrameContext::new(
-                &mut Delta::from(Geometry::new(size, Mode::Fullscreen)),
+            &mut ScreenContext::new(
+                &mut Delta::from(Screen::new(size, Mode::Fullscreen)),
                 &mut arena,
             ),
         )

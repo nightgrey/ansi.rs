@@ -59,8 +59,8 @@ pub struct Buffer {
     #[deref_mut(forward)]
     #[into_iterator(owned, ref, ref_mut)]
     pub(crate) inner: Vec<Cell>,
-    pub width: u16,
-    pub height: u16,
+    width: u16,
+    height: u16,
 }
 
 impl Buffer {
@@ -219,7 +219,7 @@ impl Buffer {
     /// accepting `Into<Cell>` and in sizing itself by display width rather than
     /// column count, and its body was a `todo!()` that would have panicked on
     /// any call.
-    pub fn from_grid(
+    pub fn from_cells(
         iter: impl IntoIterator<Item = impl IntoIterator<Item = impl Into<Cell>>>,
     ) -> Self {
         let rows = iter

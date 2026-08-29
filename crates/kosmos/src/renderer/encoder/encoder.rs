@@ -1,6 +1,6 @@
 use super::pen::Pen;
 use crate::Source;
-use crate::{Anchor, FrameContext, Mode, RenderCommand, RenderError, Scroll};
+use crate::{Anchor, ScreenContext, Mode, RenderCommand, RenderError, Scroll};
 use ansi::{
     Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition, CursorUp,
     EraseDisplayToEnd, Escape, Home, HorizontalPositionAbsolute, ReverseIndex, Style,
@@ -39,7 +39,7 @@ impl<W: Write> Encoder<W> {
     pub fn encode<'a>(
         &mut self,
         commands: impl IntoIterator<Item = &'a RenderCommand>,
-        ctx: &'a mut FrameContext,
+        ctx: &'a mut ScreenContext,
     ) -> Result<(), RenderError> {
         self.reanchor(ctx);
 
@@ -324,7 +324,7 @@ impl<W: Write> Encoder<W> {
     /// A mode switch or an extent change invalidates the whole belief; an
     /// origin change moves only the anchor, which is what makes an inline
     /// band that scrolled cost zero bytes.
-    fn reanchor(&mut self, context: &FrameContext) {
+    fn reanchor(&mut self, context: &ScreenContext) {
         if context.is_invalid() {
             self.pen.clear();
         }
@@ -476,7 +476,7 @@ impl Escape for Plan {
 mod tests {
     use super::Encoder;
     use crate::Arena;
-    use crate::{FrameContext, Geometry, Mode, RenderCommand, Scroll};
+    use crate::{ScreenContext, Screen, Mode, RenderCommand, Scroll};
     use ansi::Capabilities;
     use geometry::{Point, Size};
     use std::io::Cursor;
@@ -487,12 +487,12 @@ mod tests {
     }
 
     /// Encodes one frame's worth of commands under `geometry` and returns the bytes.
-    fn encode(geometry: Geometry, commands: &[RenderCommand]) -> String {
+    fn encode(geometry: Screen, commands: &[RenderCommand]) -> String {
         let mut encoder = encoder();
         let mut geometry = Delta::from(geometry);
         let mut arena = Arena::new();
         encoder
-            .encode(commands, &mut FrameContext::new(&mut geometry, &mut arena))
+            .encode(commands, &mut ScreenContext::new(&mut geometry, &mut arena))
             .expect("encoding failed");
         encoder.take_last()
     }
@@ -501,7 +501,7 @@ mod tests {
     fn a_move_is_absolute_and_row_major() {
         assert_eq!(
             encode(
-                Geometry::new(Size::new(80, 24), Mode::Fullscreen),
+                Screen::new(Size::new(80, 24), Mode::Fullscreen),
                 &[RenderCommand::Move(Point::new(4, 2))]
             ),
             "\x1b[3;5H",
@@ -513,7 +513,7 @@ mod tests {
     fn an_inline_move_is_offset_by_the_region_origin() {
         assert_eq!(
             encode(
-                Geometry::new(Size::new(80, 24), Mode::Inline(5)),
+                Screen::new(Size::new(80, 24), Mode::Inline(5)),
                 &[RenderCommand::Move(Point::new(0, 1))]
             ),
             "\x1b[2;1H"
@@ -523,12 +523,12 @@ mod tests {
     #[test]
     fn a_move_to_where_the_cursor_already_is_emits_nothing() {
         let mut encoder = encoder();
-        let mut geometry = Delta::from(Geometry::new(Size::new(80, 24), Mode::Fullscreen));
+        let mut geometry = Delta::from(Screen::new(Size::new(80, 24), Mode::Fullscreen));
         let mut arena = Arena::new();
         let commands = [RenderCommand::Move(Point::new(4, 2))];
 
         encoder
-            .encode(&commands, &mut FrameContext::new(&mut geometry, &mut arena))
+            .encode(&commands, &mut ScreenContext::new(&mut geometry, &mut arena))
             .unwrap();
         assert_eq!(encoder.as_bytes(), b"\x1b[3;5H");
         let after_first = encoder.position();
@@ -537,7 +537,7 @@ mod tests {
         // survives the frame boundary: the same move costs nothing.
         geometry.commit();
         encoder
-            .encode(&commands, &mut FrameContext::new(&mut geometry, &mut arena))
+            .encode(&commands, &mut ScreenContext::new(&mut geometry, &mut arena))
             .unwrap();
 
         assert_eq!(
@@ -551,12 +551,12 @@ mod tests {
     #[test]
     fn an_extent_change_forgets_the_cursor() {
         let mut encoder = encoder();
-        let mut geometry = Delta::from(Geometry::new(Size::new(80, 24), Mode::Fullscreen));
+        let mut geometry = Delta::from(Screen::new(Size::new(80, 24), Mode::Fullscreen));
         let mut arena = Arena::new();
         let commands = [RenderCommand::Move(Point::new(4, 2))];
 
         encoder
-            .encode(&commands, &mut FrameContext::new(&mut geometry, &mut arena))
+            .encode(&commands, &mut ScreenContext::new(&mut geometry, &mut arena))
             .unwrap();
         let after_first = encoder.position();
 
@@ -565,7 +565,7 @@ mod tests {
         geometry.commit();
         geometry.resize(Size::new(80, 2));
         encoder
-            .encode(&commands, &mut FrameContext::new(&mut geometry, &mut arena))
+            .encode(&commands, &mut ScreenContext::new(&mut geometry, &mut arena))
             .unwrap();
 
         assert!(encoder.position() > after_first);
@@ -577,7 +577,7 @@ mod tests {
         // every row below the cursor and `bottom` would mean nothing.
         assert_eq!(
             encode(
-                Geometry::new(Size::new(80, 24), Mode::Fullscreen),
+                Screen::new(Size::new(80, 24), Mode::Fullscreen),
                 &[RenderCommand::Scroll(Scroll {
                     top: 2,
                     bottom: 7,
@@ -592,7 +592,7 @@ mod tests {
     fn a_scroll_down_scrolls_down() {
         assert_eq!(
             encode(
-                Geometry::new(Size::new(80, 24), Mode::Fullscreen),
+                Screen::new(Size::new(80, 24), Mode::Fullscreen),
                 &[RenderCommand::Scroll(Scroll {
                     top: 0,
                     bottom: 3,
@@ -609,7 +609,7 @@ mod tests {
         // after a scroll must re-address rather than be elided against a pen
         // that was never updated.
         let bytes = encode(
-            Geometry::new(Size::new(80, 24), Mode::Fullscreen),
+            Screen::new(Size::new(80, 24), Mode::Fullscreen),
             &[
                 RenderCommand::Move(Point::new(0, 0)),
                 RenderCommand::Scroll(Scroll {
@@ -633,7 +633,7 @@ mod tests {
         // through the anchor like every other address.
         assert_eq!(
             encode(
-                Geometry::new(Size::new(80, 24), Mode::Inline(5)),
+                Screen::new(Size::new(80, 24), Mode::Inline(5)),
                 &[RenderCommand::Scroll(Scroll {
                     top: 0,
                     bottom: 4,
@@ -652,12 +652,12 @@ mod tests {
     fn moved(from: (u16, u16), to: (u16, u16)) -> String {
         let mut encoder = encoder();
         encoder.pen.move_to(Point::new(from.0, from.1));
-        let mut geometry = Delta::from(Geometry::new(Size::new(80, 24), Mode::Fullscreen));
+        let mut geometry = Delta::from(Screen::new(Size::new(80, 24), Mode::Fullscreen));
         let mut arena = Arena::new();
         encoder
             .encode(
                 &[RenderCommand::Move(Point::new(to.0, to.1))],
-                &mut FrameContext::new(&mut geometry, &mut arena),
+                &mut ScreenContext::new(&mut geometry, &mut arena),
             )
             .unwrap();
         assert_eq!(encoder.pen, Some(Point::new(to.0, to.1)));
@@ -731,7 +731,7 @@ mod tests {
         // relatively — the row survived, no CUP needed.
         let mut encoder = encoder();
         encoder.pen.move_to(Point::new(79, 0));
-        let mut geometry = Delta::from(Geometry::new(Size::new(80, 24), Mode::Fullscreen));
+        let mut geometry = Delta::from(Screen::new(Size::new(80, 24), Mode::Fullscreen));
         let mut arena = Arena::new();
         let g = crate::Cell::new('a').grapheme();
         encoder
@@ -740,7 +740,7 @@ mod tests {
                     RenderCommand::Grapheme(g),
                     RenderCommand::Move(Point::new(0, 1)),
                 ],
-                &mut FrameContext::new(&mut geometry, &mut arena),
+                &mut ScreenContext::new(&mut geometry, &mut arena),
             )
             .unwrap();
         assert_eq!(encoder.pen, Some(Point::new(0, 1)));
@@ -754,12 +754,12 @@ mod tests {
         let mut encoder = encoder();
         encoder.capabilities = Capabilities::empty();
         encoder.pen.move_to(Point::new(0, 1));
-        let mut geometry = Delta::from(Geometry::new(Size::new(80, 24), Mode::Fullscreen));
+        let mut geometry = Delta::from(Screen::new(Size::new(80, 24), Mode::Fullscreen));
         let mut arena = Arena::new();
         encoder
             .encode(
                 &[RenderCommand::Move(Point::new(0, 21))],
-                &mut FrameContext::new(&mut geometry, &mut arena),
+                &mut ScreenContext::new(&mut geometry, &mut arena),
             )
             .unwrap();
         assert_eq!(encoder.take_last(), "\x1b[20B");

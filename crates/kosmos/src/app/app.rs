@@ -1,11 +1,9 @@
-use crate::Arena;
-use crate::{ChangeSet, Geometry, Mode, RenderError, RenderSource, Renderer, Spacing};
-use ansi::Key::Space;
-use derive_more::{Deref, DerefMut};
-use geometry::{Bounded, Point, Size};
+use crate::{Arena, RenderCtx};
+use crate::{ChangeSet, Screen, Mode, RenderError, RenderSource, Renderer, Spacing};
+use geometry::{Bounded, Size};
 use std::io;
 use std::io::Write;
-use std::ops::Deref;
+use std::ops::{Deref, DerefMut};
 use terminal::ops::TerminalOps;
 use terminal::{Session, SessionOptions};
 use thiserror::Error;
@@ -50,34 +48,34 @@ impl Default for AppOptions {
 
 #[derive(Debug)]
 pub struct App<D: RenderSource, W: Write> {
-    pub geometry: Delta<Geometry>,
+    pub geometry: Delta<Screen>,
     pub renderer: Renderer<D, W>,
     pub session: Session,
     pub arena: Arena,
 }
 
-impl<D: RenderSource, W: Write> App<D, W> {
+impl<S: RenderSource, W: Write> App<S, W> {
     /// Creates the app: an exclusive terminal session, the geometry, the
     /// renderer, and the arena — or the error that prevented it.
-    pub fn new(source: D, out: W, options: AppOptions) -> Result<Self, AppError> {
+    pub fn new(source: S, out: W, options: AppOptions) -> Result<Self, AppError> {
         let session = Session::try_new(options.session.unwrap_or_default())?;
         let size = options
             .size
             .unwrap_or_else(|| session.size().unwrap_or_default());
         let mode = options.mode.unwrap_or_default();
         Ok(Self {
-            geometry: Geometry::new(size, mode).into_delta(),
+            geometry: Screen::new(size, mode).into_delta(),
             renderer: Renderer::new(source, out),
             arena: Arena::new(),
             session,
         })
     }
 
-    pub fn source(&self) -> &D {
+    pub fn source(&self) -> &S {
         &self.renderer.source()
     }
 
-    pub fn source_mut(&mut self) -> &mut D {
+    pub fn source_mut(&mut self) -> &mut S {
         self.renderer.source_mut()
     }
 
@@ -107,12 +105,18 @@ impl<D: RenderSource, W: Write> App<D, W> {
     /// `measure → fit → re-read` is the inline feedback loop: the content
     /// measures itself, the solver folds that into the viewport, and every
     /// stage after that reads the same settled geometry.
-    /// [`Geometry::compute`] is idempotent, so it settles in one pass.
+    /// [`Screen::compute`] is idempotent, so it settles in one pass.
     pub fn frame(&mut self) -> Result<(), RenderError> {
         self.renderer
-            .render(&mut FrameContext::new(&mut self.geometry, &mut self.arena))?;
+            .render(&mut ScreenContext::new(&mut self.geometry, &mut self.arena))?;
 
         self.geometry.commit();
+        Ok(())
+    }
+
+    pub fn render(&mut self) -> Result<(), RenderError> {
+        self.measure()?;
+        self.frame()?;
         Ok(())
     }
 }
@@ -129,32 +133,39 @@ impl<D: RenderSource + Default, W: Write + Default> Default for App<D, W> {
 }
 
 #[derive(Debug)]
-pub struct FrameContext<'a> {
-    pub geometry: &'a mut Delta<Geometry>,
+pub struct ScreenContext<'a> {
+    pub screen: &'a mut Delta<Screen>,
     pub arena: &'a mut Arena,
     pub change_set: ChangeSet,
 }
-impl<'a> FrameContext<'a> {
-    pub fn new(geometry: &'a mut Delta<Geometry>, arena: &'a mut Arena) -> Self {
-        let change_set = geometry.diff();
+impl<'a> ScreenContext<'a> {
+    pub fn new(screen: &'a mut Delta<Screen>, arena: &'a mut Arena) -> Self {
+        let change_set = screen.diff();
         Self {
-            geometry,
+            screen,
             arena,
             change_set,
         }
     }
+
 
     pub fn is_invalid(&self) -> bool {
         self.change_set.is_invalid()
     }
 }
 
-impl Deref for FrameContext<'_> {
-    type Target = Geometry;
+impl Deref for ScreenContext<'_> {
+type Target = Delta<Screen>;
     fn deref(&self) -> &Self::Target {
-        &self.geometry
+        self.screen
     }
 }
+impl DerefMut for ScreenContext<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.screen
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum AppError {
     #[error("Render error")]

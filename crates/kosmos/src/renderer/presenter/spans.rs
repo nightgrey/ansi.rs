@@ -12,7 +12,7 @@ pub struct Spans<'a> {
 impl<'a> Spans<'a> {
     #[must_use]
     pub fn new(front: &'a Buffer, back: &'a Buffer) -> Self {
-        debug_assert_eq!((front.width, front.height), (back.width, back.height));
+        debug_assert_eq!((front.width(), front.height()), (back.width(), back.height()));
         Self {
             front,
             back,
@@ -34,7 +34,7 @@ impl Iterator for Spans<'_> {
     type Item = Span;
 
     fn next(&mut self) -> Option<Span> {
-        while self.y < self.back.height {
+        while self.y < self.back.height() {
             let (prev, next) = (self.front.get_row(self.y), self.back.get_row(self.y));
 
             // Skip clean cells. The two scans below are one character apart

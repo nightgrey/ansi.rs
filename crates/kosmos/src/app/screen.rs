@@ -35,7 +35,7 @@ impl Mode {
 /// start at the previous origin (which is `(0,0)` immediately after
 /// construction).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Geometry {
+pub struct Screen {
     mode: Mode,
     global: Size,
     local: Size,
@@ -44,7 +44,7 @@ pub struct Geometry {
     spacing: Spacing,
 }
 
-impl Geometry {
+impl Screen {
     #[must_use]
     pub fn new(size: Size, mode: Mode) -> Self {
         let mut g = Self {
@@ -131,7 +131,7 @@ impl Geometry {
     }
 }
 
-impl Diff for Geometry {
+impl Diff for Screen {
     type Output = ChangeSet;
     fn diff(&self, other: &Self) -> Self::Output {
         let mut diff = ChangeSet::empty();
@@ -155,7 +155,7 @@ impl Diff for Geometry {
 }
 
 // ---- Bounded delegation (could be replaced by a blanket impl in the geometry crate) ----
-impl Bounded<u16> for Geometry {
+impl Bounded<u16> for Screen {
     fn min_x(&self) -> u16 {
         self.bounds.min_x()
     }
@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn fullscreen_viewport_is_the_terminal() {
-        let mut geometry = Geometry::new(Size::new(80, 24), Mode::Fullscreen);
+        let mut geometry = Screen::new(Size::new(80, 24), Mode::Fullscreen);
         assert_eq!(geometry.size(), Size::new(80, 24));
 
         let before = geometry;
@@ -245,7 +245,7 @@ mod tests {
 
     #[test]
     fn inline_height_follows_content_between_zero_and_the_caps() {
-        let mut geometry = Geometry::new(Size::new(80, 24), Mode::Inline(5));
+        let mut geometry = Screen::new(Size::new(80, 24), Mode::Inline(5));
         geometry.fit(Size::new(20, 0));
         assert_eq!(geometry.size(), Size::new(80, 0));
 
@@ -270,7 +270,7 @@ mod tests {
 
     #[test]
     fn solve_is_idempotent() {
-        let mut geometry = Geometry::new(Size::new(80, 24), Mode::Inline(5));
+        let mut geometry = Screen::new(Size::new(80, 24), Mode::Inline(5));
 
         let before = geometry;
         geometry.fit(Size::new(20, 3));
@@ -290,12 +290,12 @@ mod tests {
 
     #[test]
     fn space_leaves_the_inline_axis_indefinite() {
-        let fullscreen = Delta::new(Geometry::new(Size::new(80, 24), Mode::Fullscreen));
+        let fullscreen = Delta::new(Screen::new(Size::new(80, 24), Mode::Fullscreen));
         assert_eq!(
             fullscreen.spacing(),
             Spacing::new(Space::Value(80), Space::Value(24))
         );
-        let inline = Delta::new(Geometry::new(Size::new(80, 24), Mode::Inline(5)));
+        let inline = Delta::new(Screen::new(Size::new(80, 24), Mode::Inline(5)));
         assert_eq!(inline.spacing(), Spacing::new(Space::Value(80), Space::Max));
     }
 }

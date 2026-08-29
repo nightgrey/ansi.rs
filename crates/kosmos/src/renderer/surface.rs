@@ -30,8 +30,6 @@ pub trait Surface {
     ) -> Result<(), PainterError>;
 }
 
-pub trait SurfaceMut: Surface {}
-
 #[derive(Debug)]
 pub struct BufferSurface<'a> {
     pub buffer: &'a mut Buffer,
@@ -59,7 +57,7 @@ impl Surface for BufferSurface<'_> {
         let left = rect.left();
         let right = rect.right();
         for y in rect.range_y() {
-            let start = y * self.buffer.width + left;
+            let start = y * self.buffer.width() + left;
             let row = &mut self.buffer[start..start + (right - left)];
 
             match style {
@@ -103,8 +101,6 @@ impl Surface for BufferSurface<'_> {
         Ok(())
     }
 }
-impl SurfaceMut for BufferSurface<'_> {}
-
 #[derive(Debug)]
 pub struct CommandSurface<'a> {
     pub commands: &'a mut Vec<RenderCommand>,

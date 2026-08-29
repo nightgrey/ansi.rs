@@ -27,7 +27,7 @@
 //!   UnderlineCurly (and its cousins with ambiguous codes).
 
 use crate::{Arena, Buffer, Cell};
-use crate::{Encoder, FrameContext, Geometry, Mode, Presenter};
+use crate::{Encoder, ScreenContext, Screen, Mode, Presenter};
 use ansi::{Attribute, Capabilities, Color, Style, Styled};
 use geometry::Size;
 use std::cell::RefCell;
@@ -66,7 +66,7 @@ impl Oracle {
     }
 
     fn buffer(&self) -> Buffer {
-        Buffer::from_grid(self.grid.clone())
+        Buffer::from_cells(self.grid.clone())
     }
 
     fn feed(&mut self, bytes: &[u8]) {
@@ -430,7 +430,7 @@ impl Write for Sink {
 struct Rig {
     presenter: Presenter,
     encoder: Encoder<Sink>,
-    geometry: Delta<Geometry>,
+    geometry: Delta<Screen>,
     sink: Sink,
     term: Oracle,
     front: Buffer,
@@ -452,7 +452,7 @@ impl Rig {
         Self {
             presenter,
             encoder,
-            geometry: Delta::from(Geometry::new(Size::new(width, height), Mode::Fullscreen)),
+            geometry: Delta::from(Screen::new(Size::new(width, height), Mode::Fullscreen)),
             sink,
             term: Oracle::new(width, height),
             front: Buffer::new(width, height),
@@ -466,7 +466,7 @@ impl Rig {
     /// cell-for-cell.
     fn check(&mut self, next: Buffer, frame: usize) {
         self.back = next;
-        let mut ctx = FrameContext::new(&mut self.geometry, &mut self.arena);
+        let mut ctx = ScreenContext::new(&mut self.geometry, &mut self.arena);
         let commands = self.presenter.present(&mut self.front, &self.back);
         self.encoder.encode(commands, &mut ctx).unwrap();
         self.encoder.flush().unwrap();
@@ -718,7 +718,7 @@ fn run_random_frames_with(
             }
         };
         last = rows.clone();
-        rig.check(Buffer::from_grid(rows), frame);
+        rig.check(Buffer::from_cells(rows), frame);
     }
 }
 
@@ -761,7 +761,7 @@ fn sim_prints_and_wraps_state() {
     term.feed(b"\x1b[1;1Habc");
     assert!(term.phantom, "printing the last column arms delayed wrap");
     term.feed(b"\x1b[2;1Hx");
-    let expected = Buffer::from_grid([
+    let expected = Buffer::from_cells([
         vec![Cell::new('a'), Cell::new('b'), Cell::new('c')],
         vec![Cell::new('x'), Cell::EMPTY, Cell::EMPTY],
     ]);
@@ -774,7 +774,7 @@ fn sim_scrolls_within_margins() {
     term.feed(b"\x1b[1;1Hab\x1b[2;1Hcd\x1b[3;1Hef\x1b[4;1Hgh");
     // Scroll rows 2-3 (1-based) up by one: cd/ef → ef/blank.
     term.feed(b"\x1b[2;3r\x1b[1S\x1b[r");
-    let expected = Buffer::from_grid([
+    let expected = Buffer::from_cells([
         vec![Cell::new('a'), Cell::new('b')],
         vec![Cell::new('e'), Cell::new('f')],
         vec![Cell::EMPTY, Cell::EMPTY],
@@ -789,7 +789,7 @@ fn sim_wide_overwrite_blanks_the_orphan() {
     let mut term = Oracle::new(4, 1);
     term.feed("\x1b[1;1H世ab".as_bytes());
     term.feed(b"\x1b[1;1Hx"); // overwrite the head → continuation orphaned
-    let expected = Buffer::from_grid([vec![
+    let expected = Buffer::from_cells([vec![
         Cell::new('x'),
         Cell::EMPTY,
         Cell::new('a'),

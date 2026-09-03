@@ -1,8 +1,6 @@
 use super::measure_block;
-use crate::{Display, Element, ElementId, ElementKind, Layout, Spacing, Style};
+use crate::{Display, Element, ElementId, ElementKind, Layout, Space, Spacing, Style};
 use compact_str::CompactString;
-use geometry::{Bounded, Point};
-use smallvec::SmallVec;
 use tree::{Id, NodePosition, Secondary, Tree};
 
 /// Style context that holds the tree itself along with a reference to the context.
@@ -36,14 +34,22 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
         }
     }
 
-    pub fn measure(&mut self, id: ElementId, available_space: Spacing) {
+    pub fn measure(&mut self, id: ElementId, space: Spacing) {
         let taffy_id = from_tree(id);
         taffy::compute_root_layout(
             self,
             taffy_id,
             taffy::Size {
-                width: available_space.width.into(),
-                height: available_space.height.into(),
+                width: match space.width {
+                    Space::Value(x) => taffy::AvailableSpace::Definite(x as f32),
+                    Space::Min => taffy::AvailableSpace::MinContent,
+                    Space::Max => taffy::AvailableSpace::MaxContent
+                },
+                height: match space.height {
+                    Space::Value(x) => taffy::AvailableSpace::Definite(x as f32),
+                    Space::Min => taffy::AvailableSpace::MinContent,
+                    Space::Max => taffy::AvailableSpace::MaxContent
+                },
             },
         );
         taffy::round_layout(self, taffy_id);

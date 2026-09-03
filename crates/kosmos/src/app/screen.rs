@@ -1,6 +1,6 @@
 use crate::{Space, Spacing};
 use geometry::{Bounded, Bounds, Point, Rect, Size};
-use utils::{Delta, Diff};
+use utils::{Delta};
 
 /// Layout policy.
 #[derive(Debug, Copy, PartialEq, Eq, Clone, Default)]
@@ -125,36 +125,31 @@ impl Screen {
         //                   repeated == *self
         //               }, "compute must be idempotent – the frame loop would oscillate otherwise");
     }
-
-    pub fn into_delta(self) -> Delta<Self> {
-        Delta::new(self)
-    }
 }
 
-impl Diff for Screen {
-    type Output = ChangeSet;
-    fn diff(&self, other: &Self) -> Self::Output {
-        let mut diff = ChangeSet::empty();
+impl utils::Compare for Screen {
+    type Output = Diff;
+    fn compare(&self, other: &Self) -> Self::Output {
+        let mut diff = Diff::empty();
         if self.mode != other.mode {
-            diff |= ChangeSet::Mode;
+            diff |= Diff::Mode;
         }
         if self.global != other.global {
-            diff |= ChangeSet::Global;
+            diff |= Diff::Global;
         }
         if self.local != other.local {
-            diff |= ChangeSet::Local;
+            diff |= Diff::Local;
         }
         if self.bounds.size != other.bounds.size {
-            diff |= ChangeSet::Size;
+            diff |= Diff::Size;
         }
         if self.bounds.origin != other.bounds.origin {
-            diff |= ChangeSet::Origin;
+            diff |= Diff::Origin;
         }
         diff
     }
 }
 
-// ---- Bounded delegation (could be replaced by a blanket impl in the geometry crate) ----
 impl Bounded<u16> for Screen {
     fn min_x(&self) -> u16 {
         self.bounds.min_x()
@@ -201,19 +196,12 @@ impl Bounded<u16> for Screen {
 }
 
 utils::bitflags! {
-    pub struct ChangeSet: u8 {
+    pub struct Diff: u8 {
         const Mode   = 0;
         const Global = 1;
         const Local  = 2;
         const Size   = 3;
         const Origin = 4;
-    }
-}
-
-impl ChangeSet {
-    #[must_use]
-    pub fn is_invalid(self) -> bool {
-        self.intersects(Self::Mode | Self::Size)
     }
 }
 

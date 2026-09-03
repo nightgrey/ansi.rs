@@ -1,6 +1,6 @@
 use crate::{
     Arena, Buffer, BufferSurface, CommandSurface, Document, Element, Encoder, ScreenContext,
-    Screen, Length, Mode, Painter, RenderSource, Renderer, Stylize,
+    Screen, Length, Mode, Painter, Renderer, Stylize,
 };
 use ::geometry::{Bounded, Size};
 use ansi::{Color, Styled as _};
@@ -12,40 +12,34 @@ use utils::Delta;
 /// Drives a real [`Renderer`] over a `Cursor<Vec<u8>>`, so a test can assert on
 /// the bytes a frame actually costs.
 #[derive(Debug, Deref, DerefMut)]
-pub(crate) struct Harness<D: RenderSource> {
+pub(crate) struct Harness {
     #[deref]
     #[deref_mut]
-    renderer: Renderer<D, Cursor<Vec<u8>>>,
-    graphemes: Arena,
-    geometry: Delta<Screen>,
+    renderer: Renderer<Cursor<Vec<u8>>>,
+    screen: Delta<Screen>,
 }
 
-impl<D: RenderSource> Harness<D> {
-    fn new(source: D, size: Size) -> Self {
-        let geometry = Screen::new(size, Mode::Fullscreen);
+impl Harness {
+    fn new(size: Size) -> Self {
+        let screen = Screen::new(size, Mode::Fullscreen);
         Self {
-            renderer: Renderer::new(source, Cursor::new(Vec::new())).resized(geometry.size()),
-            graphemes: Arena::new(),
-            geometry: Delta::new(geometry),
+            renderer: Renderer::new(Cursor::new(Vec::new()), screen.size()),
+            screen: Delta::new(screen),
         }
     }
 
-    pub fn back(&self) -> &Buffer {
-        self.renderer.back()
-    }
 
     pub fn resize(&mut self, size: Size) {
-        self.geometry.resize(size);
+        self.screen.resize(size);
     }
 
     pub fn render(&mut self) {
         self.renderer
-            .render(&mut ScreenContext::new(
-                &mut self.geometry,
-                &mut self.graphemes,
+            .render(&mut ScreenContext::from(
+                &mut self.screen,
             ))
             .expect("frame failed");
-        self.geometry.commit();
+        self.screen.commit();
     }
 
     pub fn render_and_take_last(&mut self) -> String {
@@ -54,7 +48,7 @@ impl<D: RenderSource> Harness<D> {
     }
 
     pub fn take_last(&mut self) -> String {
-        self.renderer.take_last()
+        self.renderer.encoder.take_last()
     }
 
     /// How many cells of the frame just composed were actually painted.
@@ -64,8 +58,7 @@ impl<D: RenderSource> Harness<D> {
     /// believed to be showing. Background is the probe rather than text
     /// because the text engine is out of the tree.
     fn painted(&self) -> usize {
-        self.renderer
-            .front()
+        self.renderer.buffer.front
             .as_slice()
             .iter()
             .filter(|cell| cell.as_style().background != Color::None)
@@ -73,16 +66,11 @@ impl<D: RenderSource> Harness<D> {
     }
 }
 
-impl<'a> Harness<Document<'a>> {
+impl<'a> Harness {
     fn document(size: Size) -> Self {
-        Self::new(Document::new(), size)
+        Self::new(size)
     }
 
-    /// `Renderer` owns the source, so tests reach the tree through here rather
-    /// than keeping a second handle to it.
-    fn document_mut(&mut self) -> &mut Document<'a> {
-        self.renderer.source_mut()
-    }
 }
 
 /// A sized `Div` with a background: the simplest thing that paints, and the
@@ -211,7 +199,7 @@ fn recording_and_direct_painting_agree() {
     encoder
         .encode(
             &commands,
-            &mut ScreenContext::new(
+            &mut ScreenContext::from(
                 &mut Delta::from(Screen::new(size, Mode::Fullscreen)),
                 &mut arena,
             ),

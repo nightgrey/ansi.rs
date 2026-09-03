@@ -1,13 +1,12 @@
-use crate::{Arena, RenderCtx};
-use crate::{ChangeSet, Screen, Mode, RenderError, RenderSource, Renderer, Spacing};
+use crate::{ScreenContext, RenderContext};
+use crate::{Screen, Mode, RenderError, Renderer, Spacing};
 use geometry::{Bounded, Size};
 use std::io;
 use std::io::Write;
-use std::ops::{Deref, DerefMut};
 use terminal::ops::TerminalOps;
 use terminal::{Session, SessionOptions};
 use thiserror::Error;
-use utils::{Delta, Diff};
+use utils::{Delta};
 
 #[derive(Debug, Clone)]
 pub struct AppOptions {
@@ -47,14 +46,14 @@ impl Default for AppOptions {
 }
 
 #[derive(Debug)]
-pub struct App<D: RenderSource, W: Write> {
-    pub geometry: Delta<Screen>,
-    pub renderer: Renderer<D, W>,
+pub struct App<S: AppSource, W: Write> {
+    pub screen: Delta<Screen>,
+    pub renderer: Renderer<W>,
     pub session: Session,
-    pub arena: Arena,
+    pub source: S,
 }
 
-impl<S: RenderSource, W: Write> App<S, W> {
+impl<S: AppSource, W: Write> App<S, W> {
     /// Creates the app: an exclusive terminal session, the geometry, the
     /// renderer, and the arena — or the error that prevented it.
     pub fn new(source: S, out: W, options: AppOptions) -> Result<Self, AppError> {
@@ -64,30 +63,21 @@ impl<S: RenderSource, W: Write> App<S, W> {
             .unwrap_or_else(|| session.size().unwrap_or_default());
         let mode = options.mode.unwrap_or_default();
         Ok(Self {
-            geometry: Screen::new(size, mode).into_delta(),
-            renderer: Renderer::new(source, out),
-            arena: Arena::new(),
+            screen: Delta::from(Screen::new(size, mode)),
+            renderer: Renderer::new(out, size),
             session,
+            source
         })
     }
-
-    pub fn source(&self) -> &S {
-        &self.renderer.source()
-    }
-
-    pub fn source_mut(&mut self) -> &mut S {
-        self.renderer.source_mut()
-    }
-
     /// Exogenous: the terminal changed.
     pub fn resize(&mut self, size: impl Bounded) {
-        self.geometry.resize(size);
-        self.renderer.resize(self.geometry.size());
+        self.screen.resize(size);
+        self.renderer.resize(self.screen.size());
     }
 
     pub fn set_mode(&mut self, mode: Mode) {
-        self.geometry.set_mode(mode);
-        self.renderer.resize(self.geometry.size());
+        self.screen.set_mode(mode);
+        self.renderer.resize(self.screen.size());
     }
 
     /// Drops the screen model so the next frame repaints in full.
@@ -96,73 +86,34 @@ impl<S: RenderSource, W: Write> App<S, W> {
     }
 
     pub fn measure(&mut self) -> Result<(), RenderError> {
-        self.renderer
-            .measure(Spacing::from(self.geometry.bounds.size))?;
-        Ok(())
-    }
-    /// One frame, end to end.
-    ///
-    /// `measure → fit → re-read` is the inline feedback loop: the content
-    /// measures itself, the solver folds that into the viewport, and every
-    /// stage after that reads the same settled geometry.
-    /// [`Screen::compute`] is idempotent, so it settles in one pass.
-    pub fn frame(&mut self) -> Result<(), RenderError> {
-        self.renderer
-            .render(&mut ScreenContext::new(&mut self.geometry, &mut self.arena))?;
-
-        self.geometry.commit();
+        self.source
+            .measure(Spacing::from(self.screen.bounds.size))?;
         Ok(())
     }
 
     pub fn render(&mut self) -> Result<(), RenderError> {
         self.measure()?;
-        self.frame()?;
+        self.renderer
+            .render(&mut ScreenContext::from(&self.screen))?;
+        self.screen.commit();
         Ok(())
     }
 }
 
-impl<D: RenderSource + Default, W: Write + Default> Default for App<D, W> {
-    fn default() -> Self {
-        Self {
-            session: Session::default(),
-            geometry: Delta::default(),
-            renderer: Renderer::new(D::default(), W::default()),
-            arena: Arena::new(),
-        }
+/// Content that can be measured and painted.
+pub trait AppSource {
+    /// Called at the beginning of a frame. Default is a no-op.
+    fn begin(&mut self, ctx: &mut RenderContext<'_>) -> Result<(), RenderError> {
+        ctx.back().clear();
+        Ok(())
     }
-}
-
-#[derive(Debug)]
-pub struct ScreenContext<'a> {
-    pub screen: &'a mut Delta<Screen>,
-    pub arena: &'a mut Arena,
-    pub change_set: ChangeSet,
-}
-impl<'a> ScreenContext<'a> {
-    pub fn new(screen: &'a mut Delta<Screen>, arena: &'a mut Arena) -> Self {
-        let change_set = screen.diff();
-        Self {
-            screen,
-            arena,
-            change_set,
-        }
-    }
-
-
-    pub fn is_invalid(&self) -> bool {
-        self.change_set.is_invalid()
-    }
-}
-
-impl Deref for ScreenContext<'_> {
-type Target = Delta<Screen>;
-    fn deref(&self) -> &Self::Target {
-        self.screen
-    }
-}
-impl DerefMut for ScreenContext<'_> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        self.screen
+    /// The size this content wants under `space`, in cells.
+    fn measure(&mut self, ctx: Spacing) -> Result<Size, RenderError>;
+    /// Paints this content.
+    fn render(&mut self, ctx: &mut RenderContext<'_>) -> Result<(), RenderError>;
+    /// Called at the end of  a frame. Default is a no-op.
+    fn end(&mut self, ctx: &mut RenderContext<'_>) -> Result<(), RenderError> {
+        Ok(())
     }
 }
 

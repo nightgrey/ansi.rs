@@ -8,6 +8,16 @@ use std::io;
 use thiserror::Error;
 use unicode_width::UnicodeWidthChar;
 
+pub trait PainterLike<S: Surface> {
+    fn into_painter(self) -> Painter<S>;
+}
+
+impl<S: Surface> PainterLike<S> for S {
+    fn into_painter(self) -> Painter<S> {
+        Painter::new(self)
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum PainterError {
     #[error(transparent)]
@@ -22,16 +32,16 @@ pub enum PainterError {
     Other,
 }
 
-pub struct Painter<'a, S: Surface> {
+pub struct Painter<S> {
     pub clip: Rect,
     pub origin: Point,
     pub style: PartialStyle,
-    pub surface: &'a mut S,
+    pub surface: S,
     error: Option<PainterError>,
 }
 
-impl<'a, S: Surface> Painter<'a, S> {
-    pub fn new(surface: &'a mut S) -> Self {
+impl<S: Surface> Painter<S> {
+    pub fn new(surface: S) -> Self {
         let clip = surface.bounds().unwrap_or(Rect::MAX);
         Self {
             surface,
@@ -41,7 +51,22 @@ impl<'a, S: Surface> Painter<'a, S> {
             error: None,
         }
     }
-
+    // Duplicates the current painter.
+    ///
+    /// The current state is copied.
+    ///
+    /// # Returns
+    ///
+    /// A new painter with the same state as `self`.
+    pub fn clone(&mut self) -> Painter<S> where S: Clone {
+        Painter {
+            surface: self.surface.clone(),
+            clip: self.clip,
+            origin: self.origin,
+            style: self.style,
+            error: None,
+        }
+    }
     /// Record an error for later retrieval.
     fn fail(&mut self, error: PainterError) {
         if self.error.is_none() {
@@ -60,92 +85,6 @@ impl<'a, S: Surface> Painter<'a, S> {
         } else {
             None
         }
-    }
-
-    /// Duplicates the current painter.
-    ///
-    /// The current state is copied.
-    ///
-    /// # Returns
-    ///
-    /// A new painter with the same state as `self`.
-    pub fn save(&mut self) -> Painter<'_, S> {
-        Painter {
-            surface: &mut *self.surface,
-            clip: self.clip,
-            origin: self.origin,
-            style: self.style,
-            error: None,
-        }
-    }
-
-    /// Execute a closure inside a `save`/`restore` pair.
-    ///
-    /// The current state is saved before the closure is called, and restored
-    /// afterwards. This is useful for temporary modifications without having
-    /// to manually manage the stack.
-    ///
-    /// # Arguments
-    ///
-    /// * `f` – A closure that receives `&mut Self`.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to `self` for chaining.
-    ///
-    /// # Panics
-    ///
-    /// This method will panic if the internal state stack cannot hold another
-    /// entry (implementation‑specific).
-    pub fn with(&mut self, f: impl FnOnce(&mut Painter<'_, S>)) -> &mut Self {
-        let mut child = self.save();
-        f(&mut child);
-        let err = child.error.take();
-        if let Some(e) = err {
-            self.fail(e);
-        }
-        self
-    }
-
-    pub fn try_with<R, E: Into<PainterError>>(
-        &mut self,
-        f: impl FnOnce(&mut Painter<'_, S>) -> Result<R, E>,
-    ) -> &mut Self {
-        let mut child = self.save();
-        let result = f(&mut child);
-        if let Some(error) = child.error.take() {
-            self.fail(error);
-        }
-        if let Err(e) = result {
-            self.fail(e.into());
-        }
-        self
-    }
-
-    /// Execute a closure inside a translated and clipped region.
-    ///
-    /// The origin is translated to `rect.min` and the clipping rectangle is set to
-    /// the intersection of the previous clip and the given rectangle's size. This
-    /// is a convenient way to draw inside a "sub‑region".
-    ///
-    /// # Arguments
-    ///
-    /// * `rect` – The region to isolate.
-    /// * `f` – A closure that receives `&mut Self` and performs drawing inside the region.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to `self` for chaining.
-    ///
-    /// # Notes
-    ///
-    /// The translation and clipping are temporary, applied via `with`. After the
-    /// closure returns, the previous translation and clip are restored.
-    pub fn within(&mut self, rect: impl Bounded, f: impl FnOnce(&mut Painter<'_, S>)) -> &mut Self {
-        self.with(|p| {
-            p.translate(rect.min()).intersect(rect.size());
-            f(p);
-        })
     }
 
     /// Finish the painter and return any error.
@@ -656,7 +595,26 @@ impl<'a, S: Surface> Painter<'a, S> {
         self.fill(Rect::bounds(position.x, position.y, 1, height), char)
     }
 }
-impl<S: Surface> std::fmt::Debug for Painter<'_, S> {
+impl<'a, S: Surface > Painter<&'a mut S> {
+    /// Duplicates the current painter.
+    ///
+    /// The current state is copied.
+    ///
+    /// # Returns
+    ///
+    /// A new painter with the same state as `self`.
+    pub fn save(&mut self) -> Painter<&'_ mut S> {
+        Painter {
+            surface: &mut *self.surface,
+            clip: self.clip,
+            origin: self.origin,
+            style: self.style,
+            error: None,
+        }
+    }
+}
+
+impl<S: Surface> std::fmt::Debug for Painter<S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Painter")
             .field("clip", &self.clip)

@@ -1,4 +1,4 @@
-use crate::decoder::core::{parse_sgr_mouse_fast, parse_xterm_meta};
+use crate::decoder::core::{parse_alt, parse_sgr_mouse_fast, parse_xterm_meta};
 use crate::decoder::{
     DecoderOptions, parse_kitty_key, parse_kitty_key_ext, parse_legacy_key, parse_sgr_mouse,
     parse_x10_mouse, parse_xterm_modify_other_keys, sequence, unknown_csi,
@@ -11,16 +11,17 @@ use crate::{
 use utils::Incremental;
 
 pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Event> {
-    if b.len() == 2 && b[0] == ESC {
-        return if more {
-            // More input may turn this into a full CSI sequence.
-            Incremental::Advance(0)
-        } else {
-            // Shortcut if this is an alt+[ key.
+    if let Some(is_alt) = parse_alt(b, more) {
+        return if is_alt {
             Incremental::Ok(
-                Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt)),
+                Event::Key(
+                    KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase()))
+                        .and(Meta::Alt | Meta::Shift),
+                ),
                 2,
             )
+        } else {
+            Incremental::Advance(0)
         };
     }
 

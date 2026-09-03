@@ -125,6 +125,10 @@ impl Presenter {
 
         &self.commands
     }
+
+    fn commands(&self) -> &[RenderCommand] {
+        &self.commands
+    }
 }
 
 #[cfg(test)]

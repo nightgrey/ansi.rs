@@ -1,10 +1,10 @@
 use std::ops::{Deref, DerefMut};
 
 /// A trait for types that can be diffed.
-pub trait Diff {
+pub trait Compare {
     type Output;
 
-    fn diff(&self, other: &Self) -> Self::Output;
+    fn compare(&self, other: &Self) -> Self::Output;
 }
 
 /// Handles previous/current state usage, as well as diffing via [`Delta::diff`]
@@ -54,11 +54,11 @@ impl<T> Delta<T> {
 }
 
 // Specific method for `Geometry` – avoids touching `previous` directly.
-impl<T: Diff> Delta<T> {
+impl<T: Compare> Delta<T> {
     /// Returns the difference between the current and previous state.
     #[inline]
     pub fn diff(&self) -> T::Output {
-        self.current.diff(&self.previous)
+        self.current.compare(&self.previous)
     }
 }
 

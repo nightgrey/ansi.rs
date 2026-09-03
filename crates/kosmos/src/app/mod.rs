@@ -21,7 +21,8 @@ mod app;
 mod screen;
 
 pub use app::*;
-pub use crate::renderer::double_buffer::*;
 pub use screen::*;
 #[cfg(test)]
 mod tests;
+mod contexts;
+pub use contexts::*;

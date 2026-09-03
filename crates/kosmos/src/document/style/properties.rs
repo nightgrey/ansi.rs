@@ -4,6 +4,7 @@ use maybe::Maybe;
 use number::{Max, Min, Number, One, TryFromAny, Zero};
 use std::fmt;
 use std::marker::Destruct;
+use arbitrary_int::u1;
 
 pub type Sizing = ::geometry::Size<Length>;
 pub type Spacing = ::geometry::Size<Space>;
@@ -35,6 +36,16 @@ impl<T> Space<T> {
             Self::Value(value) => value,
             Self::Min => min,
             Self::Max => max,
+        }
+    }
+}
+
+impl<T: Min + Max> Space<T> {
+    pub fn into(self) -> T {
+        match self {
+            Self::Value(value) => value,
+            Self::Min => T::MIN,
+            Self::Max => T::MAX,
         }
     }
 }
@@ -72,7 +83,6 @@ where
         }
     }
 }
-
 /// Length
 ///
 /// A defined length: Auto, a definite number or a percentage.

@@ -8,18 +8,6 @@ use crate::{
 use utils::Incremental;
 
 pub fn parse_dcs(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Event> {
-    if b.len() == 2 && b[0] == ESC {
-        if more {
-            // More input may turn this into a full DCS sequence.
-            return Incremental::Advance(0);
-        }
-        // Shortcut if this is an alt+P key.
-        let c = (b[1] as char).to_ascii_lowercase();
-        return Incremental::Ok(
-            Event::Key(KeyEvent::Down(Key::Char(c)).and(Meta::Shift | Meta::Alt)),
-            2,
-        );
-    }
     if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {
             Incremental::Ok(

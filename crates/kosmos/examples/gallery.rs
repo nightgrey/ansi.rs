@@ -11,8 +11,8 @@
 use ansi::{Color, ModeSetting, Write, escape};
 use geometry::{Bounded, Rect, Size};
 use kosmos::{
-    App, AppOptions, Arena, Border, BufferSurface, Canvas, Document, Element, Encoder,
-    ScreenContext, Screen, Layer, Mode, RenderSource, Renderer, Space, Spacing, Stylize,
+    App, AppOptions, Arena, Border, BufferSurface, Document, Element, Encoder,
+    ScreenContext, Screen, Layer, Mode, Renderer, Space, Spacing, Stylize,
 };
 use std::io;
 use std::io::stdout;

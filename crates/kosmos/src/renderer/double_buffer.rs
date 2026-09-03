@@ -28,6 +28,10 @@ impl DoubleBuffer {
         self.front.resize(size);
         self.back.resize(size);
     }
+    
+    pub fn invalidate(&mut self) {
+        self.front.clear();
+    }
 
     pub fn clear(&mut self) {
         self.front.clear();

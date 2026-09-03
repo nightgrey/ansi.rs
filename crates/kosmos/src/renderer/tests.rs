@@ -466,7 +466,7 @@ impl Rig {
     /// cell-for-cell.
     fn check(&mut self, next: Buffer, frame: usize) {
         self.back = next;
-        let mut ctx = ScreenContext::new(&mut self.geometry, &mut self.arena);
+        let mut ctx = ScreenContext::from(&mut self.geometry);
         let commands = self.presenter.present(&mut self.front, &self.back);
         self.encoder.encode(commands, &mut ctx).unwrap();
         self.encoder.flush().unwrap();

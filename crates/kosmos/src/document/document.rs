@@ -2,8 +2,8 @@ use crate::{
     Border, Element, ElementId, ElementKind, Layer, LayerId, Layers, Layout, LayoutContext, Length,
     PainterError, Space, Spacing, Style, Stylize,
 };
-use crate::{Painter, RenderCtx, Surface};
-use crate::{RenderCommand, RenderError, RenderSource};
+use crate::{Painter, RenderContext, Surface};
+use crate::{RenderCommand, RenderError, };
 use ansi::PartialStyle;
 use geometry::{Bounded, Point, Rect, Size, Union};
 use number::{Max, Zero};
@@ -326,7 +326,7 @@ impl<'a> Document<'a> {
     /// directly, or the recorder that [`paint`](RenderSource::render) uses to build a
     /// display list. Having both go through one walk is what keeps the two
     /// paths from drifting.
-    pub fn paint(&self, ctx: &mut Painter<impl Surface>) -> Result<(), PainterError> {
+    pub fn paint(&self, ctx: &mut Painter<&mut impl Surface>) -> Result<(), PainterError> {
         /// The layer being drawn, or `None` for "draw every element" — the
         /// single-layer fast path, which is also what keeps `paint` correct
         /// when called without [`prepare_paint`](Document::measure)
@@ -392,7 +392,7 @@ impl<'a> Document<'a> {
 
         fn paint_node(
             document: &Document<'_>,
-            ctx: &mut Painter<impl Surface>,
+            ctx: &mut Painter<&mut impl Surface>,
             id: ElementId,
             parent_style: Style,
             pass: Pass,
@@ -638,17 +638,6 @@ impl Index<LayerId> for Document<'_> {
 impl IndexMut<LayerId> for Document<'_> {
     fn index_mut(&mut self, index: LayerId) -> &mut Self::Output {
         &mut self.layers[index]
-    }
-}
-
-impl RenderSource for Document<'_> {
-    fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError> {
-        Document::measure(self, spacing)
-    }
-
-    fn render(&mut self, ctx: &mut RenderCtx<'_>) -> Result<(), RenderError> {
-        let mut painter = ctx.painter();
-        Ok(Document::paint(self, &mut painter)?)
     }
 }
 

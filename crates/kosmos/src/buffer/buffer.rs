@@ -28,7 +28,7 @@
 //! [`Cell::EMPTY`].
 
 use super::{BufferIndex, BufferIndexExt, BufferIndexMany};
-use crate::{BufferSingleIndex, CellsExt, Cell, Grapheme, GraphemeError, IntoSources, Source};
+use crate::{BufferSingleIndex, Cell, CellsExt, Grapheme, GraphemeError, IntoSources, Source};
 use ansi::{Style, Styled};
 use derive_more::{Deref, DerefMut, IntoIterator};
 use geometry::{Bounded, Contains, Outer, Point, Rect, Row, Size};

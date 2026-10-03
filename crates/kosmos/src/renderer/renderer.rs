@@ -1,6 +1,6 @@
-use crate::{Arena, Cell, IntoSources, PaintContext, PaintError, Screen, Source, PaintSurface};
-use crate::{Buffer, Grapheme, DoubleBuffer};
-use crate::{Diff, Encoder, ScreenContext, Presenter, Scroll};
+use crate::{Arena, Cell, IntoSources, PaintContext, PaintError, PaintSurface, Screen, Source};
+use crate::{Buffer, DoubleBuffer, Grapheme};
+use crate::{Diff, Encoder, Presenter, ScreenContext, Scroll};
 use ansi::Style;
 use geometry::{Bounded, Bounds, Outer, Point, Rect, Size};
 use std::fmt::Debug;
@@ -32,19 +32,22 @@ impl<W> Renderer<W> {
         }
     }
 
-    pub fn ctx(&mut self) -> PaintContext<RenderContext>{
+    pub fn ctx(&mut self) -> PaintContext<RenderContext> {
         PaintContext::new(RenderContext {
             buffer: &mut self.buffer,
-            arena: &mut self.arena
+            arena: &mut self.arena,
         })
     }
-    
-    pub fn render(&mut self, ctx: &mut ScreenContext) -> Result<(), RenderError> where W: Write {
+
+    pub fn render(&mut self, ctx: &mut ScreenContext) -> Result<(), RenderError>
+    where
+        W: Write,
+    {
         let Self {
             buffer,
             presenter,
             encoder,
-            arena
+            arena,
         } = self;
 
         if ctx.diff(Diff::Mode | Diff::Size) {
@@ -54,10 +57,7 @@ impl<W> Renderer<W> {
 
         encoder.encode(
             presenter.present(&mut buffer.front, &buffer.back),
-            &mut RenderContext {
-                buffer,
-                arena,
-            },
+            &mut RenderContext { buffer, arena },
         )?;
         encoder.flush()?;
         // Only after the bytes are out: `front` now models the screen.
@@ -65,7 +65,7 @@ impl<W> Renderer<W> {
 
         Ok(())
     }
-    
+
     pub fn resize(&mut self, size: Size) {
         self.buffer.resize(size);
         self.buffer.invalidate();
@@ -128,10 +128,7 @@ impl PaintSurface for RenderContext<'_> {
             let row = &mut self.buffer.back[start..start + (right - left)];
 
             match style {
-                Some(style) => row.fill(Cell {
-                    grapheme,
-                    style,
-                }),
+                Some(style) => row.fill(Cell { grapheme, style }),
                 None => {
                     for cell in row {
                         cell.grapheme = grapheme;
@@ -151,7 +148,8 @@ impl PaintSurface for RenderContext<'_> {
     ) -> Result<(), PaintError> {
         let grapheme = self.arena.insert(grapheme);
 
-        self.buffer.back
+        self.buffer
+            .back
             .set_text_unchecked(position, grapheme, style); // + width bookkeeping
 
         Ok(())
@@ -186,7 +184,6 @@ impl Bounded<u16> for RenderContext<'_> {
     fn max_y(&self) -> u16 {
         self.buffer.back.max_y()
     }
-
 }
 /// Anything that can go wrong producing a frame.
 ///

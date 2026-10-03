@@ -1,5 +1,8 @@
-use ansi::{Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorUp, Escape, HorizontalPositionAbsolute, ReverseIndex, VerticalPositionAbsolute};
 use ansi::control::{BS, LF};
+use ansi::{
+    Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorUp, Escape,
+    HorizontalPositionAbsolute, ReverseIndex, VerticalPositionAbsolute,
+};
 use geometry::Point;
 use maybe::Maybe;
 

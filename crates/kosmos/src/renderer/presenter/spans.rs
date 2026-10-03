@@ -12,7 +12,10 @@ pub struct Spans<'a> {
 impl<'a> Spans<'a> {
     #[must_use]
     pub fn new(front: &'a Buffer, back: &'a Buffer) -> Self {
-        debug_assert_eq!((front.width(), front.height()), (back.width(), back.height()));
+        debug_assert_eq!(
+            (front.width(), front.height()),
+            (back.width(), back.height())
+        );
         Self {
             front,
             back,

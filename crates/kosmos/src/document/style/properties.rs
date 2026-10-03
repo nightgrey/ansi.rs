@@ -1,10 +1,10 @@
 use crate::symbols::BorderSymbols;
 use ansi::Attribute;
+use arbitrary_int::u1;
 use maybe::Maybe;
 use number::{Max, Min, Number, One, TryFromAny, Zero};
 use std::fmt;
 use std::marker::Destruct;
-use arbitrary_int::u1;
 
 pub type Sizing = ::geometry::Size<Length>;
 pub type Spacing = ::geometry::Size<Space>;

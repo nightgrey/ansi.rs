@@ -27,7 +27,7 @@
 //!   UnderlineCurly (and its cousins with ambiguous codes).
 
 use crate::{Arena, Buffer, Cell, DoubleBuffer, RenderContext};
-use crate::{Encoder, ScreenContext, Screen, Mode, Presenter};
+use crate::{Encoder, Mode, Presenter, Screen, ScreenContext};
 use ansi::{Attribute, Capabilities, Color, Style, Styled};
 use geometry::Size;
 use std::cell::RefCell;
@@ -465,10 +465,12 @@ impl Rig {
     fn check(&mut self, next: Buffer, frame: usize) {
         self.buffer.back = next;
 
-        let commands = self.presenter.present(&mut self.buffer.front, &self.buffer.back);
+        let commands = self
+            .presenter
+            .present(&mut self.buffer.front, &self.buffer.back);
         let mut ctx = RenderContext {
             buffer: &mut self.buffer,
-            arena: &mut Arena::new()
+            arena: &mut Arena::new(),
         };
         self.encoder.encode(commands, &mut ctx).unwrap();
         self.encoder.flush().unwrap();
@@ -481,7 +483,12 @@ impl Rig {
         if got != self.buffer.front {
             let mut diff = String::new();
             for y in 0..self.buffer.front.height() {
-                for (x, (t, e)) in got.get_row(y).iter().zip(self.buffer.front.get_row(y)).enumerate() {
+                for (x, (t, e)) in got
+                    .get_row(y)
+                    .iter()
+                    .zip(self.buffer.front.get_row(y))
+                    .enumerate()
+                {
                     if t != e {
                         diff += &format!("({x}, {y}): terminal {t:?} ≠ expected {e:?}\n");
                     }

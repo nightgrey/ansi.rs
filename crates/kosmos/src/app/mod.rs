@@ -24,8 +24,8 @@ pub use app::*;
 
 pub use screen::*;
 
-mod contexts;
 pub mod content;
+mod contexts;
 
 pub use content::*;
 pub use contexts::*;

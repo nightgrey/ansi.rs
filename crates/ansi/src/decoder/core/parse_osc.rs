@@ -8,7 +8,10 @@ use utils::Incremental;
 pub fn parse_osc(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Event> {
     if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {
-            Incremental::Ok(Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt)), 2)
+            Incremental::Ok(
+                Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt)),
+                2,
+            )
         } else {
             Incremental::Advance(0)
         };
@@ -69,7 +72,10 @@ pub fn parse_osc(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
             }
             if i >= b.len() || b[i] != b'\\' {
                 if cmd == -1 || (start == 0 && end == 2) {
-                    return Incremental::Ok(Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt)), 2);
+                    return Incremental::Ok(
+                        Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt)),
+                        2,
+                    );
                 }
 
                 // No valid ST terminator: this is a cancelled sequence

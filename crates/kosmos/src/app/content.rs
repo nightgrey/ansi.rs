@@ -1,8 +1,8 @@
-use crate::{ScreenContext, AppError, AppOptions, Buffer, Mode, PaintSurface, Renderer, Screen};
-use ansi::Write;
 use crate::{App, DoubleBuffer};
-use geometry::{Bounded, Size};
+use crate::{AppError, AppOptions, Buffer, Mode, PaintSurface, Renderer, Screen, ScreenContext};
 use crate::{Document, PaintContext, RenderContext, RenderError, Spacing};
+use ansi::Write;
+use geometry::{Bounded, Size};
 use std::io;
 use terminal::Session;
 use utils::Delta;

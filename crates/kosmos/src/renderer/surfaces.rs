@@ -1,7 +1,10 @@
-use std::ops::Range;
+use crate::{
+    Arena, Buffer, Cell, Cells, Grapheme, Graphemes, IntoSources, PaintError, PaintSurface,
+    RenderCommand, Source,
+};
 use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect};
-use crate::{Arena, Buffer, Cell, Cells, Grapheme, Graphemes, IntoSources, PaintError, RenderCommand, Source, PaintSurface};
+use std::ops::Range;
 
 /// A [`PaintSurface`] that writes directly into a [`Buffer`] with an [`Arena`]
 /// for grapheme interning.
@@ -12,10 +15,7 @@ pub struct BufferSurface<'a> {
 }
 impl<'a> BufferSurface<'a> {
     pub fn new(buffer: &'a mut Buffer, arena: &'a mut Arena) -> Self {
-        Self {
-            buffer,
-            arena
-        }
+        Self { buffer, arena }
     }
 }
 impl PaintSurface for BufferSurface<'_> {

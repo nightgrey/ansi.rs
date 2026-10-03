@@ -1,7 +1,4 @@
-use crate::{
-    IntoSources, PaintError,
-    Source,
-};
+use crate::{IntoSources, PaintError, Source};
 use ansi::Style;
 use geometry::{Point, Rect};
 use std::ops::Range;
@@ -41,15 +38,30 @@ pub trait PaintSurface {
 }
 
 impl<S: PaintSurface> PaintSurface for &mut S {
-    fn fill(&mut self, rect: Rect, grapheme: impl Source, style: Option<Style>) -> Result<(), PaintError> {
+    fn fill(
+        &mut self,
+        rect: Rect,
+        grapheme: impl Source,
+        style: Option<Style>,
+    ) -> Result<(), PaintError> {
         (S::fill(self, rect, grapheme, style))
     }
 
-    fn put(&mut self, position: Point, grapheme: impl Source, style: Option<Style>) -> Result<(), PaintError> {
+    fn put(
+        &mut self,
+        position: Point,
+        grapheme: impl Source,
+        style: Option<Style>,
+    ) -> Result<(), PaintError> {
         (S::put(self, position, grapheme, style))
     }
 
-    fn text(&mut self, position: Range<Point>, text: impl IntoSources, style: Option<Style>) -> Result<(), PaintError> {
+    fn text(
+        &mut self,
+        position: Range<Point>,
+        text: impl IntoSources,
+        style: Option<Style>,
+    ) -> Result<(), PaintError> {
         (S::text(self, position, text, style))
     }
 }

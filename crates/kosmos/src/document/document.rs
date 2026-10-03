@@ -1,6 +1,9 @@
-use crate::{Border, Element, ElementId, ElementKind, Layer, LayerId, Layers, Layout, LayoutContext, Length, PaintError, Space, Spacing, Style, Stylize};
-use crate::{PaintContext, RenderContext, PaintSurface};
-use crate::{RenderCommand, RenderError, };
+use crate::{
+    Border, Element, ElementId, ElementKind, Layer, LayerId, Layers, Layout, LayoutContext, Length,
+    PaintError, Space, Spacing, Style, Stylize,
+};
+use crate::{PaintContext, PaintSurface, RenderContext};
+use crate::{RenderCommand, RenderError};
 use ansi::PartialStyle;
 use geometry::{Bounded, Point, Rect, Size, Union};
 use number::{Max, Zero};

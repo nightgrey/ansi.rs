@@ -1,8 +1,8 @@
-use std::marker::Destruct;
-use std::ops::Mul;
 use crate::{Buffer, RenderContext};
 use geometry::{Bounded, Bounds, OrdBy, Point, Rect, Size};
 use number::TryIntoNumber;
+use std::marker::Destruct;
+use std::ops::Mul;
 
 /// A double-buffered [`Buffer`]. The front holds the last rendered frame
 /// (what the terminal is assumed to be showing); the back is where the next
@@ -31,7 +31,7 @@ impl DoubleBuffer {
         self.front.resize(size);
         self.back.resize(size);
     }
-    
+
     pub fn invalidate(&mut self) {
         self.front.clear();
     }
@@ -42,12 +42,11 @@ impl DoubleBuffer {
     }
 }
 
-
 impl Bounded<u16> for DoubleBuffer {
     fn min_x(&self) -> u16 {
         Bounded::min_x(&self.back)
     }
-    
+
     fn min_y(&self) -> u16 {
         Bounded::min_y(&self.back)
     }
@@ -55,7 +54,7 @@ impl Bounded<u16> for DoubleBuffer {
     fn max_x(&self) -> u16 {
         Bounded::max_x(&self.back)
     }
-    
+
     fn max_y(&self) -> u16 {
         Bounded::max_y(&self.back)
     }
@@ -82,8 +81,7 @@ impl Bounded<u16> for DoubleBuffer {
 
     /// The number of cells the bounds cover.
     #[inline]
-    fn len(&self) -> usize
-    {
+    fn len(&self) -> usize {
         Bounded::len(&self.back)
     }
 
@@ -93,8 +91,7 @@ impl Bounded<u16> for DoubleBuffer {
     }
 
     #[inline]
-    fn rect(&self) -> Rect<u16>
-    {
+    fn rect(&self) -> Rect<u16> {
         Bounded::rect(&self.back)
     }
 

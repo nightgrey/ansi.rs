@@ -9,27 +9,27 @@
 //! failures").
 
 use ansi::{Color, ModeSetting};
+use geometry::Rect;
 use kosmos::{App, AppOptions};
 use std::io;
 use std::io::stdout;
 use std::thread::sleep;
 use std::time::Duration;
-use geometry::Rect;
-use terminal::ops::TerminalOps;
 use terminal::SessionOptions;
+use terminal::ops::TerminalOps;
 
 fn main() -> io::Result<()> {
     let mut stdout = stdout();
     let size = stdout.size()?;
     let mut app = App::with_canvas(
         stdout,
-        AppOptions::default()
-            .session(SessionOptions::default()),
+        AppOptions::default().session(SessionOptions::default()),
     )?;
 
     let mut ctx = app.ctx();
 
-    ctx.background(Color::Red).fill(Rect::bounds(0, 0, 22, 10), ' ' );
+    ctx.background(Color::Red)
+        .fill(Rect::bounds(0, 0, 22, 10), ' ');
 
     app.render()?;
 

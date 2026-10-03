@@ -3,11 +3,11 @@
 // //! Historically both write paths leaked until the 16 MiB cap panicked:
 // //! `Cells::write` arena-allocated every grapheme (even ASCII), and repaints
 // //! re-inserted extended clusters without interning.
-// 
+//
 // use geometry::{Bounded, Size};
 // use kosmos::*;
 // use vt_push_parser::ascii::AsciiControl::Si;
-// 
+//
 // // Text painting is stubbed out while the text engine is out of the tree
 // // (`layout/measure/inline.rs` deleted, `Document::paint_runs` commented, the
 // // paragraph measure hard-coded to 0). Nothing reaches the arena, so this
@@ -18,7 +18,7 @@
 //     let mut document = Document::new();
 //     document.insert(Element::span("emoji 👨‍👩‍👦 👩‍🔬 🏳️‍🌈 each frame"));
 //     document.measure(Spacing::new(Space::Value(80), Space::Value(24)));
-// 
+//
 //     let mut buffer = Buffer::new(80, 24);
 //     let mut arena = Arena::new();
 //     let mut occupied = Vec::new();
@@ -38,7 +38,7 @@
 //         "repainting identical content must not grow the arena: {occupied:?}"
 //     );
 // }
-// 
+//
 // #[test]
 // fn single_scalar_writes_never_touch_the_arena() {
 //     // Stronger than the ASCII case this started as: the payload holds a

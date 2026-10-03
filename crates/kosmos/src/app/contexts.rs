@@ -1,6 +1,6 @@
-use std::ops::{Deref};
-use utils::{Delta};
 use crate::{Diff, Screen};
+use std::ops::Deref;
+use utils::Delta;
 
 #[derive(Debug)]
 pub struct ScreenContext<'a> {
@@ -28,7 +28,7 @@ impl<'a> From<&'a Screen> for ScreenContext<'a> {
     fn from(value: &'a Screen) -> Self {
         Self {
             screen: value,
-            diff: Diff::None
+            diff: Diff::None,
         }
     }
 }
@@ -36,7 +36,7 @@ impl<'a> From<&'a Delta<Screen>> for ScreenContext<'a> {
     fn from(value: &'a Delta<Screen>) -> Self {
         Self {
             screen: value,
-            diff: value.diff()
+            diff: value.diff(),
         }
     }
 }
@@ -44,7 +44,7 @@ impl<'a> From<&'a mut Delta<Screen>> for ScreenContext<'a> {
     fn from(value: &'a mut Delta<Screen>) -> Self {
         Self {
             screen: value,
-            diff: value.diff()
+            diff: value.diff(),
         }
     }
 }

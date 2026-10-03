@@ -1,6 +1,7 @@
+use super::cursor_move::Movement;
 use super::pen::Pen;
+use crate::{Anchor, Mode, RenderCommand, RenderError, ScreenContext, Scroll};
 use crate::{RenderContext, Source};
-use crate::{Anchor, ScreenContext, Mode, RenderCommand, RenderError, Scroll};
 use ansi::{
     Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition, CursorUp,
     EraseDisplayToEnd, Escape, Home, HorizontalPositionAbsolute, ReverseIndex, Style, Styled,
@@ -8,10 +9,9 @@ use ansi::{
     control::{BS, CR, LF},
 };
 use geometry::{Bounded, Outer, Point, Size};
+use maybe::Maybe;
 use std::io::{Cursor, Write};
 use std::ops::Deref;
-use maybe::Maybe;
-use super::cursor_move::Movement;
 
 /// Turns [`RenderCommand`]s into bytes.
 ///
@@ -48,7 +48,7 @@ impl<W: Write> Encoder<W> {
         match command {
             RenderCommand::Move(to) => {
                 if self.pen.point == Some(to) {
-                    return Ok(())
+                    return Ok(());
                 }
 
                 match (self.pen.point, self.anchor) {
@@ -56,7 +56,9 @@ impl<W: Write> Encoder<W> {
                     // unknown pen recovers with CUP. Relative planning
                     // needs absolute addressing, so inline mode (parked
                     // in NEXT.md) keeps the plain anchored CUP.
-                    (Some(from), Anchor::Absolute) => self.move_absolute(from, to, ctx.buffer.size())?,
+                    (Some(from), Anchor::Absolute) => {
+                        self.move_absolute(from, to, ctx.buffer.size())?
+                    }
                     _ => {
                         let at = self.anchor.resolve(to);
                         self.out.write_escape(CursorPosition(at.x, at.y))?;
@@ -67,10 +69,8 @@ impl<W: Write> Encoder<W> {
             }
             RenderCommand::Style(style) => {
                 if self.pen.style != style {
-                    self.out.write_escape(ansi::SelectGraphicRendition::Diff(
-                        self.pen.style,
-                        style,
-                    ))?;
+                    self.out
+                        .write_escape(ansi::SelectGraphicRendition::Diff(self.pen.style, style))?;
                     self.pen.style = style;
                 }
             }
@@ -188,7 +188,6 @@ impl<W: Write> Encoder<W> {
         }
 
         Ok(())
-
     }
 
     pub fn encode<'a>(
@@ -202,7 +201,6 @@ impl<W: Write> Encoder<W> {
 
         Ok(())
     }
-
 
     /// The second — and last — place `Screen` is consulted: addressing.
     ///
@@ -261,12 +259,7 @@ impl<W: Write> Encoder<W> {
     /// CR + relative from column 0, and Home + relative from the origin —
     /// and the cheapest is written. Ties keep the earlier method, so
     /// absolute addressing self-heals if the position belief ever drifts.
-    fn move_absolute(
-        &mut self,
-        from: Point,
-        to: Point,
-        size: Size
-    ) -> Result<(), RenderError> {
+    fn move_absolute(&mut self, from: Point, to: Point, size: Size) -> Result<(), RenderError> {
         // Printing through the last column parks the cursor in the
         // delayed-wrap (phantom) state, where no relative move is defined.
         // CR is the one movement every terminal agrees on there, so escape
@@ -287,7 +280,8 @@ impl<W: Write> Encoder<W> {
         const DIST: u16 = 8 - 1;
         if to.x > DIST
             && to.x < size.width.saturating_sub(1 + DIST)
-            && from.y.abs_diff(to.y) + from.x.abs_diff(to.x) > DIST {
+            && from.y.abs_diff(to.y) + from.x.abs_diff(to.x) > DIST
+        {
             return self.out.write_escape(cup).map_err(Into::into);
         }
 
@@ -303,7 +297,10 @@ impl<W: Write> Encoder<W> {
         let from_zero_cost = from_zero.x.cost() + from_zero.y.cost() + 1;
         let from_home_cost = from_home.x.cost() + from_home.y.cost() + Home.cost();
 
-        let min = cup_cost.min(from_here_cost).min(from_zero_cost).min(from_home_cost);
+        let min = cup_cost
+            .min(from_here_cost)
+            .min(from_zero_cost)
+            .min(from_home_cost);
         if min == cup_cost {
             self.out.write_escape(cup)?;
         } else if min == from_here_cost {
@@ -333,7 +330,6 @@ impl<W: Write> Encoder<W> {
     /// the pure cost optimization; the `height` guard keeps it inside the
     /// screen so a chosen `\n` can never scroll.
     fn move_relative(&mut self, from: Point, to: Point) -> Point<Movement> {
-
         let mut cursor_move = Point::new(Movement::None, Movement::None);
 
         if to.y != from.y {
@@ -436,84 +432,96 @@ impl<W: Write + Default> Default for Encoder<W> {
 #[cfg(test)]
 mod tests {
     use crate::{Arena, DoubleBuffer, RenderContext};
-    use crate::{ScreenContext, Screen, Mode, RenderCommand, Scroll};
+    use crate::{Mode, RenderCommand, Screen, ScreenContext, Scroll};
     use ansi::Capabilities;
     use geometry::{Bounded, Point, Size};
     use std::io::Cursor;
-    use vt_push_parser::ascii::AsciiControl::Si;
     use utils::Delta;
+    use vt_push_parser::ascii::AsciiControl::Si;
 
     type Encoder = super::Encoder<Cursor<Vec<u8>>>;
 
     macro_rules! encoder {
-    // No encoder supplied – mint a fresh one.
-    ($screen:expr, $commands:expr) => {{
-        let screen = $screen;
-        let commands = $commands;
-        let mut out = Cursor::new(Vec::new());
-        let mut encoder = Encoder::new(out);
-        let mut buffer = DoubleBuffer::new(screen.width(), screen.height());
-        let mut arena = Arena::new();
-        encoder
-            .encode(commands, &mut RenderContext {
-                buffer: &mut buffer,
-                arena: &mut arena,
-            })
-            .expect("encoding failed");
-        encoder.take_last()
-    }};
+        // No encoder supplied – mint a fresh one.
+        ($screen:expr, $commands:expr) => {{
+            let screen = $screen;
+            let commands = $commands;
+            let mut out = Cursor::new(Vec::new());
+            let mut encoder = Encoder::new(out);
+            let mut buffer = DoubleBuffer::new(screen.width(), screen.height());
+            let mut arena = Arena::new();
+            encoder
+                .encode(
+                    commands,
+                    &mut RenderContext {
+                        buffer: &mut buffer,
+                        arena: &mut arena,
+                    },
+                )
+                .expect("encoding failed");
+            encoder.take_last()
+        }};
 
-    // Encoder supplied – caller passes `&mut enc`.
-    ($encoder:expr, $screen:expr, $commands:expr) => {{
-        let screen = $screen;
-        let commands = $commands;
+        // Encoder supplied – caller passes `&mut enc`.
+        ($encoder:expr, $screen:expr, $commands:expr) => {{
+            let screen = $screen;
+            let commands = $commands;
 
-        let mut buffer = DoubleBuffer::new(screen.width(), screen.height());
-        let mut arena = Arena::new();
-        $encoder
-            .encode(commands, &mut RenderContext {
-                buffer: &mut buffer,
-                arena: &mut arena,
-            })
-            .expect("encoding failed");
-        $encoder.take_last()
-    }};
-}
+            let mut buffer = DoubleBuffer::new(screen.width(), screen.height());
+            let mut arena = Arena::new();
+            $encoder
+                .encode(
+                    commands,
+                    &mut RenderContext {
+                        buffer: &mut buffer,
+                        arena: &mut arena,
+                    },
+                )
+                .expect("encoding failed");
+            $encoder.take_last()
+        }};
+    }
 
     macro_rules! assert_encode {
-    // encoder, screen, commands, expected
-    ($encoder:expr, $screen:expr, $commands:expr, $expected:expr $(,)?) => {{
-        let screen = $screen;
-        let commands = $commands;
-        let mut buffer = DoubleBuffer::new(screen.width(), screen.height());
-        let mut arena = Arena::new();
-        $encoder
-            .encode(commands, &mut RenderContext {
-                buffer: &mut buffer,
-                arena: &mut arena,
-            })
-            .expect("encoding failed");
-        assert_eq!($encoder.take_last(), $expected);
-    }};
+        // encoder, screen, commands, expected
+        ($encoder:expr, $screen:expr, $commands:expr, $expected:expr $(,)?) => {{
+            let screen = $screen;
+            let commands = $commands;
+            let mut buffer = DoubleBuffer::new(screen.width(), screen.height());
+            let mut arena = Arena::new();
+            $encoder
+                .encode(
+                    commands,
+                    &mut RenderContext {
+                        buffer: &mut buffer,
+                        arena: &mut arena,
+                    },
+                )
+                .expect("encoding failed");
+            assert_eq!($encoder.take_last(), $expected);
+        }};
 
-    // screen, commands, expected  (no message)
-    ($screen:expr, $commands:expr, $expected:expr $(,)?) => {{
-        let screen = $screen;
-        let commands = $commands;
-        let mut out = Cursor::new(Vec::new());
+        // screen, commands, expected  (no message)
+        ($screen:expr, $commands:expr, $expected:expr $(,)?) => {{
+            let screen = $screen;
+            let commands = $commands;
+            let mut out = Cursor::new(Vec::new());
 
-        let mut encoder = Encoder::new(out);
-        let mut buffer = DoubleBuffer::new(screen.width(), screen.height());
-        let mut arena = Arena::new();
-        encoder
-            .encode(commands, &mut RenderContext {
-                buffer: &mut buffer,
-                arena: &mut arena,
-            })
-            .expect("encoding failed");
-        assert_eq!(encoder.take_last(), $expected);
-    }};
-}
+            let mut encoder = Encoder::new(out);
+            let mut buffer = DoubleBuffer::new(screen.width(), screen.height());
+            let mut arena = Arena::new();
+            encoder
+                .encode(
+                    commands,
+                    &mut RenderContext {
+                        buffer: &mut buffer,
+                        arena: &mut arena,
+                    },
+                )
+                .expect("encoding failed");
+            assert_eq!(encoder.take_last(), $expected);
+        }};
+    }
 
     #[test]
     fn a_move_is_absolute_and_row_major() {
@@ -543,7 +551,13 @@ mod tests {
         let commands = [RenderCommand::Move(Point::new(4, 2))];
 
         encoder
-            .encode(&commands, &mut RenderContext { buffer: &mut buffer, arena: &mut arena })
+            .encode(
+                &commands,
+                &mut RenderContext {
+                    buffer: &mut buffer,
+                    arena: &mut arena,
+                },
+            )
             .unwrap();
         assert_eq!(encoder.as_bytes(), b"\x1b[3;5H");
         let after_first = encoder.get_ref().position();
@@ -552,7 +566,13 @@ mod tests {
         // survives the frame boundary: the same move costs nothing.
         screen.commit();
         encoder
-            .encode(&commands, &mut RenderContext { buffer: &mut buffer, arena: &mut arena })
+            .encode(
+                &commands,
+                &mut RenderContext {
+                    buffer: &mut buffer,
+                    arena: &mut arena,
+                },
+            )
             .unwrap();
 
         assert_eq!(
@@ -568,7 +588,10 @@ mod tests {
         let mut encoder = Encoder::default();
         let mut arena = Arena::new();
         let mut buffer = &mut DoubleBuffer::new(80, 24);
-        let mut render_ctx = RenderContext { buffer: &mut buffer, arena: &mut arena };
+        let mut render_ctx = RenderContext {
+            buffer: &mut buffer,
+            arena: &mut arena,
+        };
 
         encoder
             .encode(&[RenderCommand::Move(Point::new(4, 2))], &mut render_ctx)
@@ -583,7 +606,10 @@ mod tests {
             .encode(&[RenderCommand::Move(Point::new(4, 2))], &mut render_ctx)
             .unwrap();
         let after_resize = encoder.get_ref().position();
-        assert!(after_resize > after_first, "after_resize ({after_resize}) is not bigger than after_first ({after_first})");
+        assert!(
+            after_resize > after_first,
+            "after_resize ({after_resize}) is not bigger than after_first ({after_first})"
+        );
     }
 
     #[test]
@@ -785,5 +811,4 @@ mod tests {
             .unwrap();
         assert_eq!(encoder.take_last(), "\x1b[20B");
     }
-
 }

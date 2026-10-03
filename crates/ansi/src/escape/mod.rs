@@ -10,8 +10,8 @@ mod mode;
 mod scroll;
 mod sgr;
 
-pub use area::*;
 pub use crate::cost_model::*;
+pub use area::*;
 pub use cursor::*;
 pub use edit::*;
 pub use erasure::*;

@@ -43,12 +43,12 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
                 width: match space.width {
                     Space::Value(x) => taffy::AvailableSpace::Definite(x as f32),
                     Space::Min => taffy::AvailableSpace::MinContent,
-                    Space::Max => taffy::AvailableSpace::MaxContent
+                    Space::Max => taffy::AvailableSpace::MaxContent,
                 },
                 height: match space.height {
                     Space::Value(x) => taffy::AvailableSpace::Definite(x as f32),
                     Space::Min => taffy::AvailableSpace::MinContent,
-                    Space::Max => taffy::AvailableSpace::MaxContent
+                    Space::Max => taffy::AvailableSpace::MaxContent,
                 },
             },
         );

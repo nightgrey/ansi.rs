@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Border, FontStyle, FontWeight, Source, PaintSurface, TextDecoration};
+use crate::{Border, FontStyle, FontWeight, PaintSurface, Source, TextDecoration};
 use ansi::{Attribute, Color, PartialStyle, Style};
 use geometry::{Bounded, Contains, Intersect, Outer, Point, Rect, Translate};
 use maybe::Maybe;
@@ -34,7 +34,10 @@ impl<S: PaintSurface> PaintContext<S> {
     /// # Returns
     ///
     /// A new painter with the same state as `self`.
-    pub fn clone(&mut self) -> PaintContext<S> where S: Clone {
+    pub fn clone(&mut self) -> PaintContext<S>
+    where
+        S: Clone,
+    {
         PaintContext {
             surface: self.surface.clone(),
             clip: self.clip,

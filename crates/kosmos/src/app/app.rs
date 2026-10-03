@@ -1,13 +1,13 @@
-use crate::{ScreenContext, Buffer, PaintContext, RenderContext};
+use crate::content::Content;
+use crate::{Buffer, PaintContext, RenderContext, ScreenContext};
 use crate::{Mode, RenderError, Renderer, Screen, Spacing};
 use geometry::{Bounded, Size};
 use std::io;
 use std::io::Write;
-use thiserror::Error;
 use terminal::ops::TerminalOps;
 use terminal::{Session, SessionOptions};
+use thiserror::Error;
 use utils::Delta;
-use crate::content::Content;
 
 #[derive(Debug)]
 pub struct App<T: Content, W: Write> {
@@ -30,7 +30,7 @@ impl<T: Content, W: Write> App<T, W> {
             screen: Delta::from(Screen::new(size, mode)),
             renderer: Renderer::new(out, size),
             session,
-            content
+            content,
         })
     }
     /// Exogenous: the terminal changed.
@@ -72,7 +72,6 @@ impl<T: Content, W: Write> App<T, W> {
     }
 }
 
-
 impl<W: Write> App<Canvas, W> {
     pub fn with_canvas(out: W, options: AppOptions) -> Result<Self, AppError> {
         Self::new(Canvas, out, options)
@@ -83,7 +82,10 @@ pub struct Canvas;
 
 impl Content for Canvas {
     fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError> {
-        Ok(Size::new(spacing.width.resolve(0, u16::MAX), spacing.height.resolve(0, u16::MAX)))
+        Ok(Size::new(
+            spacing.width.resolve(0, u16::MAX),
+            spacing.height.resolve(0, u16::MAX),
+        ))
     }
 
     fn render(&mut self, ctx: &mut RenderContext<'_>) -> Result<(), RenderError> {
@@ -142,12 +144,10 @@ impl From<AppError> for io::Error {
 }
 #[cfg(test)]
 mod tests {
-    use crate::{ScreenContext, Element, Length, Mode, Renderer,
-                Screen, Stylize,
-    };
+    use crate::{Element, Length, Mode, Renderer, Screen, ScreenContext, Stylize};
+    use ::geometry::{Bounded, Size};
     use ansi::{Color, Styled as _};
     use derive_more::{Deref, DerefMut};
-    use ::geometry::{Bounded, Size};
     use std::io::Cursor;
     use utils::Delta;
 
@@ -170,16 +170,13 @@ mod tests {
             }
         }
 
-
         pub fn resize(&mut self, size: Size) {
             self.screen.resize(size);
         }
 
         pub fn render(&mut self) {
             self.renderer
-                .render(&mut ScreenContext::from(
-                    &mut self.screen,
-                ))
+                .render(&mut ScreenContext::from(&mut self.screen))
                 .expect("frame failed");
             self.screen.commit();
         }
@@ -200,7 +197,9 @@ mod tests {
         /// believed to be showing. Background is the probe rather than text
         /// because the text engine is out of the tree.
         fn painted(&self) -> usize {
-            self.renderer.buffer.front
+            self.renderer
+                .buffer
+                .front
                 .as_slice()
                 .iter()
                 .filter(|cell| cell.as_style().background != Color::None)
@@ -212,9 +211,7 @@ mod tests {
         fn document(size: Size) -> Self {
             Self::new(size)
         }
-
     }
-
 
     /// A sized `Div` with a background: the simplest thing that paints, and the
     /// only kind available while text is stubbed out.
@@ -362,5 +359,4 @@ mod tests {
     //         "the recorder and the buffer context disagree"
     //     );
     // }
-
 }

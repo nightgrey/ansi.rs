@@ -30,13 +30,21 @@
 extern crate core;
 
 mod app;
-mod buffer;
-mod document;
-mod renderer;
-
 pub use app::*;
+
+mod buffer;
 pub use buffer::*;
+
+mod document;
 pub use document::*;
+
+mod renderer;
 pub use renderer::*;
+
+mod cell;
+pub use cell::*;
+
+mod grapheme;
+pub use grapheme::*;
 
 pub mod symbols;

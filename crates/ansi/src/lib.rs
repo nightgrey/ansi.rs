@@ -39,6 +39,8 @@ mod core;
 pub mod decoder;
 pub mod escape;
 pub mod parser;
+mod cost_model;
+pub use cost_model::*;
 
 pub use core::*;
 pub use decoder::*;

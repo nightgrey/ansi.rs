@@ -26,7 +26,7 @@
 //!   "23" to *set* UnderlineCurly, so the random alphabet below excludes
 //!   UnderlineCurly (and its cousins with ambiguous codes).
 
-use crate::{Arena, Buffer, Cell};
+use crate::{Arena, Buffer, Cell, DoubleBuffer, RenderContext};
 use crate::{Encoder, ScreenContext, Screen, Mode, Presenter};
 use ansi::{Attribute, Capabilities, Color, Style, Styled};
 use geometry::Size;
@@ -433,8 +433,7 @@ struct Rig {
     geometry: Delta<Screen>,
     sink: Sink,
     term: Oracle,
-    front: Buffer,
-    back: Buffer,
+    buffer: DoubleBuffer,
     arena: Arena,
 }
 
@@ -455,8 +454,7 @@ impl Rig {
             geometry: Delta::from(Screen::new(Size::new(width, height), Mode::Fullscreen)),
             sink,
             term: Oracle::new(width, height),
-            front: Buffer::new(width, height),
-            back: Buffer::new(width, height),
+            buffer: DoubleBuffer::new(width, height),
             arena: Arena::new(),
         }
     }
@@ -465,21 +463,25 @@ impl Rig {
     /// SimTerm, and asserts the simulated screen now equals `next`
     /// cell-for-cell.
     fn check(&mut self, next: Buffer, frame: usize) {
-        self.back = next;
-        let mut ctx = ScreenContext::from(&mut self.geometry);
-        let commands = self.presenter.present(&mut self.front, &self.back);
+        self.buffer.back = next;
+
+        let commands = self.presenter.present(&mut self.buffer.front, &self.buffer.back);
+        let mut ctx = RenderContext {
+            buffer: &mut self.buffer,
+            arena: &mut Arena::new()
+        };
         self.encoder.encode(commands, &mut ctx).unwrap();
         self.encoder.flush().unwrap();
-        std::mem::swap(&mut self.front, &mut self.back);
+        std::mem::swap(&mut self.buffer.front, &mut self.buffer.back);
 
         let bytes = std::mem::take(&mut *self.sink.0.borrow_mut());
         self.term.feed(&bytes);
 
         let got = self.term.buffer();
-        if got != self.front {
+        if got != self.buffer.front {
             let mut diff = String::new();
-            for y in 0..self.front.height() {
-                for (x, (t, e)) in got.get_row(y).iter().zip(self.front.get_row(y)).enumerate() {
+            for y in 0..self.buffer.front.height() {
+                for (x, (t, e)) in got.get_row(y).iter().zip(self.buffer.front.get_row(y)).enumerate() {
                     if t != e {
                         diff += &format!("({x}, {y}): terminal {t:?} ≠ expected {e:?}\n");
                     }

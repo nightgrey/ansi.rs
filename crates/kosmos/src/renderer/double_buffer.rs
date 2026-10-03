@@ -1,5 +1,8 @@
-use crate::Buffer;
-use geometry::Size;
+use std::marker::Destruct;
+use std::ops::Mul;
+use crate::{Buffer, RenderContext};
+use geometry::{Bounded, Bounds, OrdBy, Point, Rect, Size};
+use number::TryIntoNumber;
 
 /// A double-buffered [`Buffer`]. The front holds the last rendered frame
 /// (what the terminal is assumed to be showing); the back is where the next
@@ -36,5 +39,77 @@ impl DoubleBuffer {
     pub fn clear(&mut self) {
         self.front.clear();
         self.back.clear();
+    }
+}
+
+
+impl Bounded<u16> for DoubleBuffer {
+    fn min_x(&self) -> u16 {
+        Bounded::min_x(&self.back)
+    }
+    
+    fn min_y(&self) -> u16 {
+        Bounded::min_y(&self.back)
+    }
+
+    fn max_x(&self) -> u16 {
+        Bounded::max_x(&self.back)
+    }
+    
+    fn max_y(&self) -> u16 {
+        Bounded::max_y(&self.back)
+    }
+
+    #[inline]
+    fn min(&self) -> Point<u16> {
+        Bounded::min(&self.back)
+    }
+
+    #[inline]
+    fn max(&self) -> Point<u16> {
+        Bounded::max(&self.back)
+    }
+
+    #[inline]
+    fn width(&self) -> u16 {
+        Bounded::width(&self.back)
+    }
+
+    #[inline]
+    fn height(&self) -> u16 {
+        Bounded::height(&self.back)
+    }
+
+    /// The number of cells the bounds cover.
+    #[inline]
+    fn len(&self) -> usize
+    {
+        Bounded::len(&self.back)
+    }
+
+    #[inline]
+    fn is_empty(&self) -> bool {
+        Bounded::is_empty(&self.back)
+    }
+
+    #[inline]
+    fn rect(&self) -> Rect<u16>
+    {
+        Bounded::rect(&self.back)
+    }
+
+    #[inline]
+    fn bounds(&self) -> Bounds<u16> {
+        Bounded::bounds(&self.back)
+    }
+
+    #[inline]
+    fn origin(&self) -> Point<u16> {
+        Bounded::origin(&self.back)
+    }
+
+    #[inline]
+    fn size(&self) -> Size<u16> {
+        Bounded::size(&self.back)
     }
 }

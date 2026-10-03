@@ -1,8 +1,5 @@
-use crate::{
-    Border, Element, ElementId, ElementKind, Layer, LayerId, Layers, Layout, LayoutContext, Length,
-    PainterError, Space, Spacing, Style, Stylize,
-};
-use crate::{Painter, RenderContext, Surface};
+use crate::{Border, Element, ElementId, ElementKind, Layer, LayerId, Layers, Layout, LayoutContext, Length, PaintError, Space, Spacing, Style, Stylize};
+use crate::{PaintContext, RenderContext, PaintSurface};
 use crate::{RenderCommand, RenderError, };
 use ansi::PartialStyle;
 use geometry::{Bounded, Point, Rect, Size, Union};
@@ -259,7 +256,7 @@ impl<'a> Document<'a> {
     }
 
     /// Measures the document's size.
-    pub(crate) fn measure(&mut self, space: Spacing) -> Result<Size, RenderError> {
+    pub fn measure(&mut self, space: Spacing) -> Result<Size, RenderError> {
         /// Lays the document out against `space` and returns the root's measured
         /// extent **in cells**.
         ///
@@ -326,7 +323,7 @@ impl<'a> Document<'a> {
     /// directly, or the recorder that [`paint`](RenderSource::render) uses to build a
     /// display list. Having both go through one walk is what keeps the two
     /// paths from drifting.
-    pub fn paint(&self, ctx: &mut Painter<&mut impl Surface>) -> Result<(), PainterError> {
+    pub fn paint(&self, ctx: &mut PaintContext<&mut impl PaintSurface>) -> Result<(), PaintError> {
         /// The layer being drawn, or `None` for "draw every element" — the
         /// single-layer fast path, which is also what keeps `paint` correct
         /// when called without [`prepare_paint`](Document::measure)
@@ -392,11 +389,11 @@ impl<'a> Document<'a> {
 
         fn paint_node(
             document: &Document<'_>,
-            ctx: &mut Painter<&mut impl Surface>,
+            ctx: &mut PaintContext<&mut impl PaintSurface>,
             id: ElementId,
             parent_style: Style,
             pass: Pass,
-        ) -> Result<(), PainterError> {
+        ) -> Result<(), PaintError> {
             let node = &document[id];
             // Descend regardless — a child may be in `pass` even when its
             // parent is not — but only draw what this layer owns.
@@ -659,7 +656,7 @@ mod tests {
             commands: &mut commands,
             arena: &mut arena,
         };
-        let mut painter = Painter::new(&mut surface);
+        let mut painter = PaintContext::new(&mut surface);
         doc.paint(&mut painter).unwrap();
         (0..width)
             .map(|x| {

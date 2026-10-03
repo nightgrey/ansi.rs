@@ -1,6 +1,6 @@
 use crate::{Space, Spacing};
 use geometry::{Bounded, Bounds, Point, Rect, Size};
-use utils::{Delta};
+use utils::{Compare, Delta};
 
 /// Layout policy.
 #[derive(Debug, Copy, PartialEq, Eq, Clone, Default)]
@@ -47,7 +47,7 @@ pub struct Screen {
 impl Screen {
     #[must_use]
     pub fn new(size: Size, mode: Mode) -> Self {
-        let mut g = Self {
+        let mut screen = Self {
             mode,
             global: size,
             local: match mode {
@@ -58,8 +58,8 @@ impl Screen {
             },
             ..Self::default()
         };
-        g.compute();
-        g
+        screen.compute();
+        screen
     }
 
     pub fn mode(&self) -> Mode {
@@ -102,7 +102,6 @@ impl Screen {
     /// A second call with the same inputs must be a no‑op, otherwise the
     /// frame loop would oscillate. This is enforced by a `debug_assert!`.
     pub(crate) fn compute(&mut self) {
-        let _before = *self; // debug-only
         match self.mode {
             Mode::Fullscreen => {
                 self.bounds = Bounds::new(Point::ZERO, self.global);
@@ -118,17 +117,12 @@ impl Screen {
                 self.spacing = Spacing::new(Space::Value(self.global.width), Space::Max);
             }
         }
-        // Guard: re-running compute with the same state must be a no-op.
-        // debug_assert!({
-        //                   let mut repeated = before;
-        //                   repeated.compute();
-        //                   repeated == *self
-        //               }, "compute must be idempotent – the frame loop would oscillate otherwise");
     }
 }
 
-impl utils::Compare for Screen {
+impl Compare for Screen {
     type Output = Diff;
+
     fn compare(&self, other: &Self) -> Self::Output {
         let mut diff = Diff::empty();
         if self.mode != other.mode {

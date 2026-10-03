@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Border, FontStyle, FontWeight, Source, Surface, TextDecoration};
+use crate::{Border, FontStyle, FontWeight, Source, PaintSurface, TextDecoration};
 use ansi::{Attribute, Color, PartialStyle, Style};
 use geometry::{Bounded, Contains, Intersect, Outer, Point, Rect, Translate};
 use maybe::Maybe;
@@ -8,39 +8,15 @@ use std::io;
 use thiserror::Error;
 use unicode_width::UnicodeWidthChar;
 
-pub trait PainterLike<S: Surface> {
-    fn into_painter(self) -> Painter<S>;
-}
-
-impl<S: Surface> PainterLike<S> for S {
-    fn into_painter(self) -> Painter<S> {
-        Painter::new(self)
-    }
-}
-
-#[derive(Debug, Error)]
-pub enum PainterError {
-    #[error(transparent)]
-    Io(#[from] io::Error),
-    #[error("failed to draw character")]
-    Char,
-    #[error("failed to draw text")]
-    Text,
-    #[error("failed to draw")]
-    Draw,
-    #[error("other error")]
-    Other,
-}
-
-pub struct Painter<S> {
+pub struct PaintContext<S> {
     pub clip: Rect,
     pub origin: Point,
     pub style: PartialStyle,
     pub surface: S,
-    error: Option<PainterError>,
+    error: Option<PaintError>,
 }
 
-impl<S: Surface> Painter<S> {
+impl<S: PaintSurface> PaintContext<S> {
     pub fn new(surface: S) -> Self {
         let clip = surface.bounds().unwrap_or(Rect::MAX);
         Self {
@@ -58,8 +34,8 @@ impl<S: Surface> Painter<S> {
     /// # Returns
     ///
     /// A new painter with the same state as `self`.
-    pub fn clone(&mut self) -> Painter<S> where S: Clone {
-        Painter {
+    pub fn clone(&mut self) -> PaintContext<S> where S: Clone {
+        PaintContext {
             surface: self.surface.clone(),
             clip: self.clip,
             origin: self.origin,
@@ -68,7 +44,7 @@ impl<S: Surface> Painter<S> {
         }
     }
     /// Record an error for later retrieval.
-    fn fail(&mut self, error: PainterError) {
+    fn fail(&mut self, error: PaintError) {
         if self.error.is_none() {
             self.error = Some(error);
         }
@@ -92,7 +68,7 @@ impl<S: Surface> Painter<S> {
     /// # Returns
     ///
     /// An error if any operation failed, or `Ok(())` if all operations succeeded.
-    pub fn finish(&mut self) -> Result<(), PainterError> {
+    pub fn finish(&mut self) -> Result<(), PaintError> {
         if let Some(e) = self.error.take() {
             Err(e)
         } else {
@@ -257,7 +233,7 @@ impl<S: Surface> Painter<S> {
             return self;
         }
         if let Err(e) = self.surface.put(position, char, style) {
-            self.fail(PainterError::from(e));
+            self.fail(PaintError::from(e));
         }
         self
     }
@@ -595,7 +571,7 @@ impl<S: Surface> Painter<S> {
         self.fill(Rect::bounds(position.x, position.y, 1, height), char)
     }
 }
-impl<'a, S: Surface > Painter<&'a mut S> {
+impl<'a, S: PaintSurface> PaintContext<&'a mut S> {
     /// Duplicates the current painter.
     ///
     /// The current state is copied.
@@ -603,8 +579,8 @@ impl<'a, S: Surface > Painter<&'a mut S> {
     /// # Returns
     ///
     /// A new painter with the same state as `self`.
-    pub fn save(&mut self) -> Painter<&'_ mut S> {
-        Painter {
+    pub fn save(&mut self) -> PaintContext<&'_ mut S> {
+        PaintContext {
             surface: &mut *self.surface,
             clip: self.clip,
             origin: self.origin,
@@ -614,7 +590,7 @@ impl<'a, S: Surface > Painter<&'a mut S> {
     }
 }
 
-impl<S: Surface> std::fmt::Debug for Painter<S> {
+impl<S: PaintSurface> std::fmt::Debug for PaintContext<S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Painter")
             .field("clip", &self.clip)
@@ -623,4 +599,18 @@ impl<S: Surface> std::fmt::Debug for Painter<S> {
             .field("error", &self.error)
             .finish_non_exhaustive()
     }
+}
+
+#[derive(Debug, Error)]
+pub enum PaintError {
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error("failed to draw character")]
+    Char,
+    #[error("failed to draw text")]
+    Text,
+    #[error("failed to draw")]
+    Draw,
+    #[error("other error")]
+    Other,
 }

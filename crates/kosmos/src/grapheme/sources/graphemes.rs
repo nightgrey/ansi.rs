@@ -31,8 +31,8 @@ use std::iter::FusedIterator;
 /// [`fallible`](Self::fallible) to see them instead.
 #[derive(Debug, Clone, Copy)]
 pub struct Graphemes<I, C = Null> {
-    pub(super) iter: I,
-    pub(super) ctx: C,
+    pub(crate) iter: I,
+    pub(crate) ctx: C,
 }
 
 impl<I: Iterator<Item: Source>> Graphemes<I, Null> {

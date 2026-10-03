@@ -1,4 +1,4 @@
-use super::Grapheme;
+use crate::Grapheme;
 use crate::{Cluster, Source};
 use ansi::{PartialStyle, Style, Styled};
 use maybe::Maybe;

@@ -48,7 +48,7 @@ impl Grapheme {
     const WIDTH_MASK: u32 = 0b11;
     const CLASS_SHIFT: u32 = 26;
     const CLASS_MASK: u32 = 0b111;
-    pub(super) const PAYLOAD_MASK: u32 = (1 << 26) - 1;
+    pub(crate) const PAYLOAD_MASK: u32 = (1 << 26) - 1;
 
     /// Largest UTF-8 encoding an inline grapheme can resolve to, in bytes.
     pub const MAX_LEN: usize = char::MAX_LEN_UTF8;

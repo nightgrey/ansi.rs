@@ -1,4 +1,4 @@
-use super::{Buffer, Cell};
+use crate::{Buffer, Cell};
 use ansi::{Attribute, Color, Styled};
 use geometry::{Point, Resolve, Size};
 

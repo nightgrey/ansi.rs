@@ -27,8 +27,8 @@
 //! fall outside the new bounds are dropped; new cells are initialised to
 //! [`Cell::EMPTY`].
 
-use super::{BufferIndex, BufferIndexExt, BufferIndexMany, Cell};
-use crate::{BufferSingleIndex, CellsExt, Grapheme, GraphemeError, IntoSources, Source};
+use super::{BufferIndex, BufferIndexExt, BufferIndexMany};
+use crate::{BufferSingleIndex, CellsExt, Cell, Grapheme, GraphemeError, IntoSources, Source};
 use ansi::{Style, Styled};
 use derive_more::{Deref, DerefMut, IntoIterator};
 use geometry::{Bounded, Contains, Outer, Point, Rect, Row, Size};

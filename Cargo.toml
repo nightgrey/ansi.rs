@@ -11,7 +11,7 @@ members = [
     "crates/utils/crates/maybe/derive",
     "crates/kosmos",
     "crates/terminal",
-    "crates/number", "crates/utils-derive",
+    "crates/utils/crates/number", "crates/utils/crates/utils-derive",
 ]
 
 [workspace.dependencies]
@@ -19,11 +19,11 @@ members = [
 ansi = { path = "crates/ansi" }
 geometry = { path = "crates/geometry" }
 utils = { path = "crates/utils" }
-utils-derive = { path = "crates/utils-derive" }
+utils-derive = { path = "crates/utils/crates/utils-derive" }
 tree = { path = "crates/utils/crates/tree" }
 kosmos = { path = "crates/kosmos" }
 terminal = { path = "crates/terminal" }
-number = { path = "crates/number" }
+number = { path = "crates/utils/crates/number" }
 
 tagged = { path = "crates/utils/crates/tagged/core" }
 tagged-derive = { path = "crates/utils/crates/tagged/derive" }

@@ -157,7 +157,7 @@ anchor shift dirties both fields and you can't distinguish drift from a resize.
 - Canvas `save`/`clip`/`restore` is the clean `Rect` case: push, intersect, `None` → skip
 drawing entirely.
 - `union` treats empty as identity, so a damage set folds from `Rect::default()` with no
-special-casing. Combined with `intersect` never yielding empty, `Surface` and
+special-casing. Combined with `intersect` never yielding empty, `PaintSurface` and
 `compose()` need no emptiness checks at all.
 
 **Suggested visibility:** export `Bounds`, keep `Rect` `pub(crate)`. One type in the
@@ -617,8 +617,8 @@ Three decisions differ from the sketch and are worth knowing:
   it is a contract rather than a mechanism because only the implementer can
   honour it (see §7.2). An implementer that ignores it pays in its own CPU and
   stays correct, which is the right place for that cost to land.
-- **`paint` takes the concrete `BufferDrawingContext`, not `Surface`.**
-  `Surface` as specced below is not built; the existing drawing context
+- **`paint` takes the concrete `BufferDrawingContext`, not `PaintSurface`.**
+  `PaintSurface` as specced below is not built; the existing drawing context
   already owns clipping, and it is what the current `Document` paints into.
   Automatic damage recording is the piece that is missing — see §12.
 
@@ -633,7 +633,7 @@ composes.
 
 ### Two design decisions worth preserving
 
-**1. `paint` must not report damage — `Surface` records it.**
+**1. `paint` must not report damage — `PaintSurface` records it.**
 
 Content that under-reports damage produces artifacts you'll debug for a week. Content
 *can't* under-report if the target counts the writes:
@@ -709,8 +709,8 @@ user closure
 Document ──painter──►  Canvas  ──► Surface ──► Layer::buffer
 ```
 
-Document's internal painter can use `Canvas` too — it's just ergonomics over `Surface`.
-**`Surface` stays the only thing that touches cells**, so clipping and damage tracking
+Document's internal painter can use `Canvas` too — it's just ergonomics over `PaintSurface`.
+**`PaintSurface` stays the only thing that touches cells**, so clipping and damage tracking
 exist in exactly one place.
 
 Damage then flows without any content cooperating: layer `buffer.damage` → unioned and
@@ -945,7 +945,7 @@ the old runtime's scratch-buffer path (paint the full content, blit the
 visible window). A field that is tracked, flagged dirty and then silently
 ignored is worse than an absent one. This also gates inline overflow
 (bottom-anchored content taller than the terminal).
-2. **`Surface` with automatic damage** (§8), then per-layer retained buffers
+2. **`PaintSurface` with automatic damage** (§8), then per-layer retained buffers
 (§7) and the damage translation into `back`. Today's backstop is the full
 front/back cell diff, which is correct but O(cells) per frame.
 3. **Byte-minimizing `RenderCommand`s** — `ClearRow`/EL, ECH, REP, ICH/DCH,

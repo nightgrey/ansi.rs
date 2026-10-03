@@ -12,7 +12,7 @@ use ansi::{Color, ModeSetting, Write, escape};
 use geometry::{Bounded, Rect, Size};
 use kosmos::{
     App, AppOptions, Arena, Border, BufferSurface, Document, Element, Encoder,
-    ScreenContext, Screen, Layer, Mode, Renderer, Space, Spacing, Stylize,
+    Screen, Layer, Mode, Renderer, Space, Spacing, Stylize,
 };
 use std::io;
 use std::io::stdout;
@@ -30,7 +30,7 @@ fn main() -> io::Result<()> {
             .session(SessionOptions::default().alternate_screen(ModeSetting::Reset)),
     )?;
 
-    let mut document = app.source_mut();
+    let mut document = app.content_mut();
 
     // Three strata over one tree: the modal is the *first* child inserted
     // and still paints last; a z:20 badge cuts through the z:10 modal.
@@ -88,7 +88,7 @@ fn main() -> io::Result<()> {
     );
     document.assign(badge, badge_layer);
     app.measure()?;
-    app.frame()?;
+    app.render()?;
 
     sleep(Duration::from_millis(1000));
     Ok(())

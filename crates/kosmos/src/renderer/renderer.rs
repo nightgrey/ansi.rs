@@ -1,5 +1,5 @@
-use crate::{Arena, BufferSurface, Cell, IntoSources, Painter, PainterError, Screen, Source, Surface};
-use crate::{Buffer, Grapheme, Spacing, DoubleBuffer};
+use crate::{Arena, Cell, IntoSources, PaintContext, PaintError, Screen, Source, PaintSurface};
+use crate::{Buffer, Grapheme, DoubleBuffer};
 use crate::{Diff, Encoder, ScreenContext, Presenter, Scroll};
 use ansi::Style;
 use geometry::{Bounded, Bounds, Outer, Point, Rect, Size};
@@ -32,14 +32,14 @@ impl<W> Renderer<W> {
         }
     }
 
-    pub fn ctx(&mut self) -> Painter<RenderContext>{
-        Painter::new(RenderContext {
+    pub fn ctx(&mut self) -> PaintContext<RenderContext>{
+        PaintContext::new(RenderContext {
             buffer: &mut self.buffer,
             arena: &mut self.arena
         })
     }
     
-    pub fn render(&mut self, screen: &mut ScreenContext) -> Result<(), RenderError> where W: Write {
+    pub fn render(&mut self, ctx: &mut ScreenContext) -> Result<(), RenderError> where W: Write {
         let Self {
             buffer,
             presenter,
@@ -47,8 +47,8 @@ impl<W> Renderer<W> {
             arena
         } = self;
 
-        if screen.diff(Diff::Mode | Diff::Size) {
-            buffer.resize(screen.size());
+        if ctx.diff(Diff::Mode | Diff::Size) {
+            buffer.resize(ctx.size());
             encoder.invalidate()?;
         }
 
@@ -92,12 +92,6 @@ pub struct RenderContext<'a> {
     pub arena: &'a mut Arena,
 }
 impl<'a> RenderContext<'a> {
-    pub fn new(buffer: &'a mut DoubleBuffer, arena: &'a mut Arena) -> Self {
-        Self {
-            buffer,
-            arena,
-        }
-    }
     pub fn front(&self) -> &Buffer {
         &self.buffer.front
     }
@@ -114,7 +108,8 @@ impl<'a> RenderContext<'a> {
         self.buffer.back.size()
     }
 }
-impl Surface for RenderContext<'_> {
+
+impl PaintSurface for RenderContext<'_> {
     fn bounds(&self) -> Option<Rect> {
         Some(self.buffer.back.rect())
     }
@@ -123,7 +118,7 @@ impl Surface for RenderContext<'_> {
         rect: Rect,
         grapheme: impl Source,
         style: Option<Style>,
-    ) -> Result<(), PainterError> {
+    ) -> Result<(), PaintError> {
         let grapheme = self.arena.insert(grapheme);
 
         let left = rect.left();
@@ -153,7 +148,7 @@ impl Surface for RenderContext<'_> {
         position: Point,
         grapheme: impl Source,
         style: Option<Style>,
-    ) -> Result<(), PainterError> {
+    ) -> Result<(), PaintError> {
         let grapheme = self.arena.insert(grapheme);
 
         self.buffer.back
@@ -167,7 +162,7 @@ impl Surface for RenderContext<'_> {
         position: Range<Point>,
         text: impl IntoSources,
         style: Option<Style>,
-    ) -> Result<(), PainterError> {
+    ) -> Result<(), PaintError> {
         self.buffer.back.set_text_unchecked(position, text, style);
 
         Ok(())
@@ -204,7 +199,7 @@ pub enum RenderError {
     #[error("layout failed")]
     Layout,
     #[error("drawing context error")]
-    Paint(#[from] PainterError),
+    Paint(#[from] PaintError),
 
     #[error("encoder error")]
     Encode,

@@ -187,7 +187,7 @@ impl Arena {
 
     /// Raw slot lookup — the one place a [`Slot`]'s span is decoded.
     #[inline]
-    pub(super) fn lookup(&self, slot: u32) -> Option<&str> {
+    pub(crate) fn lookup(&self, slot: u32) -> Option<&str> {
         let &Slot { start, end, .. } = self.slots.get(slot as usize)?;
         // SAFETY: `inner` is only ever extended with `str` bytes, and `spans`
         // only ever records the boundaries of one such extension, so every span
@@ -201,7 +201,7 @@ impl Arena {
     ///
     /// Clusters are capped at [`Arena::MAX_LEN`], so this is a bounded number of
     /// rounds.
-    pub(super) fn hash(source: &str) -> u64 {
+    pub(crate) fn hash(source: &str) -> u64 {
         const SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
         let mut h: u64 = 0;
         let bytes = source.as_bytes();

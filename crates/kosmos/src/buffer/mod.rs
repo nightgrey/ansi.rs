@@ -39,7 +39,7 @@
 //!
 //! Note the unit. *Inline is not "≤4 UTF-8 bytes"* — the payload holds a
 //! scalar, so `"中"` (3 bytes) is inline while `"e\u{0301}"` (also 3 bytes, but
-//! two scalars) interns. See [`graphemes`] for why the handle is packed that
+//! two scalars) interns. See [`grapheme`] for why the handle is packed that
 //! way.
 //!
 //! # Example
@@ -57,15 +57,6 @@
 
 mod buffer;
 pub use buffer::*;
-
-mod cell;
-pub use cell::*;
-
-mod cells;
-pub use cells::*;
-
-mod graphemes;
-pub use graphemes::*;
 
 pub mod index;
 pub use index::*;

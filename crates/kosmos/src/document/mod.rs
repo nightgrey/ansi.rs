@@ -3,6 +3,7 @@ mod element;
 mod layers;
 mod layout;
 mod style;
+pub mod document_tree;
 
 pub use document::*;
 pub use element::*;

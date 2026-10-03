@@ -26,7 +26,7 @@
 //! asserting on the text in tests, and [`arena`](BufferDebug::with_arena) to
 //! resolve extended graphemes.
 
-use super::{Arena, Buffer, Cell, Cluster, Grapheme, GraphemeContext};
+use crate::{Arena, Buffer, Cell, Cluster, Grapheme, GraphemeContext};
 use ansi::{Fmt, SelectGraphicRendition, Style, Styled};
 use maybe::Maybe;
 use similar::DiffableStr;

@@ -1,9 +1,9 @@
 use std::ops::Range;
 use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect};
-use crate::{Arena, Buffer, Cell, Cells, Grapheme, Graphemes, IntoSources, PainterError, RenderCommand, Source, Surface};
+use crate::{Arena, Buffer, Cell, Cells, Grapheme, Graphemes, IntoSources, PaintError, RenderCommand, Source, PaintSurface};
 
-/// A [`Surface`] that writes directly into a [`Buffer`] with an [`Arena`]
+/// A [`PaintSurface`] that writes directly into a [`Buffer`] with an [`Arena`]
 /// for grapheme interning.
 #[derive(Debug)]
 pub struct BufferSurface<'a> {
@@ -18,7 +18,7 @@ impl<'a> BufferSurface<'a> {
         }
     }
 }
-impl Surface for BufferSurface<'_> {
+impl PaintSurface for BufferSurface<'_> {
     fn bounds(&self) -> Option<Rect> {
         Some(self.buffer.rect())
     }
@@ -27,7 +27,7 @@ impl Surface for BufferSurface<'_> {
         rect: Rect,
         grapheme: impl Source,
         style: Option<Style>,
-    ) -> Result<(), PainterError> {
+    ) -> Result<(), PaintError> {
         let grapheme = self.arena.insert(grapheme);
 
         let left = rect.left();
@@ -57,7 +57,7 @@ impl Surface for BufferSurface<'_> {
         position: Point,
         grapheme: impl Source,
         style: Option<Style>,
-    ) -> Result<(), PainterError> {
+    ) -> Result<(), PaintError> {
         let grapheme = self.arena.insert(grapheme);
 
         self.buffer
@@ -71,14 +71,14 @@ impl Surface for BufferSurface<'_> {
         position: Range<Point>,
         text: impl IntoSources,
         style: Option<Style>,
-    ) -> Result<(), PainterError> {
+    ) -> Result<(), PaintError> {
         self.buffer.set_text_unchecked(position, text, style);
 
         Ok(())
     }
 }
 
-/// A [`Surface`] that records drawing operations as [`RenderCommand`]s.
+/// A [`PaintSurface`] that records drawing operations as [`RenderCommand`]s.
 ///
 /// Text segmentation happens immediately, with one [`RenderCommand::Grapheme`]
 /// per cluster. The display list feeds the encoder, never the wire, so
@@ -90,7 +90,7 @@ pub struct CommandSurface<'a> {
     pub arena: &'a mut Arena,
 }
 
-impl Surface for CommandSurface<'_> {
+impl PaintSurface for CommandSurface<'_> {
     /// One [`RenderCommand::Fill`], not a command per cell — the encoder
     /// expands it, and a rectangle is what the caller meant.
     fn fill(
@@ -98,7 +98,7 @@ impl Surface for CommandSurface<'_> {
         rect: Rect,
         grapheme: impl Source,
         style: Option<Style>,
-    ) -> Result<(), PainterError> {
+    ) -> Result<(), PaintError> {
         self.commands
             .push(RenderCommand::Style(style.unwrap_or_default()));
         self.commands.push(RenderCommand::Move(rect.top_left()));
@@ -113,7 +113,7 @@ impl Surface for CommandSurface<'_> {
         position: Point,
         grapheme: impl Source,
         style: Option<Style>,
-    ) -> Result<(), PainterError> {
+    ) -> Result<(), PaintError> {
         self.commands.push(RenderCommand::Move(position));
         self.commands
             .push(RenderCommand::Style(style.unwrap_or_default()));
@@ -136,7 +136,7 @@ impl Surface for CommandSurface<'_> {
         range: Range<Point>,
         text: impl IntoSources,
         style: Option<Style>,
-    ) -> Result<(), PainterError> {
+    ) -> Result<(), PaintError> {
         self.commands
             .push(RenderCommand::Style(style.unwrap_or_default()));
 

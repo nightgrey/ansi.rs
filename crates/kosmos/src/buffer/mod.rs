@@ -61,14 +61,5 @@ pub use buffer::*;
 pub mod index;
 pub use index::*;
 
-mod procedural;
-pub use procedural::*;
-
-pub mod diff;
-pub use diff::*;
-
 mod debug;
 pub use debug::*;
-mod damage;
-
-pub use damage::*;

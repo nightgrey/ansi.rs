@@ -2,7 +2,7 @@ use crate::{
     Border, Element, ElementId, ElementKind, Layer, LayerId, Layers, Layout, LayoutContext, Length, PaintError, PaintSurface,
     Painter, Space, Spacing, Style, Stylize,
 };
-use crate::{RenderCommand, RenderError};
+use crate::RenderError;
 use geometry::{Bounded, Point, Rect, Size, Union};
 use number::{Max, Zero};
 use smallvec::SmallVec;
@@ -23,8 +23,6 @@ pub struct Document<'a> {
     pub(crate) elements: Tree<ElementId, Element<'a>>,
     pub(crate) layouts: Secondary<ElementId, Layout>,
     pub(crate) layers: Layers,
-    /// Reused across frames so steady-state paint allocates nothing.
-    commands: Vec<RenderCommand>,
 }
 
 impl<'a> Document<'a> {
@@ -40,7 +38,6 @@ impl<'a> Document<'a> {
             elements,
             layouts,
             layers: Layers::new(),
-            commands: Vec::new(),
         }
     }
 

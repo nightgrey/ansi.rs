@@ -214,7 +214,6 @@ mod tests {
         let after = geometry;
         assert_ne!(before, after);
 
-        dbg!(before, after);
         assert_eq!(geometry.size(), Size::new(80, 24));
 
         let before = geometry;

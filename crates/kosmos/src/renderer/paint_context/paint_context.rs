@@ -15,6 +15,17 @@ pub struct Painter<S> {
     surface: S,
 }
 
+/// A snapshot of a [`Painter`]'s drawing state, independent of its surface.
+///
+/// Paired with [`Painter::save`] and [`Painter::restore`], this lets a
+/// caller nest coordinate/clip/style changes without naming a new surface type.
+#[derive(Clone, Copy, Debug)]
+pub struct PainterState {
+    pub clip: Rect,
+    pub origin: Point,
+    pub style: PartialStyle,
+}
+
 impl<S: PaintSurface> Painter<S> {
     fn to_absolute<T: Translate<Point>, I: Into<T>>(&self, value: I) -> T {
         value.into().translate(&self.origin)
@@ -37,6 +48,43 @@ impl<S: PaintSurface> Painter<S> {
             style: PartialStyle::None,
             surface
         }
+    }
+
+    /// Capture the drawing state (clip, origin, style) without touching the
+    /// surface.
+    ///
+    /// This is how nesting is expressed. An alternative, deriving a child
+    /// painter that reborrows the surface, changes the surface type at every
+    /// level (`Painter<S>` becomes `Painter<&mut S>`, then `Painter<&mut
+    /// &mut S>`, and so on). That grows the type on each recursive step and
+    /// makes a tree walk fail to monomorphize. Snapshotting the `Copy` state
+    /// instead keeps the entire walk on a single `Painter<S>`.
+    ///
+    /// # Returns
+    ///
+    /// A copy of the current drawing state.
+    pub fn save(&self) -> PainterState {
+        PainterState {
+            clip: self.clip,
+            origin: self.origin,
+            style: self.style,
+        }
+    }
+
+    /// Restore a state previously returned by [`Self::save`].
+    ///
+    /// # Arguments
+    ///
+    /// * `state` – The snapshot to restore.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    pub fn restore(&mut self, state: PainterState) -> &mut Self {
+        self.clip = state.clip;
+        self.origin = state.origin;
+        self.style = state.style;
+        self
     }
 
     /// Clear the entire clipping region using the default background.
@@ -508,23 +556,6 @@ impl<S: PaintSurface> Painter<S> {
     }
 }
 
-impl<'a, S: PaintSurface> Painter<&'a mut S> {
-    /// Duplicates the current painter.
-    ///
-    /// The current state is copied.
-    ///
-    /// # Returns
-    ///
-    /// A new painter with the same state as `self`.
-    pub fn save(&mut self) -> Painter<&'_ mut S> {
-        Painter {
-            surface: &mut *self.surface,
-            clip: self.clip,
-            origin: self.origin,
-            style: self.style,
-        }
-    }
-}
 impl<S: PaintSurface> std::fmt::Debug for Painter<S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Painter")

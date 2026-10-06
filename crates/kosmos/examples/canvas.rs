@@ -26,7 +26,7 @@ fn main() -> io::Result<()> {
         AppOptions::default().session(SessionOptions::default()),
     )?;
 
-    let mut ctx = app.ctx().save();
+    let mut ctx = app.ctx();
 
     ctx.background(Color::Red)
         .fill(Rect::bounds(0, 0, 22, 10), ' ');

@@ -347,7 +347,7 @@ impl<'a> Document<'a> {
     /// that draws only the elements resolved into that layer, so translation,
     /// clipping and style inheritance accumulate naturally. A document with
     /// no extra layers takes a single walk with no per-element check.
-    pub fn paint(&self, ctx: Painter<impl PaintSurface>) -> Result<(), PaintError> {
+    pub fn paint(&self, ctx: &mut Painter<impl PaintSurface>) -> Result<(), PaintError> {
         // `None` means "draw everything" — the single-layer fast path.
         let passes = self
             .layers
@@ -371,7 +371,7 @@ impl<'a> Document<'a> {
     /// every node, or `Some(l)` to draw only nodes resolved into `l`.
     fn paint_node(
         &self,
-        ctx: Painter<impl PaintSurface>,
+        ctx: &mut Painter<impl PaintSurface>,
         id: ElementId,
         parent_style: Style,
         layer: Option<LayerId>,
@@ -385,32 +385,33 @@ impl<'a> Document<'a> {
         let local_bounds = border_bounds.size();
         let style = node.style.inherit(&parent_style);
 
-        let mut node_ctx = ctx.save();
-        node_ctx
-            .translate(border_bounds.min)
+        let outer = ctx.save();
+        ctx.translate(border_bounds.min)
             .intersect(Rect::from(border_bounds.size()))
             .style(style);
 
-
         if draws {
             if matches!(style.background, Some(bg) if bg != ansi::Color::None) {
-                node_ctx.fill(local_bounds, ' ');
+                ctx.fill(local_bounds, ' ')?;
             }
             if node.border != Border::None {
-                node_ctx.outline(local_bounds, node.border);
+                ctx.outline(local_bounds, node.border)?;
             }
         }
 
-        let mut content_ctx = node_ctx.save();
-        content_ctx.intersect(content_bounds - border_bounds.min);
+        let content = ctx.save();
+        ctx.intersect(content_bounds - border_bounds.min);
 
         match &node.kind {
             _ => {
                 for child in self.children(id) {
-                    self.paint_node(&mut content_ctx, child, style, layer)?;
+                    self.paint_node(ctx, child, style, layer)?;
                 }
             }
         }
+
+        ctx.restore(content);
+        ctx.restore(outer);
 
         Ok(())
     }
@@ -461,7 +462,7 @@ mod tests {
         let mut arena = Arena::new();
         doc.measure(Size::new(Space::Value(width), Space::Value(height)));
         let mut commands = Vec::new();
-        doc.paint(Painter::new(CommandSurface {
+        doc.paint(&mut Painter::new(CommandSurface {
             commands: &mut commands,
             arena: &mut arena,
         })).unwrap();

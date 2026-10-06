@@ -78,8 +78,8 @@ fn one_bound_accepts_every_source_family() {
     assert_eq!(count(vec.clone()), 3);
     assert_eq!(count(&vec), 3);
     assert_eq!(count(["ab", "cd"]), 2);
-    assert_eq!(count(ManySources("xy".chars().rev())), 2);
-    assert_eq!(count(ManySources(std::iter::repeat_n('-', 4))), 4);
+    assert_eq!(count(Sourced("xy".chars().rev())), 2);
+    assert_eq!(count(Sourced(std::iter::repeat_n('-', 4))), 4);
     // ...and a `Graphemes`, which is just an iterator of handles.
     assert_eq!(count(Graphemes::extended(FAMILY, &mut arena)), 1);
 }

@@ -253,7 +253,7 @@ fn bench_paint(c: &mut Criterion) {
         b.iter(|| {
             buf.clear();
             document
-                .paint(Painter::new(&mut BufferSurface::new(
+                .paint(&mut Painter::new(&mut BufferSurface::new(
                     &mut buf, &mut arena,
                 )))
                 .unwrap();

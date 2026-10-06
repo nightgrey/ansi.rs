@@ -23,6 +23,6 @@ impl Content for Document<'_> {
     }
 
     fn render(&mut self, ctx: RenderContext<'_>) -> Result<(), RenderError> {
-        Ok(Document::paint(self, Painter::new(ctx))?)
+        Ok(Document::paint(self, &mut Painter::new(ctx))?)
     }
 }

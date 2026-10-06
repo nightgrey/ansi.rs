@@ -24,16 +24,18 @@ fn main() -> io::Result<()> {
     }), stdout, AppOptions::default())?;
     app.render()?;
 
-    // @TODO: Shouldnt this block indefinitely?
-    let ev = event();
-    if let Ok(Event::Key(key)) = ev {
-        if key.kind == KeyEventKind::Down
+    wait_for_ctrl_c()
+}
+
+/// Blocks until Ctrl+C, ignoring every other event.
+fn wait_for_ctrl_c() -> io::Result<()> {
+    loop {
+        if let Event::Key(key) = event()?
+            && key.kind == KeyEventKind::Down
             && key.key == Key::Char('c')
             && key.meta.contains(Meta::Ctrl)
         {
             return Ok(());
         }
     }
-
-    Ok(())
 }

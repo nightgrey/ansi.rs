@@ -80,15 +80,18 @@ fn main() -> io::Result<()> {
     document.assign(badge, badge_layer);
     app.render()?;
 
+    wait_for_ctrl_c()
+}
 
+/// Blocks until Ctrl+C, ignoring every other event.
+fn wait_for_ctrl_c() -> io::Result<()> {
     loop {
-        if let Ok(Event::Key(key)) = event() {
-            if key.kind == KeyEventKind::Down
-                && key.key == Key::Char('c')
-                && key.meta.contains(Meta::Ctrl)
-            {
-                return Ok(());
-            }
+        if let Event::Key(key) = event()?
+            && key.kind == KeyEventKind::Down
+            && key.key == Key::Char('c')
+            && key.meta.contains(Meta::Ctrl)
+        {
+            return Ok(());
         }
     }
 }

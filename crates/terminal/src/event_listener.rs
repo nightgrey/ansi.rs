@@ -23,11 +23,11 @@ use std::time::{Duration, Instant};
 /// use ansi::{Event, Key, KeyEventKind, Meta};
 ///
 /// fn main() -> io::Result<()> {
-///     let mut events = Events::new()?;
+///     let mut listener = EventListener::new()?;
 ///     println!("listening — press q or Ctrl+C to quit\r");
 ///
 ///     loop {
-///         let event = events.read()?;
+///         let event = listener.read()?;
 ///         println!("{event:?}\r");
 ///
 ///         if let Event::Key(k) = &event
@@ -282,7 +282,7 @@ impl EventListener {
 impl Drop for EventListener {
     fn drop(&mut self) {
         // The handler holds its own clone of the pipe's write end; without
-        // this, every `Events` ever constructed keeps a registration (and
+        // this, every `EventListener` ever constructed keeps a registration (and
         // an fd) alive for the rest of the process.
         signal_hook::low_level::unregister(self.sig_id);
     }

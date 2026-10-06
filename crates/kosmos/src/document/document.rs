@@ -385,34 +385,35 @@ impl<'a> Document<'a> {
         let local_bounds = border_bounds.size();
         let style = node.style.inherit(&parent_style);
 
-        let outer = ctx.save();
-        ctx.translate(border_bounds.min)
-            .intersect(Rect::from(border_bounds.size()))
-            .style(style);
-
-        if draws {
-            if matches!(style.background, Some(bg) if bg != ansi::Color::None) {
-                ctx.fill(local_bounds, ' ')?;
-            }
-            if node.border != Border::None {
-                ctx.outline(local_bounds, node.border)?;
-            }
-        }
-
-        let content = ctx.save();
-        ctx.intersect(content_bounds - border_bounds.min);
-
-        match &node.kind {
-            _ => {
-                for child in self.children(id) {
-                    self.paint_node(ctx, child, style, layer)?;
+        ctx.with(|outer| {
+            outer.translate(border_bounds.min)
+                .intersect(Rect::from(border_bounds.size()))
+                .style(style);
+    
+            if draws {
+                if matches!(style.background, Some(bg) if bg != ansi::Color::None) {
+                    outer.fill(local_bounds)?;
+                }
+                if node.border != Border::None {
+                    outer.outline(local_bounds, node.border)?;
                 }
             }
-        }
+    
+            outer.with(|content| {
+                content.intersect(content_bounds - border_bounds.min);
 
-        ctx.restore(content);
-        ctx.restore(outer);
-
+                match &node.kind {
+                    _ => {
+                        for child in self.children(id) {
+                            self.paint_node(content, child, style, layer)?;
+                        }
+                    }
+                };
+                
+                Ok(())
+            })
+        })?;
+        
         Ok(())
     }
 }

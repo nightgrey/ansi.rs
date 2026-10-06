@@ -8,12 +8,6 @@ use std::io::{self, Write};
 use std::ops::Range;
 use thiserror::Error;
 
-/// Owns one frame's worth of machinery: the content, the double buffer it is
-/// rasterized into, the diff, and the writer.
-///
-/// Generic over [`RenderSource`] rather than over a separate "renders commands" trait —
-/// those collapsed once `paint` started returning a display list instead of
-/// writing cells.
 pub struct Renderer<W> {
     pub arena: Arena,
     pub buffer: DoubleBuffer,
@@ -31,11 +25,11 @@ impl<W> Renderer<W> {
         }
     }
 
-    pub fn ctx(&mut self) -> Painter<RenderContext> {
-        Painter::new(RenderContext {
+    pub fn ctx(&mut self) -> RenderContext {
+        RenderContext {
             buffer: &mut self.buffer,
             arena: &mut self.arena,
-        })
+        }
     }
 
     pub fn render(&mut self, ctx: &mut ScreenContext) -> Result<(), RenderError>

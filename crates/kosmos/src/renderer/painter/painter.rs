@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Border, FontStyle, FontWeight, PaintSurface, Source, TextDecoration};
+use crate::{Border, FontStyle, FontWeight, PaintSurface, Source, Sources, TextDecoration};
 use ansi::{Attribute, Color, PartialStyle, Style};
 use geometry::{Bounded, Contains, Intersect, Outer, Point, Rect, Translate};
 use maybe::Maybe;
@@ -7,18 +7,10 @@ use number::Zero;
 use thiserror::Error;
 use unicode_width::UnicodeWidthChar;
 
-#[derive(Clone, Copy)]
-pub struct Painter<S> {
-    pub clip: Rect,
-    pub origin: Point,
-    pub style: PartialStyle,
-    surface: S,
-}
-
-/// A snapshot of a [`Painter`]'s drawing state, independent of its surface.
+/// [`Painter`]'s drawing state
 ///
 /// Paired with [`Painter::save`] and [`Painter::restore`], this lets a
-/// caller nest coordinate/clip/style changes without naming a new surface type.
+/// caller nest coordinate/clip/style changes.
 #[derive(Clone, Copy, Debug)]
 pub struct PainterState {
     pub clip: Rect,
@@ -26,26 +18,21 @@ pub struct PainterState {
     pub style: PartialStyle,
 }
 
-impl<S: PaintSurface> Painter<S> {
-    fn to_absolute<T: Translate<Point>, I: Into<T>>(&self, value: I) -> T {
-        value.into().translate(&self.origin)
-    }
 
-    fn resolve_style(&self) -> Option<Style> {
-        if self.style.is_some() {
-            Some(self.style.into())
-        } else {
-            None
-        }
-    }
+#[derive(Clone, Copy)]
+pub struct Painter<S> {
+    pub state: PainterState,
+    surface: S,
 }
 
 impl<S: PaintSurface> Painter<S> {
     pub fn new(surface: S) -> Self {
         Self {
-            clip: surface.bounds(),
-            origin: Point::ZERO,
-            style: PartialStyle::None,
+            state: PainterState {
+                clip: surface.bounds(),
+                origin: Point::ZERO,
+                style: PartialStyle::None,
+            },
             surface
         }
     }
@@ -64,11 +51,7 @@ impl<S: PaintSurface> Painter<S> {
     ///
     /// A copy of the current drawing state.
     pub fn save(&self) -> PainterState {
-        PainterState {
-            clip: self.clip,
-            origin: self.origin,
-            style: self.style,
-        }
+        self.state
     }
 
     /// Restore a state previously returned by [`Self::save`].
@@ -81,15 +64,35 @@ impl<S: PaintSurface> Painter<S> {
     ///
     /// A mutable reference to `self` for chaining.
     pub fn restore(&mut self, state: PainterState) -> &mut Self {
-        self.clip = state.clip;
-        self.origin = state.origin;
-        self.style = state.style;
+        self.state = state;
         self
     }
 
+    /// Do graphics operations with the context state saved and then restored.
+    ///
+    /// Equivalent to [`save`], calling `f`, then
+    /// [`restore`]. See those methods for more details.
+    ///
+    /// [`restore`]: RenderContext::restore
+    /// [`save`]: RenderContext::save
+    pub fn with(&mut self, f: impl FnOnce(&mut Self) -> Result<(), PaintError>) -> Result<(), PaintError> {
+        let state = self.save();
+        match f(self) {
+            Ok(this) => {
+                self.restore(state);
+                Ok(this)
+            }
+            Err(this) => {
+                self.restore(state);
+                Err(PaintError::Other)
+            }
+        }
+    }
+
+
     /// Clear the entire clipping region using the default background.
     ///
-    /// This is a shorthand for `self.blank(self.clip)`.
+    /// This is a shorthand for `self.blank(self.state.clip)`.
     ///
     /// # Errors
     ///
@@ -99,7 +102,7 @@ impl<S: PaintSurface> Painter<S> {
     ///
     /// A mutable reference to `self` for chaining.
     pub fn clear(&mut self) -> Result<&mut Self, PaintError> {
-        self.fill(self.clip, ' ')
+        self.fill(self.state.clip)
     }
 
     /// Set the origin of the coordinate system. Unlike [`Self::translate`], this method overrides.
@@ -114,7 +117,7 @@ impl<S: PaintSurface> Painter<S> {
     ///
     /// A mutable reference to `self` for chaining.
     pub fn origin(&mut self, point: impl Into<Point>) -> &mut Self {
-        self.origin = point.into();
+        self.state.origin = point.into();
         self
     }
 
@@ -130,7 +133,7 @@ impl<S: PaintSurface> Painter<S> {
     ///
     /// A mutable reference to `self` for chaining.
     pub fn clip(&mut self, bounds: impl Bounded + Translate<Point>) -> &mut Self {
-        self.clip = bounds.rect().translate(&self.origin);
+        self.state.clip = bounds.rect().translate(&self.state.origin);
         self
     }
 
@@ -147,7 +150,7 @@ impl<S: PaintSurface> Painter<S> {
     ///
     /// A mutable reference to `self` for chaining.
     pub fn translate(&mut self, point: impl Into<Point>) -> &mut Self {
-        self.origin += point.into();
+        self.state.origin += point.into();
         self
     }
 
@@ -164,7 +167,7 @@ impl<S: PaintSurface> Painter<S> {
     ///
     /// A mutable reference to `self` for chaining.
     pub fn intersect(&mut self, bounds: impl Bounded + Translate<Point>) -> &mut Self {
-        self.clip = self.clip.intersect(&bounds.translate(&self.origin));
+        self.state.clip = self.state.clip.intersect(&bounds.translate(&self.state.origin));
         self
     }
 
@@ -184,9 +187,29 @@ impl<S: PaintSurface> Painter<S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    pub fn fill(&mut self, rect: impl Bounded, char: impl Source) -> Result<&mut Self, PaintError> {
+    pub fn fill(&mut self, rect: impl Bounded) -> Result<&mut Self, PaintError> {
+        self.fill_with(rect, ' ')
+    }
+
+    /// Draw a filled rectangle at the given position and size.
+    ///
+    /// The rectangle is filled using the current foreground and background colors.
+    /// It is clipped to the current clipping region.
+    ///
+    /// # Arguments
+    ///
+    /// * `rect` – The rectangle to draw.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the operation fails (e.g., out of bounds on a buffer).
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    pub fn fill_with(&mut self, rect: impl Bounded, char: impl Source) -> Result<&mut Self, PaintError> {
         let rect: Rect = self.to_absolute(rect.rect());
-        if let Some(rect) = self.clip.try_intersect(&rect) {
+        if let Some(rect) = self.state.clip.try_intersect(&rect) {
             let style = self.resolve_style();
             self.surface.fill(rect, char, style)?;
         }
@@ -207,9 +230,9 @@ impl<S: PaintSurface> Painter<S> {
     /// # Errors
     ///
     /// Returns an error if the operation fails.
-    pub fn text(&mut self, position: impl Into<Point>, text: &str) -> Result<&mut Self, PaintError> {
-        let position: Point = self.to_absolute(position);
-        let (clip, style) = (self.clip, self.resolve_style());
+    pub fn text(&mut self, position: impl Into<Point>, text: impl Sources) -> Result<&mut Self, PaintError> {
+        let position: Point = self.to_absolute(position.into());
+        let (clip, style) = (self.state.clip, self.resolve_style());
 
         if clip.contains(&position) {
             self.surface
@@ -229,12 +252,12 @@ impl<S: PaintSurface> Painter<S> {
     ///
     /// Returns an error if the operation fails.
     pub fn put(&mut self, position: impl Into<Point>, char: impl Source) -> Result<&mut Self, PaintError> {
-        let position: Point = self.to_absolute(position);
+        let position: Point = self.to_absolute(position.into());
         let width = char.display_width();
         if width == 0 {
             return Ok(self);
         }
-        let (clip, style) = (self.clip, self.resolve_style());
+        let (clip, style) = (self.state.clip, self.resolve_style());
         if !clip.contains(&position) || position.x.saturating_add(width as u16) > clip.right() {
             return Ok(self);
         }
@@ -252,7 +275,7 @@ impl<S: PaintSurface> Painter<S> {
     ///
     /// A mutable reference to `self` for chaining.
     pub fn foreground(&mut self, color: impl Into<Option<Color>>) -> &mut Self {
-        self.style.foreground = color.into();
+        self.state.style.foreground = color.into();
         self
     }
 
@@ -266,7 +289,7 @@ impl<S: PaintSurface> Painter<S> {
     ///
     /// A mutable reference to `self` for chaining.
     pub fn background(&mut self, background: impl Into<Option<Color>>) -> &mut Self {
-        self.style.background = background.into();
+        self.state.style.background = background.into();
         self
     }
 
@@ -280,7 +303,7 @@ impl<S: PaintSurface> Painter<S> {
     ///
     /// A mutable reference to `self` for chaining.
     pub fn attributes(&mut self, attributes: impl Into<Option<Attribute>>) -> &mut Self {
-        self.style.attributes = attributes.into();
+        self.state.style.attributes = attributes.into();
         self
     }
 
@@ -294,7 +317,7 @@ impl<S: PaintSurface> Painter<S> {
     ///
     /// A mutable reference to `self` for chaining.
     pub fn add(&mut self, attributes: Attribute) -> &mut Self {
-        self.style.insert(attributes);
+        self.state.style.insert(attributes);
         self
     }
 
@@ -308,7 +331,7 @@ impl<S: PaintSurface> Painter<S> {
     ///
     /// A mutable reference to `self` for chaining.
     pub fn remove(&mut self, attributes: Attribute) -> &mut Self {
-        self.style.remove(attributes);
+        self.state.style.remove(attributes);
         self
     }
 
@@ -381,7 +404,7 @@ impl<S: PaintSurface> Painter<S> {
     ///
     /// A mutable reference to `self` for chaining.
     pub fn reset(&mut self) -> &mut Self {
-        self.style = PartialStyle::None;
+        self.state.style = PartialStyle::None;
         self
     }
 
@@ -395,7 +418,7 @@ impl<S: PaintSurface> Painter<S> {
     ///
     /// A mutable reference to `self` for chaining.
     pub fn style(&mut self, style: impl Into<PartialStyle>) -> &mut Self {
-        self.style = style.into();
+        self.state.style = style.into();
         self
     }
 
@@ -526,7 +549,7 @@ impl<S: PaintSurface> Painter<S> {
         char: impl Source,
     ) -> Result<&mut Self, PaintError> {
         let position = position.into();
-        self.fill(Rect::bounds(position.x, position.y, width, 1), char)
+        self.fill_with(Rect::bounds(position.x, position.y, width, 1), char)
     }
 
     /// Draw a vertical line from `position` downwards, `n` characters long.
@@ -552,16 +575,30 @@ impl<S: PaintSurface> Painter<S> {
         char: impl Source,
     ) -> Result<&mut Self, PaintError> {
         let position = position.into();
-        self.fill(Rect::bounds(position.x, position.y, 1, height), char)
+        self.fill_with(Rect::bounds(position.x, position.y, 1, height), char)
+    }
+}
+
+impl<S: PaintSurface> Painter<S> {
+    fn to_absolute<T: Translate<Point>>(&self, value: T) -> T {
+        value.translate(&self.state.origin)
+    }
+
+    fn resolve_style(&self) -> Option<Style> {
+        if self.state.style.is_some() {
+            Some(self.state.style.into())
+        } else {
+            None
+        }
     }
 }
 
 impl<S: PaintSurface> std::fmt::Debug for Painter<S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Painter")
-            .field("clip", &self.clip)
-            .field("origin", &self.origin)
-            .field("style", &self.style)
+            .field("clip", &self.state.clip)
+            .field("origin", &self.state.origin)
+            .field("style", &self.state.style)
             .finish_non_exhaustive()
     }
 }

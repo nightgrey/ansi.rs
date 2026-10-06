@@ -7,6 +7,7 @@ use std::io::Write;
 use terminal::ops::TerminalOps;
 use terminal::{Session, SessionOptions};
 use thiserror::Error;
+use number::Max;
 use utils::Delta;
 
 #[derive(Debug)]
@@ -51,15 +52,20 @@ impl<T: Content, W: Write> App<T, W> {
 
     pub fn measure(&mut self) -> Result<(), RenderError> {
         self.content
-            .measure(Spacing::from(self.screen.bounds.size))?;
+            .measure(self.screen.spacing())?;
         Ok(())
     }
 
     pub fn render(&mut self) -> Result<(), RenderError> {
-        self.measure()?;
+        // @TODO: self.renderer.ctx can't be borrowed only once. The whole construct here needs rework, probably.
+        self.content.begin(&mut self.renderer.ctx())?;
+        self.content.measure(self.screen.spacing())?;
+        self.content.render(&mut self.renderer.ctx())?;
+
         self.renderer
             .render(&mut ScreenContext::from(&self.screen))?;
         self.screen.commit();
+        self.content.end(&mut self.renderer.ctx())?;
         Ok(())
     }
 
@@ -68,36 +74,10 @@ impl<T: Content, W: Write> App<T, W> {
     }
 
     pub fn ctx(&mut self) -> Painter<RenderContext> {
-        self.renderer.ctx()
+        Painter::new(self.renderer.ctx())
     }
 }
 
-impl<W: Write> App<Canvas, W> {
-    pub fn with_canvas(out: W, options: AppOptions) -> Result<Self, AppError> {
-        Self::new(Canvas, out, options)
-    }
-}
-
-pub struct Canvas;
-
-impl Content for Canvas {
-    fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError> {
-        Ok(Size::new(
-            spacing.width.resolve(0, u16::MAX),
-            spacing.height.resolve(0, u16::MAX),
-        ))
-    }
-
-    fn render(&mut self, ctx: RenderContext<'_>) -> Result<(), RenderError> {
-        Ok(())
-    }
-}
-
-impl<W: Write> App<Canvas, W> {
-    pub fn canvas_mut(&mut self) -> &mut Buffer {
-        &mut self.renderer.buffer.back
-    }
-}
 
 #[derive(Debug, Clone, Default)]
 pub struct AppOptions {

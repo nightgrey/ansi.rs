@@ -1,6 +1,6 @@
 mod double_buffer;
 mod encoder;
-mod paint_context;
+mod painter;
 mod presenter;
 mod renderer;
 
@@ -10,7 +10,7 @@ mod tests;
 
 pub use double_buffer::*;
 pub use encoder::*;
-pub use paint_context::*;
+pub use painter::*;
 pub use presenter::*;
 pub use renderer::*;
 pub use surfaces::*;

@@ -1,5 +1,5 @@
-mod paint_context;
+mod painter;
 mod paint_surface;
 
-pub use paint_context::*;
+pub use painter::*;
 pub use paint_surface::*;

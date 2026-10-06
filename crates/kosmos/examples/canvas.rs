@@ -15,21 +15,22 @@ use std::io;
 use std::io::stdout;
 use std::thread::sleep;
 use std::time::Duration;
+use number::Max;
 use terminal::SessionOptions;
-use terminal::ops::TerminalOps;
 
 fn main() -> io::Result<()> {
     let mut stdout = stdout();
-    let size = stdout.size()?;
-    let mut app = App::with_canvas(
+    let mut app = App::new((),
         stdout,
-        AppOptions::default().session(SessionOptions::default()),
+        AppOptions::default(),
     )?;
 
     let mut ctx = app.ctx();
+    ctx.with(|inner| {
+        inner.clip(Rect::bounds(0, 0, 20, 10)).background(Color::Red).fill(Rect::MAX)?;
 
-    ctx.background(Color::Red)
-        .fill(Rect::bounds(0, 0, 22, 10), ' ');
+        Ok(())
+    }).unwrap();
 
     app.render()?;
 

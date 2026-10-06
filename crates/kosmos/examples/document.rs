@@ -24,8 +24,7 @@ fn main() -> io::Result<()> {
     let mut app = App::new(
         Document::new(),
         stdout.lock(),
-        AppOptions::default()
-            .session(SessionOptions::default().alternate_screen(ModeSetting::Reset)),
+        AppOptions::default(),
     )?;
 
     let mut document = app.content_mut();
@@ -85,7 +84,6 @@ fn main() -> io::Result<()> {
         At::Child(badge),
     );
     document.assign(badge, badge_layer);
-    app.measure()?;
     app.render()?;
 
     sleep(Duration::from_millis(1000));

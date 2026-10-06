@@ -10,14 +10,14 @@ pub trait PaintSurface {
     fn fill(
         &mut self,
         rect: Rect,
-        grapheme: impl Source,
+        char: impl Source,
         style: Option<Style>,
     ) -> Result<(), PaintError>;
     /// Place one grapheme at the given position.
     fn put(
         &mut self,
         position: Point,
-        grapheme: impl Source,
+        char: impl Source,
         style: Option<Style>,
     ) -> Result<(), PaintError>;
     /// Write text across a row range, starting at `position.start`.

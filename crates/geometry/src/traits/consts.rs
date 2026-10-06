@@ -70,9 +70,9 @@ const impl<T: [const] Number + Min> Min for Rect<T> {
         max: Point::MIN,
     };
 }
-const impl<T: [const] Number + Max> Max for Rect<T> {
+const impl<T: [const] Number + Max + Min> Max for Rect<T> {
     const MAX: Self = Self {
-        min: Point::MAX,
+        min: Point::MIN,
         max: Point::MAX,
     };
 }

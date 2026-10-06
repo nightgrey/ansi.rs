@@ -7,7 +7,6 @@ use std::io::Write;
 use terminal::ops::TerminalOps;
 use terminal::{Session, SessionOptions};
 use thiserror::Error;
-use number::Max;
 use utils::Delta;
 
 #[derive(Debug)]
@@ -50,33 +49,25 @@ impl<T: Content, W: Write> App<T, W> {
         self.renderer.invalidate();
     }
 
-    pub fn measure(&mut self) -> Result<(), RenderError> {
-        self.content
-            .measure(self.screen.spacing())?;
-        Ok(())
-    }
-
     pub fn render(&mut self) -> Result<(), RenderError> {
         // `measure` is the input to `fit`: an inline band shrink-wraps to the
         // height the content reports, and fullscreen simply ignores it.
-        let measured = self.content.measure(self.screen.spacing())?;
-        self.screen.fit(measured);
+        let content = self.content.measure(self.screen.spacing())?;
+        self.screen.fit(content);
 
         // Solve the viewport, then make the buffers match it before painting so
         // the surface the content draws into is already the right size.
         {
-            let screen = ScreenContext::from(&self.screen);
-            if screen.diff(Diff::Mode | Diff::Size) {
-                self.renderer.resize(screen.size())
+            let diff = self.screen.diff();
+            if diff.contains(Diff::Mode | Diff::Size) {
+                self.renderer.resize(self.screen.size())
             }
         }
 
+        // Borrow the paint target once. `Renderer::render` needs the whole
+        // renderer, so the surface must not outlive this block.
         {
-            // Borrow the paint target once. `Renderer::render` needs the whole
-            // renderer, so the surface must not outlive this block.
-            let Renderer { buffer, arena, .. } = &mut self.renderer;
-            let mut surface = Surface::new(&mut buffer.back, arena);
-            self.content.paint(&mut surface)?;
+            self.content.paint(&mut Surface::new(&mut self.renderer.buffer.back, &mut self.renderer.arena))?;
         }
 
         self.renderer.render()?;

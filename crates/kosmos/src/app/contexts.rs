@@ -8,6 +8,13 @@ pub struct ScreenContext<'a> {
     diff: Diff,
 }
 impl<'a> ScreenContext<'a> {
+    pub fn new(screen: &'a Delta<Screen>) -> Self {
+        Self {
+            screen,
+            diff: screen.diff(),
+        }
+    }
+
     pub fn is_invalid(&self) -> bool {
         self.diff.intersects(Diff::Mode | Diff::Size)
     }

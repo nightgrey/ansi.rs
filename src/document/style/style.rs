@@ -363,7 +363,7 @@ impl taffy::CoreStyle for Style {
     }
 
     #[inline(always)]
-    fn min_size(&self) -> taffy::Size<taffy::Dimension> {
+    fn min_size(&self) -> taffy::Size<taffy::LengthPercentageAuto> {
         taffy::Size {
             width: self.min_size.width.into(),
             height: self.min_size.height.into(),
@@ -371,7 +371,7 @@ impl taffy::CoreStyle for Style {
     }
 
     #[inline(always)]
-    fn max_size(&self) -> taffy::Size<taffy::Dimension> {
+    fn max_size(&self) -> taffy::Size<taffy::LengthPercentageAuto> {
         taffy::Size {
             width: self.max_size.width.into(),
             height: self.max_size.height.into(),

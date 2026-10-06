@@ -185,11 +185,11 @@ impl<'n, M: MeasureFunction<'n>> LayoutContext<'_, 'n, M> {}
 
 impl<'n, M: MeasureFunction<'n>> taffy::CacheTree for LayoutContext<'_, 'n, M> {
     fn cache_get(
-        &self,
+        &mut self,
         node_id: taffy::NodeId,
         input: &taffy::LayoutInput,
     ) -> Option<taffy::LayoutOutput> {
-        self.layout(node_id).cache.get(input)
+        self.layout_mut(node_id).cache.get(input)
     }
 
     fn cache_store(

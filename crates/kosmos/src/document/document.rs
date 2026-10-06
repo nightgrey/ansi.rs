@@ -344,7 +344,12 @@ impl<'a> Document<'a> {
     /// that draws only the elements resolved into that layer, so translation,
     /// clipping and style inheritance accumulate naturally. A document with
     /// no extra layers takes a single walk with no per-element check.
-    pub fn paint(&self, ctx: &mut Painter<impl PaintSurface>) -> Result<(), PaintError> {
+    pub fn paint_into(&self, ctx: &mut Painter<impl PaintSurface>) -> Result<(), PaintError> {
+        // A document owns the whole frame it paints into: clear before laying
+        // down this frame so cells the new frame no longer covers don't survive
+        // from the one before.
+        ctx.clear()?;
+
         // `None` means "draw everything" — the single-layer fast path.
         let passes = self
             .layers
@@ -460,7 +465,7 @@ mod tests {
         let mut arena = Arena::new();
         doc.measure(Size::new(Space::Value(width), Space::Value(height)));
         let mut commands = Vec::new();
-        doc.paint(&mut Painter::new(CommandSurface {
+        doc.paint_into(&mut Painter::new(CommandSurface {
             commands: &mut commands,
             arena: &mut arena,
         })).unwrap();

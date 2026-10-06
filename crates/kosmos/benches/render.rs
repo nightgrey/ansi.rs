@@ -235,7 +235,7 @@ fn bench_paint(c: &mut Criterion) {
         b.iter(|| {
             buf.clear();
             document
-                .paint(&mut Painter::new(&mut Surface::new(
+                .paint_into(&mut Painter::new(&mut Surface::new(
                     &mut buf, &mut arena,
                 )))
                 .unwrap();
@@ -253,7 +253,7 @@ fn bench_paint(c: &mut Criterion) {
         b.iter(|| {
             buf.clear();
             document
-                .paint(&mut Painter::new(&mut Surface::new(
+                .paint_into(&mut Painter::new(&mut Surface::new(
                     &mut buf, &mut arena,
                 )))
                 .unwrap();

@@ -57,15 +57,19 @@ impl<T: Content, W: Write> App<T, W> {
     }
 
     pub fn render(&mut self) -> Result<(), RenderError> {
-        // @TODO: self.renderer.ctx can't be borrowed only once. The whole construct here needs rework, probably.
-        self.content.begin(&mut self.renderer.ctx())?;
         self.content.measure(self.screen.spacing())?;
-        self.content.render(&mut self.renderer.ctx())?;
+
+        {
+            // Borrow the paint target once. `Renderer::render` needs the whole
+            // renderer, so the surface must not outlive this block.
+            let Renderer { buffer, arena, .. } = &mut self.renderer;
+            let mut surface = Surface::new(&mut buffer.back, arena);
+            self.content.paint(&mut surface)?;
+        }
 
         self.renderer
             .render(&mut ScreenContext::from(&self.screen))?;
         self.screen.commit();
-        self.content.end(&mut self.renderer.ctx())?;
         Ok(())
     }
 

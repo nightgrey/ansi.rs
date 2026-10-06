@@ -13,6 +13,18 @@ use maybe::Maybe;
 use std::io::{Cursor, Write};
 use std::ops::Deref;
 
+/// The read side of the glyph store — what the encoder needs to turn a
+/// [`RenderCommand`] into bytes, and nothing more.
+///
+/// The encoder never paints, so it takes an [`Arena`] to resolve clusters and
+/// the frame [`Size`] to clamp the pen; it does not need the buffer the frame
+/// was composed into.
+#[derive(Debug, Clone, Copy)]
+pub struct EncoderContext<'a> {
+    pub arena: &'a Arena,
+    pub size: Size,
+}
+
 /// Turns [`RenderCommand`]s into bytes.
 ///
 /// The encoder is the *terminal state model*: it knows where the cursor is
@@ -36,18 +48,6 @@ impl<W> Encoder<W> {
     }
 }
 
-/// The read side of the glyph store — what the encoder needs to turn a
-/// [`RenderCommand`] into bytes, and nothing more.
-///
-/// The encoder never paints, so it takes an [`Arena`] to resolve clusters and
-/// the frame [`Size`] to clamp the pen; it does not need the buffer the frame
-/// was composed into.
-#[derive(Debug, Clone, Copy)]
-pub struct Glyphs<'a> {
-    pub arena: &'a Arena,
-    pub size: Size,
-}
-
 impl<W: Write> Encoder<W> {
     pub fn get_ref(&self) -> &W {
         &self.out
@@ -55,7 +55,7 @@ impl<W: Write> Encoder<W> {
     pub fn push(
         &mut self,
         command: RenderCommand,
-        ctx: &Glyphs,
+        ctx: &EncoderContext,
     ) -> Result<(), RenderError> {
         match command {
             RenderCommand::Move(to) => {
@@ -205,7 +205,7 @@ impl<W: Write> Encoder<W> {
     pub fn encode<'a>(
         &mut self,
         commands: impl IntoIterator<Item = &'a RenderCommand>,
-        ctx: &Glyphs,
+        ctx: &EncoderContext,
     ) -> Result<(), RenderError> {
         for &command in commands {
             self.push(command, ctx)?;
@@ -443,7 +443,7 @@ impl<W: Write + Default> Default for Encoder<W> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Arena, Glyphs};
+    use crate::{Arena, EncoderContext};
     use crate::{Mode, RenderCommand, Screen, Scroll};
     use ansi::Capabilities;
     use geometry::{Bounded, Point, Size};
@@ -463,7 +463,7 @@ mod tests {
             encoder
                 .encode(
                     commands,
-                    &Glyphs {
+                    &EncoderContext {
                         arena: &arena,
                         size: screen.size(),
                     },
@@ -481,7 +481,7 @@ mod tests {
             $encoder
                 .encode(
                     commands,
-                    &Glyphs {
+                    &EncoderContext {
                         arena: &arena,
                         size: screen.size(),
                     },
@@ -500,7 +500,7 @@ mod tests {
             $encoder
                 .encode(
                     commands,
-                    &Glyphs {
+                    &EncoderContext {
                         arena: &arena,
                         size: screen.size(),
                     },
@@ -520,7 +520,7 @@ mod tests {
             encoder
                 .encode(
                     commands,
-                    &Glyphs {
+                    &EncoderContext {
                         arena: &arena,
                         size: screen.size(),
                     },
@@ -559,7 +559,7 @@ mod tests {
         encoder
             .encode(
                 &commands,
-                &Glyphs {
+                &EncoderContext {
                     arena: &arena,
                     size: screen.size(),
                 },
@@ -574,7 +574,7 @@ mod tests {
         encoder
             .encode(
                 &commands,
-                &Glyphs {
+                &EncoderContext {
                     arena: &arena,
                     size: screen.size(),
                 },
@@ -593,7 +593,7 @@ mod tests {
     fn an_extent_change_forgets_the_cursor() {
         let mut encoder = Encoder::default();
         let arena = Arena::new();
-        let mut glyphs = Glyphs {
+        let mut glyphs = EncoderContext {
             arena: &arena,
             size: Size::new(80, 24),
         };
@@ -697,7 +697,7 @@ mod tests {
         encoder
             .encode(
                 &[RenderCommand::Move(Point::new(to.0, to.1))],
-                &Glyphs {
+                &EncoderContext {
                     arena: &arena,
                     size: screen.size(),
                 },
@@ -783,7 +783,7 @@ mod tests {
                     RenderCommand::Grapheme(g),
                     RenderCommand::Move(Point::new(0, 1)),
                 ],
-                &Glyphs {
+                &EncoderContext {
                     arena: &arena,
                     size: screen.size(),
                 },
@@ -805,7 +805,7 @@ mod tests {
         encoder
             .encode(
                 &[RenderCommand::Move(Point::new(0, 21))],
-                &Glyphs {
+                &EncoderContext {
                     arena: &arena,
                     size: screen.size(),
                 },

@@ -387,27 +387,29 @@ impl<'a> Document<'a> {
         let local_bounds = border_bounds.size();
         let style = node.style.inherit(&parent_style);
 
-        ctx.with(|outer| {
-            outer.translate(border_bounds.min)
-                .intersect(Rect::from(border_bounds.size()))
-                .style(style);
+        ctx.with(|outer_ctx| {
+            outer_ctx.translate(border_bounds.min)
+                .intersect(Rect::from(border_bounds.size()));
     
             if draws {
                 if matches!(style.background, Some(bg) if bg != ansi::Color::None) {
-                    outer.fill(local_bounds)?;
+                    outer_ctx.fill(local_bounds)?;
                 }
                 if node.border != Border::None {
-                    outer.outline(local_bounds, node.border)?;
+                    outer_ctx.with(|border_ctx| {
+                        border_ctx.style(style).border(local_bounds, node.border)?;
+                        Ok(())
+                    })?;
                 }
             }
     
-            outer.with(|content| {
-                content.intersect(content_bounds - border_bounds.min);
+            outer_ctx.with(|content_ctx| {
+                content_ctx.intersect(content_bounds - border_bounds.min).style(style).fill(content_bounds - border_bounds.min)?;
 
                 match &node.kind {
                     _ => {
                         for child in self.children(id) {
-                            self.paint_node(content, child, style, layer)?;
+                            self.paint_node(content_ctx, child, style, layer)?;
                         }
                     }
                 };

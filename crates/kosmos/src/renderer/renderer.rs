@@ -1,4 +1,4 @@
-use crate::{Arena, Cell, DoubleBuffer, Glyphs, Grapheme, PaintError, Surface};
+use crate::{Arena, Cell, DoubleBuffer, EncoderContext, Grapheme, PaintError, Surface};
 use crate::{Diff, Encoder, Presenter, ScreenContext, Scroll};
 use ansi::Style;
 use geometry::{Bounded, Point, Size};
@@ -27,24 +27,6 @@ impl<W> Renderer<W> {
         Surface::new(&mut self.buffer.back, &mut self.arena)
     }
 
-    /// Reconciles the buffers and the encoder with a solved viewport.
-    ///
-    /// A mode switch or an extent change invalidates the screen belief and
-    /// resizes the buffers. Call this after the geometry is solved and before
-    /// painting, so the surface the content paints into is already the right
-    /// size.
-    pub fn sync(&mut self, ctx: &ScreenContext) -> Result<(), RenderError>
-    where
-        W: Write,
-    {
-        if ctx.diff(Diff::Mode | Diff::Size) {
-            self.buffer.resize(ctx.size());
-            self.encoder.invalidate()?;
-        }
-
-        Ok(())
-    }
-
     pub fn render(&mut self) -> Result<(), RenderError>
     where
         W: Write,
@@ -56,11 +38,10 @@ impl<W> Renderer<W> {
             arena,
         } = self;
 
-        let glyphs = Glyphs {
+        encoder.encode(presenter.present(&mut buffer.front, &buffer.back), &EncoderContext {
             arena: &*arena,
             size: buffer.back.size(),
-        };
-        encoder.encode(presenter.present(&mut buffer.front, &buffer.back), &glyphs)?;
+        })?;
         encoder.flush()?;
         // Only after the bytes are out: `front` now models the screen.
         buffer.swap();

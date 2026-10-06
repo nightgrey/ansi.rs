@@ -11,7 +11,7 @@ use unicode_width::UnicodeWidthChar;
 ///
 /// Paired with [`Painter::save`] and [`Painter::restore`], this lets a
 /// caller nest coordinate/clip/style changes.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct PainterState {
     pub clip: Rect,
     pub origin: Point,
@@ -505,24 +505,32 @@ impl<S: PaintSurface> Painter<S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    pub fn outline(&mut self, rect: impl Bounded, border: Border) -> Result<&mut Self, PaintError> {
+    pub fn border(&mut self, rect: impl Bounded, border: Border) -> Result<&mut Self, PaintError> {
         if rect.is_empty() {
             return Ok(self);
         }
+
         let border = border.into_symbols();
-        let (l, t) = (rect.left(), rect.top());
-        let r = rect.right().saturating_sub(1);
-        let b = rect.bottom().saturating_sub(1);
+
+        let (left, top) = (rect.left(), rect.top());
+        let (right, bottom) = (rect.right().saturating_sub(1), rect.bottom().saturating_sub(1));
+
         match (rect.width(), rect.height()) {
             (1, 1) => self.put(rect.origin(), border.top_left),
             (_, 1) => self.horizontal_line(rect.top_left(), rect.width(), border.top), // was bottom
             (1, _) => self.vertical_line(rect.top_left(), rect.height(), border.left), // was vertical
-            (w, h) => self
-                .horizontal_line((l + 1, t), w - 2, border.top)? // was bottom
-                .horizontal_line((l + 1, b), w - 2, border.bottom)?
-                .vertical_line((l, t + 1), h - 2, border.left)? // was vertical
-                .vertical_line((r, t + 1), h - 2, border.right), // was vertical
-                                                                                        // ... corners unchanged
+            (w, h) => {
+                self
+                    .put((left, top), border.top_left)?
+                    .horizontal_line((left + 1, top), w - 2, border.top)? // was bottom
+                    .put((left, bottom), border.bottom_left)?
+                    .horizontal_line((left + 1, bottom), w - 2, border.bottom)?
+                    .put((left, top), border.top_left)?
+                    .vertical_line((left, top + 1), h - 2, border.left)? // was vertical
+                    .put((right, top), border.top_right)?
+                    .vertical_line((right, top + 1), h - 2, border.right)?
+                    .put((right, bottom), border.bottom_right)
+            },
         }
     }
 

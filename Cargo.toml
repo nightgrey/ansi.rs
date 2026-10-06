@@ -21,7 +21,6 @@ geometry = { path = "crates/geometry" }
 utils = { path = "crates/utils" }
 utils-derive = { path = "crates/utils/crates/utils-derive" }
 tree = { path = "crates/utils/crates/tree" }
-kosmos = { path = "crates/kosmos" }
 terminal = { path = "crates/terminal" }
 number = { path = "crates/utils/crates/number" }
 
@@ -54,6 +53,6 @@ tinyvec = "1.12.0"
 memchr = "2.8.3"
 
 [workspace.lints.rust]
-unsafe-op-in-unsafe-fn = "allow"
+unsafe_op_in_unsafe_fn = "allow"
 
 [workspace.lints.clippy]

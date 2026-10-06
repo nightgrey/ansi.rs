@@ -26,7 +26,7 @@
 //!   "23" to *set* UnderlineCurly, so the random alphabet below excludes
 //!   UnderlineCurly (and its cousins with ambiguous codes).
 
-use crate::{Arena, Buffer, Cell, DoubleBuffer, Glyphs};
+use crate::{Arena, Buffer, Cell, DoubleBuffer, EncoderContext};
 use crate::{Encoder, Mode, Presenter, Screen};
 use ansi::{Attribute, Capabilities, Color, Style, Styled};
 use geometry::{Bounded, Size};
@@ -469,7 +469,7 @@ impl Rig {
             .presenter
             .present(&mut self.buffer.front, &self.buffer.back);
         let arena = Arena::new();
-        let glyphs = Glyphs {
+        let glyphs = EncoderContext {
             arena: &arena,
             size: self.buffer.back.size(),
         };

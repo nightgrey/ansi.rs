@@ -1,5 +1,5 @@
 use crate::content::Content;
-use crate::{ScreenContext, Surface};
+use crate::{Diff, ScreenContext, Surface};
 use crate::{Mode, RenderError, Renderer, Screen, Spacing};
 use geometry::{Bounded, Size};
 use std::io;
@@ -66,7 +66,9 @@ impl<T: Content, W: Write> App<T, W> {
         // the surface the content draws into is already the right size.
         {
             let screen = ScreenContext::from(&self.screen);
-            self.renderer.sync(&screen)?;
+            if screen.diff(Diff::Mode | Diff::Size) {
+                self.renderer.resize(screen.size())
+            }
         }
 
         {

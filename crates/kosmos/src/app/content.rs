@@ -43,9 +43,11 @@ impl Content for Document<'_> {
 /// `measure` reports [`Size::MAX`] because an immediate paint has no intrinsic
 /// size to declare — the caller's viewport is the space, and the closure draws
 /// within it.
-pub struct Paint<F>(pub F);
+pub struct Immediate<F>(pub F) where
+    F: FnMut(&mut Painter<&mut Surface<'_>>) -> Result<(), PaintError>;
 
-impl<F> Content for Paint<F>
+
+impl<F> Content for Immediate<F>
 where
     F: FnMut(&mut Painter<&mut Surface<'_>>) -> Result<(), PaintError>,
 {
@@ -72,7 +74,7 @@ mod tests {
         let mut buffer = Buffer::new(4, 2);
         let mut arena = Arena::new();
 
-        let mut content = Paint(|ctx: &mut Painter<&mut Surface<'_>>| {
+        let mut content = Immediate(|ctx: &mut Painter<&mut Surface<'_>>| {
             ctx.background(Color::Red).fill(Rect::MAX)?;
             Ok(())
         });

@@ -24,14 +24,16 @@ fn main() -> io::Result<()> {
     }), stdout, AppOptions::default())?;
     app.render()?;
 
-    loop {
-        if let Ok(Event::Key(key)) = event() {
-            if key.kind == KeyEventKind::Down
-                && key.key == Key::Char('c')
-                && key.meta.contains(Meta::Ctrl)
-            {
-                return Ok(());
-            }
+    // @TODO: Shouldnt this block indefinitely?
+    let ev = event();
+    if let Ok(Event::Key(key)) = ev {
+        if key.kind == KeyEventKind::Down
+            && key.key == Key::Char('c')
+            && key.meta.contains(Meta::Ctrl)
+        {
+            return Ok(());
         }
     }
+
+    Ok(())
 }

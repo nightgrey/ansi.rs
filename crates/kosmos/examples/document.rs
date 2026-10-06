@@ -82,6 +82,5 @@ fn main() -> io::Result<()> {
     document.assign(badge, badge_layer);
     app.render()?;
 
-    sleep(Duration::from_millis(1000));
     Ok(())
 }

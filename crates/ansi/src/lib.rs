@@ -29,24 +29,25 @@
 #![feature(array_try_from_fn)]
 #![feature(const_result_unwrap_unchecked)]
 #![feature(const_heap)]
-extern crate core;
+#![feature(macro_metavar_expr)]
+#![feature(try_trait_v2)]
+#![feature(try_blocks)]
+#![feature(is_ascii_octdigit)]
 
-mod color;
+pub mod capabilities;
+mod core;
+mod cost_model;
+pub mod decoder;
+pub mod escape;
 pub mod parser;
-mod style;
+pub use cost_model::*;
 
-#[macro_use]
-mod escape;
-mod control;
-pub mod events;
-pub mod models;
-pub mod sequences;
+pub use core::*;
+pub use decoder::*;
+pub use parser::*;
 
-pub use color::*;
+pub use capabilities::*;
 pub use escape::*;
-pub use models::*;
-pub use sequences::*;
-pub use style::*;
 
 #[cfg(test)]
 mod tests {

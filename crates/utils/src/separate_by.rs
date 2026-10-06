@@ -5,12 +5,18 @@ macro_rules! separate_by {
 
         macro_rules! separate {
             ($action:expr) => {
-                if needs_separator {
-                    $f;
-                }
-                needs_separator = true;
+                separate!();
 
                 $action
+            };
+            () => {
+                #[allow(unused_must_use)]
+                {
+                    if needs_separator {
+                        $f;
+                    }
+                    needs_separator = false;
+                }
             };
         }
     };

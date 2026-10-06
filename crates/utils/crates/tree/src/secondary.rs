@@ -1,4 +1,4 @@
-use crate::{Error, Id};
+use crate::Id;
 use derive_more::{Index, IndexMut};
 use std::fmt::Debug;
 
@@ -19,11 +19,13 @@ pub struct Secondary<K: Id, V> {
 
 impl<K: Id, V> Secondary<K, V> {
     /// Creates a new secondary map with a default capacity of 16.
+    #[must_use]
     pub fn new() -> Self {
         Self::with_capacity(16)
     }
 
     /// Creates a new secondary map pre-allocated for `capacity` entries.
+    #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             inner: slotmap::SecondaryMap::with_capacity(capacity),
@@ -45,23 +47,18 @@ impl<K: Id, V> Secondary<K, V> {
         self.inner.get_mut(id)
     }
 
-    pub fn set(&mut self, key: K, value: V) {
-        self.try_set(key, value).unwrap()
-    }
-
-    pub fn try_set(&mut self, key: K, value: V) -> Result<(), Error<K>> {
-        if !self.contains(key) {
-            return Err(Error::Missing(key));
-        }
-
-        self.inner[key] = value;
-
-        Ok(())
-    }
-
     /// Inserts a value at the given id, returning the previous value if any.
     pub fn insert(&mut self, id: K, value: V) -> Option<V> {
         self.inner.insert(id, value)
+    }
+
+    /// Sets the value at `id`, returning the previous value if any.
+    pub fn set(&mut self, id: K, value: V) -> Option<V> {
+        if !self.inner.contains_key(id) {
+            return None;
+        }
+
+        self.inner.get_mut(id).map(|n| std::mem::replace(n, value))
     }
 
     /// Removes the entry at `id`, returning the removed value.
@@ -70,11 +67,13 @@ impl<K: Id, V> Secondary<K, V> {
     }
 
     /// Returns the number of entries in the map.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.inner.len()
     }
 
     /// Returns `true` if the map contains no entries.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.inner.is_empty()
     }
@@ -85,6 +84,7 @@ impl<K: Id, V> Secondary<K, V> {
     }
 
     /// Iterates over all `(key, &value)` pairs.
+    #[must_use]
     pub fn iter(&self) -> Iter<'_, K, V> {
         self.inner.iter()
     }
@@ -95,11 +95,13 @@ impl<K: Id, V> Secondary<K, V> {
     }
 
     /// Iterates over all keys.
+    #[must_use]
     pub fn keys(&self) -> Keys<'_, K, V> {
         self.inner.keys()
     }
 
     /// Iterates over all values.
+    #[must_use]
     pub fn values(&self) -> Values<'_, K, V> {
         self.inner.values()
     }

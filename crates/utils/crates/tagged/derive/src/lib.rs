@@ -2,7 +2,7 @@ use heck::{ToShoutySnakeCase, ToSnakeCase};
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
-use syn::{Fields, ItemEnum, parse_macro_input};
+use syn::{parse_macro_input, Fields, ItemEnum};
 
 struct Variant {
     tag_const: proc_macro2::Ident,
@@ -21,10 +21,7 @@ struct Backing {
 impl Backing {
     fn new(input: &syn::Ident) -> Self {
         Self::try_new(input).unwrap_or_else(|| {
-            panic!(
-                "unsupported backing type {} — expected u8, u16, u32, u64, or u128",
-                input,
-            )
+            panic!("unsupported backing type {input} — expected u8, u16, u32, u64, or u128",)
         })
     }
 
@@ -114,9 +111,10 @@ fn parse_field_type(ty: &syn::Type, payload_bits: u32) -> FieldType {
                         };
                     }
                     // Non-standard → arbitrary_int pseudo-type
-                    if bits > payload_bits {
-                        panic!("u{bits} exceeds available payload of {payload_bits} bits");
-                    }
+                    assert!(
+                        bits <= payload_bits,
+                        "u{bits} exceeds available payload of {payload_bits} bits"
+                    );
                     let storage = smallest_uint_tokens(bits);
                     return FieldType {
                         public_type: quote!(#ty),

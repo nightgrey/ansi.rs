@@ -1,43 +1,39 @@
-use super::internals::{InternalParameters, Utf8};
-use super::state::*;
-use crate::Params;
-use arrayvec::ArrayVec;
+use crate::core::Params;
+use crate::parser::Action;
+use crate::parser::skip::{skip_dcs_data, skip_ground, skip_osc_data};
+use crate::{Accumulating, ParametersArray, State};
 use maybe::Maybe;
+use std::fmt::from_fn;
+use tinyvec::{Array, ArrayVec};
 
 pub trait Handler {
-    fn print(&mut self, _char: char) {}
+    fn print(&mut self, _bytes: &[u8]) {}
 
     fn control(&mut self, _byte: u8) {}
 
-    fn esc(&mut self, _intermediates: &[u8], _final_byte: u8) {}
+    fn esc(&mut self, _intermediates: &[u8], _final_char: u8) {}
 
-    fn csi(&mut self, _params: &Params, _intermediates: &[u8], _final_char: char) {}
+    fn csi(&mut self, _prefix: u8, _params: Params, _intermediates: &[u8], _final_char: u8) {}
 
-    fn dcs(&mut self, _params: &Params, _intermediates: &[u8], _final_char: char) {}
+    fn dcs(&mut self, _prefix: u8, _params: Params, _intermediates: &[u8]) {}
 
-    fn dcs_byte(&mut self, _byte: u8) {}
+    fn dcs_data(&mut self, _bytes: &[u8]) {}
 
     fn dcs_end(&mut self, _byte: u8) {}
 
     fn osc(&mut self) {}
 
-    fn osc_byte(&mut self, _byte: u8) {}
+    fn osc_data(&mut self, _bytes: &[u8]) {}
 
     fn osc_end(&mut self, _byte: u8) {}
-
-    fn apc(&mut self) {}
-
-    fn apc_byte(&mut self, _byte: u8) {}
-
-    fn apc_end(&mut self, _byte: u8) {}
 }
 
 #[derive(Debug, Default)]
 pub struct Parser {
     pub state: State,
-    pub params: InternalParameters,
-    pub intermediates: ArrayVec<u8, 2>,
-    pub utf8: Utf8,
+    pub prefix: u8,
+    pub params: Accumulating<ParametersArray<32>>,
+    pub intermediates: ArrayVec<[u8; 2]>,
 }
 
 impl Parser {
@@ -45,917 +41,801 @@ impl Parser {
         Self::default()
     }
 
-    pub fn advanced(handler: &mut dyn Handler, bytes: &[u8]) -> Parser {
-        let mut parser = Parser::new();
-
-        parser.advance(handler, bytes);
-
-        parser
-    }
-
     pub fn advance(&mut self, handler: &mut dyn Handler, bytes: &[u8]) -> usize {
-        match str::from_utf8(bytes) {
-            Ok(s) => eprintln!("{}", s.escape_debug()),
-            Err(_e) => eprintln!("{}", String::from_utf8_lossy(bytes)),
-        }
+        // debug_advance(bytes);
         let mut i = 0;
 
-        while i != bytes.len() {
-            let byte = bytes[i];
-            self.transition(handler, byte);
-            i += 1;
+        macro_rules! batch_and_then {
+            ($batch:expr, $then:expr) => {{
+                let len = $batch(&bytes[i..]);
+                if len > 0 {
+                    let start = i;
+                    i += len;
+                    $then(start);
+                }
+
+                if i >= bytes.len() {
+                    break;
+                }
+
+                i += self.advance_byte(handler, bytes[i]);
+            }};
         }
 
+        while i < bytes.len() {
+            match self.state {
+                State::Ground => {
+                    batch_and_then!(skip_ground, |start| handler.print(&bytes[start..i]))
+                }
+                State::OscData => {
+                    batch_and_then!(skip_osc_data, |start| handler.osc_data(&bytes[start..i]));
+                }
+                State::DcsData => {
+                    batch_and_then!(skip_dcs_data, |start| handler.dcs_data(&bytes[start..i]));
+                }
+                _ => i += self.advance_byte(handler, bytes[i]),
+            }
+        }
         i
     }
 
     pub fn clear(&mut self) {
+        self.prefix = 0;
         self.params.clear();
         self.intermediates.clear();
-        self.utf8.clear()
     }
 
-    pub fn flush(&mut self, handler: &mut dyn Handler) {
-        if self.utf8.is_partial() {
-            handler.print(char::REPLACEMENT_CHARACTER);
-        }
+    pub fn flush(&mut self) {
         self.state = State::Ground;
         self.clear();
     }
 
+    // Private methods
+
+    #[inline(always)]
+    fn advance_byte(&mut self, handler: &mut dyn Handler, byte: u8) -> usize {
+        self.transition(handler, byte);
+        1
+    }
+
     #[inline]
     fn transition(&mut self, handler: &mut dyn Handler, byte: u8) {
-        pub fn debug_transition(
-            byte: u8,
-            from: State,
-            to: State,
-            action: Action,
-            exit: Action,
-            entry: Action,
-        ) {
-            // ANSI color codes
-            const BOLD: &str = "\x1b[1m";
-
-            const FG_GREY: &str = "\x1b[38;2;150;150;150m";
-            const BLUE: &str = "\x1b[34m";
-            const GREEN: &str = "\x1b[32m";
-            const YELLOW: &str = "\x1b[33m";
-            const MAGENTA: &str = "\x1b[35m";
-            const RESET: &str = "\x1b[0m";
-
-            let byte_str = format!(
-                "{YELLOW}{byte_str:<9}{RESET}",
-                byte_str = format!("[{}/{:#0x}]", byte as char, byte)
-            );
-
-            let action_str = if action.is_some() {
-                format!(" {MAGENTA}@ {action}{RESET}")
-            } else {
-                String::new()
-            };
-
-            if from != to {
-                eprintln!(
-                    "{byte_str} {BOLD}{BLUE}{to}{RESET}{action_str}{hooks}",
-                    hooks = if entry.is_some() || exit.is_some() {
-                        format!(
-                            " {FG_GREY}+ {}{RESET}",
-                            if entry.is_some() && exit.is_some() {
-                                format!("{entry}..{exit}")
-                            } else if entry.is_some() {
-                                format!("{entry}..")
-                            } else if exit.is_some() {
-                                format!("..{exit}")
-                            } else {
-                                "..".to_string()
-                            }
-                        )
-                    } else {
-                        "".to_string()
-                    }
-                );
-            } else {
-                eprintln!("{byte_str} {BLUE}...{RESET}{action_str}");
-            }
-        }
-
         let (next_state, action) = self.state.transition(byte);
 
-        debug_transition(
-            byte,
-            self.state,
-            next_state,
-            action,
-            self.state.exit(),
-            next_state.entry(),
-        );
+        // debug_transition(
+        //     byte,
+        //     self.state,
+        //     next_state,
+        //     action,
+        //     self.state.exit(),
+        //     next_state.entry(),
+        // );
 
-        if self.state != next_state {
+        if self.state == next_state {
+            self.action(handler, action, byte);
+        } else {
             self.action(handler, self.state.exit(), byte);
             self.action(handler, action, byte);
             self.action(handler, next_state.entry(), byte);
 
             self.state = next_state;
-        } else {
-            self.action(handler, action, byte);
         }
     }
 
-    #[inline(always)]
+    #[inline]
     fn action(&mut self, handler: &mut dyn Handler, action: Action, byte: u8) {
         match action {
             Action::None | Action::Ignore => {}
 
-            Action::Clear => self.clear(),
-            Action::Print => handler.print(byte as char),
-            Action::Execute => handler.control(byte),
-
-            Action::Collect => self.intermediates.push(byte),
+            Action::Clear => {
+                self.clear();
+            }
+            Action::Print => {
+                let bytes = &[byte];
+                handler.print(bytes);
+            }
+            Action::Execute => {
+                handler.control(byte);
+            }
+            Action::Collect => {
+                self.intermediates.push(byte);
+            }
 
             Action::Param => match byte {
-                b'0'..=b'9' => self.params.push_digit(byte),
-                b':' => self.params.push_sub(),
-                b';' => self.params.push_main(),
+                b'0'..=b'9' => self.params.digit(byte),
+                b';' => self.params.next(),
+                b':' => self.params.sub(),
+                // Prefixes
+                b' '..=b'/' | b'<'..=b'?' => {
+                    self.prefix = byte;
+                }
                 _ => {}
             },
 
-            Action::EscDispatch => handler.esc(self.intermediates.as_ref(), byte),
+            Action::EscDispatch => {
+                handler.esc(self.intermediates.as_ref(), byte);
+            }
             Action::CsiDispatch => {
-                self.params.finish();
-                handler.csi(&self.params, &self.intermediates, byte as char);
+                self.params.flush();
+                handler.csi(
+                    self.prefix,
+                    self.params.as_params(),
+                    &self.intermediates,
+                    byte,
+                );
             }
 
-            Action::DcsStart => {
-                self.params.finish();
-                handler.dcs(&self.params, &self.intermediates, byte as char);
+            Action::Dcs => {
+                self.params.flush();
+                handler.dcs(self.prefix, self.params.as_params(), &self.intermediates);
             }
-            Action::DcsByte => handler.dcs_byte(byte),
-            Action::DcsEnd => handler.dcs_end(byte),
+            Action::DcsData => {
+                let bytes = &[byte];
+                handler.dcs_data(bytes);
+            }
+            Action::DcsEnd => {
+                handler.dcs_end(byte);
+            }
 
-            Action::OscStart => handler.osc(),
-            Action::OscByte => handler.osc_byte(byte),
-            Action::OscEnd => handler.osc_end(byte),
+            Action::Osc => {
+                handler.osc();
+            }
+            Action::OscData => {
+                let bytes = &[byte];
+                handler.osc_data(bytes);
+            }
+            Action::OscEnd => {
+                handler.osc_end(byte);
+            }
 
-            Action::ApcStart => handler.apc(),
-            Action::ApcByte => handler.apc_byte(byte),
-            Action::ApcEnd => handler.apc_end(byte),
-
-            Action::FlushInvalid => {
-                self.utf8.clear();
-                handler.print(char::REPLACEMENT_CHARACTER)
-            }
-            // Set the bottom continuation byte
-            Action::SetUtf8Byte1 => {
-                self.utf8.set_byte_1(byte);
-                handler.print(self.utf8.as_char());
-                self.utf8.clear();
-            }
-            // Set the 2nd-from-last byte of a two byte sequence
-            Action::SetUtf8Byte2Top => {
-                self.utf8.set_byte_2_top(byte);
-            }
-            // Set the 2nd-from-last continuation byte
-            Action::SetUtf8Byte2 => {
-                self.utf8.set_byte_2(byte);
-            }
-            // Set the 3rd-from-last byte of a three byte sequence
-            Action::SetUtf8Byte3Top => {
-                self.utf8.set_byte_3_top(byte);
-            }
-            // Set the 3rd-from-last continuation byte
-            Action::SetUtf8Byte3 => {
-                self.utf8.set_byte_3(byte);
-            }
-            // Set the 4th-from-last continuation byte of a four byte sequence
-            Action::SetUtf8Byte4Top => {
-                self.utf8.set_byte_4_top(byte);
-            }
+            _ => {}
         }
     }
 }
 
-/*
- // if self.state == State::Ground {
-            //     let end = memspan::skip_ascii_graphic(&bytes[i..]);
-            //
-            //     if end > 0 {
-            //         handler.print(&bytes[i..i + end]);
-            //         i += end;
-            //
-            //         if i >= bytes.len() {
-            //             break;
-            //         }
-            //     }
-            // }
-            //
-            // if self.state == State::CsiIgnore {
-            //     let end = skip_csi_ignore(&bytes[i..]);
-            //
-            //     if end > 0 {
-            //         i += end;
-            //
-            //         if i >= bytes.len() {
-            //             break;
-            //         }
-            //     }
-            // }
+pub mod debug {
+    use super::*;
+    // ANSI color codes
+    const BOLD: &str = "\x1b[1m";
 
-*/
+    const FG_GREY: &str = "\x1b[38;2;150;150;150m";
+    const BLUE: &str = "\x1b[34m";
+    const GREEN: &str = "\x1b[32m";
+    const YELLOW: &str = "\x1b[33m";
+    const MAGENTA: &str = "\x1b[35m";
+    const RESET: &str = "\x1b[0m";
+
+    pub fn fmt_byte(byte: u8) -> String {
+        format!("{YELLOW}[0x{byte:02X}]{RESET}")
+    }
+    pub fn debug_advance(bytes: &[u8]) {
+        eprintln!("\n{GREEN}{s:?}{RESET} ", s = String::from_utf8_lossy(bytes));
+    }
+
+    pub fn transition(
+        byte: u8,
+        from: State,
+        to: State,
+        action: Action,
+        exit: Action,
+        entry: Action,
+    ) {
+        eprintln!(
+            "{}",
+            from_fn(|f| {
+                // Byte
+                write!(f, "{}", fmt_byte(byte))?;
+
+                if from == to {
+                    write!(f, " {BOLD}{BLUE}..{RESET}")?;
+
+                    if action.is_some() {
+                        write!(f, " {MAGENTA}@ {action}{RESET}")?;
+                    }
+                } else {
+                    // State
+                    write!(f, " {BOLD}{BLUE} {to}{RESET}")?;
+
+                    if action.is_some() {
+                        write!(f, " {MAGENTA}@ {action}{RESET}")?;
+                    }
+
+                    if entry.is_some() || exit.is_some() {
+                        write!(f, " {FG_GREY}+ ")?;
+
+                        if entry.is_some() && exit.is_some() {
+                            write!(f, "{entry}..{exit}")?;
+                        } else if entry.is_some() {
+                            write!(f, "{entry}..")?;
+                        } else if exit.is_some() {
+                            write!(f, "..{exit}")?;
+                        } else {
+                            write!(f, "..")?;
+                        }
+
+                        write!(f, "{RESET}")?;
+                    }
+                }
+                Ok(())
+            })
+        );
+    }
+
+    pub fn debug_print(bytes: &[u8], len: usize) {
+        eprintln!(
+            "{}",
+            from_fn(|f| {
+                let byte = bytes[0];
+                write!(f, "{}", fmt_byte(byte))?;
+
+                // Byte
+                write!(
+                    f,
+                    " {BOLD}{BLUE}{RESET}{:?} ",
+                    String::from_utf8_lossy(&bytes[..len]),
+                )?;
+
+                write!(f, "{MAGENTA}@ [..{len}]{RESET}")
+            })
+        );
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Intermediates;
-    use crate::parser::tests::{Record, Recorder};
-    use crate::{Parameters, assert_parse, params};
 
-    mod utf8 {
-        use super::*;
+    use crate::core::{CsiSequence, DcsSequence, Parameterized};
+    use crate::{EscSequence, OscSequence, SequenceLike};
+    use crate::{Final, Fmt, Intermediates, Param, Params, Prefix, St};
+    use derive_more::{Deref, DerefMut};
+    use maybe::Maybe;
+    use std::fmt::{Debug, Display};
+    use utils::EscapeAnsi;
 
-        #[test]
-        fn prints_utf8_multibyte() {
-            let events = Recorder::record("aé東🦀b");
-            assert_eq!(
-                events,
-                vec![
-                    Record::Print('a'),
-                    Record::Print('é'),
-                    Record::Print('東'),
-                    Record::Print('🦀'),
-                    Record::Print('b'),
-                ],
-            );
+    #[derive(Clone, PartialEq, Eq)]
+    pub enum Record {
+        Print(Vec<u8>),
+        Execute(u8),
+        Esc(EscSequence),
+        Csi(CsiSequence),
+        Dcs(DcsSequence),
+        Osc(OscSequence),
+    }
+
+    impl std::fmt::Debug for Record {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Record::Print(b) => write!(f, "Print({})", String::from_utf8_lossy(b)),
+                Record::Execute(b) => write!(f, "Execute({})", (*b as char).escape_default()),
+                Record::Esc(s) => {
+                    let mut string = String::new();
+                    string.write_escape(s)?;
+
+                    f.debug_tuple("Esc")
+                        .field(&EscapeAnsi(string.as_bytes()))
+                        .finish()
+                }
+                Record::Csi(s) => {
+                    let mut string = String::new();
+                    string.write_escape(s)?;
+
+                    f.debug_tuple("Csi")
+                        .field(&EscapeAnsi(string.as_bytes()))
+                        .finish()
+                }
+                Record::Dcs(s) => {
+                    let mut string = String::new();
+                    string.write_escape(s)?;
+
+                    f.debug_tuple("Dcs")
+                        .field(&EscapeAnsi(string.as_bytes()))
+                        .finish()
+                }
+                Record::Osc(s) => {
+                    let mut string = String::new();
+                    string.write_escape(s)?;
+
+                    f.debug_tuple("Osc")
+                        .field(&EscapeAnsi(string.as_bytes()))
+                        .finish()
+                }
+            }
+        }
+    }
+    #[derive(Default, DerefMut, Deref, PartialEq)]
+    pub struct Recorder {
+        records: Vec<Record>,
+    }
+    impl Recorder {
+        pub fn new() -> Self {
+            Recorder::default()
         }
 
-        #[test]
-        fn invalid_utf8_emits_replacement() {
-            // Lone continuation byte 0xA0 is invalid.
-            assert_eq!(
-                Recorder::record([b'a', 0xA0, b'b']),
-                vec![
-                    Record::Print('a'),
-                    Record::Print('\u{FFFD}'),
-                    Record::Print('b'),
-                ],
-            );
-        }
-
-        #[test]
-        fn partial_utf8_buffered_across_calls() {
-            let mut parser = Parser::new();
+        pub fn record(bytes: impl AsRef<[u8]>) -> Recorder {
             let mut recorder = Recorder::new();
-            // 🦀 = F0 9F A6 80 (4 bytes). Split 2 / 2.
-            parser.advance(&mut recorder, &[0xF0, 0x9F]);
-            assert!(recorder.is_empty(), "no output yet");
-            parser.advance(&mut recorder, &[0xA6, 0x80]);
-            assert_eq!(recorder, vec![Record::Print('🦀')]);
+            Parser::new().advance(&mut recorder, bytes.as_ref());
+            recorder
+        }
+    }
+    impl Handler for Recorder {
+        fn print(&mut self, bytes: &[u8]) {
+            self.push(Record::Print(bytes.to_vec()));
+        }
+        fn control(&mut self, byte: u8) {
+            self.push(Record::Execute(byte));
         }
 
-        #[test]
-        fn partial_utf8_followed_by_esc_emits_replacement() {
-            // Partial 2-byte sequence (0xC3) cut off by ESC.
-            assert_eq!(
-                Recorder::record(b"a\xC3\x1B[m"),
-                vec![
-                    Record::Print('a'),
-                    Record::Print('\u{FFFD}'),
-                    Record::Csi(Parameters::new(), Intermediates::empty(), 'm'),
-                ],
-            );
+        fn esc(&mut self, intermediates: &[u8], final_byte: u8) {
+            self.push(Record::Esc(EscSequence {
+                intermediates: Intermediates::from_iter(intermediates.iter().copied()),
+                final_char: Final::new(final_byte),
+            }));
         }
-
-        #[test]
-        fn two_byte_utf8() {
-            assert_parse!("é", [Record::Print('é')]);
-            assert_eq!(str::from_utf8(&[195, 169]), Ok("é"));
+        fn csi(&mut self, prefix: u8, params: Params, intermediates: &[u8], final_char: u8) {
+            dbg!(prefix, final_char);
+            self.push(Record::Csi(CsiSequence {
+                prefix: Prefix::new(prefix),
+                params: params.to_parameters(),
+                intermediates: Intermediates::from_iter(intermediates.iter().copied()),
+                final_char: Final::new(final_char),
+            }));
         }
-
-        #[test]
-        fn three_byte_utf8() {
-            assert_parse!("東", [Record::Print('東')]);
-            assert_eq!(str::from_utf8(&[230, 157, 177]), Ok("東"));
+        fn dcs(&mut self, _prefix: u8, _params: Params, _intermediates: &[u8]) {
+            self.push(Record::Dcs(DcsSequence {
+                prefix: Prefix::None,
+                params: _params.to_parameters(),
+                intermediates: Intermediates::new(_intermediates.iter().copied()),
+                final_char: St::None,
+                data: Default::default(),
+            }));
         }
-
-        #[test]
-        fn four_byte_utf8() {
-            assert_parse!("🦀", [Record::Print('🦀')]);
-            assert_eq!(str::from_utf8(&[240, 159, 166, 128]), Ok("🦀"));
+        fn dcs_data(&mut self, bytes: &[u8]) {
+            if let Some(Record::Dcs(dcs)) = self.last_mut() {
+                dcs.data.extend_from_slice(bytes);
+            } else {
+                panic!("Expected Dcs before DcsData");
+            }
         }
-
-        #[test]
-        fn advances_partial() {
-            let mut parser = Parser::new();
-            let mut recorder = Recorder::new();
-
-            parser.advance(&mut recorder, &[0xF0, 0x9F]);
-            assert!(recorder.is_empty());
-            parser.advance(&mut recorder, &[0xA6, 0x80]);
-
-            assert_eq!(recorder, [Record::Print('🦀')]);
-
-            parser.clear();
-            recorder.clear();
-            // 東 = E6 9D B1 (3 bytes). Split after the first byte: the partial
-            // codepoint is buffered, then completed on the following call.
-
-            parser.advance(&mut recorder, &[b'a', 0xE6]);
-            assert_eq!(recorder, vec![Record::Print('a')]);
-            parser.advance(&mut recorder, &[0x9D, 0xB1, b'b']);
-            assert_eq!(
-                recorder,
-                [Record::Print('a'), Record::Print('東'), Record::Print('b')],
-            );
+        fn dcs_end(&mut self, byte: u8) {
+            if let Some(Record::Dcs(dcs)) = self.last_mut() {
+                dcs.final_char = St::new(byte);
+            } else {
+                panic!("Expected Dcs before DcsEnd");
+            }
         }
-
-        #[test]
-        fn escape_prints_replacement_when_in_partial_unicode() {
-            let mut parser = Parser::new();
-            let mut recorder = Recorder::new();
-
-            parser.advance(&mut recorder, b"a\xC3");
-            parser.advance(&mut recorder, b"\x1B[m");
-
-            assert_eq!(
-                recorder,
-                [
-                    Record::Print('a'),
-                    Record::Print(char::REPLACEMENT_CHARACTER),
-                    Record::Csi(Parameters::new(), Intermediates::empty(), 'm'),
-                ],
-            );
+        fn osc(&mut self) {
+            self.push(Record::Osc(OscSequence::new()));
         }
-
-        #[test]
-        fn lone_continuation_mid_stream_prints_replacement() {
-            // 0xBF is a UTF-8 continuation byte with no leader. (Bytes 0x80..=0x9F
-            // are C1 controls and dispatch as Execute instead — see the C1 tests.)
-            assert_eq!(
-                Recorder::record([b'x', 0xBF, b'y']),
-                vec![
-                    Record::Print('x'),
-                    Record::Print('\u{FFFD}'),
-                    Record::Print('y'),
-                ],
-            );
+        fn osc_data(&mut self, bytes: &[u8]) {
+            if let Some(Record::Osc(osc)) = self.last_mut() {
+                osc.data.extend_from_slice(bytes);
+            } else {
+                panic!("Expected Osc before OscData");
+            }
         }
-
-        #[test]
-        fn overlong_encoding_emits_replacement() {
-            // 0xC0 0xAF is an overlong (illegal) encoding of '/'. Each invalid byte
-            // resolves to a replacement char.
-            assert_parse!(
-                &[b'a', 0xC0, 0xAF, b'b'],
-                [
-                    Record::Print('a'),
-                    Record::Print('\u{FFFD}'),
-                    Record::Print('\u{FFFD}'),
-                    Record::Print('b')
-                ]
-            );
+        fn osc_end(&mut self, byte: u8) {
+            if let Some(Record::Osc(osc)) = self.last_mut() {
+                osc.final_char = Final::new(byte);
+            } else {
+                panic!("Expected Osc before OscEnd");
+            }
         }
-
-        #[test]
-        fn flush_prints_replacement_for_partial() {
-            let mut parser = Parser::new();
-            let mut recorder = Recorder::new();
-            // First two bytes of 🦀 (F0 9F A6 80) — incomplete.
-            parser.advance(&mut recorder, &[0xF0, 0x9F]);
-            assert!(recorder.is_empty());
-            parser.flush(&mut recorder);
-            assert_eq!(recorder, vec![Record::Print('\u{FFFD}')]);
-
-            recorder.clear();
-            parser.flush(&mut recorder);
-            assert_eq!(recorder, []);
+    }
+    impl Debug for Recorder {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_list().entries(&self.records).finish()
         }
-
-        // ---- OSC / DCS UTF-8 payload (R1) -----------------------------------
-
-        #[test]
-        fn osc_payload_preserves_utf8() {
-            // OSC 0 ; é ST — the title contains é (C3 A9). High bytes must reach
-            // the handler as raw OSC bytes rather than being dropped.
-            assert_eq!(
-                Recorder::record(b"\x1B]0;\xC3\xA9\x07"),
-                vec![
-                    Record::OscStart,
-                    Record::OscByte(b'0'),
-                    Record::OscByte(b';'),
-                    Record::OscByte(0xC3),
-                    Record::OscByte(0xA9),
-                    Record::OscEnd(0x07),
-                ],
-            );
+    }
+    impl PartialEq<Vec<Record>> for Recorder {
+        fn eq(&self, other: &Vec<Record>) -> bool {
+            &self.records == other
         }
-
-        #[test]
-        fn dcs_payload_preserves_utf8() {
-            // DCS q é ESC \ — DCS data with é (C3 A9).
-            assert_eq!(
-                Recorder::record(b"\x1BPq\xC3\xA9\x1B\\"),
-                vec![
-                    Record::Dcs(Parameters::new(), Intermediates::empty(), 'q'),
-                    Record::DcsByte(0xC3),
-                    Record::DcsByte(0xA9),
-                    Record::DcsEnd(0x1B),
-                    Record::Esc(Intermediates::empty(), b'\\'),
-                ],
-            );
+    }
+    impl PartialEq<[Record]> for Recorder {
+        fn eq(&self, other: &[Record]) -> bool {
+            self.records == other
+        }
+    }
+    impl<const N: usize> PartialEq<[Record; N]> for Recorder {
+        fn eq(&self, other: &[Record; N]) -> bool {
+            self.records == other
         }
     }
 
-    mod ground {
-        use super::*;
-        #[test]
-        fn prints_plain_ascii() {
-            assert_parse!(
-                "abc",
-                Record::Print('a'),
-                Record::Print('b'),
-                Record::Print('c')
-            );
-        }
-
-        #[test]
-        fn executes_c0_controls() {
-            // BEL, BS, TAB, LF, CR
-            assert_eq!(
-                Recorder::record(b"\x07\x08\x09\x0A\x0D"),
-                vec![
-                    Record::Execute(0x07),
-                    Record::Execute(0x08),
-                    Record::Execute(0x09),
-                    Record::Execute(0x0A),
-                    Record::Execute(0x0D),
-                ]
-            );
-        }
-
-        #[test]
-        fn mixes_print_and_execute() {
-            assert_eq!(
-                Recorder::record(b"a\x07b"),
-                vec![
-                    Record::Print('a'),
-                    Record::Execute(0x07),
-                    Record::Print('b')
-                ],
-            );
-        }
-
-        #[test]
-        fn ignores_del_in_ground_via_print_path() {
-            // 0x7F is in the printable-fast-path range; it should not be executed
-            // since DEL traditionally has no visible glyph but most parsers treat
-            // it as printable here. We assert current behavior so regressions are
-            // visible.
-            assert_eq!(Recorder::record(b"\x7f"), vec![Record::Print('\x7f')]);
-        }
-
-        #[test]
-        fn high_bytes_are_not_raw_c1_controls() {
-            let mut parser = Parser::new();
+    #[macro_export]
+    macro_rules! records {
+        ($bytes:expr) => {{
             let mut recorder = Recorder::new();
+            let mut parser = Utf8Parser::advanced(&mut recorder, $bytes.as_ref());
 
-            parser.advance(&mut recorder, &[b'x', 0x9B, b'1', b'm']);
-
-            assert_eq!(
-                recorder,
-                [
-                    Record::Print('x'),
-                    Record::Print(char::REPLACEMENT_CHARACTER),
-                    Record::Print('1'),
-                    Record::Print('m'),
-                ],
-            );
-        }
+            recorder
+        }};
     }
 
-    mod esc {
-        use super::*;
-        #[test]
-        fn esc_simple_dispatch() {
-            // ESC 7 — DECSC
-            assert_eq!(
-                Recorder::record(b"\x1B7"),
-                vec![Record::Esc(Intermediates::empty(), b'7')],
-            );
-        }
+    #[macro_export]
+    macro_rules! assert_parser {
+    // array form
+    ($bytes:expr, [ $($record:expr),* $(,)? ]) => { assert_eq!(Recorder::record($bytes), vec![$($record),*]) };
+    // single form
+    ($bytes:expr, $record:expr) => { assert_eq!(Recorder::record($bytes), vec![$record]) };
+}
 
-        #[test]
-        fn esc_with_intermediate() {
-            // ESC # 8 — DECALN
-            assert_eq!(
-                Recorder::record(b"\x1B#8"),
-                vec![Record::Esc(Intermediates::from(b"#"), b'8')],
-            );
-        }
-
-        #[test]
-        fn esc_with_two_intermediates() {
-            // ESC SP # F (uncommon but legal)
-            assert_eq!(
-                Recorder::record(b"\x1B #F"),
-                vec![Record::Esc(Intermediates::from(b" #"), b'F')],
-            );
-        }
-
-        #[test]
-        fn esc_re_entry_aborts_previous() {
-            // ESC inside a CSI sequence should abandon the CSI and start fresh.
-            assert_eq!(
-                Recorder::record(b"\x1B[1;\x1B[2m"),
-                vec![Record::Csi(params![[2]], Intermediates::empty(), 'm')],
-            );
-        }
-    }
-
-    mod csi {
-        use super::*;
-        #[test]
-        fn csi_no_params() {
-            assert_eq!(
-                Recorder::record(b"\x1B[m"),
-                vec![Record::Csi(Parameters::new(), Intermediates::empty(), 'm')],
-            );
-        }
-
-        #[test]
-        fn csi_single_param() {
-            assert_eq!(
-                Recorder::record(b"\x1B[1m"),
-                vec![Record::Csi(params![[1]], Intermediates::empty(), 'm')],
-            );
-        }
-
-        #[test]
-        fn csi_multiple_params() {
-            assert_eq!(
-                Recorder::record(b"\x1B[1;2;3m"),
-                vec![Record::Csi(
-                    params!([1], [2], [3]),
-                    Intermediates::empty(),
-                    'm'
-                )],
-            );
-        }
-
-        #[test]
-        fn csi_subparams() {
-            // 24-bit fg via sub-params: 38:2:255:128:0
-            assert_eq!(
-                Recorder::record(b"\x1B[38:2:255:128:0m"),
-                vec![Record::Csi(
-                    params![[38, 2, 255, 128, 0]],
-                    Intermediates::empty(),
-                    'm'
-                )],
-            );
-        }
-
-        #[test]
-        fn csi_mixed_subparams_and_params() {
-            assert_eq!(
-                Recorder::record(b"\x1B[1;2:3:4;5m"),
-                vec![Record::Csi(
-                    params![[1], [2, 3, 4], [5]],
-                    Intermediates::empty(),
-                    'm'
-                )],
-            );
-        }
-
-        #[test]
-        fn csi_empty_leading_param_defaults_to_zero() {
-            assert_eq!(
-                Recorder::record(b"\x1B[;1m"),
-                vec![Record::Csi(params![[0], [1]], Intermediates::empty(), 'm')],
-            );
-        }
-
-        #[test]
-        fn csi_empty_subparam_defaults_to_zero() {
-            // 38:2::255:128:0 — empty colorspace ID should be 0.
-            assert_eq!(
-                Recorder::record(b"\x1B[38:2::255:128:0m"),
-                vec![Record::Csi(
-                    params![[38, 2, 0, 255, 128, 0]],
-                    Intermediates::empty(),
-                    'm'
-                )],
-            );
-        }
-
-        #[test]
-        fn csi_trailing_semicolon_does_not_add_param() {
-            assert_eq!(
-                Recorder::record(b"\x1B[1;m"),
-                vec![Record::Csi(params![[1]], Intermediates::empty(), 'm')],
-            );
-        }
-
-        #[test]
-        fn csi_double_semicolon_inserts_zero() {
-            assert_eq!(
-                Recorder::record(b"\x1B[1;;2m"),
-                vec![Record::Csi(
-                    params![[1], [0], [2]],
-                    Intermediates::empty(),
-                    'm'
-                )],
-            );
-        }
-
-        #[test]
-        fn csi_trailing_colon_dispatches_with_zero_subparam() {
-            assert_eq!(
-                Recorder::record(b"\x1B[1::m"),
-                vec![Record::Csi(params![[1, 0, 0]], Intermediates::empty(), 'm')],
-            );
-        }
-
-        #[test]
-        fn csi_clamps_param_to_max() {
-            // 99999 saturates at 16383 (ECMA-48 cap).
-            assert_eq!(
-                Recorder::record(b"\x1B[99999m"),
-                vec![Record::Csi(params![[16383]], Intermediates::empty(), 'm')],
-            );
-        }
-
-        #[test]
-        fn csi_private_marker() {
-            // DECSET — CSI ? 25 h
-            assert_eq!(
-                Recorder::record(b"\x1B[?25h"),
-                vec![Record::Csi(params![[25]], Intermediates::from(b"?"), 'h')],
-            );
-        }
-
-        #[test]
-        fn csi_intermediate() {
-            // CSI SP q — DECSCUSR
-            assert_eq!(
-                Recorder::record(b"\x1B[2 q"),
-                vec![Record::Csi(params![[2]], Intermediates::from(b" "), 'q')],
-            );
-        }
-
-        #[test]
-        fn csi_colon_at_entry_enters_ignore() {
-            // `[:1m` — leading `:` enters CsiIgnore; nothing dispatches.
-            assert_eq!(Recorder::record(b"\x1B[:1m"), vec![]);
-        }
-
-        #[test]
-        fn csi_followed_by_text() {
-            assert_eq!(
-                Recorder::record(b"\x1B[1mhi"),
-                vec![
-                    Record::Csi(params![[1]], Intermediates::empty(), 'm'),
-                    Record::Print('h'),
-                    Record::Print('i'),
-                ],
-            );
-        }
-
-        #[test]
-        fn csi_can_cancels() {
-            // CAN inside a CSI returns to Ground without dispatch.
-            assert_eq!(
-                Recorder::record(b"\x1B[1;2\x18m"),
-                vec![Record::Execute(0x18), Record::Print('m')],
-            );
-        }
-
-        #[test]
-        fn csi_sub_cancels() {
-            // SUB inside a CSI returns to Ground without dispatch.
-            assert_eq!(
-                Recorder::record(b"\x1B[1;2\x1Am"),
-                vec![Record::Execute(0x1A), Record::Print('m')],
-            );
-        }
-
-        #[test]
-        fn csi_ignore_consumes_without_text_dispatch() {
-            assert_parse!(b"\x1B[:1mX", [Record::Print('X')]);
-        }
-
-        #[test]
-        fn csi_intermediate_only_soft_reset() {
-            // CSI ! p — DECSTR (soft reset): intermediate, no params.
-            assert_eq!(
-                Recorder::record(b"\x1B[!p"),
-                vec![Record::Csi(
-                    Parameters::new(),
-                    Intermediates::from(b"!"),
-                    'p'
-                )],
-            );
-        }
-
-        // ---- CSI edge cases -------------------------------------------------
-
-        #[test]
-        fn del_inside_csi_param_is_ignored() {
-            // 0x7F inside a CSI param is ignored; the sequence still dispatches.
-            assert_eq!(
-                Recorder::record(b"\x1B[1;2\x7fm"),
-                vec![Record::Csi(params![[1], [2]], Intermediates::empty(), 'm')],
-            );
-        }
-
-        #[test]
-        fn private_public() {
-            assert_parse!(
-                "\x1B[?25l\x1B[H\x1B[2J\x1B[?25h",
-                [Record::Csi(params![[25]], Intermediates::from(b"?"), 'l')]
-            );
-        }
-    }
-
-    /*mod eight_bit {
-    use super::*;
-        use super::*;
-        #[test]
-        fn c1_csi_starts_csi() {
-            // 0x9B is 8-bit CSI.
-            assert_eq!(
-                Harness::run([0x9B, b'1', b';', b'2', b'm']),
-                vec![Record::Csi(params![[1], [2]], Intermediates::empty(), 'm')],
-            );
-        }
-
-        #[test]
-        fn c1_osc_starts_osc() {
-            // 0x9D is 8-bit OSC, 0x9C is ST.
-            assert_eq!(
-                Harness::run([0x9D, b'0', b';', b'h', b'i', 0x9C]),
-                vec![
-                    Record::Osc,
-                    Record::OscByte(b'0'),
-                    Record::OscByte(b';'),
-                    Record::OscByte(b'h'),
-                    Record::OscByte(b'i'),
-                    Record::OscTermination(0x9C),
-                ],
-            );
-        }
-
-        #[test]
-        fn c1_dcs_starts_dcs() {
-            // 0x90 is 8-bit DCS, 0x9C is ST.
-            assert_eq!(
-                Harness::run([0x90, b'q', b'X', 0x9C]),
-                vec![
-                    Record::Dcs(Parameters::new(), Intermediates::empty(), 'q'),
-                    Record::DcsByte(b'X'),
-                    Record::DcsTermination(0x9C),
-                ],
-            );
-        }
-
-        #[test]
-        fn c1_sos_string_is_silently_consumed() {
-            // 8-bit SOS introducer 0x98.
-            let mut seq = vec![0x98];
-            seq.extend_from_slice(b"junk\x1B\\");
-            assert_eq!(
-                Harness::run(seq),
-                vec![Record::Esc(Intermediates::empty(), b'\\')]
-            );
-        }
-
-    }*/
-
+    // ---- OSC ------------------------------------------------------------
     mod osc {
         use super::*;
+        use crate::assert_parser;
+
+        /// vte: `parse_osc`. Payload is emitted as a single verbatim run (no
+        /// `;`-splitting into params).
         #[test]
-        fn osc_st_terminated() {
-            // OSC 0 ; title ST  (ST = ESC \)
+        fn parse_osc() {
             assert_eq!(
-                Recorder::record(b"\x1B]0;title\x1B\\"),
+                Recorder::record(b"\x1b]2;jwilm@jwilm-desk: ~/code/alacritty\x07"),
+                vec![Record::Osc(
+                    OscSequence::new()
+                        .with_data(b"2;jwilm@jwilm-desk: ~/code/alacritty")
+                        .with_final_char((0x07))
+                ),],
+            );
+        }
+
+        /// vte: `parse_empty_osc`.
+        #[test]
+        fn parse_empty_osc() {
+            assert_eq!(
+                Recorder::record(b"\x1b]\x07"),
+                [Record::Osc(OscSequence::new().with_final_char((0x07))),],
+            );
+        }
+
+        /// vte: `osc_bell_terminated`.
+        #[test]
+        fn osc_bell_terminated() {
+            assert_eq!(
+                Recorder::record(b"\x1b]11;ff/00/ff\x07"),
+                vec![Record::Osc(
+                    OscSequence::new()
+                        .with_data(b"11;ff/00/ff")
+                        .with_final_char((0x07))
+                ),],
+            );
+        }
+
+        /// vte: `osc_c0_st_terminated`. ST (`ESC \`) closes the OSC (with the
+        /// ESC as the terminating byte) and then dispatches as its own `Esc`.
+        #[test]
+        fn osc_c0_st_terminated() {
+            assert_eq!(
+                Recorder::record(b"\x1b]11;ff/00/ff\x1b\\"),
                 vec![
-                    Record::OscStart,
-                    Record::OscByte(b'0'),
-                    Record::OscByte(b';'),
-                    Record::OscByte(b't'),
-                    Record::OscByte(b'i'),
-                    Record::OscByte(b't'),
-                    Record::OscByte(b'l'),
-                    Record::OscByte(b'e'),
-                    Record::OscEnd(0x1B),
-                    Record::Esc(Intermediates::empty(), b'\\'),
+                    Record::Osc(
+                        OscSequence::new()
+                            .with_data(b"11;ff/00/ff")
+                            .with_final_char((0x1b))
+                    ),
+                    Record::Esc(
+                        EscSequence::new()
+                            .with_intermediates([('\\')])
+                            .with_final_char(('\\'))
+                    ),
+                ],
+            );
+        }
+        #[test]
+        fn parse_osc_with_utf8_arguments() {
+            assert_eq!(
+                Recorder::record(&[
+                    b'\r', // OSC
+                    0x1B, 0x5D, 0x32, 0x3B, 0x65, 0x63, 0x68, 0x6F, 0x20, 0x27, 0xC2, 0xAF, 0x5C,
+                    0x5F, 0x28, 0xE3, 0x83, 0x84, 0x29, 0x5F, 0x2F, 0xC2, 0xAF, 0x27, 0x20, 0x26,
+                    0x26, 0x20, 0x73, 0x6C, 0x65, 0x65, 0x70, 0x20, 0x31, 0x07
+                ]),
+                vec![
+                    Record::Execute(b'\r'),
+                    Record::Osc(
+                        OscSequence::new()
+                            .with_data(&[
+                                0x32, 0x3B, 0x65, 0x63, 0x68, 0x6F, 0x20, 0x27, 0xC2, 0xAF, 0x5C,
+                                0x5F, 0x28, 0xE3, 0x83, 0x84, 0x29, 0x5F, 0x2F, 0xC2, 0xAF, 0x27,
+                                0x20, 0x26, 0x26, 0x20, 0x73, 0x6C, 0x65, 0x65, 0x70, 0x20, 0x31
+                            ])
+                            .with_final_char((0x07))
+                    ),
                 ],
             );
         }
 
         #[test]
-        fn osc_bel_terminated() {
-            // OSC 0 ; title BEL — xterm convention.
-            assert_eq!(
-                Recorder::record(b"\x1B]0;hi\x07"),
-                vec![
-                    Record::OscStart,
-                    Record::OscByte(b'0'),
-                    Record::OscByte(b';'),
-                    Record::OscByte(b'h'),
-                    Record::OscByte(b'i'),
-                    Record::OscEnd(0x07),
-                ],
-            );
-        }
+        fn osc_containing_string_terminator() {
+            const INPUT: &[u8] = b"\x1b]2;\xe6\x9c\xab\x1b\\";
 
-        #[test]
-        fn osc_can_terminated() {
-            // CAN inside OSC terminates the string and executes the CAN, returning
-            // to ground.
-            assert_eq!(
-                Recorder::record(b"\x1B]0;hi\x18"),
-                vec![
-                    Record::OscStart,
-                    Record::OscByte(b'0'),
-                    Record::OscByte(b';'),
-                    Record::OscByte(b'h'),
-                    Record::OscByte(b'i'),
-                    Record::OscEnd(0x18),
-                    Record::Execute(0x18),
-                ],
-            );
-        }
-
-        #[test]
-        fn osc_empty() {
-            assert_eq!(
-                Recorder::record(b"\x1B]\x07"),
-                vec![Record::OscStart, Record::OscEnd(0x07),],
-            );
-        }
-
-        #[test]
-        fn osc_ignored_control_splits_run() {
-            // An ignored C0 (BS = 0x08) inside the body splits the batch and is
-            // dropped — no osc_byte for it — while the data on either side survives.
-            assert_eq!(
-                Recorder::record(b"\x1B]0;ab\x08cd\x07"),
-                vec![
-                    Record::OscStart,
-                    Record::OscByte(b'0'),
-                    Record::OscByte(b';'),
-                    Record::OscByte(b'a'),
-                    Record::OscByte(b'b'),
-                    Record::OscByte(b'c'),
-                    Record::OscByte(b'd'),
-                    Record::OscEnd(0x07),
-                ],
-            );
-        }
-
-        #[test]
-        fn osc_run_spans_advance_chunks() {
-            // Data split across advance calls still reconstructs losslessly.
-            let mut parser = Parser::new();
-            let mut recorder = Recorder::new();
-            parser.advance(&mut recorder, b"\x1B]0;ti");
-            parser.advance(&mut recorder, b"tle\x07");
-            assert_eq!(
-                recorder,
-                vec![
-                    Record::OscStart,
-                    Record::OscByte(b'0'),
-                    Record::OscByte(b';'),
-                    Record::OscByte(b't'),
-                    Record::OscByte(b'i'),
-                    Record::OscByte(b't'),
-                    Record::OscByte(b'l'),
-                    Record::OscByte(b'e'),
-                    Record::OscEnd(0x07),
-                ],
-            );
-        }
-
-        #[test]
-        fn osc_payloads_preserve_high_bytes() {
-            let mut parser = Parser::new();
-            let mut recorder = Recorder::new();
-
-            parser.advance(&mut recorder, b"\x1B]0;\xC3\xA9\x07");
-            parser.advance(&mut recorder, b"\x1BPq\xC3\xA9\x1B\\");
-
-            assert_eq!(
-                recorder,
+            assert_parser!(
+                INPUT,
                 [
-                    Record::OscStart,
-                    Record::OscByte(b'0'),
-                    Record::OscByte(b';'),
-                    Record::OscByte(0xC3),
-                    Record::OscByte(0xA9),
-                    Record::OscEnd(0x07),
-                    Record::Dcs(Parameters::new(), Intermediates::empty(), 'q'),
-                    Record::DcsByte(0xC3),
-                    Record::DcsByte(0xA9),
-                    Record::DcsEnd(0x1B),
+                    Record::Osc(
+                        OscSequence::new()
+                            .with_data(b"2;\xe6\x9c\xab")
+                            .with_final_char((0x1b))
+                    ),
+                    Record::Esc(
+                        EscSequence::new()
+                            .with_intermediates([('\\')])
+                            .with_final_char(('\\'))
+                    ),
+                ]
+            );
+        }
+
+        /// vte: `parse_osc_max_params`. This parser has no param cap because it
+        /// never splits OSC on `;` — the separators survive verbatim in the
+        /// payload run.
+        #[test]
+        fn osc_semicolons_are_verbatim() {
+            assert_eq!(
+                Recorder::record(b"\x1b];;;;;;;;;;;;;;;;;\x1b\\"),
+                vec![
+                    Record::Osc(
+                        OscSequence::new()
+                            .with_final_char((0x1b))
+                            .with_data(b";;;;;;;;;;;;;;;;;")
+                    ),
+                    Record::Esc(
+                        EscSequence::new()
+                            .with_intermediates([('\\')])
+                            .with_final_char((b'\\'))
+                    ),
+                ],
+            );
+        }
+
+        /// vte: `exceed_max_buffer_size`. There is no fixed OSC buffer here, so
+        /// arbitrarily large payloads round-trip without truncation.
+        #[test]
+        fn large_osc_payload_is_not_truncated() {
+            const NUM_BYTES: usize = 4096;
+
+            let data = b"52;"
+                .into_iter()
+                .chain(std::iter::repeat(&b'a').take(NUM_BYTES))
+                .copied();
+            let mut input = Vec::from(b"\x1b]".as_slice());
+            input.extend(data.clone());
+            input.push(0x07);
+
+            let events = Recorder::record(&input);
+            dbg!(match &events[0] {
+                Record::Osc(s) => str::from_utf8(&s.data).unwrap(),
+                _ => panic!("expected an Osc dispatch"),
+            });
+
+            assert_eq!(
+                events,
+                vec![Record::Osc(
+                    OscSequence::new()
+                        .with_data(data.collect::<Vec<_>>().as_slice())
+                        .with_final_char((0x07))
+                ),]
+            );
+        }
+    }
+
+    // ---- CSI ------------------------------------------------------------
+    mod csi {
+        use super::*;
+        use crate::core::ParameterizedMut;
+
+        /// vte: `parse_csi_params_trailing_semicolon` — but unlike vte, a
+        /// trailing `;` yields an *omitted* param, not an implicit `0`
+        /// (`CSI 4 ; m` round-trips byte-for-byte).
+        #[test]
+        fn trailing_semicolon() {
+            assert_eq!(
+                Recorder::record(b"\x1b[4;m"),
+                [Record::Csi(
+                    CsiSequence::new()
+                        .with_params([[Param::Some(4)], [Param::None]])
+                        .with_final_char('m')
+                )],
+            );
+        }
+
+        /// vte: `parse_csi_params_leading_semicolon` — the leading `;` is an
+        /// *omitted* param (see `trailing_semicolon`).
+        #[test]
+        fn leading_semicolon() {
+            assert_eq!(
+                Recorder::record(b"\x1b[;4m"),
+                [Record::Csi(
+                    CsiSequence::new()
+                        .with_params([[Param::None], [Param::Some(4)]])
+                        .with_final_char('m')
+                )],
+            );
+        }
+
+        /// vte: `parse_long_csi_param`. `i64::MAX + 1` saturates at `u16::MAX`.
+        #[test]
+        fn long_param_saturates() {
+            assert_eq!(
+                Recorder::record(b"\x1b[9223372036854775808m"),
+                [Record::Csi(
+                    CsiSequence::new().with_param([65535]).with_final_char('m')
+                )],
+            );
+        }
+
+        /// vte: `csi_reset`. An embedded ESC abandons the in-flight CSI and
+        /// starts a fresh one.
+        #[test]
+        fn reset_on_embedded_esc() {
+            assert_eq!(
+                Recorder::record(b"\x1b[3;1\x1b[?1049h"),
+                [Record::Csi(
+                    CsiSequence::new()
+                        .with_param([1049])
+                        .with_prefix('?')
+                        .with_final_char('h')
+                )],
+            );
+        }
+
+        /// vte: `csi_subparameters`.
+        #[test]
+        fn subparameters() {
+            assert_eq!(
+                Recorder::record(b"\x1b[38:2:255:0:255;1m"),
+                [Record::Csi(
+                    CsiSequence::new()
+                        .with_param([38, 2, 255, 0, 255])
+                        .with_param([1])
+                        .with_final_char('m')
+                )],
+            );
+        }
+
+        /// vte: `parse_csi_params_ignore_long_params`. There is no `ignore`
+        /// flag; an over-long param list still dispatches once, with the
+        /// trailing params dropped at capacity (32).
+        #[test]
+        fn overflow_dispatches_capped() {
+            let mut input = Vec::from(b"\x1b[".as_slice());
+            for _ in 0..100 {
+                input.extend_from_slice(b"1;");
+            }
+            input.push(b'm');
+
+            let events = Recorder::record(&input);
+
+            dbg!(&events);
+            assert_eq!(events.len(), 1);
+            match &events[0] {
+                Record::Csi(s) => {
+                    assert_eq!(s.final_char, b'm');
+                    assert!(s.intermediates.is_empty());
+                    assert_eq!(s.params.len(), s.params.capacity());
+                }
+                other => panic!("expected a single Csi dispatch, got {other:?}"),
+            }
+        }
+
+        /// Params exactly at capacity dispatch losslessly.
+        #[test]
+        fn params_within_capacity() {
+            assert_eq!(
+                Recorder::record(b"\x1b[1;2;3;4;5;6;7;8;9;10;11;12;13;14;15;16m"),
+                [Record::Csi(
+                    CsiSequence::new()
+                        .with_params([
+                            [1],
+                            [2],
+                            [3],
+                            [4],
+                            [5],
+                            [6],
+                            [7],
+                            [8],
+                            [9],
+                            [10],
+                            [11],
+                            [12],
+                            [13],
+                            [14],
+                            [15],
+                            [16]
+                        ])
+                        .with_final_char('m')
+                )],
+            );
+        }
+
+        /// vte: `params_buffer_filled_with_subparam`. A leading `:` sends CSI
+        /// straight to the ignore state, so nothing is dispatched (this parser
+        /// has no dispatch-with-ignore path).
+        #[test]
+        fn leading_colon_is_ignored() {
+            assert_eq!(Recorder::record(b"\x1b[::::::::x"), vec![]);
+        }
+
+        /// vte: `advance_csi_param`, `0x7F => ()`. DEL inside a param is
+        /// dropped; the sequence still dispatches.
+        #[test]
+        fn del_inside_param_is_ignored() {
+            assert_eq!(
+                Recorder::record(b"\x1b[1;2\x7fm"),
+                [Record::Csi(
+                    CsiSequence::new()
+                        .with_params([[1], [2]])
+                        .with_final_char('m')
+                )],
+            );
+        }
+
+        /// A private-marker CSI (`CSI ? 25 h`).
+        #[test]
+        fn private_marker() {
+            assert_eq!(
+                Recorder::record(b"\x1b[?25h"),
+                [Record::Csi(
+                    CsiSequence::new()
+                        .with_prefix('?')
+                        .with_params([[25]])
+                        .with_final_char('h')
+                )],
+            );
+        }
+
+        /// An intermediate byte in a CSI (`CSI 2 SP q`).
+        #[test]
+        fn intermediate() {
+            assert_eq!(
+                Recorder::record(b"\x1b[2 q"),
+                [Record::Csi(
+                    CsiSequence::new()
+                        .with_params([[2]])
+                        .with_intermediates([(' ')])
+                        .with_final_char('q')
+                )],
+            );
+        }
+    }
+
+    // ---- ESC ------------------------------------------------------------
+    mod esc {
+        use super::*;
+
+        /// vte: `esc_reset`. An in-flight CSI is abandoned by ESC, and the
+        /// following ESC-with-intermediate dispatches cleanly.
+        #[test]
+        fn reset() {
+            assert_eq!(
+                Recorder::record(b"\x1b[3;1\x1b(A"),
+                [Record::Esc(
+                    EscSequence::new()
+                        .with_intermediates([('(')])
+                        .with_final_char('A')
+                )],
+            );
+        }
+
+        /// vte: `esc_reset_intermediates`. Intermediates from a completed CSI
+        /// do not leak into the following ESC.
+        #[test]
+        fn reset_intermediates() {
+            assert_eq!(
+                Recorder::record(b"\x1b[?2004l\x1b#8"),
+                vec![
+                    Record::Csi(
+                        CsiSequence::new()
+                            .with_prefix('?')
+                            .with_params([[2004]])
+                            .with_final_char('l')
+                    ),
+                    Record::Esc(
+                        EscSequence::new()
+                            .with_intermediates([('#')])
+                            .with_final_char('8')
+                    ),
                 ],
             );
         }
@@ -964,245 +844,167 @@ mod tests {
     // ---- DCS ------------------------------------------------------------
     mod dcs {
         use super::*;
+
+        /// vte: `parse_dcs`. `vte`'s per-byte `put` becomes a single batched
+        /// `DcsData` run; ST is reported as `DcsEnd` + a following `Esc`.
+        /// (C1 ST `0x9C` is 7-bit-only here, so the ST is spelled `ESC \`.)
         #[test]
-        fn dcs_basic() {
-            // DCS $ q   <data>   ESC \
+        fn parse_dcs() {
             assert_eq!(
-                Recorder::record(b"\x1BP$q q\x1B\\"),
+                Recorder::record(b"\x1bP0;1|17/ab\x1b\\"),
                 vec![
-                    Record::Dcs(Parameters::new(), Intermediates::from(b"$"), 'q'),
-                    Record::DcsByte(b' '),
-                    Record::DcsByte(b'q'),
-                    Record::DcsEnd(0x1B),
-                    Record::Esc(Intermediates::empty(), b'\\'),
+                    Record::Dcs(
+                        DcsSequence::new()
+                            .with_params([[0], [1]])
+                            .with_intermediates([('|')])
+                            .with_final_char(0x1b)
+                            .with_data(b"17/ab")
+                    ),
+                    Record::Esc(
+                        EscSequence::new()
+                            .with_intermediates(['\\'])
+                            .with_final_char('\\')
+                    ),
                 ],
             );
         }
 
+        /// vte: `dcs_reset`. An in-flight CSI is abandoned, then a DCS with an
+        /// intermediate runs to completion.
         #[test]
-        fn dcs_with_params() {
+        fn reset() {
             assert_eq!(
-                Recorder::record(b"\x1BP1;2|data\x1B\\"),
+                Recorder::record(b"\x1b[3;1\x1bP1$tx\x1b\\"),
                 vec![
-                    Record::Dcs(params![[1], [2]], Intermediates::empty(), '|'),
-                    Record::DcsByte(b'd'),
-                    Record::DcsByte(b'a'),
-                    Record::DcsByte(b't'),
-                    Record::DcsByte(b'a'),
-                    Record::DcsEnd(0x1B),
-                    Record::Esc(Intermediates::empty(), b'\\'),
+                    Record::Dcs(
+                        DcsSequence::new()
+                            .with_params([[1]])
+                            .with_intermediates([('$')])
+                            .with_final_char(0x1b)
+                            .with_data(b"x")
+                    ),
+                    Record::Esc(
+                        EscSequence::new()
+                            .with_intermediates([('\\')])
+                            .with_final_char('\\')
+                    ),
                 ],
             );
         }
 
+        /// vte: `intermediate_reset_on_dcs_exit`. The DCS intermediate (`=`)
+        /// does not leak into the trailing ESC.
         #[test]
-        fn dcs_with_subparams() {
+        fn intermediate_reset_on_exit() {
             assert_eq!(
-                Recorder::record(b"\x1BP1:2|x\x1B\\"),
+                Recorder::record(b"\x1bP=1sZZZ\x1b+\x5c"),
                 vec![
-                    Record::Dcs(params![[1, 2]], Intermediates::empty(), '|'),
-                    Record::DcsByte(b'x'),
-                    Record::DcsEnd(0x1B),
-                    Record::Esc(Intermediates::empty(), b'\\'),
-                ],
-            );
-        }
-
-        #[test]
-        fn dcs_can_cancels() {
-            // CAN aborts the DCS without termination event.
-            assert_eq!(
-                Recorder::record(b"\x1BPq abc\x18tail"),
-                vec![
-                    Record::Dcs(Parameters::new(), Intermediates::empty(), 'q'),
-                    Record::DcsByte(b' '),
-                    Record::DcsByte(b'a'),
-                    Record::DcsByte(b'b'),
-                    Record::DcsByte(b'c'),
-                    Record::DcsEnd(0x18),
-                    Record::Execute(0x18),
-                    Record::Print('t'),
-                    Record::Print('a'),
-                    Record::Print('i'),
-                    Record::Print('l'),
+                    Record::Dcs(
+                        DcsSequence::new()
+                            .with_params([[1]])
+                            .with_intermediates([('=')])
+                            .with_final_char(0x1b)
+                            .with_data(b"ZZZ")
+                    ),
+                    Record::Esc(
+                        EscSequence::new()
+                            .with_intermediates([('+')])
+                            .with_final_char('\\')
+                    ),
                 ],
             );
         }
     }
 
-    mod incremental {
+    // ---- Controls -------------------------------------------------------
+    mod controls {
         use super::*;
+
+        /// vte: `execute_anywhere`. CAN (`0x18`) and SUB (`0x1A`) execute from
+        /// any state.
         #[test]
-        fn csi_split_across_advance_calls() {
-            let mut parser = Parser::new();
-            let mut recorder = Recorder::new();
-            parser.advance(&mut recorder, b"\x1B[");
-            parser.advance(&mut recorder, b"38;5;");
-            parser.advance(&mut recorder, b"196m");
+        fn execute_anywhere() {
             assert_eq!(
-                recorder,
-                vec![Record::Csi(
-                    params![[38], [5], [196]],
-                    Intermediates::empty(),
-                    'm'
-                )]
+                Recorder::record(b"\x18\x1a"),
+                [Record::Execute(0x18), Record::Execute(0x1a)],
             );
         }
 
+        /// vte: `c1s` (C0 portion). C0 controls execute; surrounding text
+        /// prints.
         #[test]
-        fn osc_split_across_advance_calls() {
+        fn c0_controls_execute() {
+            assert_eq!(
+                Recorder::record(b"\x00\x1fa"),
+                vec![
+                    Record::Execute(0x00),
+                    Record::Execute(0x1f),
+                    Record::Print(b"a".to_vec()),
+                ],
+            );
+        }
+
+        /// vte: `c1s` (C1 portion) — divergence. This is a 7-bit parser: a raw
+        /// C1 byte (`0x9B`, "8-bit CSI") is not a control here, it is folded
+        /// into the surrounding printable run.
+        #[test]
+        fn raw_c1_bytes_are_printed() {
             let mut parser = Parser::new();
             let mut recorder = Recorder::new();
-            parser.advance(&mut recorder, b"\x1B]0;ti");
-            parser.advance(&mut recorder, b"tle\x07");
+            parser.advance(&mut recorder, &[b'x', 0x9b, b'1', b'm']);
+            assert_eq!(recorder, [Record::Print(b"x\x9b1m".to_vec())]);
+        }
+    }
+
+    // ---- "Unicode" --------------------------------------------
+    mod unicode {
+        use super::*;
+        use crate::assert_parser;
+
+        #[test]
+        fn unicode() {
+            const INPUT: &[u8] =
+                b"\xF0\x9F\x8E\x89_\xF0\x9F\xA6\x80\xF0\x9F\xA6\x80_\xF0\x9F\x8E\x89";
+
+            assert_parser!(INPUT, [Record::Print(INPUT.to_vec()),]);
+        }
+
+        #[test]
+        fn invalid_utf8() {
+            const INPUT: &[u8] = b"a\xEF\xBCb";
+
+            assert_parser!(INPUT, [Record::Print(INPUT.to_vec()),]);
+        }
+
+        #[test]
+        fn partial_utf8() {
+            const INPUT: &[u8] = b"\xF0\x9F\x9A\x80";
+
+            assert_parser!(INPUT, [Record::Print(INPUT.to_vec()),]);
+        }
+
+        #[test]
+        fn partial_utf8_separating_utf8() {
+            // This is different from the `partial_utf8` test since it has a multi-byte UTF8
+            // character after the partial UTF8 state, causing a partial byte to be present
+            // in the `partial_utf8` buffer after the 2-byte codepoint.
+
+            // "ĸ🎉"
+            const INPUT: &[u8] = b"\xC4\xB8\xF0\x9F\x8E\x89";
+
+            let mut recorder = Recorder::default();
+            let mut parser = Parser::new();
+
+            parser.advance(&mut recorder, &INPUT[..1]);
+            parser.advance(&mut recorder, &INPUT[1..]);
+
             assert_eq!(
                 recorder,
-                vec![
-                    Record::OscStart,
-                    Record::OscByte(b'0'),
-                    Record::OscByte(b';'),
-                    Record::OscByte(b't'),
-                    Record::OscByte(b'i'),
-                    Record::OscByte(b't'),
-                    Record::OscByte(b'l'),
-                    Record::OscByte(b'e'),
-                    Record::OscEnd(0x07),
+                [
+                    Record::Print(INPUT[..1].to_vec()),
+                    Record::Print(INPUT[1..].to_vec())
                 ]
             );
-        }
-
-        /// Feeding a byte stream in any number of chunks must produce the same
-        /// events as feeding it whole. This is the core guarantee of a streaming
-        /// parser and exercises the partial-UTF-8 buffering paths exhaustively.
-        #[test]
-        fn split_invariance() {
-            let corpus: &[&[u8]] = &[
-                b"Hello, world!",
-                "héllo 東京 🦀 mix".as_bytes(),
-                b"\x1B[1;31m\x1B[38;2;200;100;50mX\x1B[0m",
-                b"\x1B[38:2:255:128:0m",
-                b"\x1B]0;window \xC3\xA9 title\x07",
-                b"\x1BP1;2|device \xF0\x9F\xA6\x80 data\x1B\\",
-                b"abc\x07def\x1B7ghi",
-                &[b'a', 0xA0, b'b'],       // lone continuation
-                &[b'a', 0xC0, 0xAF, b'b'], // overlong encoding
-                &[b'x', 0x9B, b'1', b'm'], // raw 8-bit C1 CSI
-                "tail 🦀".as_bytes(),      // multibyte at the very end
-            ];
-
-            for input in corpus {
-                let whole = Recorder::record(input);
-                for at in 0..=input.len() {
-                    let mut parser = Parser::new();
-                    let mut recorder = Recorder::new();
-                    parser.advance(&mut recorder, &input[..at]);
-                    parser.advance(&mut recorder, &input[at..]);
-                    assert_eq!(
-                        recorder, whole,
-                        "split at {at} of {input:?} diverged from whole-feed",
-                    );
-                }
-            }
-        }
-
-        /// A few two-point splits, to cover a partial codepoint straddling more
-        /// than one chunk boundary.
-        #[test]
-        fn split_invariance_two_points() {
-            let input = "a東🦀b".as_bytes();
-            let whole = Recorder::record(input);
-            for i in 0..=input.len() {
-                for j in i..=input.len() {
-                    let mut parser = Parser::new();
-                    let mut recorder = Recorder::new();
-                    parser.advance(&mut recorder, &input[..i]);
-                    parser.advance(&mut recorder, &input[i..j]);
-                    parser.advance(&mut recorder, &input[j..]);
-                    assert_eq!(
-                        recorder, whole,
-                        "splits at {i},{j} diverged from whole-feed",
-                    );
-                }
-            }
-        }
-    }
-
-    mod overflow {
-        use super::*;
-        #[test]
-        fn param_overflow_does_not_panic() {
-            // A pathologically long parameter list must not panic. It dispatches
-            // with the trailing params dropped once capacity is reached.
-            let mut seq = Vec::from(b"\x1B[".as_slice());
-            for _ in 0..40 {
-                seq.extend_from_slice(b"1;");
-            }
-            seq.push(b'm');
-
-            let events = Recorder::record(seq);
-            // Exactly one CSI dispatch, with the trailing params dropped once the
-            // builder hits capacity. `NestedRaw<_, 32, 32>` reserves one `starts`
-            // slot as a sentinel, so the group cap is 31.
-            assert_eq!(events.len(), 1);
-            match &events[0] {
-                Record::Csi(params, i, c) => {
-                    assert_eq!(*c, 'm');
-                    assert!(i.is_empty());
-                    assert_eq!(params.len(), 31);
-                }
-                other => panic!("expected a single Csi dispatch, got {other:?}"),
-            }
-        }
-
-        #[test]
-        fn many_param_sgr_within_capacity() {
-            assert_eq!(
-                Recorder::record(b"\x1B[1;2;3;4;5;6;7;8;9;10m"),
-                vec![Record::Csi(
-                    params!([1], [2], [3], [4], [5], [6], [7], [8], [9], [10]),
-                    Intermediates::empty(),
-                    'm'
-                )],
-            );
-        }
-    }
-
-    #[test]
-    fn sgr_emoji_reset_combination() {
-        let events = Recorder::record("\x1B[1;2;3m👨🏿\x1B[0m".as_bytes());
-        assert_eq!(
-            events,
-            vec![
-                Record::Csi(params![[1], [2], [3]], Intermediates::empty(), 'm'),
-                Record::Print('\u{1F468}'),
-                Record::Print('\u{1F3FF}'),
-                Record::Csi(params![[0]], Intermediates::empty(), 'm'),
-            ],
-        );
-    }
-
-    mod flush {
-        use super::*;
-        #[test]
-        fn flush_on_clean_boundary_emits_nothing() {
-            let mut parser = Parser::new();
-            let mut recorder = Recorder::new();
-            parser.advance(&mut recorder, b"ab");
-            let before = recorder.len();
-            parser.flush(&mut recorder);
-            assert_eq!(recorder.len(), before);
-        }
-
-        #[test]
-        fn flush_resets_to_ground() {
-            let mut parser = Parser::new();
-            let mut recorder = Recorder::new();
-            // Enter an incomplete CSI, then flush: the dangling sequence is
-            // discarded and subsequent text parses from ground.
-            parser.advance(&mut recorder, b"\x1B[1;2");
-            parser.flush(&mut recorder);
-            parser.advance(&mut recorder, b"x");
-            assert_eq!(recorder, vec![Record::Print('x')]);
         }
     }
 }

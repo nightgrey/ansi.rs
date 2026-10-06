@@ -1,19 +1,24 @@
+/// Creates a [`NestedVec`](crate::NestedVec) from its arguments.
+///
+/// - `nested![]` — empty.
+/// - `nested![1, 2, 3]` — each literal becomes its own single-element group.
+/// - `nested![[1, 2], [3]]` — each bracketed list becomes one group.
 #[macro_export]
 macro_rules! nested {
     // Empty
     () => {
-        NestedVec::new()
+        $crate::NestedVec::new()
     };
     // [_]
     ($($elem:literal),+ $(,)?) => (
-        NestedVec::from_iter([$($elem),*])
+        $crate::NestedVec::from_iter([$($elem),*])
     );
     // [[_]]
     ($([$($elem:literal),* $(,)?]),+ $(,)?) => (
         {
-            let mut nested = NestedVec::new();
+            let mut nested = $crate::NestedVec::new();
             $(
-            nested.push([$($elem),*]);
+            $crate::NestedInfallibleMut::push_group(&mut nested, [$($elem),*]);
             )+
             nested
         }

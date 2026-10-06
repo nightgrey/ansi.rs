@@ -1,8 +1,9 @@
-mod internals;
-pub mod parser;
-pub mod state;
-pub(crate) mod tests;
+mod parser;
 
-pub use internals::*;
-pub use parser::*;
-pub use state::*;
+pub mod transition;
+pub use transition::*;
+
+mod inline_parser;
+pub use inline_parser::*;
+
+pub mod skip;

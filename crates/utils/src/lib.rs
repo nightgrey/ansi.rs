@@ -23,8 +23,16 @@
 #![feature(const_result_trait_fn)]
 #![feature(const_try)]
 #![feature(const_option_ops)]
+#![feature(macro_metavar_expr)]
+#![feature(macro_metavar_expr_concat)]
+#![feature(slice_index_methods)]
+#![feature(never_type)]
+#![feature(trusted_len)]
+#![feature(range_bounds_is_empty)]
+#![feature(slice_range)]
+#![feature(box_vec_non_null)]
+#![feature(str_as_str)]
 extern crate core;
-
 #[macro_use]
 mod slot;
 
@@ -34,15 +42,27 @@ mod separate_by;
 pub mod nested;
 pub use nested::*;
 
+pub mod bitflags;
+pub use bitflags::*;
+
 pub mod byte_string;
 
 pub use byte_string::*;
-pub mod ansi;
-pub mod counting_writer;
+mod counting_writer;
+pub mod escape_ansi;
+pub mod incremental;
+pub mod itoa;
+pub mod ranged_bitmap;
+pub mod utf8_machine;
+pub use ranged_bitmap::*;
+
+pub use incremental::*;
+
+pub use escape_ansi::*;
+pub use itoa::*;
 
 pub use counting_writer::*;
 
-pub use ansi::*;
-
 pub use utils_derive::*;
-
+mod delta;
+pub use delta::*;

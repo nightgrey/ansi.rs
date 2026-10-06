@@ -1,0 +1,126 @@
+use crate::content::Content;
+use crate::{Diff, ScreenContext, Surface};
+use crate::{Mode, RenderError, Renderer, Screen, Spacing};
+use geometry::{Bounded, Size};
+use std::io;
+use std::io::Write;
+use terminal::ops::TerminalOps;
+use terminal::{Session, SessionOptions};
+use thiserror::Error;
+use utils::Delta;
+
+#[derive(Debug)]
+pub struct App<T: Content, W: Write> {
+    pub screen: Delta<Screen>,
+    pub renderer: Renderer<W>,
+    pub session: Session,
+    pub content: T,
+}
+
+impl<T: Content, W: Write> App<T, W> {
+    /// Creates the app: an exclusive terminal session, the geometry, the
+    /// renderer, and the arena — or the error that prevented it.
+    pub fn new(content: T, out: W, options: AppOptions) -> Result<Self, AppError> {
+        let session = Session::try_new(options.session.unwrap_or_default())?;
+        let mode = options.mode.unwrap_or_default();
+        let size = options.size.unwrap_or_else(|| session.size().expect("could not retrieve size"));
+        Ok(Self {
+            screen: Delta::from(Screen::new(size, mode)),
+            renderer: Renderer::new(out, size),
+            session,
+            content,
+        })
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.screen.mode()
+    }
+
+    pub fn render(&mut self) -> Result<(), RenderError> {
+        // `measure` is the input to `fit`: an inline band shrink-wraps to the
+        // height the content reports, and fullscreen simply ignores it.
+        let content = self.content.measure(self.screen.spacing())?;
+        self.screen.fit(content);
+
+        // Solve the viewport, then make the buffers match it before painting so
+        // the surface the content draws into is already the right size.
+        {
+            let diff = self.screen.diff();
+            if diff.contains(Diff::Mode | Diff::Size) {
+                self.renderer.resize(self.screen.size())
+            }
+        }
+
+        // Borrow the paint target once. `Renderer::render` needs the whole
+        // renderer, so the surface must not outlive this block.
+        {
+            self.content.paint(&mut Surface::new(&mut self.renderer.buffer.back, &mut self.renderer.arena))?;
+        }
+
+        self.renderer.render()?;
+        self.screen.commit();
+        Ok(())
+    }
+
+    pub fn invalidate(&mut self) {
+        self.renderer.invalidate();
+    }
+
+    pub fn switch(&mut self, mode: Mode) {
+        self.screen.set_mode(mode);
+        self.renderer.resize(self.screen.size());
+    }
+    pub fn resize(&mut self, size: impl Bounded) {
+        self.screen.resize(size);
+        self.renderer.resize(self.screen.size());
+    }
+
+    pub fn fit(&mut self, size: impl Bounded) {
+        self.screen.fit(size);
+    }
+}
+
+
+#[derive(Debug, Clone, Default)]
+pub struct AppOptions {
+    mode: Option<Mode>,
+    size: Option<Size>,
+    session: Option<SessionOptions>,
+}
+
+impl AppOptions {
+    pub fn new() -> Self {
+        AppOptions::default()
+    }
+    pub fn mode(mut self, mode: Mode) -> Self {
+        self.mode = Some(mode);
+        self
+    }
+
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = Some(size);
+        self
+    }
+
+    pub fn session(mut self, session: SessionOptions) -> Self {
+        self.session = Some(session);
+        self
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum AppError {
+    #[error("Render error")]
+    Render(#[from] RenderError),
+    #[error("IO error")]
+    Io(#[from] std::io::Error),
+}
+
+impl From<AppError> for io::Error {
+    fn from(value: AppError) -> Self {
+        match value {
+            AppError::Io(io) => io,
+            _ => io::ErrorKind::Other.into(),
+        }
+    }
+}

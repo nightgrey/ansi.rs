@@ -1,4 +1,6 @@
 use crate::Id;
+use std::fmt;
+use std::fmt::Debug;
 
 /// Represents the entry or exit of a node during tree traversal.
 ///
@@ -13,7 +15,7 @@ use crate::Id;
 ///   End(child)       <!--   </child> -->
 /// End(root)          <!-- </root> -->
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NodeEdge<K> {
     /// The traversal is entering the node (pre-order position).
     ///
@@ -27,7 +29,14 @@ pub enum NodeEdge<K> {
     /// closing tag like `</div>`.
     End(K),
 }
-
+impl<K: Id> Debug for NodeEdge<K> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NodeEdge::Start(key) => f.debug_tuple("NodeEdge::Start").field(key).finish(),
+            NodeEdge::End(key) => f.debug_tuple("NodeEdge::End").field(key).finish(),
+        }
+    }
+}
 impl<K: Id> NodeEdge<K> {
     /// Returns the inner key regardless of the edge variant.
     pub fn into_inner(self) -> K {

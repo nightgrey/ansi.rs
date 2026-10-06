@@ -2,6 +2,14 @@ use crate::Id;
 use derive_more::{AsMut, AsRef, Deref, DerefMut};
 use std::ops::{Deref, DerefMut};
 
+/// Describes the position of a node in its parent's children.
+pub enum NodePosition {
+    Start,
+    Inbetween,
+    End,
+    Alone,
+}
+
 /// A tree node that stores a value alongside embedded structural links.
 ///
 /// `Node<K, V>` wraps an inner value of type `V` and maintains parent, child,
@@ -21,13 +29,13 @@ pub struct Node<K: Id, V> {
     #[deref_mut]
     #[as_ref]
     #[as_mut]
-    pub(crate) inner: V,
+    pub(crate) value: V,
 }
 
 impl<K: Id, V> Node<K, V> {
     pub(super) fn new(value: V) -> Self {
         Self {
-            inner: value,
+            value,
             parent: K::null(),
             first_child: K::null(),
             last_child: K::null(),
@@ -38,8 +46,13 @@ impl<K: Id, V> Node<K, V> {
 
     /// Returns a reference to the inner value.
     #[inline]
-    pub fn inner(&self) -> &V {
-        &self.inner
+    pub fn value(&self) -> &V {
+        &self.value
+    }
+
+    #[inline]
+    pub fn value_mut(&mut self) -> &mut V {
+        &mut self.value
     }
 
     /// Returns the id of this node's parent, or the null sentinel if it is a root.
@@ -75,12 +88,12 @@ impl<K: Id, V> Node<K, V> {
 
 impl<K: Id, V: PartialEq> PartialEq<V> for Node<K, V> {
     fn eq(&self, other: &V) -> bool {
-        &self.inner == other
+        &self.value == other
     }
 }
 
 impl<K: Id, V: PartialEq> PartialEq<&V> for Node<K, V> {
     fn eq(&self, other: &&V) -> bool {
-        &&self.inner == other
+        &&self.value == other
     }
 }

@@ -1,0 +1,291 @@
+use crate::decoder::core::{parse_alt, parse_sgr_mouse_fast, parse_xterm_meta};
+use crate::decoder::{
+    DecoderOptions, parse_kitty_key, parse_kitty_key_ext, parse_legacy_key, parse_sgr_mouse,
+    parse_x10_mouse, parse_xterm_modify_other_keys, sequence, unknown_csi,
+};
+use crate::events::{ColorScheme, Event, Key, KeyEvent, Meta, WithMeta};
+use crate::{
+    Accumulating, CsiSequence, Intermediates, Mode, ModeSetting, Parameterized, ParametersArray,
+    Resize, Sequence, control::*,
+};
+use utils::Incremental;
+
+pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Event> {
+    if let Some(is_alt) = parse_alt(b, more) {
+        return if is_alt {
+            Incremental::Ok(
+                Event::Key(
+                    KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase()))
+                        .and(Meta::Alt | Meta::Shift),
+                ),
+                2,
+            )
+        } else {
+            Incremental::Advance(0)
+        };
+    }
+
+    // Fast path for SGR mouse reports (`CSI < Cb ; Cx ; Cy M/m`) — the
+    // highest-frequency terminal input. Compute the intro length the same way
+    // `scan` does, and if a `<` private marker follows, try the direct
+    // integer parser; anything it declines falls through to the general path.
+    let mut intro = 0;
+    if b[0] == CSI || b[0] == ESC {
+        intro += 1;
+    }
+    if intro < b.len() && b[intro - 1] == ESC && b[intro] == b'[' {
+        intro += 1;
+    }
+    if b.get(intro) == Some(&b'<')
+        && let Some(result) = parse_sgr_mouse_fast(b, intro, more)
+    {
+        return result;
+    }
+
+    let mut accumulator = Accumulating::new(ParametersArray::<32>::new());
+    let (sequence, i) = match sequence(b, more, &mut accumulator) {
+        Incremental::Advance(len) => return Incremental::Advance(len),
+        Incremental::Ok(sequence, len) => (sequence, len),
+    };
+
+    let params = accumulator.into_inner();
+
+    // (prefix, intermediate, final). Arms yield `None` to fall through to
+    // an unknown sequence (the reference decoder's `break`).
+    let event: Option<Event> = match (
+        sequence.prefix.to_u8(),
+        sequence.intermediate.to_u8(),
+        sequence.final_char.to_u8(),
+    ) {
+        // Report Mode (DECRPM) — DEC mode.
+        (b'?', b'$', b'y') => 'arm: {
+            let Some(mode) = params.main(0) else {
+                break 'arm None;
+            };
+            let value = params.main_or(1, 0);
+
+            match (Mode::Dec(mode), ModeSetting::try_from(value)) {
+                (Some(mode), Ok(setting)) => Some(Event::Report(mode, setting)),
+                _ => None,
+            }
+        }
+        (b'<', 0, final_byte @ (b'm' | b'M')) => {
+            // SGR mouse
+            if params.count() == 3 {
+                Some(parse_sgr_mouse(final_byte, params.as_params()))
+            } else {
+                None
+            }
+        }
+        // XTerm modifyOtherKeys mode report.
+        // @RESTORE(Event::ModifyOtherKeys):
+        #[cfg(any())]
+        (b'>', 0, b'm') => 'arm: {
+            if params.main(0) != Some(4) {
+                break 'arm None;
+            }
+            let Some(val) = params.main(1) else {
+                break 'arm None;
+            };
+            Some(Event::ModifyOtherKeys(val as u8))
+        }
+        (b'?', 0, b'n') => 'arm: {
+            // Light/dark color scheme report (CSI ? 997 ; 1/2 n)
+            match (params.main(0), params.main(1)) {
+                (Some(997), Some(1)) => Some(Event::ColorScheme(ColorScheme::Dark)),
+                (Some(997), Some(2)) => Some(Event::ColorScheme(ColorScheme::Light)),
+                _ => None,
+            }
+        }
+        (0, 0, b'I') => Some(Event::Focus),
+        (0, 0, b'O') => Some(Event::Blur),
+        (0, 0, final_byte @ b'R') => 'arm: {
+            // Cursor position report OR modified F3.
+            if params.count() == 2 {
+                let row = params.main_or(0, 1);
+                let col = params.main_or(1, 1);
+                // We cannot differentiate between a cursor position
+                // report and CSI 1 ; <mod> R (modified F3) when the
+                // cursor is on row 1. The reference reports both
+                // (MultiEvent); with no cursor-position event defined we
+                // report the F3 key and otherwise drop the report. For
+                // an unambiguous report, use DECXCPR (CSI ? 6 n).
+                // @RESTORE(Event::CursorPosition):
+                // let m = Event::CursorPosition(Point::new(col - 1, row - 1));
+                if row == 1 && col - 1 <= 0b1111 {
+                    break 'arm Some(Event::Key(
+                        KeyEvent::Down(Key::F(3)).and(parse_xterm_meta(col - 1)),
+                    ));
+                }
+                break 'arm None;
+            }
+
+            if !params.is_empty() {
+                break 'arm None;
+            }
+
+            // Unmodified F3 key (CSI R)
+            parse_legacy_key(final_byte, params.as_params())
+        }
+        (
+            0,
+            0,
+            final_byte @ (b'a' | b'b' | b'c' | b'd' | b'A' | b'B' | b'C' | b'D' | b'E' | b'F'
+            | b'H' | b'P' | b'Q' | b'S' | b'Z'),
+        ) => parse_legacy_key(final_byte, params.as_params()),
+        (0, 0, b'M') => {
+            // X10 mouse encoding: CSI M followed by three raw payload
+            // bytes (Cb Cx Cy).
+            if i + 3 > b.len() {
+                if more {
+                    // Truncated: the payload may still arrive.
+                    return Incremental::Advance(0);
+                } else {
+                    Some(unknown_csi(&b[..i]))
+                }
+            } else {
+                Some(parse_x10_mouse(&b[i..i + 3]))
+            }
+        }
+        // Report Mode (DECRPM)
+        (0, b'$', b'y') => 'arm: {
+            let Some(mode) = params.main(0) else {
+                break 'arm None;
+            };
+            let value = params.main_or(1, 0);
+
+            match (Mode::Ansi(mode), ModeSetting::try_from(value)) {
+                (Some(mode), Ok(setting)) => Some(Event::Report(mode, setting)),
+                _ => None,
+            }
+        }
+        (0, 0, b'u') => {
+            // Kitty keyboard protocol & CSI u (fixterms)
+            if params.is_empty() {
+                Some(unknown_csi(&b[..i]))
+            } else {
+                Some(parse_kitty_key(params.as_params()))
+            }
+        }
+        // URXVT + xterm / others
+        (0, 0, final_byte @ (b'@' | b'^' | b'~')) | (0, final_byte @ b'$', 0) => 'arm: {
+            if params.is_empty() {
+                break 'arm Some(unknown_csi(&b[..i]));
+            }
+
+            let param = params.main_or(0, 0);
+            if final_byte == b'~' {
+                match param {
+                    27 => {
+                        // XTerm modifyOtherKeys 2
+                        if params.count() != 3 {
+                            break 'arm Some(unknown_csi(&b[..i]));
+                        }
+                        break 'arm Some(parse_xterm_modify_other_keys(params.as_params()));
+                    }
+                    // Bracketed paste markers.
+                    // @RESTORE(Event::Paste{Start,End}):
+                    // 200 => break 'arm Some(Event::PasteStart),
+                    // 201 => break 'arm Some(Event::PasteEnd),
+                    200 | 201 => break 'arm None,
+                    _ => {}
+                }
+            }
+
+            let key = match param {
+                1 if flags.contains(DecoderOptions::Find) => Key::Find,
+                1 => Key::Home,
+                2 => Key::Insert,
+                3 => Key::Delete,
+                4 if flags.contains(DecoderOptions::Select) => Key::Select,
+                4 => Key::End,
+                5 => Key::PageUp,
+                6 => Key::PageDown,
+                7 => Key::Home,
+                8 => Key::End,
+                11..=15 => Key::F(1 + (param - 11) as u8),
+                17..=21 => Key::F(6 + (param - 17) as u8),
+                23..=26 => Key::F(11 + (param - 23) as u8),
+                28 | 29 => Key::F(15 + (param - 28) as u8),
+                31..=34 => Key::F(17 + (param - 31) as u8),
+                _ => break 'arm None,
+            };
+            let mut k = KeyEvent::Down(key);
+            // Modifiers
+            if let Some(m) = params.main(1) {
+                k.meta |= parse_xterm_meta(m - 1);
+            }
+
+            // Handle URxvt weird keys.
+            match final_byte {
+                // Don't forget to handle Kitty keyboard protocol.
+                b'~' => break 'arm Some(parse_kitty_key_ext(params.as_params(), k)),
+                b'$' => {
+                    k.meta |= Meta::Shift;
+                    break 'arm Some(parse_kitty_key_ext(params.as_params(), k));
+                }
+                b'^' => k.meta |= Meta::Ctrl,
+                b'@' => k.meta |= Meta::Ctrl | Meta::Shift,
+                _ => {}
+            }
+            Some(Event::Key(k))
+        }
+
+        (0, 0, b't') => 'arm: {
+            if params.is_empty() {
+                break 'arm None;
+            }
+
+            match (params.main_or(0, 0), params.count()) {
+                // Report terminal window size in pixels.
+                (4, 3) => {
+                    let height = params.main_or(1, 0);
+                    let width = params.main_or(2, 0);
+                    break 'arm Some(Event::Resize(Resize::Pixel { width, height }));
+                }
+                // Report terminal character cell size.
+                (6, 3) => {
+                    let height = params.main_or(1, 0);
+                    let width = params.main_or(2, 0);
+                    break 'arm Some(Event::Resize(Resize::CellSize { width, height }));
+                }
+                (8, 3) => {
+                    // Report terminal window size in cells.
+                    let height = params.main_or(1, 0);
+                    let width = params.main_or(2, 0);
+                    break 'arm Some(Event::Resize(Resize::Cell { width, height }));
+                }
+                (48, 5) => {
+                    // In-band terminal size report: cells + pixels. The
+                    // pixel part has no Event variant and is dropped.
+                    let cell_height = params.main_or(1, 0);
+                    let cell_width = params.main_or(2, 0);
+                    break 'arm Some(Event::Resize(Resize::Pixel {
+                        width: cell_width,
+                        height: cell_height,
+                    }));
+                }
+                _ => {}
+            }
+
+            // Any other window operation.
+            // @RESTORE(Event::WindowOp):
+            // let args = params.groups_or(0).skip(1).map(|mut g| g.next().unwrap_or(0)).collect();
+            // Some(Event::WindowOp { op: param, args })
+            None
+        }
+        _ => None,
+    };
+    match event {
+        Some(event) => Incremental::Ok(event, i),
+        None => Incremental::Ok(
+            Event::Sequence(Sequence::Csi(CsiSequence {
+                params: params.into_parameters(),
+                prefix: sequence.prefix,
+                intermediates: Intermediates::new([sequence.intermediate]),
+                final_char: sequence.final_char,
+            })),
+            i,
+        ),
+    }
+}

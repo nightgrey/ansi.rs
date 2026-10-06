@@ -1,104 +1,64 @@
 #![forbid(unsafe_code)]
 
-//! Terminal capability detection model with tear-free output strategies.
+//! Terminal capability detection.
 //!
-//! This module provides detection of terminal capabilities to inform how ftui
-//! behaves on different terminals. Detection is based on environment variables
-//! and known terminal program identification.
+//! Terminals differ in which escape sequences, colors and glyphs they support,
+//! and some features are unreliable when a terminal multiplexer sits in
+//! between. [`Capabilities`] records what the current terminal can do so the
+//! rest of an application can adapt.
 //!
-//! # Capability Profiles (bd-k4lj.2)
+//! There are two ways to obtain capabilities:
 //!
-//! In addition to runtime detection, this module provides predefined terminal
-//! profiles for testing and simulation. Each profile represents a known terminal
-//! configuration with its expected capabilities.
+//! - [`Capabilities::from_env`] inspects environment variables (and known
+//!   terminal identities) to detect the running terminal.
+//! - Predefined profiles such as [`Capabilities::modern`],
+//!   [`Capabilities::xterm_256color`] or [`Capabilities::dumb`] describe known
+//!   terminals directly, which is useful in tests.
 //!
-//! ## Predefined Profiles
+//! # Detection
 //!
-//! | Profile | Description |
-//! |---------|-------------|
-//! | `xterm_256color()` | Standard xterm with 256-color support |
-//! | `xterm()` | Basic xterm with 16 colors |
-//! | `vt100()` | VT100 terminal (minimal features) |
-//! | `dumb()` | Dumb terminal (no capabilities) |
-//! | `screen()` | GNU Screen multiplexer |
-//! | `tmux()` | tmux multiplexer |
-//! | `windows_console()` | Windows Console Host |
-//! | `modern()` | Modern terminal with all features |
+//! Detection reads:
 //!
-//! ## Profile Switching
+//! | Variable | Meaning |
+//! |----------|---------|
+//! | `TERM` | terminal type (`xterm-256color`, `xterm-kitty`, ...) |
+//! | `TERM_PROGRAM` | terminal emulator (`iTerm.app`, `WezTerm`, `Alacritty`, ...) |
+//! | `COLORTERM` | truecolor / 24-bit color support |
+//! | `NO_COLOR` | the de-facto standard for disabling color output |
+//! | `TMUX`, `STY`, `ZELLIJ`, `WEZTERM_*` | multiplexer detection |
+//! | `KITTY_WINDOW_ID` | Kitty terminal detection |
+//! | `WT_SESSION` | Windows Terminal detection |
 //!
-//! Profiles can be identified by name for dynamic switching in tests:
+//! # Safety policy
+//!
+//! Detection is deliberately conservative: it would rather miss a feature that
+//! would have worked than emit a sequence that corrupts the display. The
+//! `use_*` methods apply the final policy, disabling features that cannot be
+//! trusted through a multiplexer even when the underlying terminal supports
+//! them:
+//!
+//! - [`use_sync_output`](Capabilities::use_sync_output) is disabled in any
+//!   multiplexer, and in `WezTerm` sessions, because DEC mode 2026 is
+//!   unreliable through passthrough.
+//! - [`use_scroll_region`](Capabilities::use_scroll_region) is disabled in any
+//!   multiplexer because DECSTBM behavior varies between versions.
+//! - [`use_hyperlinks`](Capabilities::use_hyperlinks) and
+//!   [`use_clipboard`](Capabilities::use_clipboard) are disabled in any
+//!   multiplexer because OSC passthrough is fragile.
+//!
+//! # Examples
 //!
 //! ```
 //! use terminal::Capabilities;
 //!
 //! let profile = Capabilities::xterm_256color();
 //! assert_eq!(profile.profile_name(), Some("xterm-256color"));
+//!
+//! let detected = Capabilities::from_env();
+//! if detected.use_sync_output() {
+//!     // safe to wrap output in a synchronized update
+//! }
 //! ```
-//!
-//! Override detection in tests by setting `FTUI_TEST_PROFILE` to a known
-//! profile name (for example: `dumb`, `screen`, `tmux`, `windows-console`).
-//!
-//! # Detection Strategy
-//!
-//! We detect capabilities using:
-//! - `COLORTERM`: truecolor/24bit support
-//! - `TERM`: terminal type (kitty, xterm-256color, etc.)
-//! - `TERM_PROGRAM`: specific terminal (iTerm.app, WezTerm, Alacritty, Ghostty)
-//! - `NO_COLOR`: de-facto standard for disabling color
-//! - `TMUX`, `STY`, `ZELLIJ`, `WEZTERM_UNIX_SOCKET`, `WEZTERM_PANE`: multiplexer detection
-//! - `KITTY_WINDOW_ID`: Kitty terminal detection
-//!
-//! # Invariants (bd-1rz0.6)
-//!
-//! 1. **Sync-output safety**: `use_sync_output()` returns `false` for any
-//!    multiplexer environment (tmux, screen, zellij, wezterm mux) because CSI ?2026 h/l
-//!    sequences are unreliable through passthrough. Detection also hard-disables
-//!    synchronized output in WezTerm sessions as a safety fallback.
-//!
-//! 2. **Scroll region safety**: `use_scroll_region()` returns `false` in
-//!    multiplexers because DECSTBM behavior varies across versions.
-//!
-//! 3. **Capability monotonicity**: Once a capability is detected as absent,
-//!    it remains absent for the session. We never upgrade capabilities.
-//!
-//! 4. **Fallback ordering**: Capabilities degrade in this order:
-//!    `sync_output` → `scroll_region` → `overlay_redraw`
-//!
-//! 5. **Detection determinism**: Given the same environment variables,
-//!    `Capabilities::detect()` always produces the same result.
-//!
-//! # Failure Modes
-//!
-//! | Mode | Condition | Fallback Behavior |
-//! |------|-----------|-------------------|
-//! | Dumb terminal | `TERM=dumb` or empty | All advanced features disabled |
-//! | Unknown mux | Nested or chained mux | Conservative: disable sync/scroll |
-//! | False positive mux | Non-mux with `TMUX` env | Unnecessary fallback (safe) |
-//! | Missing env vars | Env cleared by parent | Conservative defaults |
-//! | Conflicting signals | e.g., modern term inside screen | Mux detection wins |
-//!
-//! # Decision Rules
-//!
-//! The policy methods (`use_sync_output()`, `use_scroll_region()`, etc.)
-//! implement an evidence-based decision rule:
-//!
-//! ```text
-//! IF in_any_mux() THEN disable_advanced_features
-//! ELSE IF capability_detected THEN enable_feature
-//! ELSE use_conservative_default
-//! ```
-//!
-//! This fail-safe approach means false negatives (disabling a feature that
-//! would work) are preferred over false positives (enabling a feature that
-//! corrupts output).
-//!
-//! # Future: Runtime Probing
-//!
-//! Optional feature-gated probing may be added for:
-//! - Device attribute queries (DA)
-//! - OSC queries for capabilities
-//! - Must be bounded with timeouts
 
 use bon::Builder;
 use std::env;
@@ -132,26 +92,18 @@ const KITTY_KEYBOARD_TERMINALS: &[&str] = &[
 
 /// Terminal programs that support synchronized output (DEC 2026).
 ///
-/// NOTE: WezTerm is intentionally excluded as a safety fallback due to observed
+/// NOTE: `WezTerm` is intentionally excluded as a safety fallback due to observed
 /// mux/terminal instability around DEC ?2026 h/l in real-world setups.
 const SYNC_OUTPUT_TERMINALS: &[&str] = &["Alacritty", "Ghostty", "kitty", "Contour"];
 
-/// Terminal capability model.
+/// The features supported by a terminal.
 ///
-/// This struct describes what features a terminal supports. Use [`detect`](Self::from_env)
-/// to auto-detect from the environment, or [`basic`](Self::basic) for a minimal fallback.
-///
-/// # Predefined Profiles
-///
-/// For testing and simulation, use predefined profiles:
-/// - [`modern()`](Self::modern) - Full-featured modern terminal
-/// - [`xterm_256color()`](Self::xterm_256color) - Standard xterm with 256 colors
-/// - [`xterm()`](Self::xterm) - Basic xterm with 16 colors
-/// - [`vt100()`](Self::vt100) - VT100 terminal (minimal)
-/// - [`dumb()`](Self::dumb) - No capabilities
-/// - [`screen()`](Self::screen) - GNU Screen
-/// - [`tmux()`](Self::tmux) - tmux multiplexer
-/// - [`kitty()`](Self::kitty) - Kitty terminal
+/// The fields describe individual capabilities, while the `use_*` methods apply
+/// the final policy (for example, disabling a supported feature inside a
+/// multiplexer). Build one with [`from_env`](Self::from_env) to detect the
+/// running terminal, with a predefined profile such as
+/// [`modern`](Self::modern) or [`basic`](Self::basic), or through the
+/// [`builder`](Capabilities::builder).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Builder)]
 pub struct Capabilities {
     // Profile identification
@@ -198,9 +150,9 @@ pub struct Capabilities {
     /// Running inside Zellij.
     #[builder(default)]
     pub in_zellij: bool,
-    /// Running inside a WezTerm mux-served session.
+    /// Running inside a `WezTerm` mux-served session.
     ///
-    /// Detected via `WEZTERM_UNIX_SOCKET` and `WEZTERM_PANE`, which WezTerm
+    /// Detected via `WEZTERM_UNIX_SOCKET` and `WEZTERM_PANE`, which `WezTerm`
     /// exports for pane processes and mux-attached clients.
     #[builder(default)]
     pub in_wezterm_mux: bool,
@@ -226,7 +178,7 @@ pub struct Capabilities {
 }
 
 // ============================================================================
-// Predefined Capability Profiles (bd-k4lj.2)
+// Predefined capability profiles
 // ============================================================================
 
 impl Capabilities {
@@ -274,7 +226,7 @@ impl Capabilities {
 
     /// Modern terminal with all features enabled.
     ///
-    /// Represents terminals like WezTerm, Alacritty, Ghostty, Kitty, iTerm2.
+    /// Represents terminals like `WezTerm`, Alacritty, Ghostty, Kitty, iTerm2.
     /// All advanced features are enabled.
     #[must_use]
     pub const fn modern() -> Self {
@@ -583,6 +535,7 @@ impl Capabilities {
         Self::from_inputs(&Inputs::from_env())
     }
 
+    /// Interprets gathered [`Inputs`] into a capability set.
     fn from_inputs(inputs: &Inputs) -> Self {
         // Multiplexer detection
         let in_tmux = inputs.in_tmux;
@@ -733,7 +686,7 @@ impl Capabilities {
 
     /// Check if running inside any terminal multiplexer.
     ///
-    /// This includes tmux, GNU screen, Zellij, and WezTerm mux.
+    /// This includes tmux, GNU screen, Zellij, and `WezTerm` mux.
     #[must_use]
     #[inline]
     pub const fn in_any_mux(&self) -> bool {
@@ -759,29 +712,29 @@ impl Capabilities {
         }
     }
 
-    // --- Mux-aware feature policies ---
+    // ── Mux-aware feature policies ─────────────────────────────────────
     //
-    // These methods apply conservative defaults when running inside a
-    // multiplexer to avoid quirks with sequence passthrough.
+    // These apply the conservative defaults for running inside a multiplexer,
+    // where sequence passthrough is unreliable regardless of the underlying
+    // terminal.
 
-    /// Whether synchronized output (DEC 2026) should be used.
+    /// Whether synchronized output (DEC mode 2026) may be used.
     ///
-    /// Disabled in multiplexers because passthrough is unreliable
-    /// for mode-setting sequences. Also disabled for all WezTerm sessions as
-    /// a safety fallback due observed DEC 2026 instability in mux workflows.
+    /// Always `false` inside a multiplexer or a `WezTerm` session, where the
+    /// mode cannot be trusted to pass through cleanly.
     #[must_use]
     #[inline]
     pub const fn use_sync_output(&self) -> bool {
-        if self.in_tmux || self.in_screen || self.in_zellij || self.in_wezterm_mux {
+        if self.in_any_mux() {
             return false;
         }
         self.sync_output
     }
 
-    /// Whether scroll-region optimization (DECSTBM) is safe to use.
+    /// Whether the scroll-region optimization (DECSTBM) may be used.
     ///
-    /// Disabled in multiplexers due to inconsistent scroll margin
-    /// handling across tmux/screen/zellij and WezTerm mux sessions.
+    /// Always `false` inside a multiplexer, where scroll-margin behavior
+    /// varies between versions.
     #[must_use]
     #[inline]
     pub const fn use_scroll_region(&self) -> bool {
@@ -791,10 +744,10 @@ impl Capabilities {
         self.scroll_region
     }
 
-    /// Whether OSC 8 hyperlinks should be emitted.
+    /// Whether OSC 8 hyperlinks may be emitted.
     ///
-    /// Disabled in mux environments because passthrough for OSC
-    /// sequences is fragile and behavior varies by mux implementation.
+    /// Always `false` inside a multiplexer, where OSC passthrough is fragile
+    /// and implementation-dependent.
     #[must_use]
     #[inline]
     pub const fn use_hyperlinks(&self) -> bool {
@@ -804,10 +757,10 @@ impl Capabilities {
         self.hyperlinks
     }
 
-    /// Whether OSC 52 clipboard access should be used.
+    /// Whether OSC 52 clipboard access may be used.
     ///
-    /// Gated by mux detection in `detect()`, and re-checked here to keep
-    /// policy behavior consistent for overridden/custom capability sets.
+    /// Always `false` inside a multiplexer, matching the gating applied during
+    /// detection even for custom or overridden capability sets.
     #[must_use]
     #[inline]
     pub const fn use_clipboard(&self) -> bool {
@@ -817,11 +770,11 @@ impl Capabilities {
         self.clipboard
     }
 
-    /// Whether the passthrough wrapping is needed for this environment.
+    /// Whether escape sequences must be wrapped in DCS passthrough to reach the
+    /// inner terminal.
     ///
-    /// Returns `true` if running in tmux or screen, which require
-    /// DCS passthrough for escape sequences to reach the inner terminal.
-    /// Zellij handles passthrough natively and doesn't need wrapping.
+    /// True for tmux and screen. Zellij handles passthrough natively, so it
+    /// does not need wrapping.
     #[must_use]
     #[inline]
     pub const fn needs_passthrough_wrap(&self) -> bool {
@@ -835,6 +788,10 @@ impl Default for Capabilities {
     }
 }
 
+/// The raw environment signals gathered once, before any interpretation.
+///
+/// Keeping the read separate from the decision logic makes detection
+/// deterministic and easy to test.
 #[derive(Debug, Clone)]
 struct Inputs {
     no_color: bool,
@@ -852,6 +809,7 @@ struct Inputs {
 }
 
 impl Inputs {
+    /// Reads every signal detection depends on from the process environment.
     fn from_env() -> Self {
         Self {
             no_color: env::var("NO_COLOR").is_ok(),
@@ -875,7 +833,7 @@ impl Inputs {
 /// These names correspond to predefined capability configurations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Profile {
-    /// Modern terminal with all features (WezTerm, Alacritty, Ghostty, etc.)
+    /// Modern terminal with all features (`WezTerm`, Alacritty, Ghostty, etc.)
     Modern,
     /// xterm with 256-color support
     Xterm256Color,
@@ -1049,7 +1007,7 @@ mod tests {
 
     #[test]
     fn detect_does_not_panic() {
-        // detect() should never panic, even with unusual environment
+        // Detection must never panic, whatever the environment
         let _caps = Capabilities::from_env();
     }
 
@@ -1836,7 +1794,7 @@ mod tests {
         assert!(caps.colors_256, "TERM=xterm-256color implies 256");
     }
 
-    // ====== Capability Profiles (bd-k4lj.2) ======
+    // ====== Capability profiles ======
 
     #[test]
     fn profile_enum_as_str() {
@@ -2019,11 +1977,11 @@ mod tests {
     }
 
     // ==========================================================================
-    // Mux Compatibility Matrix Tests (bd-1rz0.19)
+    // Mux compatibility matrix
     // ==========================================================================
     //
-    // These tests verify the invariants and fallback behaviors for multiplexer
-    // compatibility as documented in the capability detection system.
+    // Verifies the multiplexer invariants and fallback behavior described in the
+    // module documentation.
 
     /// Tests the complete mux × capability matrix to ensure fallbacks are correct.
     #[test]
@@ -2195,7 +2153,7 @@ mod tests {
 }
 
 // ==========================================================================
-// Property Tests for Mux Compatibility (bd-1rz0.19)
+// Property tests for mux compatibility
 // ==========================================================================
 
 #[cfg(test)]

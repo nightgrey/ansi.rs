@@ -2,7 +2,7 @@ use proc_macro::TokenStream;
 use quote::quote;
 use std::str::FromStr;
 use syn::__private::TokenStream2;
-use syn::{Data, DeriveInput, Error, Fields, Meta, parse_macro_input};
+use syn::{parse_macro_input, Data, DeriveInput, Error, Fields, Meta};
 
 /// Derive the `Maybe` trait for an enum.
 ///

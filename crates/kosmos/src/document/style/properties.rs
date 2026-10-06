@@ -1,6 +1,5 @@
 use crate::symbols::BorderSymbols;
 use ansi::Attribute;
-use arbitrary_int::u1;
 use maybe::Maybe;
 use number::{Max, Min, Number, One, TryFromAny, Zero};
 use std::fmt;

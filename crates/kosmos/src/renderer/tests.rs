@@ -27,7 +27,7 @@
 //!   UnderlineCurly (and its cousins with ambiguous codes).
 
 use crate::{Arena, Buffer, Cell, DoubleBuffer, RenderContext};
-use crate::{Encoder, Mode, Presenter, Screen, ScreenContext};
+use crate::{Encoder, Mode, Presenter, Screen};
 use ansi::{Attribute, Capabilities, Color, Style, Styled};
 use geometry::Size;
 use std::cell::RefCell;

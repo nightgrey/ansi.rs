@@ -3,57 +3,19 @@ use crate::{Border, FontStyle, FontWeight, PaintSurface, Source, TextDecoration}
 use ansi::{Attribute, Color, PartialStyle, Style};
 use geometry::{Bounded, Contains, Intersect, Outer, Point, Rect, Translate};
 use maybe::Maybe;
-use number::{Max, Zero};
-use std::io;
+use number::Zero;
 use thiserror::Error;
 use unicode_width::UnicodeWidthChar;
 
-pub struct PaintContext<S> {
+#[derive(Clone, Copy)]
+pub struct Painter<S> {
     pub clip: Rect,
     pub origin: Point,
     pub style: PartialStyle,
-    pub surface: S,
-    error: Option<PaintError>,
+    surface: S,
 }
 
-impl<S: PaintSurface> PaintContext<S> {
-    pub fn new(surface: S) -> Self {
-        let clip = surface.bounds().unwrap_or(Rect::MAX);
-        Self {
-            surface,
-            clip,
-            origin: Point::ZERO,
-            style: PartialStyle::None,
-            error: None,
-        }
-    }
-    // Duplicates the current painter.
-    ///
-    /// The current state is copied.
-    ///
-    /// # Returns
-    ///
-    /// A new painter with the same state as `self`.
-    pub fn clone(&mut self) -> PaintContext<S>
-    where
-        S: Clone,
-    {
-        PaintContext {
-            surface: self.surface.clone(),
-            clip: self.clip,
-            origin: self.origin,
-            style: self.style,
-            error: None,
-        }
-    }
-    /// Record an error for later retrieval.
-    fn fail(&mut self, error: PaintError) {
-        if self.error.is_none() {
-            self.error = Some(error);
-        }
-    }
-
-    /// Convert the given value to an absolute point.
+impl<S: PaintSurface> Painter<S> {
     fn to_absolute<T: Translate<Point>, I: Into<T>>(&self, value: I) -> T {
         value.into().translate(&self.origin)
     }
@@ -65,17 +27,15 @@ impl<S: PaintSurface> PaintContext<S> {
             None
         }
     }
+}
 
-    /// Finish the painter and return any error.
-    ///
-    /// # Returns
-    ///
-    /// An error if any operation failed, or `Ok(())` if all operations succeeded.
-    pub fn finish(&mut self) -> Result<(), PaintError> {
-        if let Some(e) = self.error.take() {
-            Err(e)
-        } else {
-            Ok(())
+impl<S: PaintSurface> Painter<S> {
+    pub fn new(surface: S) -> Self {
+        Self {
+            clip: surface.bounds(),
+            origin: Point::ZERO,
+            style: PartialStyle::None,
+            surface
         }
     }
 
@@ -90,7 +50,7 @@ impl<S: PaintSurface> PaintContext<S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    pub fn clear(&mut self) -> &mut Self {
+    pub fn clear(&mut self) -> Result<&mut Self, PaintError> {
         self.fill(self.clip, ' ')
     }
 
@@ -176,15 +136,14 @@ impl<S: PaintSurface> PaintContext<S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    pub fn fill(&mut self, rect: impl Bounded, char: impl Source) -> &mut Self {
+    pub fn fill(&mut self, rect: impl Bounded, char: impl Source) -> Result<&mut Self, PaintError> {
         let rect: Rect = self.to_absolute(rect.rect());
         if let Some(rect) = self.clip.try_intersect(&rect) {
             let style = self.resolve_style();
-            if let Err(error) = self.surface.fill(rect, char, style) {
-                self.fail(error);
-            }
+            self.surface.fill(rect, char, style)?;
         }
-        self
+
+        Ok(self)
     }
 
     /// Draw a string of text starting at the given position until the end of the row.
@@ -200,19 +159,15 @@ impl<S: PaintSurface> PaintContext<S> {
     /// # Errors
     ///
     /// Returns an error if the operation fails.
-    pub fn text(&mut self, position: impl Into<Point>, text: &str) -> &mut Self {
+    pub fn text(&mut self, position: impl Into<Point>, text: &str) -> Result<&mut Self, PaintError> {
         let position: Point = self.to_absolute(position);
         let (clip, style) = (self.clip, self.resolve_style());
 
         if clip.contains(&position) {
-            if let Err(error) =
-                self.surface
-                    .text(position..Point::new(clip.right(), position.y), text, style)
-            {
-                self.fail(error);
-            }
+            self.surface
+                .text(position..Point::new(clip.right(), position.y), text, style)?;
         }
-        self
+        Ok(self)
     }
 
     /// Draw a character (or grapheme) at the given position.
@@ -225,20 +180,18 @@ impl<S: PaintSurface> PaintContext<S> {
     /// # Errors
     ///
     /// Returns an error if the operation fails.
-    pub fn put(&mut self, position: impl Into<Point>, char: impl Source) -> &mut Self {
+    pub fn put(&mut self, position: impl Into<Point>, char: impl Source) -> Result<&mut Self, PaintError> {
         let position: Point = self.to_absolute(position);
         let width = char.display_width();
         if width == 0 {
-            return self;
+            return Ok(self);
         }
         let (clip, style) = (self.clip, self.resolve_style());
         if !clip.contains(&position) || position.x.saturating_add(width as u16) > clip.right() {
-            return self;
+            return Ok(self);
         }
-        if let Err(e) = self.surface.put(position, char, style) {
-            self.fail(PaintError::from(e));
-        }
-        self
+        self.surface.put(position, char, style)?;
+        Ok(self)
     }
 
     /// Set the foreground color for subsequent drawing operations.
@@ -481,9 +434,9 @@ impl<S: PaintSurface> PaintContext<S> {
     /// # Returns
     ///
     /// A mutable reference to `self` for chaining.
-    pub fn outline(&mut self, rect: impl Bounded, border: Border) -> &mut Self {
+    pub fn outline(&mut self, rect: impl Bounded, border: Border) -> Result<&mut Self, PaintError> {
         if rect.is_empty() {
-            return self;
+            return Ok(self);
         }
         let border = border.into_symbols();
         let (l, t) = (rect.left(), rect.top());
@@ -494,32 +447,12 @@ impl<S: PaintSurface> PaintContext<S> {
             (_, 1) => self.horizontal_line(rect.top_left(), rect.width(), border.top), // was bottom
             (1, _) => self.vertical_line(rect.top_left(), rect.height(), border.left), // was vertical
             (w, h) => self
-                .horizontal_line((l + 1, t), w - 2, border.top) // was bottom
-                .horizontal_line((l + 1, b), w - 2, border.bottom)
-                .vertical_line((l, t + 1), h - 2, border.left) // was vertical
+                .horizontal_line((l + 1, t), w - 2, border.top)? // was bottom
+                .horizontal_line((l + 1, b), w - 2, border.bottom)?
+                .vertical_line((l, t + 1), h - 2, border.left)? // was vertical
                 .vertical_line((r, t + 1), h - 2, border.right), // was vertical
                                                                                         // ... corners unchanged
         }
-    }
-
-    /// Draw a border (four corners, top, bottom, left, right).
-    ///
-    /// The interior of the rectangle
-    /// is left untouched (use `fill` to fill it).
-    ///
-    /// # Arguments
-    ///
-    /// * `rect` – The rectangle to border.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if any underlying character draw fails.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to `self` for chaining.
-    pub fn border(&mut self, rect: impl Bounded, border: Border) -> &mut Self {
-        self.outline(rect, border)
     }
 
     /// Draw a horizontal line from `position` to the right, `n` characters long.
@@ -543,7 +476,7 @@ impl<S: PaintSurface> PaintContext<S> {
         position: impl Into<Point>,
         width: u16,
         char: impl Source,
-    ) -> &mut Self {
+    ) -> Result<&mut Self, PaintError> {
         let position = position.into();
         self.fill(Rect::bounds(position.x, position.y, width, 1), char)
     }
@@ -569,12 +502,13 @@ impl<S: PaintSurface> PaintContext<S> {
         position: impl Into<Point>,
         height: u16,
         char: impl Source,
-    ) -> &mut Self {
+    ) -> Result<&mut Self, PaintError> {
         let position = position.into();
         self.fill(Rect::bounds(position.x, position.y, 1, height), char)
     }
 }
-impl<'a, S: PaintSurface> PaintContext<&'a mut S> {
+
+impl<'a, S: PaintSurface> Painter<&'a mut S> {
     /// Duplicates the current painter.
     ///
     /// The current state is copied.
@@ -582,32 +516,27 @@ impl<'a, S: PaintSurface> PaintContext<&'a mut S> {
     /// # Returns
     ///
     /// A new painter with the same state as `self`.
-    pub fn save(&mut self) -> PaintContext<&'_ mut S> {
-        PaintContext {
+    pub fn save(&mut self) -> Painter<&'_ mut S> {
+        Painter {
             surface: &mut *self.surface,
             clip: self.clip,
             origin: self.origin,
             style: self.style,
-            error: None,
         }
     }
 }
-
-impl<S: PaintSurface> std::fmt::Debug for PaintContext<S> {
+impl<S: PaintSurface> std::fmt::Debug for Painter<S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Painter")
             .field("clip", &self.clip)
             .field("origin", &self.origin)
             .field("style", &self.style)
-            .field("error", &self.error)
             .finish_non_exhaustive()
     }
 }
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, Clone)]
 pub enum PaintError {
-    #[error(transparent)]
-    Io(#[from] io::Error),
     #[error("failed to draw character")]
     Char,
     #[error("failed to draw text")]

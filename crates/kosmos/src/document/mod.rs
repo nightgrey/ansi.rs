@@ -1,5 +1,4 @@
 mod document;
-pub mod document_tree;
 mod element;
 mod layers;
 mod layout;

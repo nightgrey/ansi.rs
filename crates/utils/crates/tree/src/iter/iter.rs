@@ -1,6 +1,5 @@
 use super::NodeEdge;
 use crate::{Id, Tree};
-use derive_more::{Deref, DerefMut};
 use std::iter::FusedIterator;
 
 /// Single-cursor base iterator used internally by unidirectional traversals.

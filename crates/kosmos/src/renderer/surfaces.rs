@@ -1,9 +1,10 @@
 use crate::{
-    Arena, Buffer, Cell, Cells, Grapheme, Graphemes, IntoSources, PaintError, PaintSurface,
-    RenderCommand, Source,
+    Arena, Buffer, Cell, Cells, Grapheme, Graphemes, PaintError, PaintSurface,
+    RenderCommand, Source, Sources,
 };
 use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect};
+use number::Max;
 use std::ops::Range;
 
 /// A [`PaintSurface`] that writes directly into a [`Buffer`] with an [`Arena`]
@@ -19,8 +20,8 @@ impl<'a> BufferSurface<'a> {
     }
 }
 impl PaintSurface for BufferSurface<'_> {
-    fn bounds(&self) -> Option<Rect> {
-        Some(self.buffer.rect())
+    fn bounds(&self) -> Rect {
+        self.buffer.rect()
     }
     fn fill(
         &mut self,
@@ -69,7 +70,7 @@ impl PaintSurface for BufferSurface<'_> {
     fn text(
         &mut self,
         position: Range<Point>,
-        text: impl IntoSources,
+        text: impl Sources,
         style: Option<Style>,
     ) -> Result<(), PaintError> {
         self.buffer.set_text_unchecked(position, text, style);
@@ -91,6 +92,9 @@ pub struct CommandSurface<'a> {
 }
 
 impl PaintSurface for CommandSurface<'_> {
+    fn bounds(&self) -> Rect {
+        Rect::MAX
+    }
     /// One [`RenderCommand::Fill`], not a command per cell — the encoder
     /// expands it, and a rectangle is what the caller meant.
     fn fill(
@@ -134,7 +138,7 @@ impl PaintSurface for CommandSurface<'_> {
     fn text(
         &mut self,
         range: Range<Point>,
-        text: impl IntoSources,
+        text: impl Sources,
         style: Option<Style>,
     ) -> Result<(), PaintError> {
         self.commands

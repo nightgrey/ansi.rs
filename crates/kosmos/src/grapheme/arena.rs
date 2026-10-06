@@ -28,7 +28,7 @@ use std::fmt;
 /// # Inherent methods vs. [`GraphemeContext`]
 ///
 /// The inherent methods here are the *primitives* ([`get`](Self::get),
-/// [`intern`](Self::intern), [`len`](Self::len)) plus the generic conveniences
+/// [`intern`](Self::try_intern), [`len`](Self::len)) plus the generic conveniences
 /// a `dyn`-compatible trait can't express ([`insert`](Self::insert),
 /// [`width`](Self::width)). Everything derivable from the primitives —
 /// `get_or`, `contains`, `is_empty` — is written **once**, as a provided method
@@ -258,7 +258,7 @@ impl GraphemeContextMut for Arena {
     /// is the *worst* option, since the caller then sets up a real call it
     /// almost never takes.
     #[cold]
-    fn intern(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError> {
+    fn try_intern(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError> {
         // Single-scalar text must never consume a slot, whoever asked. The
         // handle for "中" has to be the same `u32` whether it arrived here or
         // was inlined upstream, because handle equality is how cell diffing
@@ -315,32 +315,6 @@ impl GraphemeContextMut for Arena {
     }
 }
 
-/// Null context for pure inline paths.
-///
-/// Not a failure mode: an inline handle needs no storage at all, so this
-/// resolves every scalar and only refuses what would genuinely have to be
-/// allocated.
-#[derive(Default, Debug, Clone, Copy)]
-pub struct Null;
-
-impl GraphemeContext for Null {
-    #[inline]
-    fn get(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
-        grapheme.as_cluster()
-    }
-
-    #[inline]
-    fn len(&self) -> usize {
-        0
-    }
-}
-
-impl GraphemeContextMut for Null {
-    #[inline]
-    fn intern(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError> {
-        Err(GraphemeError::AllocationRequested { len: cluster.len() })
-    }
-}
 
 #[cfg(test)]
 mod tests {

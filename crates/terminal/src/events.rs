@@ -1,5 +1,5 @@
 use crate::ops::TerminalOps;
-use crate::{TtyRaw, tty, tty_raw};
+use crate::{TtyRaw, tty_raw};
 use ansi::{Decoder, Event, Resize};
 use polling::{Event as PollingEvent, Events as PollingEvents, Poller};
 use signal_hook::SigId;

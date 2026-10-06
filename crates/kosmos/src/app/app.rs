@@ -1,5 +1,5 @@
 use crate::content::Content;
-use crate::{Buffer, PaintContext, RenderContext, ScreenContext};
+use crate::{Buffer, Painter, RenderContext, ScreenContext};
 use crate::{Mode, RenderError, Renderer, Screen, Spacing};
 use geometry::{Bounded, Size};
 use std::io;
@@ -67,7 +67,7 @@ impl<T: Content, W: Write> App<T, W> {
         &mut self.content
     }
 
-    pub fn ctx(&mut self) -> PaintContext<RenderContext> {
+    pub fn ctx(&mut self) -> Painter<RenderContext> {
         self.renderer.ctx()
     }
 }
@@ -88,7 +88,7 @@ impl Content for Canvas {
         ))
     }
 
-    fn render(&mut self, ctx: &mut RenderContext<'_>) -> Result<(), RenderError> {
+    fn render(&mut self, ctx: RenderContext<'_>) -> Result<(), RenderError> {
         Ok(())
     }
 }
@@ -145,9 +145,9 @@ impl From<AppError> for io::Error {
 #[cfg(test)]
 mod tests {
     use crate::{Element, Length, Mode, Renderer, Screen, ScreenContext, Stylize};
-    use ::geometry::{Bounded, Size};
     use ansi::{Color, Styled as _};
     use derive_more::{Deref, DerefMut};
+    use ::geometry::{Bounded, Size};
     use std::io::Cursor;
     use utils::Delta;
 

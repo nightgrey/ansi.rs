@@ -46,7 +46,6 @@ impl<'a> Segmentation<'a> {
         if is_ascii_without_cr(text.as_bytes()) {
             return Self::Ascii(text, 0, text.len());
         } else {
-            use unicode_segmentation::Graphemes;
             Self::Unicode(unicode_segmentation::UnicodeSegmentation::graphemes(
                 text, true,
             ))
@@ -231,14 +230,14 @@ mod tests {
     use super::*;
     use std::borrow::Cow;
 
-    use crate::{Arena, BufferIndexIter, Grapheme};
+    use crate::{Arena, Grapheme};
     use smallvec::SmallVec;
 
     /// Every family, exercised through one generic bound — which is the whole
     /// claim the `Via` parameter makes. The container impls used to recurse
     /// until the stack gave out (the `into_sources` naming), so merely *calling*
     /// each one is the regression guard.
-    fn count(sources: impl IntoSources) -> usize {
+    fn count(sources: impl Sources) -> usize {
         sources.into_sources().count()
     }
 
@@ -261,10 +260,10 @@ mod tests {
         assert_eq!(count(vec.clone()), 2);
         assert_eq!(count(vec.as_slice()), 2);
         assert_eq!(count(['a', 'b', 'c']), 3);
-        assert_eq!(count(Sources(small.iter())), 4);
+        assert_eq!(count(Sourced(small.into_sources())), 4);
         assert_eq!(count(Some('a')), 1);
         assert_eq!(count(None::<char>), 0);
-        assert_eq!(count(Sources("ab".chars().rev())), 2);
+        assert_eq!(count(Sourced("ab".chars().rev())), 2);
         assert_eq!(count(vec![String::from("👍"), String::from("b")]), 2);
         // ...including a Graphemes, which is just an iterator of handles.
         assert_eq!(count(Graphemes::inline("ab")), 2);

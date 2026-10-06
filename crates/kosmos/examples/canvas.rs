@@ -8,7 +8,7 @@
 //! with the paint-path fix (see ROADMAP.md, "known pre-existing
 //! failures").
 
-use ansi::{Color, ModeSetting};
+use ansi::Color;
 use geometry::Rect;
 use kosmos::{App, AppOptions};
 use std::io;
@@ -26,7 +26,7 @@ fn main() -> io::Result<()> {
         AppOptions::default().session(SessionOptions::default()),
     )?;
 
-    let mut ctx = app.ctx();
+    let mut ctx = app.ctx().save();
 
     ctx.background(Color::Red)
         .fill(Rect::bounds(0, 0, 22, 10), ' ');

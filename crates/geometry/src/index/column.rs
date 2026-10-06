@@ -1,4 +1,4 @@
-use crate::{Point, Row};
+use crate::Point;
 use derive_more::{Deref, DerefMut};
 use number::Number;
 use std::fmt::{Debug, Display, Formatter};

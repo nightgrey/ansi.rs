@@ -3,7 +3,8 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 use syn::parse::{Parse, ParseStream};
 use syn::{
-    Attribute, Error, Expr, Ident, LitInt, Path, Token, braced, parenthesized, parse_macro_input,
+    braced, parenthesized, parse_macro_input,
+    Attribute, Error, Expr, Ident, LitInt, Path, Token,
 };
 
 pub fn transition_fn(input: TokenStream) -> TokenStream {

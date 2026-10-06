@@ -21,7 +21,7 @@ fn buffers_larger_than_u16_cells() {
         buffer: &mut buffer,
         arena: &mut arena,
     };
-    let mut ctx = PaintContext::new(&mut surface);
+    let mut ctx = Painter::new(&mut surface);
     (ctx).text(Point::new(3, 180), "deep write");
     assert_eq!(buffer[(3u16, 180u16)].as_cluster_or(" "), ("d"));
 

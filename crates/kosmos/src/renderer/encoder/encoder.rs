@@ -4,9 +4,9 @@ use crate::{Anchor, Mode, RenderCommand, RenderError, ScreenContext, Scroll};
 use crate::{RenderContext, Source};
 use ansi::{
     Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition, CursorUp,
-    EraseDisplayToEnd, Escape, Home, HorizontalPositionAbsolute, ReverseIndex, Style, Styled,
+    EraseDisplayToEnd, Escape, Home, HorizontalPositionAbsolute, Style, Styled,
     VerticalPositionAbsolute, Write as _,
-    control::{BS, CR, LF},
+    control::CR,
 };
 use geometry::{Bounded, Outer, Point, Size};
 use maybe::Maybe;
@@ -432,12 +432,11 @@ impl<W: Write + Default> Default for Encoder<W> {
 #[cfg(test)]
 mod tests {
     use crate::{Arena, DoubleBuffer, RenderContext};
-    use crate::{Mode, RenderCommand, Screen, ScreenContext, Scroll};
+    use crate::{Mode, RenderCommand, Screen, Scroll};
     use ansi::Capabilities;
     use geometry::{Bounded, Point, Size};
     use std::io::Cursor;
     use utils::Delta;
-    use vt_push_parser::ascii::AsciiControl::Si;
 
     type Encoder = super::Encoder<Cursor<Vec<u8>>>;
 

@@ -8,7 +8,7 @@
 //!
 //! Each trait declares the smallest set of *primitives* an implementor must
 //! supply — [`get`](GraphemeContext::get) / [`len`](GraphemeContext::len) and
-//! [`intern`](GraphemeContextMut::intern) — and defines everything else on top
+//! [`intern`](GraphemeContextMut::try_intern) — and defines everything else on top
 //! of them. The inline-or-intern policy is deliberately **not** here: it lives
 //! on [`Source::try_extended`](crate::Source::try_extended), written once, and
 //! `intern` is the unconditional primitive underneath it. That split is also
@@ -19,11 +19,9 @@
 //! [`GraphemeContextExt`] adds the generic conveniences back on top, for
 //! callers that have a concrete context.
 
-use crate::{Arena, Cluster, Grapheme, GraphemeError, IntoSources, Source, TryGraphemes};
+use crate::{Arena, Cluster, Grapheme, GraphemeError, Source, Sources, TryGraphemes};
 
 /// Read side: resolve handles to text.
-///
-/// `dyn`-compatible — no generic methods, no `Self: Sized`.
 pub trait GraphemeContext {
     /// Resolve a handle to its text.
     ///
@@ -32,24 +30,19 @@ pub trait GraphemeContext {
     /// [`Cluster`]. Only a dangling extended slot yields `None`.
     fn get(&self, grapheme: Grapheme) -> Option<Cluster<'_>>;
 
-    /// Number of interned clusters. Inline graphemes aren't counted — they
-    /// aren't stored.
-    fn len(&self) -> usize;
-
     /// [`get`](Self::get) with a fallback for unresolvable handles.
-    ///
-    /// The fallback is a `&str` rather than an `impl Into<Cluster>` on purpose:
-    /// a generic method would make this trait — advertised right above as
-    /// `dyn`-compatible — not `dyn`-compatible at all. It silently wasn't, until
-    /// `works_through_dyn` actually spelled out `&dyn GraphemeContext`.
     fn get_or<'a>(&'a self, grapheme: Grapheme, default: &'a str) -> Cluster<'a> {
         self.get(grapheme).unwrap_or(Cluster::new(default))
     }
 
-    /// `true` when this context can resolve `grapheme`.
     fn contains(&self, grapheme: Grapheme) -> bool {
         self.get(grapheme).is_some()
     }
+
+    /// Number of interned clusters. Inline graphemes aren't counted — they
+    /// aren't stored.
+    fn len(&self) -> usize;
+
 
     /// `true` when nothing is interned. Says nothing about inline handles.
     fn is_empty(&self) -> bool {
@@ -69,7 +62,7 @@ pub trait GraphemeContextMut: GraphemeContext {
     /// an *inline* handle for single-scalar text anyway — equal text has to mint
     /// equal handles, or cell diffing quietly compares unequal `u32`s for the
     /// same glyph.
-    fn intern(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError>;
+    fn try_intern(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError>;
 }
 
 /// The generic conveniences, on top of any context.
@@ -101,7 +94,7 @@ pub trait GraphemeContextExt: GraphemeContextMut {
     /// Equivalent to `sources.into_graphemes().with_context(self)`, which is
     /// the spelling to prefer when the context is not already the receiver.
     #[inline]
-    fn try_insert_all<S: IntoSources>(&mut self, sources: S) -> TryGraphemes<S::Iter, &mut Self> {
+    fn try_insert_all<S: Sources>(&mut self, sources: S) -> TryGraphemes<S::Iter, &mut Self> {
         sources.graphemes().with_context(self).fallible()
     }
 }
@@ -138,8 +131,8 @@ impl<C: GraphemeContext + ?Sized> GraphemeContext for &mut C {
 
 impl<C: GraphemeContextMut + ?Sized> GraphemeContextMut for &mut C {
     #[inline]
-    fn intern(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError> {
-        (**self).intern(cluster)
+    fn try_intern(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError> {
+        (**self).try_intern(cluster)
     }
 }
 
@@ -173,7 +166,7 @@ mod tests {
     #[test]
     fn interning_a_scalar_still_yields_the_inline_handle() {
         let mut arena = Arena::new();
-        let interned = arena.intern("中").unwrap();
+        let interned = arena.try_intern("中").unwrap();
 
         assert_eq!(interned, Grapheme::from_char('中'));
         assert!(interned.is_inline());
@@ -193,7 +186,7 @@ mod tests {
 
     #[test]
     fn the_inline_context_refuses_only_what_needs_allocating() {
-        let mut ctx = Null;
+        let mut ctx = Inline;
         assert_eq!(ctx.try_insert('中').unwrap(), Grapheme::from_char('中'));
         assert!(matches!(
             ctx.try_insert(FAMILY),

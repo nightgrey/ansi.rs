@@ -9,7 +9,7 @@
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use kosmos::GraphemeClassifier;
-use kosmos::{Arena, Grapheme, Graphemes, IntoSources, Source};
+use kosmos::{Arena, Grapheme, Graphemes, Source, Sources};
 use std::hint::black_box;
 use std::time::Duration;
 

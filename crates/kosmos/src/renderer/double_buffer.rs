@@ -1,8 +1,5 @@
-use crate::{Buffer, RenderContext};
-use geometry::{Bounded, Bounds, OrdBy, Point, Rect, Size};
-use number::TryIntoNumber;
-use std::marker::Destruct;
-use std::ops::Mul;
+use crate::Buffer;
+use geometry::{Bounded, Bounds, Point, Rect, Size};
 
 /// A double-buffered [`Buffer`]. The front holds the last rendered frame
 /// (what the terminal is assumed to be showing); the back is where the next

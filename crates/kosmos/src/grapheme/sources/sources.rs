@@ -1,15 +1,15 @@
 //! Conversions from common types into iterators of [`Source`]s.
 //!
-//! The [`IntoSources`] trait is the front door of the crate: it describes
+//! The [`Sources`] trait is the front door of the crate: it describes
 //! everything that can be turned into graphemes — strings, characters, slices,
-//! vectors, options, and (via the [`Sources`] adapter) arbitrary iterators.
+//! vectors, options, and (via the [`Sourced`] adapter) arbitrary iterators.
 //!
 //! You rarely need to name this trait yourself. Functions that consume text,
 //! like [`Graphemes::new`] or a widget's `set_string`, take
 //! `impl IntoSources` and work uniformly across all of these:
 //!
 //! ```
-//! # use kosmos::IntoSources;
+//! # use kosmos::Sources;
 //! let from_str  = "héllo".graphemes();
 //! let from_char = '中'.graphemes();
 //! let from_vec  = vec!['a', 'b'].graphemes();
@@ -30,27 +30,26 @@
 //! | `Vec<S>`, `[S; N]`   | One source per element               | For extended graphemes |
 //! | `&[S]`               | One source per element (by ref)      | For extended graphemes |
 //! | `Option<S>`          | Zero or one sources                  | For extended graphemes |
-//! | Any iterator         | One source per item, via [`Sources`] | For extended graphemes |
+//! | Any iterator         | One source per item, via [`Sourced`] | For extended graphemes |
 //!
 //! If your source type needs an arena to represent multi-`char` graphemes,
 //! attach one with [`Graphemes::with_context`].
 
-use crate::RenderCommand::Grapheme;
-use crate::{Graphemes, Null, Segmentation, Source, TryGraphemes};
+use crate::{Graphemes, Segmentation, Source, TryGraphemes};
 use std::borrow::Cow;
 use std::str::Chars;
 
 /// An adapter for wrapping any iterator as a source of [`Source`]s.
 ///
-/// [`IntoSources`] is deliberately implemented for a fixed set of common
+/// [`Sources`] is deliberately implemented for a fixed set of common
 /// containers rather than all [`IntoIterator`]s, so that the trait needs no
 /// dispatch marker and stays trivial to use in generic APIs. If you have an
 /// arbitrary iterator — filtered, reversed, mapped, chained — wrap it in
-/// [`Sources`] to opt in:
+/// [`Sourced`] to opt in:
 ///
 /// ```
-/// # use kosmos::{IntoSources, Sources};
-/// let graphemes: Vec<_> = Sources("hello".chars().rev()).graphemes().collect();
+/// # use kosmos::{Sources, Sourced};
+/// let graphemes: Vec<_> = Sourced("hello".chars().rev()).graphemes().collect();
 /// ```
 ///
 /// Because it is a tuple struct with a public field, no helper function is
@@ -59,15 +58,15 @@ use std::str::Chars;
 /// # Examples
 ///
 /// ```
-/// # use kosmos::{IntoSources, Sources};
+/// # use kosmos::{Sources, Sourced};
 /// // Any iterator whose items are sources:
 /// let it = vec!['h', 'é', 'l', 'l', 'o'].into_iter().filter(|c| *c != 'l');
-/// assert_eq!(Sources(it).graphemes().count(), 3);
+/// assert_eq!(Sourced(it).graphemes().count(), 3);
 /// ```
 
-pub struct Sources<I>(pub I);
+pub struct Sourced<I>(pub I);
 
-impl<I: Iterator<Item: Source>> IntoSources for Sources<I> {
+impl<I: Iterator<Item: Source>> Sources for Sourced<I> {
     type Iter = I;
     fn into_sources(self) -> I {
         self.0
@@ -96,14 +95,14 @@ impl<I: Iterator<Item: Source>> IntoSources for Sources<I> {
 ///
 /// - `Vec<S>`, `[S; N]`, `Option<S>`, `&Vec<S>`, `&[S]` where `S: Source`
 ///
-/// **Iterators** — everything else, via the [`Sources`] adapter.
+/// **Iterators** — everything else, via the [`Sourced`] adapter.
 ///
 /// # Examples
 ///
 /// Encoding a string:
 ///
 /// ```
-/// # use kosmos::IntoSources;
+/// # use kosmos::Sources;
 /// let graphemes: Vec<_> = "e\u{0301}!".graphemes().collect();
 /// assert_eq!(graphemes.len(), 2);
 /// ```
@@ -111,11 +110,11 @@ impl<I: Iterator<Item: Source>> IntoSources for Sources<I> {
 /// Encoding a single character:
 ///
 /// ```
-/// # use kosmos::IntoSources;
+/// # use kosmos::Sources;
 /// let graphemes: Vec<_> = '🦀'.graphemes().collect();
 /// assert_eq!(graphemes.len(), 1);
 /// ```
-pub trait IntoSources {
+pub trait Sources {
     /// The iterator this type converts into.
     ///
     /// Each implementation picks the most efficient iterator available —
@@ -129,8 +128,8 @@ pub trait IntoSources {
     /// This is a low-level building block. Usually you want [`encode`] or
     /// [`try_encode`], which wrap the result in a grapheme iterator.
     ///
-    /// [`encode`]: IntoSources::graphemes
-    /// [`try_encode`]: IntoSources::try_graphemes
+    /// [`encode`]: Sources::graphemes
+    /// [`try_encode`]: Sources::try_graphemes
     fn into_sources(self) -> Self::Iter;
 
     /// Encodes `self` into an iterator of [`Grapheme`](crate::Grapheme)s,
@@ -143,7 +142,7 @@ pub trait IntoSources {
     /// Add an arena with [`Graphemes::with_context`] and neither happens:
     ///
     /// ```
-    /// # use kosmos::{Arena, IntoSources};
+    /// # use kosmos::{Arena, Sources};
     /// let mut arena = Arena::new();
     /// let handles: Vec<_> = "e\u{0301}!".graphemes().with_context(&mut arena).collect();
     ///
@@ -165,12 +164,12 @@ pub trait IntoSources {
     /// are returned as [`Err`] instead of being replaced — unlike
     /// [`encode`], nothing is silently lost.
     ///
-    /// [`encode`]: IntoSources::graphemes
+    /// [`encode`]: Sources::graphemes
     ///
     /// # Examples
     ///
     /// ```
-    /// # use kosmos::{Arena, IntoSources};
+    /// # use kosmos::{Arena, Sources};
     /// let mut arena = Arena::new();
     /// let handles: Vec<_> = "e\u{0301}!".try_graphemes().collect();
     ///
@@ -185,7 +184,7 @@ pub trait IntoSources {
     }
 }
 
-impl<'a> IntoSources for &'a str {
+impl<'a> Sources for &'a str {
     type Iter = Segmentation<'a>;
 
     #[inline]
@@ -193,7 +192,7 @@ impl<'a> IntoSources for &'a str {
         Segmentation::new(self)
     }
 }
-impl<'a> IntoSources for &'a String {
+impl<'a> Sources for &'a String {
     type Iter = Segmentation<'a>;
 
     #[inline]
@@ -201,7 +200,7 @@ impl<'a> IntoSources for &'a String {
         Segmentation::new(self)
     }
 }
-impl<'a> IntoSources for &'a Cow<'a, str> {
+impl<'a> Sources for &'a Cow<'a, str> {
     type Iter = Segmentation<'a>;
 
     #[inline]
@@ -212,7 +211,7 @@ impl<'a> IntoSources for &'a Cow<'a, str> {
 
 macro_rules! sources_for_one {
     ($($ty:ty),* $(,)?) => {$(
-        impl<'a> IntoSources for $ty {
+        impl<'a> Sources for $ty {
             type Iter = std::iter::Once<Self>;
 
             #[inline]
@@ -225,48 +224,48 @@ macro_rules! sources_for_one {
 
 sources_for_one!(char, u8, crate::Grapheme, crate::Cluster<'a>);
 
-impl<S: Source> IntoSources for Vec<S> {
+impl<S: Source> Sources for Vec<S> {
     type Iter = std::vec::IntoIter<S>;
 
     fn into_sources(self) -> Self::Iter {
         self.into_iter()
     }
 }
-impl<'a, S: Source> IntoSources for &'a Vec<S> {
+impl<'a, S: Source> Sources for &'a Vec<S> {
     type Iter = std::slice::Iter<'a, S>;
 
     fn into_sources(self) -> Self::Iter {
         (self).into_iter()
     }
 }
-impl<S: Source, const N: usize> IntoSources for [S; N] {
+impl<S: Source, const N: usize> Sources for [S; N] {
     type Iter = std::array::IntoIter<S, N>;
 
     fn into_sources(self) -> Self::Iter {
         self.into_iter()
     }
 }
-impl<S: Source> IntoSources for Option<S> {
+impl<S: Source> Sources for Option<S> {
     type Iter = std::option::IntoIter<S>;
 
     fn into_sources(self) -> Self::Iter {
         self.into_iter()
     }
 }
-impl<'a, S: Source + Copy> IntoSources for &'a [S] {
+impl<'a, S: Source + Copy> Sources for &'a [S] {
     type Iter = std::slice::Iter<'a, S>;
     fn into_sources(self) -> Self::Iter {
         (self).into_iter()
     }
 }
-impl<'a> IntoSources for Chars<'a> {
+impl<'a> Sources for Chars<'a> {
     type Iter = Chars<'a>;
 
     fn into_sources(self) -> Self::Iter {
         self
     }
 }
-impl<'a> IntoSources for Segmentation<'a> {
+impl<'a> Sources for Segmentation<'a> {
     type Iter = Segmentation<'a>;
 
     fn into_sources(self) -> Self::Iter {

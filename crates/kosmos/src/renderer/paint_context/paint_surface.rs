@@ -1,15 +1,11 @@
-use crate::{IntoSources, PaintError, Source};
+use crate::{PaintError, Source, Sources};
 use ansi::Style;
 use geometry::{Point, Rect};
 use std::ops::Range;
 
 pub trait PaintSurface {
-    /// The bounded region of this surface, if known.
-    ///
-    /// Returns `None` for unbounded surfaces (e.g., a recording surface).
-    fn bounds(&self) -> Option<Rect> {
-        None
-    }
+    /// The bounded region of this surface.
+    fn bounds(&self) -> Rect;
     /// Fill a rectangle with the given grapheme and style.
     fn fill(
         &mut self,
@@ -32,36 +28,9 @@ pub trait PaintSurface {
     fn text(
         &mut self,
         position: Range<Point>,
-        text: impl IntoSources,
+        text: impl Sources,
         style: Option<Style>,
     ) -> Result<(), PaintError>;
-}
 
-impl<S: PaintSurface> PaintSurface for &mut S {
-    fn fill(
-        &mut self,
-        rect: Rect,
-        grapheme: impl Source,
-        style: Option<Style>,
-    ) -> Result<(), PaintError> {
-        (S::fill(self, rect, grapheme, style))
-    }
 
-    fn put(
-        &mut self,
-        position: Point,
-        grapheme: impl Source,
-        style: Option<Style>,
-    ) -> Result<(), PaintError> {
-        (S::put(self, position, grapheme, style))
-    }
-
-    fn text(
-        &mut self,
-        position: Range<Point>,
-        text: impl IntoSources,
-        style: Option<Style>,
-    ) -> Result<(), PaintError> {
-        (S::text(self, position, text, style))
-    }
 }

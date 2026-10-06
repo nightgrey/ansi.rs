@@ -8,11 +8,9 @@
 //! with the paint-path fix (see ROADMAP.md, "known pre-existing
 //! failures").
 
-use ansi::{Color, ModeSetting, Write, escape};
-use geometry::{Bounded, Rect, Size};
+use ansi::{Color, ModeSetting};
 use kosmos::{
-    App, AppOptions, Arena, Border, BufferSurface, Document, Element, Encoder, Layer, Mode,
-    Renderer, Screen, Space, Spacing, Stylize,
+    App, AppOptions, Border, Document, Element, Layer, Stylize,
 };
 use std::io;
 use std::io::stdout;

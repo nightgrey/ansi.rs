@@ -1,9 +1,8 @@
 use ansi::control::{BS, LF};
 use ansi::{
-    Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorUp, Escape,
+    CostModel, CursorBackward, CursorDown, CursorForward, CursorUp, Escape,
     HorizontalPositionAbsolute, ReverseIndex, VerticalPositionAbsolute,
 };
-use geometry::Point;
 use maybe::Maybe;
 
 /// The cheapest *relative* cursor movement `from` → `to`, one

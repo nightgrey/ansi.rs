@@ -27,7 +27,7 @@
 //! | [`Arena`] | Append-only interner for extended clusters. |
 //! | [`Cluster`] | Resolved text: borrowed from an arena or materialised. |
 //! | [`Source`] / [`Source`] | Exactly one grapheme, and what converts into it. |
-//! | [`IntoSources`] | A run of them: text, containers, iterators, one source. |
+//! | [`Sources`] | A run of them: text, containers, iterators, one source. |
 //! | [`Graphemes`] | Sources in, handles out, carrying the context. |
 //! | [`GraphemeContext`] / [`GraphemeContextMut`] | `dyn`-safe read / write sides. |
 //! | [`GraphemeError`] | Insertion and resolution failures. |
@@ -38,8 +38,8 @@
 //! `String`, [`Cluster`] or an existing [`Grapheme`] anywhere one is wanted —
 //! or explicitly through [`Grapheme::try_extended`] when you hold a context.
 //!
-//! Minting *many* goes through [`IntoSources`] and its
-//! [`into_graphemes`](IntoSources::graphemes), or explicitly through
+//! Minting *many* goes through [`Sources`] and its
+//! [`into_graphemes`](Sources::graphemes), or explicitly through
 //! [`Graphemes::extended`]. Because a [`Graphemes`] carries its own context,
 //! consumers take sources and **no separate arena parameter**:
 //!
@@ -86,6 +86,7 @@ mod classifier;
 mod error;
 mod grapheme;
 mod sources;
+mod inline;
 
 pub use arena::*;
 pub use class::*;
@@ -93,3 +94,4 @@ pub use classifier::*;
 pub use error::*;
 pub use grapheme::*;
 pub use sources::*;
+pub use inline::*;

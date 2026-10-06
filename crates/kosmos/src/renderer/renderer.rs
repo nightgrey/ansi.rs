@@ -1,13 +1,12 @@
-use crate::{Arena, Cell, IntoSources, PaintContext, PaintError, PaintSurface, Screen, Source};
+use crate::{Arena, Cell, PaintError, PaintSurface, Painter, Source, Sources};
 use crate::{Buffer, DoubleBuffer, Grapheme};
 use crate::{Diff, Encoder, Presenter, ScreenContext, Scroll};
 use ansi::Style;
-use geometry::{Bounded, Bounds, Outer, Point, Rect, Size};
+use geometry::{Bounded, Outer, Point, Rect, Size};
 use std::fmt::Debug;
-use std::io::{self, Cursor, Write};
+use std::io::{self, Write};
 use std::ops::Range;
 use thiserror::Error;
-use utils::Delta;
 
 /// Owns one frame's worth of machinery: the content, the double buffer it is
 /// rasterized into, the diff, and the writer.
@@ -32,8 +31,8 @@ impl<W> Renderer<W> {
         }
     }
 
-    pub fn ctx(&mut self) -> PaintContext<RenderContext> {
-        PaintContext::new(RenderContext {
+    pub fn ctx(&mut self) -> Painter<RenderContext> {
+        Painter::new(RenderContext {
             buffer: &mut self.buffer,
             arena: &mut self.arena,
         })
@@ -91,6 +90,7 @@ pub struct RenderContext<'a> {
     pub buffer: &'a mut DoubleBuffer,
     pub arena: &'a mut Arena,
 }
+
 impl<'a> RenderContext<'a> {
     pub fn front(&self) -> &Buffer {
         &self.buffer.front
@@ -110,8 +110,8 @@ impl<'a> RenderContext<'a> {
 }
 
 impl PaintSurface for RenderContext<'_> {
-    fn bounds(&self) -> Option<Rect> {
-        Some(self.buffer.back.rect())
+    fn bounds(&self) -> Rect {
+        self.buffer.rect()
     }
     fn fill(
         &mut self,
@@ -158,7 +158,7 @@ impl PaintSurface for RenderContext<'_> {
     fn text(
         &mut self,
         position: Range<Point>,
-        text: impl IntoSources,
+        text: impl Sources,
         style: Option<Style>,
     ) -> Result<(), PaintError> {
         self.buffer.back.set_text_unchecked(position, text, style);

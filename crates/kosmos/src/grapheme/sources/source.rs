@@ -80,7 +80,7 @@ pub trait Source {
     /// Lossy rather than panicking, and deliberately asymmetric with
     /// [`inline`](Self::inline): a full context is the normal case, so a
     /// refusal here is a capacity condition (an oversized cluster, a
-    /// [`Null`](crate::Null) context) rather than a call-site mistake — and
+    /// [`Null`](crate::Inline) context) rather than a call-site mistake — and
     /// `REPLACEMENT` is one cell wide, so the row's columns stay aligned where
     /// dropping the cluster would shift every later one left.
     #[inline]
@@ -194,7 +194,7 @@ impl Source for str {
         ctx: &mut C,
     ) -> Result<Grapheme, GraphemeError> {
         self.try_inline().or_else(|error| match error {
-            GraphemeError::AllocationRequested { .. } => ctx.intern(self),
+            GraphemeError::AllocationRequested { .. } => ctx.try_intern(self),
             _ => Err(error),
         })
     }
@@ -319,7 +319,7 @@ impl Source for Cluster<'_> {
         ctx: &mut C,
     ) -> Result<Grapheme, GraphemeError> {
         self.try_inline().or_else(|error| match error {
-            GraphemeError::AllocationRequested { .. } => ctx.intern(self.as_str()),
+            GraphemeError::AllocationRequested { .. } => ctx.try_intern(self.as_str()),
             _ => Err(error),
         })
     }
@@ -360,7 +360,6 @@ impl<S: Source + ?Sized> Source for &S {
 
 #[cfg(test)]
 mod tests {
-
     use super::super::super::*;
     use super::*;
 
@@ -454,7 +453,7 @@ mod tests {
     #[test]
     fn extended_substitutes_rather_than_panicking() {
         // `Null` never interns, so this is the "no arena" answer.
-        let g = FAMILY.extended(&mut Null);
+        let g = FAMILY.extended(&mut Inline);
         assert_eq!(g, Grapheme::REPLACEMENT);
         assert_eq!(g.display_width(), 1, "the row's columns stay aligned");
     }

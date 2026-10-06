@@ -1,4 +1,4 @@
-use proc_macro2::{TokenStream, TokenTree, token_stream};
+use proc_macro2::{token_stream, TokenStream, TokenTree};
 use std::iter::Peekable;
 
 /// Parse `=> ActionIdent` and return the action token.

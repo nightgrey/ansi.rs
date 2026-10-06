@@ -1,7 +1,7 @@
 //! The grapheme input seam, exercised from outside the crate.
 //!
 //! Everything here is about *call sites*: which shapes are accepted, and
-//! whether the `Via` marker on [`IntoSources`] infers without ever being named.
+//! whether the `Via` marker on [`Sources`] infers without ever being named.
 //! Downstream code sees only `kosmos::*`, so a bound that happens to work
 //! in-crate but needs a turbofish out here is a broken API.
 
@@ -60,7 +60,7 @@ fn many_sources_mint_through_into_sources_or_graphemes() {
 /// One generic bound, every family — no turbofish, no named marker.
 #[test]
 fn one_bound_accepts_every_source_family() {
-    fn count(sources: impl IntoSources) -> usize {
+    fn count(sources: impl Sources) -> usize {
         sources.graphemes().count()
     }
 
@@ -78,8 +78,8 @@ fn one_bound_accepts_every_source_family() {
     assert_eq!(count(vec.clone()), 3);
     assert_eq!(count(&vec), 3);
     assert_eq!(count(["ab", "cd"]), 2);
-    assert_eq!(count(Sources("xy".chars().rev())), 2);
-    assert_eq!(count(Sources(std::iter::repeat_n('-', 4))), 4);
+    assert_eq!(count(ManySources("xy".chars().rev())), 2);
+    assert_eq!(count(ManySources(std::iter::repeat_n('-', 4))), 4);
     // ...and a `Graphemes`, which is just an iterator of handles.
     assert_eq!(count(Graphemes::extended(FAMILY, &mut arena)), 1);
 }

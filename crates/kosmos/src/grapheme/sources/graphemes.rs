@@ -6,7 +6,7 @@
 //! parameter:
 //!
 //! ```
-//! # use kosmos::{Arena, Buffer, Graphemes, IntoSources};
+//! # use kosmos::{Arena, Buffer, Graphemes, Sources};
 //! let mut buffer = Buffer::new(20, 2);
 //! let mut arena = Arena::new();
 //!
@@ -17,11 +17,11 @@
 //! ```
 //!
 //! Because `Encoded` is itself an `Iterator<Item = Grapheme>` and a
-//! `Grapheme` is an [`Source`], it satisfies [`IntoSources`] through the
+//! `Grapheme` is an [`Source`], it satisfies [`Sources`] through the
 //! ordinary iterator impl — there is no special case anywhere downstream, and
 //! re-wrapping one costs nothing (a handle passes through minting unchanged).
 
-use crate::{Grapheme, GraphemeContextMut, GraphemeError, IntoSources, Null, Source};
+use crate::{Grapheme, GraphemeContextMut, GraphemeError, Inline, Source, Sources};
 use std::iter::FusedIterator;
 
 /// A handle per source, with controls dropped and a context to intern into.
@@ -30,24 +30,24 @@ use std::iter::FusedIterator;
 /// aligned — see [`Source::extended`](crate::Source::extended). Use
 /// [`fallible`](Self::fallible) to see them instead.
 #[derive(Debug, Clone, Copy)]
-pub struct Graphemes<I, C = Null> {
+pub struct Graphemes<I, C = Inline> {
     pub(crate) iter: I,
     pub(crate) ctx: C,
 }
 
-impl<I: Iterator<Item: Source>> Graphemes<I, Null> {
-    /// Mint from anything [`IntoSources`], without an arena.
+impl<I: Iterator<Item: Source>> Graphemes<I, Inline> {
+    /// Mint from anything [`Sources`], without an arena.
     #[inline]
-    pub fn inline<S: IntoSources<Iter = I>>(sources: S) -> Self {
+    pub fn inline<S: Sources<Iter = I>>(sources: S) -> Self {
         Self {
             iter: sources.into_sources(),
-            ctx: Null,
+            ctx: Inline,
         }
     }
 
     /// [`inline`](Self::inline), with the errors surfaced.
     #[inline]
-    pub fn try_inline<S: IntoSources<Iter = I>>(sources: S) -> TryGraphemes<I> {
+    pub fn try_inline<S: Sources<Iter = I>>(sources: S) -> TryGraphemes<I> {
         Self::inline(sources).fallible()
     }
 }
@@ -58,7 +58,7 @@ impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Graphemes<I, C> {
     /// The idiom for a consumer that owns an arena and is handed bare sources:
     ///
     /// ```
-    /// # use kosmos::{Arena, IntoSources};
+    /// # use kosmos::{Arena, Sources};
     /// # let mut arena = Arena::new();
     /// for grapheme in "text".graphemes().with_context(&mut arena) {
     ///     let _ = grapheme;
@@ -87,13 +87,13 @@ impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Graphemes<I, C> {
 }
 
 impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Graphemes<I, C> {
-    /// Mint from anything [`IntoSources`], interning what needs an arena.
+    /// Mint from anything [`Sources`], interning what needs an arena.
     ///
     /// `ctx` is taken by value, so `&mut arena` works (a `&mut C` is itself a
     /// [`GraphemeContextMut`]) and the borrow lives exactly as long as the
     /// iterator does.
     #[inline]
-    pub fn extended<S: IntoSources<Iter = I>>(sources: S, ctx: C) -> Self {
+    pub fn extended<S: Sources<Iter = I>>(sources: S, ctx: C) -> Self {
         Self {
             iter: sources.into_sources(),
             ctx,
@@ -102,7 +102,7 @@ impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Graphemes<I, C> {
 
     /// [`extended`](Self::extended), with the errors surfaced.
     #[inline]
-    pub fn try_extended<S: IntoSources<Iter = I>>(sources: S, ctx: C) -> TryGraphemes<I, C> {
+    pub fn try_extended<S: Sources<Iter = I>>(sources: S, ctx: C) -> TryGraphemes<I, C> {
         Self::extended(sources, ctx).fallible()
     }
 
@@ -117,7 +117,7 @@ impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Graphemes<I, C> {
     /// [`Source::is_control`](crate::Source::is_control) would classify the
     /// cluster a second time — 424ns against 222ns on a 120-column ASCII row,
     /// i.e. the whole per-frame text cost, doubled. The source-level test is
-    /// the right one for [`IntoSources::sources`](crate::IntoSources::sources),
+    /// the right one for [`IntoSources::sources`](crate::Sources::sources),
     /// which mints nothing; this is the render path.
     #[inline]
     fn next_impl(&mut self) -> Option<Result<Grapheme, GraphemeError>> {
@@ -153,7 +153,7 @@ impl<I: FusedIterator<Item: Source>, C: GraphemeContextMut> FusedIterator for Gr
 
 /// [`Graphemes`] with the errors surfaced instead of substituted.
 #[derive(Debug, Clone, Copy)]
-pub struct TryGraphemes<I, C = Null>(pub(crate) Graphemes<I, C>);
+pub struct TryGraphemes<I, C = Inline>(pub(crate) Graphemes<I, C>);
 
 impl<I: Iterator<Item: Source>, C: GraphemeContextMut> TryGraphemes<I, C> {
     /// Substitute [`Grapheme::REPLACEMENT`] for errors after all.
@@ -169,18 +169,18 @@ impl<I: Iterator<Item: Source>, C: GraphemeContextMut> TryGraphemes<I, C> {
     }
 }
 
-impl<I: Iterator<Item: Source>> TryGraphemes<I, Null> {
-    /// Mint from anything [`IntoSources`], without an arena.
+impl<I: Iterator<Item: Source>> TryGraphemes<I, Inline> {
+    /// Mint from anything [`Sources`], without an arena.
     #[inline]
-    pub fn inline<S: IntoSources<Iter = I>>(sources: S) -> Self {
+    pub fn inline<S: Sources<Iter = I>>(sources: S) -> Self {
         Self(Graphemes::inline(sources))
     }
 }
 
 impl<I: Iterator<Item: Source>, C: GraphemeContextMut> TryGraphemes<I, C> {
-    /// Mint from anything [`IntoSources`], interning what needs an arena.
+    /// Mint from anything [`Sources`], interning what needs an arena.
     #[inline]
-    pub fn extended<S: IntoSources<Iter = I>>(sources: S, ctx: C) -> Self {
+    pub fn extended<S: Sources<Iter = I>>(sources: S, ctx: C) -> Self {
         Self(Graphemes::extended(sources, ctx))
     }
 }
@@ -200,7 +200,7 @@ impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Iterator for TryGraphemes
 
 impl<I: FusedIterator<Item: Source>, C: GraphemeContextMut> FusedIterator for TryGraphemes<I, C> {}
 
-impl<I: Iterator<Item: Source>, C: GraphemeContextMut> IntoSources for Graphemes<I, C> {
+impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Sources for Graphemes<I, C> {
     type Iter = I;
 
     fn into_sources(self) -> Self::Iter {
@@ -208,7 +208,7 @@ impl<I: Iterator<Item: Source>, C: GraphemeContextMut> IntoSources for Graphemes
     }
 }
 
-impl<I: Iterator<Item: Source>, C: GraphemeContextMut> IntoSources for TryGraphemes<I, C> {
+impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Sources for TryGraphemes<I, C> {
     type Iter = I;
 
     fn into_sources(self) -> Self::Iter {

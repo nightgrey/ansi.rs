@@ -4,7 +4,7 @@
 //! restored to its original state.
 
 use crate::ops::TerminalOps;
-use crate::{Latch, Teardown, Tty, TtyRaw, tty};
+use crate::{Latch, Teardown, TtyRaw};
 use ansi::{Kitty, KittyKeyboardProtocol, Mode, ModeSetting, Modes, Write as _};
 use derive_more::Deref;
 use geometry::Size;

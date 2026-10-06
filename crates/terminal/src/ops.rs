@@ -1,6 +1,5 @@
 use geometry::Size;
 use rustix::io::ioctl_fionbio;
-use rustix::stdio::stdout;
 use rustix::termios::{OptionalActions, Termios, tcgetattr, tcgetwinsize, tcsetattr};
 use std::io;
 use std::os::fd::AsFd;

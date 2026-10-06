@@ -1,6 +1,6 @@
 use crate::Grapheme;
 use crate::{Cluster, Source};
-use ansi::{PartialStyle, Style, Styled};
+use ansi::{Style, Styled};
 use maybe::Maybe;
 use std::fmt::{Debug, Write, from_fn};
 use std::marker::Destruct;

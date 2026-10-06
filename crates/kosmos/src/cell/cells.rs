@@ -1,4 +1,4 @@
-use crate::{Cell, Grapheme, Graphemes, IntoSources};
+use crate::{Cell, Grapheme, Graphemes, Sources};
 use ansi::Style;
 use std::iter::FusedIterator;
 
@@ -22,12 +22,12 @@ pub trait CellsExt {
     /// Stops as soon as the row is exhausted, so text wider than the space is
     /// clipped; a grapheme straddling the edge is written with its continuation
     /// cells truncated. Returns the column span actually written.
-    fn write(&mut self, sources: impl IntoSources, style: Option<Style>) -> Option<usize>;
+    fn write(&mut self, sources: impl Sources, style: Option<Style>) -> Option<usize>;
 }
 
 impl CellsExt for [Cell] {
     #[inline]
-    fn write(&mut self, sources: impl IntoSources, style: Option<Style>) -> Option<usize> {
+    fn write(&mut self, sources: impl Sources, style: Option<Style>) -> Option<usize> {
         let mut cells = &mut *self;
         let mut count = 0;
 
@@ -69,7 +69,7 @@ impl CellsExt for [Cell] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, GraphemeContext, Graphemes, Sources};
+    use crate::{Arena, GraphemeContext, Graphemes, Sourced};
     use ansi::{Color, Styled};
 
     const FAMILY: &str = "👨\u{200D}👩\u{200D}👧";
@@ -153,7 +153,7 @@ mod tests {
         assert_eq!(cells.write(['a', 'b'], None), Some(2));
         assert_eq!(cells.write(Grapheme::SPACE, None), Some(1));
         assert_eq!(cells.write(vec![String::from("x")], None), Some(1));
-        assert_eq!(cells.write(Sources("cd".chars().rev()), None), Some(2));
+        assert_eq!(cells.write(Sourced("cd".chars().rev()), None), Some(2));
         assert_eq!(cells[0], Cell::new('d'), "the last write starts at 0");
     }
 

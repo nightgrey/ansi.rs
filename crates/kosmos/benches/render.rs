@@ -92,7 +92,7 @@ fn bench_drawing(c: &mut Criterion) {
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
     let mut surface = BufferSurface::new(&mut buf, &mut arena);
-    let mut ctx = PaintContext::new(&mut surface);
+    let mut ctx = Painter::new(&mut surface);
     g.bench_function("text_ascii_row_120", |b| {
         b.iter(|| {
             ctx.text(Point::new(0, 0), black_box(row.as_str()));
@@ -102,7 +102,7 @@ fn bench_drawing(c: &mut Criterion) {
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
     let mut surface = BufferSurface::new(&mut buf, &mut arena);
-    let mut ctx = PaintContext::new(&mut surface);
+    let mut ctx = Painter::new(&mut surface);
 
     g.bench_function("text_unicode_row", |b| {
         b.iter(|| {
@@ -113,7 +113,7 @@ fn bench_drawing(c: &mut Criterion) {
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
     let mut surface = BufferSurface::new(&mut buf, &mut arena);
-    let mut ctx = PaintContext::new(&mut surface);
+    let mut ctx = Painter::new(&mut surface);
     g.bench_function("put_ascii", |b| {
         b.iter(|| {
             ctx.put(Point::new(5, 5), black_box('x'));
@@ -124,7 +124,7 @@ fn bench_drawing(c: &mut Criterion) {
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
     let mut surface = BufferSurface::new(&mut buf, &mut arena);
-    let mut ctx = PaintContext::new(&mut surface);
+    let mut ctx = Painter::new(&mut surface);
     g.bench_function("rect_fill_120x40", |b| {
         b.iter(|| {
             ctx.fill(black_box(Rect::bounds(0, 0, 120, 40)), ' ');
@@ -134,7 +134,7 @@ fn bench_drawing(c: &mut Criterion) {
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
     let mut surface = BufferSurface::new(&mut buf, &mut arena);
-    let mut ctx = PaintContext::new(&mut surface);
+    let mut ctx = Painter::new(&mut surface);
     g.bench_function("text_full_screen_120x40", |b| {
         b.iter(|| {
             for y in 0..40u16 {
@@ -235,7 +235,7 @@ fn bench_paint(c: &mut Criterion) {
         b.iter(|| {
             buf.clear();
             document
-                .paint(&mut PaintContext::new(&mut BufferSurface::new(
+                .paint(&mut Painter::new(&mut BufferSurface::new(
                     &mut buf, &mut arena,
                 )))
                 .unwrap();
@@ -253,7 +253,7 @@ fn bench_paint(c: &mut Criterion) {
         b.iter(|| {
             buf.clear();
             document
-                .paint(&mut PaintContext::new(&mut BufferSurface::new(
+                .paint(Painter::new(&mut BufferSurface::new(
                     &mut buf, &mut arena,
                 )))
                 .unwrap();

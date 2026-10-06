@@ -4,16 +4,14 @@
 //! guard) but fuses both directions onto a single bidirectional tty fd. No
 //! buffering: every `read`/`write` is one syscall.
 
-use geometry::Size;
-use rustix::io::ioctl_fionbio;
-use rustix::termios::{OptionalActions, Termios, isatty, tcgetattr, tcgetwinsize, tcsetattr};
-use std::cell::{Ref, RefCell};
+use rustix::termios::isatty;
+use std::cell::RefCell;
 use std::fmt;
 use std::fs::File;
-use std::io::{self, BorrowedCursor, BufReader, IoSlice, IoSliceMut, LineWriter, Read, Write};
+use std::io::{self, BorrowedCursor, IoSlice, IoSliceMut, Read, Write};
 use std::ops::Deref;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
-use std::sync::{Mutex, MutexGuard, OnceLock, ReentrantLock, ReentrantLockGuard};
+use std::sync::{OnceLock, ReentrantLock, ReentrantLockGuard};
 
 /// A lockable handle to the process's controlling terminal.
 ///

@@ -16,7 +16,7 @@
 //! # Text writing
 //!
 //! [`set_string`](Buffer::set_text) and [`set_line`](Buffer::set_line) accept
-//! any index type and any [`IntoSources`] — text, containers, iterators, or a
+//! any index type and any [`Sources`] — text, containers, iterators, or a
 //! [`Graphemes`](crate::Graphemes) carrying an arena — delegate the writing to
 //! [`CellsExt::write`], and clip gracefully at the end of the row.
 //!
@@ -28,10 +28,10 @@
 //! [`Cell::EMPTY`].
 
 use super::{BufferIndex, BufferIndexExt, BufferIndexMany};
-use crate::{BufferSingleIndex, Cell, CellsExt, Grapheme, GraphemeError, IntoSources, Source};
+use crate::{BufferSingleIndex, Cell, CellsExt, Grapheme, GraphemeError, Source, Sources};
 use ansi::{Style, Styled};
 use derive_more::{Deref, DerefMut, IntoIterator};
-use geometry::{Bounded, Contains, Outer, Point, Rect, Row, Size};
+use geometry::{Bounded, Contains, Outer, Point, Row, Size};
 use std::borrow::{Borrow, BorrowMut};
 use std::fmt::{Debug, Display, Formatter, Write};
 use std::ops;
@@ -502,7 +502,7 @@ impl Buffer {
     /// Write sources from `index` to the end of the range it names.
     ///
     /// Returns the number of cells written, or `None` when `index` is out of
-    /// bounds. Anything [`IntoSources`] works — text, a container of sources,
+    /// bounds. Anything [`Sources`] works — text, a container of sources,
     /// an iterator, or a [`Graphemes`](crate::Graphemes) carrying an arena for
     /// clusters that need one.
     ///
@@ -524,7 +524,7 @@ impl Buffer {
     pub fn set_text(
         &mut self,
         index: impl BufferIndexExt,
-        sources: impl IntoSources,
+        sources: impl Sources,
         style: Option<Style>,
     ) -> Option<usize> {
         if !self.contains(&index) {
@@ -537,7 +537,7 @@ impl Buffer {
     pub fn set_text_unchecked(
         &mut self,
         index: impl BufferIndexExt,
-        sources: impl IntoSources,
+        sources: impl Sources,
         style: Option<Style>,
     ) -> Option<usize> {
         unsafe { self.get_many_unchecked_mut(index) }.write(sources, style)
@@ -547,7 +547,7 @@ impl Buffer {
     pub fn set_line(
         &mut self,
         index: impl BufferSingleIndex,
-        sources: impl IntoSources,
+        sources: impl Sources,
         style: Option<Style>,
     ) -> Option<usize> {
         if !self.contains(&index) {
@@ -886,7 +886,6 @@ impl Bounded<u16> for Buffer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{IntoSources, Sources};
 
     fn buf(rows: [&str; 4]) -> Buffer {
         Buffer::from_lines(rows)

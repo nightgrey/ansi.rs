@@ -1,7 +1,7 @@
 use super::measure_block;
 use crate::{Display, Element, ElementId, ElementKind, Layout, Space, Spacing, Style};
 use compact_str::CompactString;
-use tree::{Id, NodePosition, Secondary, Tree};
+use tree::{Id, Secondary, Tree};
 
 /// Style context that holds the tree itself along with a reference to the context.
 /// It implements taffy's layout traits and allows for layout computation.

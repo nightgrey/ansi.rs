@@ -22,10 +22,8 @@ impl<T: Content, W: Write> App<T, W> {
     /// renderer, and the arena — or the error that prevented it.
     pub fn new(content: T, out: W, options: AppOptions) -> Result<Self, AppError> {
         let session = Session::try_new(options.session.unwrap_or_default())?;
-        let size = options
-            .size
-            .unwrap_or_else(|| session.size().unwrap_or_default());
         let mode = options.mode.unwrap_or_default();
+        let size = options.size.unwrap_or_else(|| session.size().expect("could not retrieve size"));
         Ok(Self {
             screen: Delta::from(Screen::new(size, mode)),
             renderer: Renderer::new(out, size),
@@ -33,20 +31,9 @@ impl<T: Content, W: Write> App<T, W> {
             content,
         })
     }
-    /// Exogenous: the terminal changed.
-    pub fn resize(&mut self, size: impl Bounded) {
-        self.screen.resize(size);
-        self.renderer.resize(self.screen.size());
-    }
 
-    pub fn set_mode(&mut self, mode: Mode) {
-        self.screen.set_mode(mode);
-        self.renderer.resize(self.screen.size());
-    }
-
-    /// Drops the screen model so the next frame repaints in full.
-    pub fn invalidate(&mut self) {
-        self.renderer.invalidate();
+    pub fn mode(&self) -> Mode {
+        self.screen.mode()
     }
 
     pub fn render(&mut self) -> Result<(), RenderError> {
@@ -75,8 +62,21 @@ impl<T: Content, W: Write> App<T, W> {
         Ok(())
     }
 
-    pub fn content_mut(&mut self) -> &mut T {
-        &mut self.content
+    pub fn invalidate(&mut self) {
+        self.renderer.invalidate();
+    }
+
+    pub fn switch(&mut self, mode: Mode) {
+        self.screen.set_mode(mode);
+        self.renderer.resize(self.screen.size());
+    }
+    pub fn resize(&mut self, size: impl Bounded) {
+        self.screen.resize(size);
+        self.renderer.resize(self.screen.size());
+    }
+
+    pub fn fit(&mut self, size: impl Bounded) {
+        self.screen.fit(size);
     }
 }
 

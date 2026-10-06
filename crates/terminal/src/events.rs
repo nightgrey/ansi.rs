@@ -22,19 +22,6 @@ const SIGWINCH: usize = 2;
 /// enough for a straggling continuation to arrive.
 const ESCAPE_GRACE: Duration = Duration::from_millis(50);
 
-/// Wakes a [`Events`] blocked in [`poll`](Events::poll)/
-/// [`read`](Events::read) from another thread, making `poll` return
-/// even though no terminal event arrived. The seam for injecting
-/// app-level messages: put the message somewhere, then `wake()`.
-#[derive(Clone)]
-pub struct Waker(Arc<Poller>);
-
-impl Waker {
-    pub fn wake(&self) -> io::Result<()> {
-        self.0.notify()
-    }
-}
-
 /// Poll-based TTY + SIGWINCH listener: owns the input side of the
 /// terminal and turns raw bytes into [`Event`]s via a streaming
 /// [`Decoder`].
@@ -313,5 +300,18 @@ impl Iterator for Events {
             Ok(false) => None,
             Err(e) => Some(Err(e)),
         }
+    }
+}
+
+/// Wakes a [`Events`] blocked in [`poll`](Events::poll)/
+/// [`read`](Events::read) from another thread, making `poll` return
+/// even though no terminal event arrived. The seam for injecting
+/// app-level messages: put the message somewhere, then `wake()`.
+#[derive(Clone)]
+pub struct Waker(Arc<Poller>);
+
+impl Waker {
+    pub fn wake(&self) -> io::Result<()> {
+        self.0.notify()
     }
 }

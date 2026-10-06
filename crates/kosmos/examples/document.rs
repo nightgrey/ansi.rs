@@ -4,7 +4,7 @@
 //!
 //! The immediate-mode counterpart is `canvas.rs`.
 
-use ansi::{Color, ModeSetting};
+use ansi::{Color, Event, Key, KeyEventKind, Meta, ModeSetting};
 use kosmos::{
     App, AppOptions, Border, Document, Element, Layer, Stylize,
 };
@@ -12,7 +12,7 @@ use std::io;
 use std::io::stdout;
 use std::thread::sleep;
 use std::time::Duration;
-use terminal::SessionOptions;
+use terminal::{Events, SessionOptions};
 use tree::At;
 
 fn main() -> io::Result<()> {
@@ -23,7 +23,7 @@ fn main() -> io::Result<()> {
         AppOptions::default(),
     )?;
 
-    let mut document = app.content_mut();
+    let mut document = &mut app.content;
 
     // Three strata over one tree: the modal is the *first* child inserted
     // and still paints last; a z:20 badge cuts through the z:10 modal.
@@ -82,5 +82,23 @@ fn main() -> io::Result<()> {
     document.assign(badge, badge_layer);
     app.render()?;
 
+    sleep_until_ctrl_c()?;
+
     Ok(())
+}
+
+fn sleep_until_ctrl_c() -> io::Result<()> {
+    let mut events = Events::new()?;
+
+    loop {
+        if let Event::Key(key) = events.read()?
+            && key.kind == KeyEventKind::Down
+            && key.key == Key::Char('c')
+            && key.meta.contains(Meta::Ctrl)
+        {
+            return Ok(());
+        }
+
+        sleep(Duration::from_millis(500));
+    }
 }

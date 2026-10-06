@@ -1,3 +1,13 @@
+//! A single process-wide input source.
+//!
+//! [`events`] returns a cheap, copyable [`Events`] handle backed by one shared
+//! [`EventListener`]. This is the usual way for an application to read input:
+//! there is only ever one listener, so every part of the program reads from the
+//! same queue. Take an [`EventsLock`] to hold the lock across several reads.
+//!
+//! The free functions [`event`], [`event_until`] and [`poll_event`] are
+//! shorthands for the common single-call cases.
+
 use std::cell::RefCell;
 use std::io;
 use std::ops::Deref;
@@ -6,10 +16,10 @@ use std::time::Duration;
 use ansi::Event;
 use crate::{EventListener, Waker};
 
-/// The process-wide [`EventListener`].
+/// Returns the process-wide [`EventListener`].
 ///
-/// Cheap to construct; all handles share one global listener behind a
-/// reentrant lock.
+/// Cheap to call; every call returns a handle to the same global listener,
+/// which is shared behind a reentrant lock.
 ///
 /// # Panics
 ///
@@ -43,20 +53,34 @@ pub fn events() -> Events {
     }
 }
 
+/// Blocks until the next event is available and returns it.
+///
+/// Shorthand for [`events().read()`](Events::read).
 pub fn event() -> io::Result<Event> {
     events().read()
 }
 
+/// Blocks until an event is available or `timeout` elapses.
+///
+/// Returns `Ok(None)` if the timeout expires first. Shorthand for
+/// [`events().read_until(timeout)`](Events::read_until).
 pub fn event_until(timeout: Option<Duration>) -> io::Result<Option<Event>> {
     events().read_until(timeout)
 }
 
-
+/// Waits for events up to `timeout` (`None` blocks indefinitely).
+///
+/// Returns `Ok(true)` if events are ready, `Ok(false)` on timeout. Shorthand
+/// for [`events().poll(timeout)`](Events::poll).
 pub fn poll_event(timeout: Option<Duration>) -> io::Result<bool> {
     events().poll(timeout)
 }
 
-/// A cheap, copyable handle to the process-wide [`EventListener`] listener.
+/// A cheap, copyable handle to the process-wide [`EventListener`].
+///
+/// Every `Events` value refers to the same listener. The [`read`](Events::read),
+/// [`read_until`](Events::read_until) and [`poll`](Events::poll) methods take
+/// the lock per call; use [`lock`](Events::lock) to hold it across several.
 #[derive(Clone, Copy, Debug)]
 #[repr(transparent)]
 pub struct Events {

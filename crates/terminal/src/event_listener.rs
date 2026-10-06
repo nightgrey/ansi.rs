@@ -1,3 +1,11 @@
+//! Terminal input decoding.
+//!
+//! [`EventListener`] owns the input side of the terminal and turns raw bytes
+//! into [`Event`]s. It polls the tty together with a `SIGWINCH` signal pipe, so
+//! window resizes arrive as [`Event::Resize`] alongside keys and mouse input.
+//! Input is decoded with a streaming [`Decoder`], which means a sequence split
+//! across reads is reassembled before it is emitted.
+
 use crate::ops::TerminalOps;
 use crate::{TtyRaw, tty_raw};
 use ansi::{Decoder, Event, Resize};
@@ -73,6 +81,10 @@ impl EventListener {
     const TTY: usize = 1;
     const SIGWINCH: usize = 2;
 
+    /// Creates a listener for the controlling terminal.
+    ///
+    /// This puts the tty into non-blocking mode and registers a `SIGWINCH`
+    /// handler; the registration is undone when the listener is dropped.
     pub fn new() -> io::Result<Self> {
         let poller = Poller::new()?;
 
@@ -319,6 +331,7 @@ impl Iterator for EventListener {
 pub struct Waker(Arc<Poller>);
 
 impl Waker {
+    /// Wakes the listener this handle was obtained from.
     pub fn wake(&self) -> io::Result<()> {
         self.0.notify()
     }

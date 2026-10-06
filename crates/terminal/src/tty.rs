@@ -1,8 +1,13 @@
-//! Unbuffered handle to the controlling terminal.
+//! Unbuffered handles to the controlling terminal.
 //!
-//! Mirrors the shape of `std::io::Stdin`/`Stdout` (a cheap global + a lock
-//! guard) but fuses both directions onto a single bidirectional tty fd. No
-//! buffering: every `read`/`write` is one syscall.
+//! Two entry points share the same underlying fd:
+//!
+//! - [`tty`] returns a cheap, lockable [`Tty`], mirroring the shape of
+//!   [`std::io::Stdin`]/[`std::io::Stdout`] (a global handle plus a lock guard).
+//!   Both directions of the terminal go through one bidirectional fd.
+//! - [`tty_raw`] returns an owned [`TtyRaw`] that needs no locking.
+//!
+//! Neither buffers: every `read`/`write` is a single syscall.
 
 use rustix::termios::isatty;
 use std::cell::RefCell;
@@ -13,9 +18,11 @@ use std::ops::Deref;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
 use std::sync::{OnceLock, ReentrantLock, ReentrantLockGuard};
 
-/// A lockable handle to the process's controlling terminal.
+/// A cheap, copyable handle to the process's controlling terminal.
 ///
-/// Cheap to construct; all instances share one global, unbuffered `ReentrantLock<RefCell<TtyRaw>>`.
+/// All instances share one global, unbuffered, reentrant
+/// `ReentrantLock<RefCell<TtyRaw>>`; see [`lock`](Tty::lock) for exclusive
+/// access, or use the [`Read`]/[`Write`] impls on `Tty` for single operations.
 pub fn tty() -> Tty {
     static TTY: OnceLock<ReentrantLock<RefCell<TtyRaw>>> = OnceLock::new();
 
@@ -24,10 +31,25 @@ pub fn tty() -> Tty {
     }
 }
 
+/// Opens a new, owned handle to the controlling terminal.
+///
+/// Unlike [`tty`], the returned [`TtyRaw`] is not shared or locked, so it can
+/// be used from one thread without contention. It occupies an extra fd; drop it
+/// to release that fd.
+///
+/// # Panics
+///
+/// Panics if the terminal cannot be opened. Use [`TtyRaw::try_new`] for a
+/// fallible version.
 pub fn tty_raw() -> TtyRaw {
     TtyRaw::new()
 }
 
+/// A lockable handle to the process's controlling terminal.
+///
+/// Constructed by [`tty`]; cheap to copy. Reading and writing through the
+/// bare handle acquires the lock per call, so take a [`TtyLock`] to keep a
+/// multi-write sequence atomic.
 #[derive(Debug, Clone, Copy)]
 #[repr(transparent)]
 pub struct Tty {
@@ -41,9 +63,11 @@ impl Default for Tty {
 }
 
 impl Tty {
+    /// Returns the process-wide terminal handle; equivalent to [`tty`].
     pub fn new() -> Self {
         tty()
     }
+
     /// Locks the terminal, returning a guard implementing [`Read`] and
     /// [`Write`].
     ///
@@ -64,7 +88,10 @@ impl Tty {
         }
     }
 
-    /// Returns a cloned, owned [`TtyRaw`].
+    /// Duplicates the underlying fd into a new, owned [`TtyRaw`].
+    ///
+    /// The returned handle is independent of the shared terminal and borrows
+    /// nothing from it; the caller owns and eventually closes the new fd.
     pub fn try_clone(&self) -> io::Result<TtyRaw> {
         self.lock().try_clone()
     }
@@ -192,12 +219,19 @@ impl IntoRawFd for Tty {
     }
 }
 
+/// An exclusive, RAII lock on the shared terminal.
+///
+/// Returned by [`Tty::lock`]. Derefs to the underlying [`TtyRaw`] and
+/// implements [`Read`] and [`Write`]; the lock is released when the guard is
+/// dropped.
 #[derive(Debug)]
 #[repr(transparent)]
 pub struct TtyLock<'a> {
     inner: ReentrantLockGuard<'a, RefCell<TtyRaw>>,
 }
+
 impl TtyLock<'_> {
+    /// Duplicates the locked terminal fd into an owned [`TtyRaw`].
     pub fn try_clone(&self) -> io::Result<TtyRaw> {
         self.borrow().try_clone()
     }
@@ -268,7 +302,11 @@ impl Write for TtyLock<'_> {
     }
 }
 
-/// A raw, owned handle to the controlling terminal.
+/// An owned handle to the controlling terminal.
+///
+/// Unlike [`Tty`], a `TtyRaw` is a single fd that is not shared or locked, so
+/// it can be used freely from one thread. It is the type the terminal
+/// implementations of [`Read`] and [`Write`] operate on directly.
 #[derive(Debug)]
 #[repr(transparent)]
 pub struct TtyRaw(OwnedFd);
@@ -280,6 +318,8 @@ impl Default for TtyRaw {
 }
 
 impl TtyRaw {
+    /// Opens the controlling terminal, falling back to `/dev/tty` when stdout
+    /// is not a terminal (for example when output is redirected).
     pub fn try_new() -> io::Result<Self> {
         // Reuse stdout if it's a terminal; otherwise open the controlling
         // terminal directly so we still work when stdout is redirected.
@@ -295,18 +335,27 @@ impl TtyRaw {
         }))
     }
 
+    /// Opens the controlling terminal.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the terminal cannot be opened. Use [`try_new`](Self::try_new)
+    /// for a fallible version.
     pub fn new() -> Self {
         Self::try_new().expect("failed to open tty")
     }
 
+    /// Duplicates the terminal fd into a new, independent handle.
     pub fn try_clone(&self) -> io::Result<Self> {
         Ok(Self(self.0.try_clone()?))
     }
 
+    /// Consumes the handle, returning the underlying [`OwnedFd`].
     pub fn into_inner(self) -> OwnedFd {
         self.0
     }
 
+    /// Borrows the underlying [`OwnedFd`].
     pub fn as_inner(&self) -> &OwnedFd {
         &self.0
     }

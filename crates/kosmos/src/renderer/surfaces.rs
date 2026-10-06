@@ -7,19 +7,24 @@ use geometry::{Bounded, Outer, Point, Rect};
 use number::Max;
 use std::ops::Range;
 
-/// A [`PaintSurface`] that writes directly into a [`Buffer`] with an [`Arena`]
-/// for grapheme interning.
+/// The floor of the paint pipeline: a [`Buffer`] plus the [`Arena`] its
+/// graphemes are interned into.
+///
+/// This is the only [`PaintSurface`] that touches cells, so clipping and
+/// damage tracking have exactly one implementation. Both the retained
+/// ([`Document`](crate::Document)) and immediate (`Painter`) paths paint
+/// through it.
 #[derive(Debug)]
-pub struct BufferSurface<'a> {
+pub struct Surface<'a> {
     pub buffer: &'a mut Buffer,
     pub arena: &'a mut Arena,
 }
-impl<'a> BufferSurface<'a> {
+impl<'a> Surface<'a> {
     pub fn new(buffer: &'a mut Buffer, arena: &'a mut Arena) -> Self {
         Self { buffer, arena }
     }
 }
-impl PaintSurface for BufferSurface<'_> {
+impl PaintSurface for Surface<'_> {
     fn bounds(&self) -> Rect {
         self.buffer.rect()
     }
@@ -38,13 +43,10 @@ impl PaintSurface for BufferSurface<'_> {
             let row = &mut self.buffer[start..start + (right - left)];
 
             match style {
-                Some(style) => row.fill(Cell {
-                    grapheme: Grapheme::SPACE,
-                    style,
-                }),
+                Some(style) => row.fill(Cell { grapheme, style }),
                 None => {
                     for cell in row {
-                        cell.grapheme = Grapheme::SPACE;
+                        cell.grapheme = grapheme;
                     }
                 }
             }
@@ -61,8 +63,7 @@ impl PaintSurface for BufferSurface<'_> {
     ) -> Result<(), PaintError> {
         let grapheme = self.arena.insert(grapheme);
 
-        self.buffer
-            .set_grapheme_unchecked(position, grapheme, style); // + width bookkeeping
+        self.buffer.set_text_unchecked(position, grapheme, style);
 
         Ok(())
     }

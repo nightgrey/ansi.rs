@@ -1,11 +1,9 @@
-use crate::{Arena, Cell, PaintError, PaintSurface, Painter, Source, Sources};
-use crate::{Buffer, DoubleBuffer, Grapheme};
+use crate::{Arena, Cell, DoubleBuffer, Glyphs, Grapheme, PaintError, Surface};
 use crate::{Diff, Encoder, Presenter, ScreenContext, Scroll};
 use ansi::Style;
-use geometry::{Bounded, Outer, Point, Rect, Size};
+use geometry::{Bounded, Point, Size};
 use std::fmt::Debug;
 use std::io::{self, Write};
-use std::ops::Range;
 use thiserror::Error;
 
 pub struct Renderer<W> {
@@ -25,11 +23,8 @@ impl<W> Renderer<W> {
         }
     }
 
-    pub fn ctx(&mut self) -> RenderContext {
-        RenderContext {
-            buffer: &mut self.buffer,
-            arena: &mut self.arena,
-        }
+    pub fn ctx(&mut self) -> Surface<'_> {
+        Surface::new(&mut self.buffer.back, &mut self.arena)
     }
 
     pub fn render(&mut self, ctx: &mut ScreenContext) -> Result<(), RenderError>
@@ -48,10 +43,11 @@ impl<W> Renderer<W> {
             encoder.invalidate()?;
         }
 
-        encoder.encode(
-            presenter.present(&mut buffer.front, &buffer.back),
-            &mut RenderContext { buffer, arena },
-        )?;
+        let glyphs = Glyphs {
+            arena: &*arena,
+            size: buffer.back.size(),
+        };
+        encoder.encode(presenter.present(&mut buffer.front, &buffer.back), &glyphs)?;
         encoder.flush()?;
         // Only after the bytes are out: `front` now models the screen.
         buffer.swap();
@@ -79,106 +75,6 @@ impl<W: Write + Debug> Debug for Renderer<W> {
     }
 }
 
-#[derive(Debug)]
-pub struct RenderContext<'a> {
-    pub buffer: &'a mut DoubleBuffer,
-    pub arena: &'a mut Arena,
-}
-
-impl<'a> RenderContext<'a> {
-    pub fn front(&self) -> &Buffer {
-        &self.buffer.front
-    }
-
-    pub fn back(&mut self) -> &mut Buffer {
-        &mut self.buffer.back
-    }
-
-    pub fn arena(&mut self) -> &mut Arena {
-        self.arena
-    }
-
-    pub fn size(&self) -> Size {
-        self.buffer.back.size()
-    }
-}
-
-impl PaintSurface for RenderContext<'_> {
-    fn bounds(&self) -> Rect {
-        self.buffer.rect()
-    }
-    fn fill(
-        &mut self,
-        rect: Rect,
-        grapheme: impl Source,
-        style: Option<Style>,
-    ) -> Result<(), PaintError> {
-        let grapheme = self.arena.insert(grapheme);
-
-        let left = rect.left();
-        let right = rect.right();
-        for y in rect.range_y() {
-            let start = y * self.buffer.back.width() + left;
-            let row = &mut self.buffer.back[start..start + (right - left)];
-
-            match style {
-                Some(style) => row.fill(Cell { grapheme, style }),
-                None => {
-                    for cell in row {
-                        cell.grapheme = grapheme;
-                    }
-                }
-            }
-        }
-
-        Ok(())
-    }
-
-    fn put(
-        &mut self,
-        position: Point,
-        grapheme: impl Source,
-        style: Option<Style>,
-    ) -> Result<(), PaintError> {
-        let grapheme = self.arena.insert(grapheme);
-
-        self.buffer
-            .back
-            .set_text_unchecked(position, grapheme, style); // + width bookkeeping
-
-        Ok(())
-    }
-
-    fn text(
-        &mut self,
-        position: Range<Point>,
-        text: impl Sources,
-        style: Option<Style>,
-    ) -> Result<(), PaintError> {
-        self.buffer.back.set_text_unchecked(position, text, style);
-
-        Ok(())
-    }
-}
-impl Bounded<u16> for RenderContext<'_> {
-    /// Returns the minimum horizontal point of the bounding rectangle.
-    fn min_x(&self) -> u16 {
-        self.buffer.back.min_x()
-    }
-    /// Returns the minimum vertical point of the bounding rectangle.
-    fn min_y(&self) -> u16 {
-        self.buffer.back.min_y()
-    }
-
-    /// Returns the maximum horizontal point of the bounding rectangle.
-    fn max_x(&self) -> u16 {
-        self.buffer.back.max_x()
-    }
-    /// Returns the maximum vertical point of the bounding rectangle.
-    fn max_y(&self) -> u16 {
-        self.buffer.back.max_y()
-    }
-}
 /// Anything that can go wrong producing a frame.
 ///
 /// This absorbed the former `DrawError`, whose four variants were a strict

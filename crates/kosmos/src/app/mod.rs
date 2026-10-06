@@ -14,8 +14,8 @@
 //!
 //! See `README.md` for the design record.
 //!
-//! Reachable as `kosmos::next::*` while it is built out; the crate root still
-//! re-exports the current pipeline.
+//! See `README.md` for the design record, and the crate root for the
+//! vocabulary every stage shares.
 
 mod app;
 mod screen;

@@ -1,7 +1,7 @@
 use super::cursor_move::Movement;
 use super::pen::Pen;
 use crate::{Anchor, Mode, RenderCommand, RenderError, ScreenContext, Scroll};
-use crate::{RenderContext, Source};
+use crate::{Arena, Source};
 use ansi::{
     Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition, CursorUp,
     EraseDisplayToEnd, Escape, Home, HorizontalPositionAbsolute, Style, Styled,
@@ -36,14 +36,26 @@ impl<W> Encoder<W> {
     }
 }
 
+/// The read side of the glyph store — what the encoder needs to turn a
+/// [`RenderCommand`] into bytes, and nothing more.
+///
+/// The encoder never paints, so it takes an [`Arena`] to resolve clusters and
+/// the frame [`Size`] to clamp the pen; it does not need the buffer the frame
+/// was composed into.
+#[derive(Debug, Clone, Copy)]
+pub struct Glyphs<'a> {
+    pub arena: &'a Arena,
+    pub size: Size,
+}
+
 impl<W: Write> Encoder<W> {
     pub fn get_ref(&self) -> &W {
         &self.out
     }
-    pub fn push<'a>(
+    pub fn push(
         &mut self,
         command: RenderCommand,
-        ctx: &'a mut RenderContext,
+        ctx: &Glyphs,
     ) -> Result<(), RenderError> {
         match command {
             RenderCommand::Move(to) => {
@@ -57,7 +69,7 @@ impl<W: Write> Encoder<W> {
                     // needs absolute addressing, so inline mode (parked
                     // in NEXT.md) keeps the plain anchored CUP.
                     (Some(from), Anchor::Absolute) => {
-                        self.move_absolute(from, to, ctx.buffer.size())?
+                        self.move_absolute(from, to, ctx.size)?
                     }
                     _ => {
                         let at = self.anchor.resolve(to);
@@ -86,7 +98,7 @@ impl<W: Write> Encoder<W> {
                             point.x = point
                                 .x
                                 .saturating_add(grapheme.display_width() as u16)
-                                .min(ctx.width());
+                                .min(ctx.size.width);
                         }
                     }
                     None => return Err(RenderError::Encode),
@@ -178,7 +190,7 @@ impl<W: Write> Encoder<W> {
                                 point.x = point
                                     .x
                                     .saturating_add(grapheme.display_width() as u16)
-                                    .min(ctx.width());
+                                    .min(ctx.size.width);
                             }
                         }
                         None => return Err(RenderError::Encode),
@@ -193,7 +205,7 @@ impl<W: Write> Encoder<W> {
     pub fn encode<'a>(
         &mut self,
         commands: impl IntoIterator<Item = &'a RenderCommand>,
-        ctx: &'a mut RenderContext,
+        ctx: &Glyphs,
     ) -> Result<(), RenderError> {
         for &command in commands {
             self.push(command, ctx)?;
@@ -431,7 +443,7 @@ impl<W: Write + Default> Default for Encoder<W> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Arena, DoubleBuffer, RenderContext};
+    use crate::{Arena, Glyphs};
     use crate::{Mode, RenderCommand, Screen, Scroll};
     use ansi::Capabilities;
     use geometry::{Bounded, Point, Size};
@@ -447,14 +459,13 @@ mod tests {
             let commands = $commands;
             let mut out = Cursor::new(Vec::new());
             let mut encoder = Encoder::new(out);
-            let mut buffer = DoubleBuffer::new(screen.width(), screen.height());
-            let mut arena = Arena::new();
+            let arena = Arena::new();
             encoder
                 .encode(
                     commands,
-                    &mut RenderContext {
-                        buffer: &mut buffer,
-                        arena: &mut arena,
+                    &Glyphs {
+                        arena: &arena,
+                        size: screen.size(),
                     },
                 )
                 .expect("encoding failed");
@@ -466,14 +477,13 @@ mod tests {
             let screen = $screen;
             let commands = $commands;
 
-            let mut buffer = DoubleBuffer::new(screen.width(), screen.height());
-            let mut arena = Arena::new();
+            let arena = Arena::new();
             $encoder
                 .encode(
                     commands,
-                    &mut RenderContext {
-                        buffer: &mut buffer,
-                        arena: &mut arena,
+                    &Glyphs {
+                        arena: &arena,
+                        size: screen.size(),
                     },
                 )
                 .expect("encoding failed");
@@ -486,14 +496,13 @@ mod tests {
         ($encoder:expr, $screen:expr, $commands:expr, $expected:expr $(,)?) => {{
             let screen = $screen;
             let commands = $commands;
-            let mut buffer = DoubleBuffer::new(screen.width(), screen.height());
-            let mut arena = Arena::new();
+            let arena = Arena::new();
             $encoder
                 .encode(
                     commands,
-                    &mut RenderContext {
-                        buffer: &mut buffer,
-                        arena: &mut arena,
+                    &Glyphs {
+                        arena: &arena,
+                        size: screen.size(),
                     },
                 )
                 .expect("encoding failed");
@@ -507,14 +516,13 @@ mod tests {
             let mut out = Cursor::new(Vec::new());
 
             let mut encoder = Encoder::new(out);
-            let mut buffer = DoubleBuffer::new(screen.width(), screen.height());
-            let mut arena = Arena::new();
+            let arena = Arena::new();
             encoder
                 .encode(
                     commands,
-                    &mut RenderContext {
-                        buffer: &mut buffer,
-                        arena: &mut arena,
+                    &Glyphs {
+                        arena: &arena,
+                        size: screen.size(),
                     },
                 )
                 .expect("encoding failed");
@@ -546,15 +554,14 @@ mod tests {
         let mut encoder = Encoder::default();
         let mut screen = Delta::from(Screen::new(Size::new(80, 24), Mode::Fullscreen));
         let mut arena = Arena::new();
-        let mut buffer = DoubleBuffer::new(80, 24);
         let commands = [RenderCommand::Move(Point::new(4, 2))];
 
         encoder
             .encode(
                 &commands,
-                &mut RenderContext {
-                    buffer: &mut buffer,
-                    arena: &mut arena,
+                &Glyphs {
+                    arena: &arena,
+                    size: screen.size(),
                 },
             )
             .unwrap();
@@ -567,9 +574,9 @@ mod tests {
         encoder
             .encode(
                 &commands,
-                &mut RenderContext {
-                    buffer: &mut buffer,
-                    arena: &mut arena,
+                &Glyphs {
+                    arena: &arena,
+                    size: screen.size(),
                 },
             )
             .unwrap();
@@ -585,24 +592,23 @@ mod tests {
     #[test]
     fn an_extent_change_forgets_the_cursor() {
         let mut encoder = Encoder::default();
-        let mut arena = Arena::new();
-        let mut buffer = &mut DoubleBuffer::new(80, 24);
-        let mut render_ctx = RenderContext {
-            buffer: &mut buffer,
-            arena: &mut arena,
+        let arena = Arena::new();
+        let mut glyphs = Glyphs {
+            arena: &arena,
+            size: Size::new(80, 24),
         };
 
         encoder
-            .encode(&[RenderCommand::Move(Point::new(4, 2))], &mut render_ctx)
+            .encode(&[RenderCommand::Move(Point::new(4, 2))], &glyphs)
             .unwrap();
         let after_first = encoder.get_ref().position();
 
         // The terminal resized: nothing about the old position can be trusted,
         // so the identical move must be re-stated rather than elided.
-        render_ctx.buffer.resize(Size::new(80, 2));
+        glyphs.size = Size::new(80, 2);
         encoder.invalidate().unwrap();
         encoder
-            .encode(&[RenderCommand::Move(Point::new(4, 2))], &mut render_ctx)
+            .encode(&[RenderCommand::Move(Point::new(4, 2))], &glyphs)
             .unwrap();
         let after_resize = encoder.get_ref().position();
         assert!(
@@ -687,14 +693,13 @@ mod tests {
         let mut encoder = Encoder::default();
         encoder.pen.move_to(Point::new(from.0, from.1));
         let mut screen = Delta::from(Screen::new(Size::new(80, 24), Mode::Fullscreen));
-        let mut buffer = DoubleBuffer::new(screen.width(), screen.height());
-        let mut arena = Arena::new();
+        let arena = Arena::new();
         encoder
             .encode(
                 &[RenderCommand::Move(Point::new(to.0, to.1))],
-                &mut RenderContext {
-                    arena: &mut arena,
-                    buffer: &mut buffer,
+                &Glyphs {
+                    arena: &arena,
+                    size: screen.size(),
                 },
             )
             .unwrap();
@@ -770,8 +775,7 @@ mod tests {
         let mut encoder = Encoder::default();
         encoder.pen.move_to(Point::new(79, 0));
         let mut screen = Delta::from(Screen::new(Size::new(80, 24), Mode::Fullscreen));
-        let mut buffer = DoubleBuffer::new(screen.width(), screen.height());
-        let mut arena = Arena::new();
+        let arena = Arena::new();
         let g = crate::Cell::new('a').grapheme();
         encoder
             .encode(
@@ -779,9 +783,9 @@ mod tests {
                     RenderCommand::Grapheme(g),
                     RenderCommand::Move(Point::new(0, 1)),
                 ],
-                &mut RenderContext {
-                    arena: &mut arena,
-                    buffer: &mut buffer,
+                &Glyphs {
+                    arena: &arena,
+                    size: screen.size(),
                 },
             )
             .unwrap();
@@ -797,14 +801,13 @@ mod tests {
         encoder.capabilities = Capabilities::empty();
         encoder.pen.move_to(Point::new(0, 1));
         let mut screen = Delta::from(Screen::new(Size::new(80, 24), Mode::Fullscreen));
-        let mut buffer = DoubleBuffer::new(screen.width(), screen.height());
-        let mut arena = Arena::new();
+        let arena = Arena::new();
         encoder
             .encode(
                 &[RenderCommand::Move(Point::new(0, 21))],
-                &mut RenderContext {
-                    arena: &mut arena,
-                    buffer: &mut buffer,
+                &Glyphs {
+                    arena: &arena,
+                    size: screen.size(),
                 },
             )
             .unwrap();

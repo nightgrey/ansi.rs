@@ -17,7 +17,7 @@ fn buffers_larger_than_u16_cells() {
     assert_eq!(buffer[(0u16, 199u16)].as_cluster_or(" "), ("b"));
     assert_eq!(buffer[(490u16, 150u16)].as_cluster_or(" "), ("中"));
     // The drawing context takes the same index path.
-    let mut surface = BufferSurface {
+    let mut surface = Surface {
         buffer: &mut buffer,
         arena: &mut arena,
     };

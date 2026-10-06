@@ -1,5 +1,5 @@
 use crate::content::Content;
-use crate::{Buffer, Painter, RenderContext, ScreenContext};
+use crate::{Buffer, Painter, ScreenContext, Surface};
 use crate::{Mode, RenderError, Renderer, Screen, Spacing};
 use geometry::{Bounded, Size};
 use std::io;
@@ -73,7 +73,7 @@ impl<T: Content, W: Write> App<T, W> {
         &mut self.content
     }
 
-    pub fn ctx(&mut self) -> Painter<RenderContext> {
+    pub fn ctx(&mut self) -> Painter<Surface<'_>> {
         Painter::new(self.renderer.ctx())
     }
 }

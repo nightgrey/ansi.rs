@@ -39,7 +39,7 @@ fn paint(document: &mut Document, width: u16, height: u16) -> Painted {
     let mut buffer = Buffer::new(width, height);
     let mut arena = Arena::new();
 
-    let mut surface = BufferSurface {
+    let mut surface = Surface {
         buffer: &mut buffer,
         arena: &mut arena,
     };

@@ -26,10 +26,10 @@
 //!   "23" to *set* UnderlineCurly, so the random alphabet below excludes
 //!   UnderlineCurly (and its cousins with ambiguous codes).
 
-use crate::{Arena, Buffer, Cell, DoubleBuffer, RenderContext};
+use crate::{Arena, Buffer, Cell, DoubleBuffer, Glyphs};
 use crate::{Encoder, Mode, Presenter, Screen};
 use ansi::{Attribute, Capabilities, Color, Style, Styled};
-use geometry::Size;
+use geometry::{Bounded, Size};
 use std::cell::RefCell;
 use std::io;
 use std::io::Write;
@@ -468,11 +468,12 @@ impl Rig {
         let commands = self
             .presenter
             .present(&mut self.buffer.front, &self.buffer.back);
-        let mut ctx = RenderContext {
-            buffer: &mut self.buffer,
-            arena: &mut Arena::new(),
+        let arena = Arena::new();
+        let glyphs = Glyphs {
+            arena: &arena,
+            size: self.buffer.back.size(),
         };
-        self.encoder.encode(commands, &mut ctx).unwrap();
+        self.encoder.encode(commands, &glyphs).unwrap();
         self.encoder.flush().unwrap();
         std::mem::swap(&mut self.buffer.front, &mut self.buffer.back);
 

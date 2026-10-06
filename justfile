@@ -1,3 +1,6 @@
+test:
+    cargo test
+
 # Run an example: `just run document` or `just run immediate`
 run name:
     cargo run --quiet -p kosmos --example {{name}}

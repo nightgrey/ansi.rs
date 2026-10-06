@@ -485,9 +485,9 @@ impl Rig {
             let mut diff = String::new();
             for y in 0..self.buffer.front.height() {
                 for (x, (t, e)) in got
-                    .get_row(y)
+                    .row(y)
                     .iter()
-                    .zip(self.buffer.front.get_row(y))
+                    .zip(self.buffer.front.row(y))
                     .enumerate()
                 {
                     if t != e {

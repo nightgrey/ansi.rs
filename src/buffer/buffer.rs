@@ -28,13 +28,13 @@
 //! [`Cell::EMPTY`].
 
 use super::{BufferIndex, BufferIndexExt, BufferIndexMany};
-use crate::{BufferSingleIndex, Cell, CellsExt, Grapheme, GraphemeError, Source, Sources};
+use crate::{Arena, BufferSingleIndex, Cell, CellsExt, Cluster, Grapheme, GraphemeContext, GraphemeError, Source, Sources};
 use ansi::{Style, Styled};
 use derive_more::{Deref, DerefMut, IntoIterator};
 use geometry::{Bounded, Contains, Outer, Point, Row, Size};
 use std::borrow::{Borrow, BorrowMut};
 use std::fmt::{Debug, Display, Formatter, Write};
-use std::ops;
+use std::{iter, ops};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -362,19 +362,34 @@ impl Buffer {
 
     /// Returns a slice of the given row.
     #[inline]
-    pub fn get_row(&self, y: u16) -> &[Cell] {
+    pub fn row(&self, y: u16) -> &[Cell] {
         &self[Row(y)]
     }
 
     /// Returns a mutable slice of the given row.
     #[inline]
-    pub fn get_row_mut(&mut self, y: u16) -> &mut [Cell] {
+    pub fn row_mut(&mut self, y: u16) -> &mut [Cell] {
         &mut self[Row(y)]
     }
 
+    /// Returns an iterator of the given column.
     #[inline]
-    pub fn get_col(&self, x: u16) -> impl Iterator<Item = &Cell> {
+    pub fn column(&self, x: u16) -> impl Iterator<Item = &Cell> {
         self.inner[x as usize..].iter().step_by(self.width as usize)
+    }
+
+    /// Returns a mutable iterator of the given column.
+    #[inline]
+    pub fn column_mut(&mut self, x: u16) -> impl Iterator<Item = &mut Cell> {
+        self.inner[x as usize..].iter_mut().step_by(self.width as usize)
+    }
+
+    pub fn cluster<'a>(&'a self, index: impl BufferIndexExt<Output = Cell>, arena: &'a Arena) -> Option<Cluster<'a>>{
+        self.get(index).map(|cell| arena.get(cell.grapheme)).flatten()
+    }
+
+    pub fn clusters<'a>(&'a self, index: impl BufferIndexExt<Output = [Cell]>, arena: &'a Arena) -> impl Iterator<Item = Option<Cluster<'a>>>{
+        self.get(index).unwrap_or(&[]).iter().map(|cell| arena.get(cell.grapheme))
     }
 
     /// Returns `true` if `index` lies within the buffer's bounds.
@@ -796,7 +811,7 @@ const impl BorrowMut<[Cell]> for Buffer {
     }
 }
 impl Debug for Buffer {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         write!(f, "[")?;
         if self.width > 0 {
             if f.alternate() {
@@ -885,6 +900,7 @@ impl Bounded<u16> for Buffer {
 
 #[cfg(test)]
 mod tests {
+    use crate::{Arena, Painter, Surface};
     use super::*;
 
     fn buf(rows: [&str; 4]) -> Buffer {
@@ -918,4 +934,32 @@ mod tests {
         b.scroll_region(1, 2, 1);
         assert_eq!(b, buf(["aaa", "ccc", "   ", "ddd"]));
     }
+
+    #[test]
+    fn buffers_larger_than_u16_cells() {
+        // 500 × 200 = 100,000 cells > u16::MAX.
+        let mut buffer = Buffer::new(500, 200);
+        assert_eq!(buffer.len(), 100_000);
+
+        let mut arena = Arena::new();
+        // Writes in the region beyond cell index 65,535 must land correctly.
+        buffer.set_line(199, "bottom row", None);
+        buffer.set_grapheme((490u16, 150u16), Grapheme::inline('中'), None);
+        assert_eq!(buffer[(0u16, 199u16)].as_cluster_or(" "), ("b"));
+        assert_eq!(buffer[(490u16, 150u16)].as_cluster_or(" "), ("中"));
+        // The drawing context takes the same index path.
+        let mut surface = Surface {
+            buffer: &mut buffer,
+            arena: &mut arena,
+        };
+        let mut ctx = Painter::new(&mut surface);
+        (ctx).text(Point::new(3, 180), "deep write").unwrap();
+        assert_eq!(buffer[(3u16, 180u16)].as_cluster_or(" "), ("d"));
+
+        // Content-preserving resize across the u16 boundary.
+        buffer.resize(Size::new(400, 180));
+        assert_eq!(buffer.len(), 72_000);
+        assert_eq!(buffer[(3u16, 179u16)].as_cluster_or(" "), (" "));
+    }
+
 }

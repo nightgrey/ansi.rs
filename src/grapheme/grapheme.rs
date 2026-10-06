@@ -53,20 +53,13 @@ impl Grapheme {
     /// Largest UTF-8 encoding an inline grapheme can resolve to, in bytes.
     pub const MAX_LEN: usize = char::MAX_LEN_UTF8;
 
-    /// Nothing to paint: zero payload, zero width.
-    ///
-    /// Distinct from [`SPACE`](Self::SPACE), which *is* a glyph and prints.
+    /// No character, no width.
     pub const EMPTY: Self = Self::from_raw_parts(0, 0, GraphemeClass::Whitespace);
 
-    /// A literal `' '`.
+    /// `' '`
     pub const SPACE: Self = Self::from_ascii(b' ');
 
-    /// U+FFFD REPLACEMENT CHARACTER — what a cluster no arena will take
-    /// resolves to.
-    ///
-    /// Substituting it keeps the row's columns aligned, which neither dropping
-    /// the cluster (shifts the rest left) nor truncating the row (loses the
-    /// tail) does.
+    /// U+FFFD REPLACEMENT CHARACTER
     pub const REPLACEMENT: Self = Self::from_raw_parts('\u{FFFD}' as u32, 1, GraphemeClass::Text);
 
     /// The trailing cell of a width-2 grapheme. Occupies a column, paints

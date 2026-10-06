@@ -3,7 +3,7 @@
 
 use ansi::{Event, Key};
 use std::io::{self, Write};
-use terminal::{Events, Session, SessionOptions};
+use terminal::{EventListener, Session, SessionOptions};
 
 fn main() -> io::Result<()> {
     let mut terminal = Session::try_new(SessionOptions::default())?;
@@ -13,7 +13,7 @@ fn main() -> io::Result<()> {
 
     terminal.flush()?;
 
-    let mut listener = Events::new()?;
+    let mut listener = EventListener::new()?;
 
     let mut quit = false;
     while !quit {

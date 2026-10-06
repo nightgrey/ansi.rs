@@ -10,9 +10,7 @@ use kosmos::{App, AppOptions, Immediate, Painter, Surface};
 use number::Max;
 use std::io;
 use std::io::stdout;
-use std::thread::sleep;
-use std::time::Duration;
-use terminal::Events;
+use terminal::events::event;
 
 fn main() -> io::Result<()> {
     let stdout = stdout();
@@ -26,23 +24,14 @@ fn main() -> io::Result<()> {
     }), stdout, AppOptions::default())?;
     app.render()?;
 
-    sleep_until_ctrl_c()?;
-
-    Ok(())
-}
-
-fn sleep_until_ctrl_c() -> io::Result<()> {
-    let mut events = Events::new()?;
-
     loop {
-        if let Event::Key(key) = events.read()?
-            && key.kind == KeyEventKind::Down
-            && key.key == Key::Char('c')
-            && key.meta.contains(Meta::Ctrl)
-        {
-            return Ok(());
+        if let Ok(Event::Key(key)) = event() {
+            if key.kind == KeyEventKind::Down
+                && key.key == Key::Char('c')
+                && key.meta.contains(Meta::Ctrl)
+            {
+                return Ok(());
+            }
         }
-
-        sleep(Duration::from_millis(500));
     }
 }

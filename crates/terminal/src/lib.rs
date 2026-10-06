@@ -4,15 +4,16 @@
 #![feature(reentrant_lock)]
 #![feature(write_all_vectored)]
 mod capabilities;
-mod events;
+mod event_listener;
 pub mod ops;
 mod session;
 mod teardown;
 mod tty;
+pub mod events;
 
 pub use session::*;
 pub use teardown::*;
 pub use tty::*;
 
 pub use capabilities::*;
-pub use events::*;
+pub use event_listener::*;

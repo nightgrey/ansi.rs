@@ -1,12 +1,8 @@
 //! The kosmos gallery: one flat example exercising the retained-mode
 //! surface — `Document`, `Element`, `Stylize`, `Layers` — from building
-//! the tree to the painted buffer.
+//! the tree to the bytes on the wire, driven by `App`.
 //!
-//! It paints into a `Buffer` and prints the human-oriented debug view
-//! rather than driving `App`: the wire stage (presenter → encoder) is
-//! covered by the SimTerm oracle, and the fullscreen `App` demo returns
-//! with the paint-path fix (see ROADMAP.md, "known pre-existing
-//! failures").
+//! The immediate-mode counterpart is `canvas.rs`.
 
 use ansi::{Color, ModeSetting};
 use kosmos::{

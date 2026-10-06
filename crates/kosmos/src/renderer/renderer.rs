@@ -27,7 +27,25 @@ impl<W> Renderer<W> {
         Surface::new(&mut self.buffer.back, &mut self.arena)
     }
 
-    pub fn render(&mut self, ctx: &mut ScreenContext) -> Result<(), RenderError>
+    /// Reconciles the buffers and the encoder with a solved viewport.
+    ///
+    /// A mode switch or an extent change invalidates the screen belief and
+    /// resizes the buffers. Call this after the geometry is solved and before
+    /// painting, so the surface the content paints into is already the right
+    /// size.
+    pub fn sync(&mut self, ctx: &ScreenContext) -> Result<(), RenderError>
+    where
+        W: Write,
+    {
+        if ctx.diff(Diff::Mode | Diff::Size) {
+            self.buffer.resize(ctx.size());
+            self.encoder.invalidate()?;
+        }
+
+        Ok(())
+    }
+
+    pub fn render(&mut self) -> Result<(), RenderError>
     where
         W: Write,
     {
@@ -37,11 +55,6 @@ impl<W> Renderer<W> {
             encoder,
             arena,
         } = self;
-
-        if ctx.diff(Diff::Mode | Diff::Size) {
-            buffer.resize(ctx.size());
-            encoder.invalidate()?;
-        }
 
         let glyphs = Glyphs {
             arena: &*arena,

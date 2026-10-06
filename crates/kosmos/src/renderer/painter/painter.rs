@@ -73,8 +73,8 @@ impl<S: PaintSurface> Painter<S> {
     /// Equivalent to [`save`], calling `f`, then
     /// [`restore`]. See those methods for more details.
     ///
-    /// [`restore`]: RenderContext::restore
-    /// [`save`]: RenderContext::save
+    /// [`restore`]: Self::restore
+    /// [`save`]: Self::save
     pub fn with(&mut self, f: impl FnOnce(&mut Self) -> Result<(), PaintError>) -> Result<(), PaintError> {
         let state = self.save();
         match f(self) {

@@ -4,12 +4,12 @@ use std::ops::Deref;
 use std::sync::{OnceLock, ReentrantLock, ReentrantLockGuard};
 use std::time::Duration;
 use ansi::Event;
-use crate::EventListener;
+use crate::{EventListener, Waker};
 
-/// The process-wide [`EventListener`] listener.
+/// The process-wide [`EventListener`].
 ///
 /// Cheap to construct; all handles share one global listener behind a
-/// reentrant lock. Prefer this over [`EventListener::new`] so the input side of the terminal has a single owner.
+/// reentrant lock.
 ///
 /// # Panics
 ///
@@ -71,19 +71,43 @@ impl Events {
         }
     }
 
+    /// A handle that wakes a blocked [`read`](Self::read) or
+    /// [`poll`](Self::poll) from another thread.
+    #[must_use]
+    pub fn waker(&self) -> Waker {
+        self.inner.lock().borrow().waker()
+    }
+
     /// Block until an event is available.
     pub fn read(&self) -> io::Result<Event> {
-        self.lock().read()
+        self.with(EventListener::read)
     }
 
     /// Block until an event is available, or until `timeout` elapses.
     pub fn read_until(&self, timeout: Option<Duration>) -> io::Result<Option<Event>> {
-        self.lock().borrow_mut().read_until(timeout)
+        self.with(|listener| listener.read_until(timeout))
     }
 
     /// Wait for events up to `timeout` (`None` blocks indefinitely).
     pub fn poll(&self, timeout: Option<Duration>) -> io::Result<bool> {
-        self.lock().borrow_mut().poll(timeout)
+        self.with(|listener| listener.poll(timeout))
+    }
+
+    /// Runs `f` against the shared listener, rebuilding it if it reports the
+    /// terminal has hung up. `EventListener` deliberately latches `closed`
+    /// after a hang-up, but a process-wide singleton must not stay wedged
+    /// forever by a transient EOF — the next call gets a fresh listener.
+    fn with<R>(&self, f: impl FnOnce(&mut EventListener) -> io::Result<R>) -> io::Result<R> {
+        let listener = self.inner.lock();
+        let result = f(&mut listener.borrow_mut());
+
+        if matches!(&result, Err(e) if e.kind() == io::ErrorKind::UnexpectedEof)
+            && let Ok(fresh) = EventListener::new()
+        {
+            *listener.borrow_mut() = fresh;
+        }
+
+        result
     }
 }
 
@@ -110,6 +134,13 @@ impl EventsLock<'_> {
     /// Wait for events up to `timeout` (`None` blocks indefinitely).
     pub fn poll(&self, timeout: Option<Duration>) -> io::Result<bool> {
         self.inner.borrow_mut().poll(timeout)
+    }
+
+    /// A handle that wakes a blocked [`read`](Self::read) or
+    /// [`poll`](Self::poll) from another thread.
+    #[must_use]
+    pub fn waker(&self) -> Waker {
+        self.inner.borrow().waker()
     }
 }
 

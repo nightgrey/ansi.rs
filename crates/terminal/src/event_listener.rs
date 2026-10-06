@@ -298,6 +298,11 @@ impl Iterator for EventListener {
     type Item = io::Result<Event>;
 
     fn next(&mut self) -> Option<Self::Item> {
+        // A hung-up TTY is terminal: surface the last error once, then end the
+        // stream instead of yielding `UnexpectedEof` forever.
+        if self.closed && self.queue.is_empty() {
+            return None;
+        }
         match self.poll(Some(Duration::ZERO)) {
             Ok(true) => self.queue.pop_front().map(Ok),
             Ok(false) => None,

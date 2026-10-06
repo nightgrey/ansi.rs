@@ -1,33 +1,65 @@
+[package]
+name = "kosmos"
+description = "Blazingly fast TUI"
+
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+utils = { workspace = true }
+ansi = { workspace = true }
+terminal = { workspace = true }
+number = { workspace = true }
+geometry = { workspace = true }
+tree = { workspace = true }
+maybe = { workspace = true }
+taffy = { workspace = true }
+unicode-width = { workspace = true }
+unicode-segmentation = { workspace = true }
+derive_more = { workspace = true }
+thiserror = { workspace = true }
+smallvec = { workspace = true }
+paste = { workspace = true }
+slotmap = { workspace = true }
+compact_str = { workspace = true }
+rapidhash = "4.5.1"
+similar = "3.1.1"
+icu_properties = "2.2.0"
+
+[dev-dependencies]
+criterion = "0.8.2"
+
+[lints]
+workspace = true
+
 [workspace]
 resolver = "3"
 members = [
-    "crates/ansi",
-    "crates/geometry",
-    "crates/utils",
-    "crates/utils/crates/tree",
-    "crates/utils/crates/tagged/core",
-    "crates/utils/crates/tagged/derive",
-    "crates/utils/crates/maybe/core",
-    "crates/utils/crates/maybe/derive",
-    "crates/kosmos",
-    "crates/terminal",
-    "crates/utils/crates/number", "crates/utils/crates/utils-derive",
+    "crates/*"
 ]
+exclude = ["crates/utils"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+authors = ["Nico"]
+license = "MIT"
+repository = "https://github.com/nightgrey/ansi.rs.git"
 
 [workspace.dependencies]
 # Workspace
 ansi = { path = "crates/ansi" }
 geometry = { path = "crates/geometry" }
 utils = { path = "crates/utils" }
-utils-derive = { path = "crates/utils/crates/utils-derive" }
 tree = { path = "crates/utils/crates/tree" }
 terminal = { path = "crates/terminal" }
 number = { path = "crates/utils/crates/number" }
 
 tagged = { path = "crates/utils/crates/tagged/core" }
-tagged-derive = { path = "crates/utils/crates/tagged/derive" }
 maybe = { path = "crates/utils/crates/maybe/core" }
-maybe-derive = { path = "crates/utils/crates/maybe/derive" }
 
 # Shared dependencies
 smallvec = { version = "2.0.0-alpha.12", features = ["specialization", "bytes", "extract_if"]  }
@@ -37,22 +69,32 @@ slotmap = "1.1.1"
 
 unicode-segmentation = "1.13.3"
 unicode-width = "0.2.2"
-unicode-linebreak = "0.1.5"
 
-taffy = { version = "0.12.2", features = ["default", "parse_faster"] }
-bitflags = "2.13.1"
+taffy = { version = "0.14.0", features = ["default", "parse_faster"] }
 
 derive_more = { version = "2.1.1", features = ["full"] }
 paste = "1.0.15"
 thiserror = "2.0.19"
 synonym = "0.1.7"
-bilge = "0.4.0"
-rustix = "1.1.4"
-bon = "3.9.3"
-tinyvec = "1.12.0"
-memchr = "2.8.3"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "allow"
 
 [workspace.lints.clippy]
+
+
+[[bench]]
+name = "sgr"
+harness = false
+
+[[bench]]
+name = "decode"
+harness = false
+
+[[bench]]
+name = "parameters"
+harness = false
+
+[[bench]]
+name = "parser"
+harness = false

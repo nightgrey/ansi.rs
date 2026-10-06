@@ -87,6 +87,7 @@ mod error;
 mod grapheme;
 mod sources;
 mod inline;
+mod cluster;
 
 pub use arena::*;
 pub use class::*;

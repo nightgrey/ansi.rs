@@ -36,9 +36,7 @@ pub enum Sequence {
     /// An [`OscSequence`].
     Osc(OscSequence),
 }
-impl Sequence {
-    
-}
+impl Sequence {}
 impl SequenceLike for Sequence {
     type Borrowed<'a>
         = Seq<'a>

@@ -1,8 +1,8 @@
-use crate::{BufferSurface, Content, RenderError};
 use crate::{
     BorderStyle, Element, ElementId, ElementKind, Layer, LayerId, Layers, Layout, LayoutContext,
     Length, Painter, PainterError, Space, Spacing, Style, Stylize, Surface,
 };
+use crate::{BufferSurface, Content, RenderError};
 use geometry::{Bounded, Point, Rect, Size, Union};
 use number::{Max, Zero};
 use smallvec::SmallVec;

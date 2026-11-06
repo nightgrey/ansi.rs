@@ -9,6 +9,15 @@ use number::{SaturatingAdd, SaturatingSub, Zero};
 use std::borrow::Cow;
 use unicode_width::UnicodeWidthStr;
 
+impl Mono for () {
+    fn measure(&self, space: Size) -> Size {
+        space
+    }
+
+    fn render(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
+        Ok(())
+    }
+}
 /// A run of text, split into lines on `\n` when measured and painted.
 ///
 /// The natural size is computed once at construction, so repeated

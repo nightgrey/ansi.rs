@@ -67,7 +67,7 @@ pub struct ViewportState {
     /// The requested top-left anchor.
     origin: Point,
     /// The measured content size.
-    content: Option<Size>
+    content: Option<Size>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -128,7 +128,6 @@ impl Bounded<u16> for ViewportComputation {
     }
 }
 
-
 /// Viewport geometry
 ///
 /// ```
@@ -151,7 +150,7 @@ pub struct Viewport {
     /// Current state and measurements
     state: ViewportState,
     /// Computed outputs
-    computation: ViewportComputation
+    computation: ViewportComputation,
 }
 
 impl Viewport {
@@ -190,7 +189,9 @@ impl Viewport {
         self.computation.spacing
     }
 
-    pub fn content(&self) -> Option<Size> { self.state.content }
+    pub fn content(&self) -> Option<Size> {
+        self.state.content
+    }
 
     pub fn is_fullscreen(&self) -> bool {
         self.mode.is_fullscreen()
@@ -270,7 +271,7 @@ impl Viewport {
                     self.mode = ViewportMode::Inline(height);
                     self.compute();
                 }
-            },
+            }
             _ => {}
         }
         self
@@ -288,7 +289,7 @@ impl Viewport {
                     self.mode = ViewportMode::Fixed(area);
                     self.compute();
                 }
-            },
+            }
             _ => {}
         }
         self
@@ -341,15 +342,24 @@ impl Viewport {
                 ),
             ),
             ViewportMode::Inline(max) => {
-                let anchor = Point::new(self.state.origin.x, state.origin
-                    .y
-                    .saturating_add(1)
-                    .min(state.window.height().saturating_sub(1)))
-                    .min_component(Point::new(state.window.width, state.window.height));
+                let anchor = Point::new(
+                    self.state.origin.x,
+                    state
+                        .origin
+                        .y
+                        .saturating_add(1)
+                        .min(state.window.height().saturating_sub(1)),
+                )
+                .min_component(Point::new(state.window.width, state.window.height));
 
                 let size = Size {
                     width: state.window.width.saturating_sub(anchor.x),
-                    height: state.content.map(|c| c.height).unwrap_or_else(|| state.window.height).min(max.unwrap_or(u16::MAX)).min(state.window.height.saturating_sub(anchor.y))
+                    height: state
+                        .content
+                        .map(|c| c.height)
+                        .unwrap_or_else(|| state.window.height)
+                        .min(max.unwrap_or(u16::MAX))
+                        .min(state.window.height.saturating_sub(anchor.y)),
                 };
 
                 (
@@ -463,7 +473,7 @@ impl From<ViewportMode> for Viewport {
         match value {
             ViewportMode::Inline(max_rows) => Viewport::Inline(max_rows),
             ViewportMode::Fullscreen => Viewport::Fullscreen(),
-            ViewportMode::Fixed(rect) => Viewport::Fixed(rect)
+            ViewportMode::Fixed(rect) => Viewport::Fixed(rect),
         }
     }
 }
@@ -606,10 +616,14 @@ mod tests {
     /// claim a whole screen at startup.
     #[test]
     fn an_unmeasured_inline_band_takes_the_cap_not_the_screen() {
-        let viewport = Viewport::Inline(5).with_window(Size::new(80, 24)).with_origin(Point::new(0, 10));
+        let viewport = Viewport::Inline(5)
+            .with_window(Size::new(80, 24))
+            .with_origin(Point::new(0, 10));
         assert_eq!(viewport.size(), Size::new(80, 5));
 
-        let empty = Viewport::Inline(0).with_window(Size::new(80, 24)).with_origin(Point::new(0, 10));
+        let empty = Viewport::Inline(0)
+            .with_window(Size::new(80, 24))
+            .with_origin(Point::new(0, 10));
         assert_eq!(empty.size(), Size::new(80, 0));
     }
 
@@ -630,7 +644,9 @@ mod tests {
 
     #[test]
     fn inline_band_spans_from_its_anchor() {
-        let mut viewport = Viewport::Inline(5).with_window(Size::new(80, 24)).with_origin(Point::new(3, 10));
+        let mut viewport = Viewport::Inline(5)
+            .with_window(Size::new(80, 24))
+            .with_origin(Point::new(3, 10));
         dbg!(viewport.origin());
 
         viewport.fit(Size::new(20, 2));
@@ -645,7 +661,9 @@ mod tests {
 
     #[test]
     fn inline_origin_is_clamped_to_the_window() {
-        let viewport = Viewport::Inline(5).with_window(Size::new(80, 24)).with_origin(Point::new(100, 30));
+        let viewport = Viewport::Inline(5)
+            .with_window(Size::new(80, 24))
+            .with_origin(Point::new(100, 30));
 
         assert_eq!(viewport.origin(), Point::new(80, 23));
         assert_eq!(viewport.size(), Size::new(0, 1));
@@ -653,9 +671,9 @@ mod tests {
 
     #[test]
     fn fixed_rect_is_anchored_and_clipped() {
-        let viewport = Viewport::Fixed(
-            Rect::new(10, 5, 20, 10),
-        ).with_window(Size::new(80, 24)).with_origin(Point::new(5, 4));
+        let viewport = Viewport::Fixed(Rect::new(10, 5, 20, 10))
+            .with_window(Size::new(80, 24))
+            .with_origin(Point::new(5, 4));
         assert_eq!(viewport.origin(), Point::new(15, 9));
         assert_eq!(viewport.size(), Size::new(20, 10));
         assert_eq!(
@@ -666,16 +684,16 @@ mod tests {
 
     #[test]
     fn fixed_rect_clips_at_the_window_edge() {
-        let viewport = Viewport::Fixed(
-            Rect::new(10, 5, 20, 10),
-        ).with_window(Size::new(80, 24)).with_origin(Point::new(70, 20));
+        let viewport = Viewport::Fixed(Rect::new(10, 5, 20, 10))
+            .with_window(Size::new(80, 24))
+            .with_origin(Point::new(70, 20));
 
         assert_eq!(viewport.origin(), Point::new(80, 24));
         assert_eq!(viewport.size(), Size::ZERO);
 
-        let viewport = Viewport::Fixed(
-            Rect::new(0, 0, 20, 10),
-        ).with_window(Size::new(80, 24)).with_origin(Point::new(70, 20));
+        let viewport = Viewport::Fixed(Rect::new(0, 0, 20, 10))
+            .with_window(Size::new(80, 24))
+            .with_origin(Point::new(70, 20));
         assert_eq!(viewport.origin(), Point::new(70, 20));
         assert_eq!(viewport.size(), Size::new(10, 4));
     }
@@ -843,7 +861,10 @@ mod tests {
             cursor.saturating_add(1).min(height.saturating_sub(1))
         }
         assert_eq!(
-            Viewport::Inline(24).with_window(Size::new(10, 24)).with_origin(Point::new(0, 5)).origin()
+            Viewport::Inline(24)
+                .with_window(Size::new(10, 24))
+                .with_origin(Point::new(0, 5))
+                .origin()
                 .y,
             6,
             "the prompt's line stays visible"
@@ -852,24 +873,27 @@ mod tests {
 
     #[test]
     fn the_last_row_scrolls_the_band_into_place() {
-        let viewport = Viewport::Inline(24).with_content(Size::new(10, 24)).with_origin(Point::new(0, 23));
+        let viewport = Viewport::Inline(24)
+            .with_content(Size::new(10, 24))
+            .with_origin(Point::new(0, 23));
         // `\r\n` on the last row scrolls by one, so the band starts on the
         // new last row instead of off-screen.
-        assert_eq!(
-            viewport.origin(),
-            (23, 24)
-        );
+        assert_eq!(viewport.origin(), (23, 24));
     }
 
     #[test]
     fn a_tiny_window_clamps_to_row_zero() {
         assert_eq!(
-            Viewport::Inline(24).with_content(Size::new(10, 0)).origin()
+            Viewport::Inline(24)
+                .with_content(Size::new(10, 0))
+                .origin()
                 .y,
             0
         );
         assert_eq!(
-            Viewport::Inline(24).with_content(Size::new(10, 1)).origin()
+            Viewport::Inline(24)
+                .with_content(Size::new(10, 1))
+                .origin()
                 .y,
             0
         );

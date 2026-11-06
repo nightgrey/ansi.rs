@@ -1,9 +1,9 @@
+use super::decode;
+use crate::{DecoderEncoding, Event};
 use itertools::Itertools;
 use memspan::Needles;
 use thiserror::Error;
 use utils::Incremental;
-use crate::{DecoderEncoding, Event};
-use super::decode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[non_exhaustive]
@@ -109,7 +109,6 @@ impl Decoder {
         self.buffer.is_empty()
     }
 
-
     /// Whether any bytes remain buffered. Equivalent to
     /// `remaining().is_empty()`.
     #[must_use]
@@ -132,7 +131,10 @@ pub struct Iter<'a, const MORE: bool> {
 
 impl<'a, const MORE: bool> Iter<'a, MORE> {
     fn new(decoder: &'a mut Decoder) -> Self {
-        Self { inner: decoder, pos: 0 }
+        Self {
+            inner: decoder,
+            pos: 0,
+        }
     }
 }
 
@@ -144,7 +146,7 @@ impl<'a, const MORE: bool> Iterator for Iter<'a, MORE> {
             match decode(&self.inner.buffer[self.pos..], self.inner.encoding, MORE) {
                 Incremental::Some(event, len) => {
                     self.pos += len;
-                    return Some(event)
+                    return Some(event);
                 }
                 Incremental::None(0) => break,
                 Incremental::None(len) => self.pos += len,
@@ -174,8 +176,8 @@ impl<'a> IntoIterator for &'a mut Decoder {
 
 #[cfg(test)]
 mod tests {
-    use maybe::Maybe;
     use super::*;
+    use maybe::Maybe;
 
     #[test]
     fn skip_only_buffer_drains() {
@@ -184,10 +186,7 @@ mod tests {
         let mut d = Decoder::new();
         d.feed(b"\x1b[?1;2c");
         assert!(d.next().is_some_and(|event| event.is_sequence()));
-        assert!(
-            d.is_empty(),
-            "a complete sequence must drain, not stall",
-        );
+        assert!(d.is_empty(), "a complete sequence must drain, not stall",);
     }
 
     #[test]

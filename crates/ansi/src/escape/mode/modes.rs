@@ -1,9 +1,9 @@
-use std::collections::hash_map::Iter;
 use super::{Mode, Setting};
-use derive_more::{From, IntoIterator};
-use std::collections::HashMap;
-use itertools::Itertools;
 use crate::{Escape, ModeSet, Write};
+use derive_more::{From, IntoIterator};
+use itertools::Itertools;
+use std::collections::HashMap;
+use std::collections::hash_map::Iter;
 
 /// The settings of multiple terminal modes, keyed by [`Mode`].
 #[derive(Debug, Clone, Eq, PartialEq, Default, From, IntoIterator)]
@@ -25,7 +25,7 @@ impl Modes {
     pub fn with_capacity(capacity: usize) -> Self {
         Self(HashMap::with_capacity(capacity))
     }
-    
+
     pub fn contains(&self, mode: Mode) -> bool {
         self.0.contains_key(&mode)
     }
@@ -77,9 +77,7 @@ impl Modes {
     /// `true` if `mode` is set and cannot be reset.
     #[inline]
     pub fn is_permanently_set(&self, mode: Mode) -> bool {
-        self.0
-            .get(&mode)
-            .is_some_and(Setting::is_permanently_set)
+        self.0.get(&mode).is_some_and(Setting::is_permanently_set)
     }
 
     /// `true` if `mode` is reset, temporarily or permanently.
@@ -91,9 +89,7 @@ impl Modes {
     /// `true` if `mode` is reset and cannot be set.
     #[inline]
     pub fn is_permanently_reset(&self, mode: &Mode) -> bool {
-        self.0
-            .get(mode)
-            .is_some_and(Setting::is_permanently_reset)
+        self.0.get(mode).is_some_and(Setting::is_permanently_reset)
     }
 
     /// `true` if `mode` is absent or marked [`Setting::NotRecognized`].
@@ -123,13 +119,17 @@ impl Modes {
     /// Returns true when the mode is either set or set permanently.
     #[inline]
     pub fn is_positive(&self, mode: Mode) -> bool {
-        self.0.get(&mode).is_some_and(|setting| setting.is_set() || setting.is_permanently_set())
+        self.0
+            .get(&mode)
+            .is_some_and(|setting| setting.is_set() || setting.is_permanently_set())
     }
 
     /// Returns true when the mode is either not set, reset, permanently reset, or not recognized.
     #[inline]
     pub fn is_negative(&self, mode: Mode) -> bool {
-        self.0.get(&mode).is_none_or(|setting| setting.is_reset() || setting.is_permanently_reset() || setting.is_not_recognized())
+        self.0.get(&mode).is_none_or(|setting| {
+            setting.is_reset() || setting.is_permanently_reset() || setting.is_not_recognized()
+        })
     }
 
     /// The number of modes with a setting.
@@ -161,7 +161,6 @@ impl Modes {
     pub fn clear(&mut self) {
         self.0.clear();
     }
-
 }
 
 impl<M: Into<ModeSet>> FromIterator<M> for Modes {
@@ -170,7 +169,9 @@ impl<M: Into<ModeSet>> FromIterator<M> for Modes {
     /// If the iterator produces any pairs with equal keys,
     /// all but one of the corresponding values will be dropped.
     fn from_iter<T: IntoIterator<Item = M>>(iter: T) -> Self {
-        Self(HashMap::from_iter(iter.into_iter().map(|m| m.into().into())))
+        Self(HashMap::from_iter(
+            iter.into_iter().map(|m| m.into().into()),
+        ))
     }
 }
 
@@ -199,8 +200,7 @@ impl<M: Into<ModeSet>> Extend<M> for Modes {
 
 impl Escape for Modes {
     fn escape(&self, mut w: &mut dyn std::io::Write) -> std::io::Result<()> {
-        self
-            .iter()
+        self.iter()
             .try_for_each(|(&mode, &setting)| w.write_escape(ModeSet { mode, setting }))
     }
 }

@@ -109,7 +109,9 @@ impl Debug for Params<'_> {
         if self.is_empty() {
             f.write_str("Params::Empty")
         } else {
-            f.debug_tuple("Params").field(&fmt::from_fn(|f| Display::fmt(self, f))).finish()
+            f.debug_tuple("Params")
+                .field(&fmt::from_fn(|f| Display::fmt(self, f)))
+                .finish()
         }
     }
 }

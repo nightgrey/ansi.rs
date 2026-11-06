@@ -201,7 +201,9 @@ mod tests {
     #[test]
     fn sync_resizes_and_anchors_to_an_inline_viewport() {
         let mut renderer = Renderer::new(Size::new(80, 24), Cursor::new(Vec::new()));
-        let viewport = Viewport::Inline(5).with_window(Size::new(80, 24)).with_origin(Point::new(0, 10));
+        let viewport = Viewport::Inline(5)
+            .with_window(Size::new(80, 24))
+            .with_origin(Point::new(0, 10));
 
         renderer.reconcile(&viewport).unwrap();
 

@@ -1,11 +1,11 @@
 //! Benchmarks for `InlineParser` — the VT state machine driven one byte at
 //! a time, yielding a `Transition` (prev/next state + action) per byte.
 
-use ansi::parser::{Action};
+use ansi::InlineParser;
+use ansi::parser::Action;
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::time::Duration;
-use ansi::InlineParser;
 
 /// Mostly-printable text: every byte is a `Ground`→`Ground` Print action.
 fn text_input() -> Vec<u8> {

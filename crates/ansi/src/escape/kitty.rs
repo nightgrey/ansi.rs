@@ -143,7 +143,7 @@ impl Escape for KittyKeyboardProtocol {
             Self::Push(flag) => write!(w, "\x1b[>{}u", flag.into_inner()),
             Self::Pop(n) => {
                 let n = n.count();
-                
+
                 if n > 1 {
                     write!(w, "\x1b[<{}u", n)
                 } else {

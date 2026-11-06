@@ -1,8 +1,8 @@
-use crate::{Param, InlineParser, Parameters, Accumulating};
 use crate::core::parameters::parameterized::ParameterizedMut;
-use crate::parser::{State};
-use std::convert::Infallible;
+use crate::parser::State;
+use crate::{Accumulating, InlineParser, Param, Parameters};
 use maybe::Maybe;
+use std::convert::Infallible;
 use thiserror::Error;
 use utils::{NestedError, NestedInfallibleMut, NestedVariableMut};
 
@@ -110,7 +110,8 @@ pub(crate) fn from_str_manual<'a, P>(s: &'a str, params: &'a mut P) -> Result<()
 where
     P: ParameterizedMut,
     P::Inner: NestedVariableMut<Param, u8>,
-    ParametersError: From<<P::InnerMut as NestedVariableMut<Param, u8>>::Error> {
+    ParametersError: From<<P::InnerMut as NestedVariableMut<Param, u8>>::Error>,
+{
     if s.is_empty() {
         return Ok(());
     }
@@ -118,7 +119,7 @@ where
     let mut accumulator = Accumulating::new(params);
 
     for byte in s.bytes() {
-       accumulator.feed(byte)?;
+        accumulator.feed(byte)?;
     }
 
     accumulator.flush();

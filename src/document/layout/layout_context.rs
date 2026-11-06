@@ -290,13 +290,17 @@ impl<'n, M: MeasureFunction<'n>> taffy::RoundTree for LayoutContext<'_, 'n, M> {
 
     #[inline(always)]
     fn get_hoisted_child_id(&self, node_id: NodeId, index: usize) -> NodeId {
-        self.nodes.children(from_taffy(node_id)).nth(index).map(from_tree).unwrap()
+        self.nodes
+            .children(from_taffy(node_id))
+            .nth(index)
+            .map(from_tree)
+            .unwrap()
     }
 }
 
 impl<'n, M: MeasureFunction<'n>> taffy::LayoutContainingBlock for LayoutContext<'_, 'n, M> {
     type OofItemStyle<'a>
-    = &'a Style
+        = &'a Style
     where
         Self: 'a;
 

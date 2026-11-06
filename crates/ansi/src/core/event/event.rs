@@ -1,7 +1,7 @@
-use crate::{CsiSequence, EscSequence, ScrollEvent};
 use crate::Sequence;
 use crate::{ColorScheme, Key, Meta, ScrollButton, ScrollEventKind};
-use crate::{KeyEvent, Mode, Setting, Resize};
+use crate::{CsiSequence, EscSequence, ScrollEvent};
+use crate::{KeyEvent, Mode, Resize, Setting};
 use crate::{PointerButton, PointerEvent};
 use derive_more::From;
 use geometry::{Point, Size};

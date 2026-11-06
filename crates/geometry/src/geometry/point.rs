@@ -285,7 +285,10 @@ mod tests {
     fn test_rect_inverted_returns_zero() {
         // Inverted rectangles are rejected at construction rather than
         // saturating to an empty rect.
-        assert_eq!(Rect::try_min_max(Point::new(30, 25), Point::new(10, 5)), None);
+        assert_eq!(
+            Rect::try_min_max(Point::new(30, 25), Point::new(10, 5)),
+            None
+        );
     }
 
     #[test]

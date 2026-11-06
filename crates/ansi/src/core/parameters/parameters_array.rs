@@ -1,10 +1,10 @@
 use crate::from_str_parser;
-use crate::{Escape, Param, Parameters, Params, ParametersError};
+use crate::parameters::from_str_manual;
+use crate::{Escape, Param, Parameters, ParametersError, Params};
 use crate::{Parameterized, ParameterizedMut};
 use std::fmt;
 use std::str::FromStr;
 use utils::{Nested, NestedArray, NestedVariableMut};
-use crate::parameters::from_str_manual;
 
 /// ECMA-48 caps a control sequence at 32 parameters; the decoder sizes its
 /// stack-allocated parameter storage to it.

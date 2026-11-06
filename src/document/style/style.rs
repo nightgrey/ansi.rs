@@ -480,5 +480,4 @@ impl taffy::FlexboxItemStyle for Style {
         self.align_self.map(Into::into)
     }
 }
-impl taffy::OofItemStyle for Style {
-}
+impl taffy::OofItemStyle for Style {}

@@ -18,13 +18,15 @@
 //! | flat | [`get`](Parameterized::get), [`get_or`](Parameterized::get_or), [`iter`](Parameterized::iter), [`iter_or`](Parameterized::iter_or), [`len`](Parameterized::len) | [`param`](Parameterized::param), [`param_or`](Parameterized::param_or), [`param_mut`](ParameterizedMut::param_mut) |
 //! | group | [`main`](Parameterized::main), [`main_or`](Parameterized::main_or), [`sub`](Parameterized::sub), [`sub_or`](Parameterized::sub_or), [`has_subs`](Parameterized::has_subs), [`group`](Parameterized::group), [`group_or`](Parameterized::group_or), [`groups`](Parameterized::groups), [`groups_or`](Parameterized::groups_or), [`count`](Parameterized::count) | [`param_group`](Parameterized::param_group), [`param_group_or`](Parameterized::param_group_or), [`param_groups`](Parameterized::param_groups), [`param_group_mut`](ParameterizedMut::param_group_mut), [`param_groups_mut`](ParameterizedMut::param_groups_mut) |
 
+use crate::{Param, Parameters, ParametersError, Params};
 use std::fmt::Debug;
-use crate::{Param, Parameters, Params, ParametersError};
-use utils::{Nested, NestedFixedMut, NestedInfallibleMut, NestedIter, NestedIterMut, NestedVariableMut};
+use utils::{
+    Nested, NestedFixedMut, NestedInfallibleMut, NestedIter, NestedIterMut, NestedVariableMut,
+};
 
 /// Read access to the ANSI parameters carried by a sequence, in their
 /// nested (main-`:`-sub) layout.
-pub trait Parameterized : Debug {
+pub trait Parameterized: Debug {
     type Inner: Nested<Param, u8>;
 
     /// The underlying nested storage.
@@ -247,7 +249,9 @@ pub trait ParameterizedMut: Parameterized {
         self.inner_mut().try_extend_group(items)
     }
 
-    fn try_separate(&mut self) -> Result<(), <Self::InnerMut as NestedVariableMut<Param, u8>>::Error> {
+    fn try_separate(
+        &mut self,
+    ) -> Result<(), <Self::InnerMut as NestedVariableMut<Param, u8>>::Error> {
         self.inner_mut().try_separate()
     }
 
@@ -319,7 +323,7 @@ impl<P: Parameterized> Parameterized for &P {
 
     fn into_inner(self) -> Self::Inner
     where
-        Self: Sized
+        Self: Sized,
     {
         panic!("")
     }
@@ -338,7 +342,7 @@ impl<P: Parameterized> Parameterized for &mut P {
 
     fn into_inner(self) -> Self::Inner
     where
-        Self: Sized
+        Self: Sized,
     {
         todo!()
     }

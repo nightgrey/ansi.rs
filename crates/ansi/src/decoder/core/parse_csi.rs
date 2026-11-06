@@ -1,4 +1,3 @@
-use rustix::ioctl::opcode::read;
 use crate::decoder::core::{parse_alt, parse_sgr_mouse_fast, parse_xterm_meta};
 use crate::decoder::{
     DecoderEncoding, parse_kitty_key, parse_kitty_key_ext, parse_legacy_key, parse_sgr_mouse,
@@ -6,11 +5,12 @@ use crate::decoder::{
 };
 use crate::event::{ColorScheme, Event, Key, KeyEvent, Meta, WithMeta};
 use crate::{
-    Accumulating, CsiSequence, Intermediates, Mode, Setting, Parameterized, ParametersArray,
-    Resize, Sequence, control::*,
+    Accumulating, CsiSequence, Intermediates, Mode, Parameterized, ParametersArray, Resize,
+    Sequence, Setting, control::*,
 };
-use utils::Incremental;
 use geometry::Size;
+use rustix::ioctl::opcode::read;
+use utils::Incremental;
 
 pub fn parse_csi(b: &[u8], flags: DecoderEncoding, more: bool) -> Incremental<Event> {
     if let Some(is_alt) = parse_alt(b, more) {

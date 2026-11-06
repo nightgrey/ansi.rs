@@ -63,15 +63,15 @@ pub fn try_find(pred: impl FnMut(&Event) -> bool) -> io::Result<Option<Event>> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
     use super::*;
     use crate::EventSource;
     use crate::pty::PtyRaw;
     use serial_test::serial;
+    use std::io::Write;
     use std::net::Shutdown;
     use std::os::unix::net::UnixStream;
     use std::time::Instant;
-    
+
     // Regression tests for the event reading API.
     //
     // All of these are about *when* a read returns, which is where the module has

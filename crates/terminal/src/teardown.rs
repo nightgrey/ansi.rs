@@ -1,10 +1,11 @@
+use parking_lot::Mutex;
 use std::io;
 use std::panic;
 use std::sync::{Once, OnceLock};
-use parking_lot::{Mutex};
 
 fn get_action() -> &'static Mutex<Option<Box<dyn FnOnce() -> Result<(), io::Error> + Send>>> {
-    static ACTION: OnceLock<Mutex<Option<Box<dyn FnOnce() -> Result<(), io::Error> + Send>>>> = OnceLock::new();
+    static ACTION: OnceLock<Mutex<Option<Box<dyn FnOnce() -> Result<(), io::Error> + Send>>>> =
+        OnceLock::new();
     ACTION.get_or_init(|| Mutex::new(None))
 }
 
@@ -35,4 +36,3 @@ pub fn run() -> Result<(), io::Error> {
         None => Ok(()),
     }
 }
-

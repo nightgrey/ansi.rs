@@ -1,19 +1,36 @@
-test:
-    cargo test
+set dotenv-load
 
-# Run an example: `just run document` or `just run immediate`
+# Run a binary
 run name:
-    cargo run --quiet --example {{ name }}
+	cargo run --quiet --example {{ name }}
 
-# Re-run an example on file changes: `just watch document`
-watch name:
-    cargo watch  -x "run --example {{ name }}"
+# Run a binary and watch for changes
+dev name="inline":
+    #!/usr/bin/fish
+    set -l items $(cargo metadata --no-deps --format-version=1 | rg 'inline' | jq -r ' .packages[] | select(.name == "kosmos") | .targets[] | select(.kind[] == "example") | .name' | sort)
+    if contains {{name}} $items
+        just _dev {{name}}
+    else
+        just _dev (string split0 $items | fzy)
+    end
 
-# Format and lint-fix the whole workspace
+[private]
+_dev name:
+	watchexec \
+			  --on-busy-update=restart \
+			  --clear=reset \
+			  --quiet \
+			  --shell=none \
+			  --no-process-group \
+			  -e rs,rs \
+			  -- cargo run --quiet --example {{ name }}
+
+# Format and clippy all code
 fmt:
-    cargo fmt --all
-    cargo clippy --fix --allow-dirty --all
+	cargo fmt --all
+	cargo clippy --fix --allow-dirty --all
 
-# Remove build artifacts
+# Clean build artifacts
 clean:
-    cargo clean
+	cargo clean
+

@@ -1,18 +1,16 @@
-use crate::{Escape, Mode, Setting, ResetMode, SetMode, Write};
+use crate::{Escape, Mode, ResetMode, SetMode, Setting, Write};
 
 /// A set mode.
 #[derive(Copy, Debug)]
 #[derive_const(Clone, Eq, PartialEq)]
 pub struct ModeSet {
     pub mode: Mode,
-    pub setting: Setting
+    pub setting: Setting,
 }
 
 impl ModeSet {
     pub fn new(mode: Mode, setting: Setting) -> Self {
-        Self {
-            mode, setting
-        }
+        Self { mode, setting }
     }
 }
 
@@ -30,7 +28,7 @@ impl From<(Mode, Setting)> for ModeSet {
     fn from(value: (Mode, Setting)) -> Self {
         ModeSet {
             mode: value.0,
-            setting: value.1
+            setting: value.1,
         }
     }
 }

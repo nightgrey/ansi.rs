@@ -1,4 +1,4 @@
-use crate::{Escape, Setting, ReportMode, ResetMode, SetMode, Write};
+use crate::{Escape, ReportMode, ResetMode, SetMode, Setting, Write};
 use std::fmt;
 use std::fmt::Display;
 

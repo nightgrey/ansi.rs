@@ -4,7 +4,7 @@ use crate::decoder::core::{
     parse_utf8,
 };
 use crate::{DecoderEncoding, Event, Key, KeyEvent, KeyEventKind, Meta, WithMeta};
-use utils::{Incremental};
+use utils::Incremental;
 
 /// Decodes one event from the front of `buf`.
 ///
@@ -97,11 +97,15 @@ pub fn decode(bytes: &[u8], options: DecoderEncoding, more: bool) -> Incremental
 
 #[cfg(test)]
 mod tests {
-    use itertools::Itertools;
     use super::*;
-    use crate::{ColorScheme, CsiSequence, Decoder, Draining, Key, KeyEvent, KeyEventKind, Meta, ModifierKey, NumpadKey, PointerButton, PointerEvent, PointerEventKind, Resize, Sequence, WithMeta};
+    use crate::{
+        ColorScheme, CsiSequence, Decoder, Draining, Key, KeyEvent, KeyEventKind, Meta,
+        ModifierKey, NumpadKey, PointerButton, PointerEvent, PointerEventKind, Resize, Sequence,
+        WithMeta,
+    };
     use crate::{Decoding, ScrollButton, ScrollEvent, ScrollEventKind};
     use geometry::{Point, Size};
+    use itertools::Itertools;
 
     /// Decodes the whole buffer, asserting the decoder always makes
     /// progress. `None` results (unknown/ignored sequences) are dropped.
@@ -466,7 +470,10 @@ mod tests {
 
         // Treating the buffered tail as final for now — an escape grace
         // timeout — resolves it without ending the stream.
-        assert_eq!(decoder.next(), Some(Event::Key(KeyEvent::Down(Key::Escape))));
+        assert_eq!(
+            decoder.next(),
+            Some(Event::Key(KeyEvent::Down(Key::Escape)))
+        );
         assert_eq!(decoder.is_empty(), true);
 
         // `ESC [` flushed as final input is alt+[, same as the batch API.

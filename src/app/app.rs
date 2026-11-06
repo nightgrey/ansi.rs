@@ -76,7 +76,9 @@ impl<T: Content, W: Write> App<T, W> {
         let mut session = Session::try_new(session)?;
         let window = session.try_size()?;
 
-        let viewport = Viewport::new(viewport).with_window(window).with_origin(session.try_cursor_position()?);
+        let viewport = Viewport::new(viewport)
+            .with_window(window)
+            .with_origin(session.try_cursor_position()?);
 
         // The renderer detects capabilities from the environment; an explicit
         // set (e.g. from a terminal query) overrides it.

@@ -4,27 +4,25 @@
 //!
 //! The retained-mode counterpart is `document.rs`.
 
-use ansi::{Color, Key, KeyEventKind, Meta};
-use geometry::Rect;
-use kosmos::{App, AppOptions, Immediate, ViewportMode};
-use number::Max;
+use ansi::{Attribute, Color, Key, KeyEventKind, Meta, PartialStyled};
+use geometry::{Point, Rect};
+use kosmos::{App, AppOptions, Immediate, ViewportMode, mono::*};
 use std::io;
-use std::io::stdout;
-use terminal::find;
+use terminal::{find, tty};
 
 fn main() -> io::Result<()> {
-    let stdout = stdout();
+    let stdout = tty();
 
     let mut app = App::new(
         Immediate(|ctx| {
-            ctx.clip(Rect::new(0, 0, 20, 10))
-                .background(Color::Red)
-                .fill(Rect::MAX)?;
-
-            Ok(())
+            VStack::new([Styled::new(Padding::new("Hello").with(1))
+                .background(Color::Black)
+                .foreground(Color::White)])
+            .with([Styled::new(()).background(Color::White)])
+            .render(ctx)
         }),
         stdout,
-        AppOptions::empty().viewport(ViewportMode::Inline(None)),
+        AppOptions::new().viewport(ViewportMode::Inline(None)),
     )?;
     app.render()?;
 

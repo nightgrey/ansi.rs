@@ -1,8 +1,8 @@
-use std::ops::{ControlFlow, Index};
-use std::sync::Arc;
-use derive_more::{Deref, DerefMut, Index};
 use super::skip::*;
 use crate::parser::{Action, State};
+use derive_more::{Deref, DerefMut, Index};
+use std::ops::{ControlFlow, Index};
+use std::sync::Arc;
 
 #[derive(Clone, Debug, Index)]
 pub struct InlineParser<'a> {
@@ -39,7 +39,6 @@ impl<'a> InlineParser<'a> {
         self.pos = 0;
         self.state = State::Ground;
     }
-
 
     /// Skips ground data and returns the number of bytes advanced.
     ///

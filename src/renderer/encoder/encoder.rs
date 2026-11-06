@@ -552,7 +552,9 @@ mod tests {
     #[test]
     fn an_inline_move_is_offset_by_the_region_origin() {
         assert_encode!(
-            Viewport::Inline(5).with_window(Size::new(80, 24)).with_origin(Point::new(0, 10)),
+            Viewport::Inline(5)
+                .with_window(Size::new(80, 24))
+                .with_origin(Point::new(0, 10)),
             &[RenderCommand::Move(Point::new(0, 1))],
             "\x1b[12;1H"
         );
@@ -665,7 +667,9 @@ mod tests {
         // An inline region's rows are not screen rows, so both margins go
         // through the anchor like every other address.
         assert_encode!(
-            Viewport::Inline(5).with_window(Size::new(80, 24)).with_origin(Point::new(0, 10)),
+            Viewport::Inline(5)
+                .with_window(Size::new(80, 24))
+                .with_origin(Point::new(0, 10)),
             &[RenderCommand::Scroll(Scroll {
                 top: 0,
                 bottom: 4,

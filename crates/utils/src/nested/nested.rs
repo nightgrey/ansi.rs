@@ -361,7 +361,7 @@ pub trait NestedInfallibleMut<T, O: Offset = usize>:
             Err(e) => match e {},
         }
     }
-    
+
     /// Builds a nested structure from an iterator of groups.
     #[inline]
     fn from_groups<U, G, I>(iter: I) -> Self

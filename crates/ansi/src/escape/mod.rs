@@ -7,9 +7,9 @@ mod dsr;
 mod edit;
 mod erasure;
 mod kitty;
+mod mode;
 mod scroll;
 mod sgr;
-mod mode;
 
 pub use crate::cost_model::*;
 pub use area::*;

@@ -1,5 +1,6 @@
 extern crate proc_macro;
 
+mod r#enum;
 mod vt100;
 
 use proc_macro::TokenStream;

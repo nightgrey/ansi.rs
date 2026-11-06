@@ -3,6 +3,8 @@ use derive_more::Display;
 use maybe::{Maybe, MaybeConst};
 use std::fmt::Debug;
 use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, Sub, SubAssign};
+use std::str::FromStr;
+use thiserror::Error;
 
 /// A terminal color.
 ///
@@ -228,6 +230,16 @@ const impl Sub for Color {
 const impl SubAssign for Color {
     fn sub_assign(&mut self, rhs: Self) {
         *self = *self - rhs;
+    }
+}
+
+pub use csscolorparser::ParseColorError;
+
+impl FromStr for Color {
+    type Err = ParseColorError;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let [r, g, b, a] = csscolorparser::parse(s)?.to_rgba8();
+        Ok(Color::Rgb(r, g, b))
     }
 }
 

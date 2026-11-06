@@ -1,5 +1,5 @@
+use crate::{Param, ParameterizedMut, ParametersError, Params};
 use utils::bitflags;
-use crate::{Param, ParameterizedMut, Params, ParametersError};
 
 /// Accumulator for the numeric parameter string of an ECMA-48 CSI or DCS
 /// control sequence.
@@ -45,25 +45,24 @@ pub struct Accumulating<P> {
     /// Decimal value being built from incoming ASCII digits; `None` while no
     /// digit has arrived for the current field — i.e. an omitted parameter.
     value: Option<u16>,
-    state: State
+    state: State,
 }
 impl<P: ParameterizedMut> Accumulating<P> {
     pub fn new(inner: P) -> Self {
         Self {
             inner,
             value: None,
-            state: State::None
+            state: State::None,
         }
     }
-
 
     /// Accumulate the next byte.
     pub fn feed(&mut self, byte: u8) -> Result<(), ParametersError> {
         match byte {
             b'0'..=b'9' => self.push_digit(byte),
-            b';' =>self.push_main(),
-            b':' =>self.push_sub(),
-            _ => Err(ParametersError::Invalid)
+            b';' => self.push_main(),
+            b':' => self.push_sub(),
+            _ => Err(ParametersError::Invalid),
         }
     }
 
@@ -81,7 +80,7 @@ impl<P: ParameterizedMut> Accumulating<P> {
     }
 
     /// Start a new main parameter.
-    pub fn push_main(&mut self)  -> Result<(), ParametersError>{
+    pub fn push_main(&mut self) -> Result<(), ParametersError> {
         // Set is_pending *before* flush so a leading `;` (CSI ;4m)
         // still pushes the omitted parameter. flush resets is_pending,
         // so set it again after to mark the freshly opened slot.
@@ -97,14 +96,20 @@ impl<P: ParameterizedMut> Accumulating<P> {
         let value = Param::from(self.value.take());
         if self.is(State::Sub) {
             // Already in a sub group — extend the current group.
-            self.inner.try_extend(value).map_err(|_| ParametersError::Overflow)?;
+            self.inner
+                .try_extend(value)
+                .map_err(|_| ParametersError::Overflow)?;
         } else if self.is(State::Pending) {
             // A `;` opened a new main param; the first `:` sub starts it
             // as its own group.
-            self.inner.try_push(value).map_err(|_| ParametersError::Overflow)?;
+            self.inner
+                .try_push(value)
+                .map_err(|_| ParametersError::Overflow)?;
         } else {
             // No `;` was seen; extend the current (or create if empty) group.
-            self.inner.try_extend(value).map_err(|_| ParametersError::Overflow)?;
+            self.inner
+                .try_extend(value)
+                .map_err(|_| ParametersError::Overflow)?;
         }
 
         self.unset(State::Pending);
@@ -184,7 +189,8 @@ impl<P: ParameterizedMut> Accumulating<P> {
             self.inner.try_extend(value)
         } else {
             self.inner.try_push(value)
-        }.map_err(|_| ParametersError::Overflow)?;
+        }
+        .map_err(|_| ParametersError::Overflow)?;
 
         self.unset(State::Pending);
         Ok(())
@@ -221,12 +227,11 @@ bitflags! {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
-    use utils::Nested;
     use super::*;
     use crate::{Parameterized, Parameters};
+    use utils::Nested;
 
     type ParametersAccumulator = Accumulating<Parameters>;
 

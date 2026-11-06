@@ -26,7 +26,7 @@
 //!   unambiguous when parsed back (see `rand_style`).
 
 use crate::{Arena, Buffer, Cell, DoubleBuffer, Renderer};
-use crate::{Encoder, Presenter, ViewportMode, Viewport};
+use crate::{Encoder, Presenter, Viewport, ViewportMode};
 use ansi::{Attribute, Capabilities, Color, Style, Styled};
 use geometry::{Bounded, Size};
 use std::cell::RefCell;

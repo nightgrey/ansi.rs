@@ -1,5 +1,5 @@
-use crate::control::*;
 use crate::DecoderEncoding;
+use crate::control::*;
 use crate::event::{Event, Key, KeyEvent, Meta, WithMeta};
 
 pub fn parse_control(b: u8, flags: DecoderEncoding) -> Event {

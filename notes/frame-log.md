@@ -221,7 +221,7 @@ Two measurement edge cases the log must handle because `Content` cannot:
 - `Immediate` reports `Size::MAX` (`content.rs:32`) — it paints whatever space
   it is given. Such a frame is a **fill**: it takes the whole budget, is never
   evicted, and is only valid as the sole frame. That is exactly the fullscreen
-  and immediate cases (`examples/immediate.rs`), and it keeps `App::new`
+  and immediate cases (`../examples/inline.rs`), and it keeps `App::new`
   working unchanged.
 - A measurable frame taller than the budget is `TooLarge` in a log (page it,
   §10), but when it is the sole frame it is simply clipped to the window —

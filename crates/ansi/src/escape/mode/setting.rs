@@ -74,7 +74,7 @@ impl PartialEq<bool> for Setting {
     fn eq(&self, other: &bool) -> bool {
         match self {
             Setting::Set | Setting::PermanentlySet => true,
-            Setting::Reset | Setting::PermanentlyReset | Setting::NotRecognized => false
+            Setting::Reset | Setting::PermanentlyReset | Setting::NotRecognized => false,
         }
     }
 }
@@ -83,7 +83,7 @@ impl PartialEq<Setting> for bool {
     fn eq(&self, other: &Setting) -> bool {
         match other {
             Setting::Set | Setting::PermanentlySet => true,
-            Setting::Reset | Setting::PermanentlyReset | Setting::NotRecognized => false
+            Setting::Reset | Setting::PermanentlyReset | Setting::NotRecognized => false,
         }
     }
 }

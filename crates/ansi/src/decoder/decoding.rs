@@ -1,6 +1,6 @@
+use crate::{DecoderEncoding, Event, decode};
 use derive_more::{Deref, DerefMut};
 use utils::Incremental;
-use crate::{decode, Event, DecoderEncoding};
 
 /// A [`Iterator`] over the [`Event`]s from a byte buffer.
 ///
@@ -27,7 +27,11 @@ pub struct Inner<'a> {
 
 impl<'a> Inner<'a> {
     pub fn new(buf: &'a [u8]) -> Self {
-        Self { buf, pos: 0, encoding: DecoderEncoding::None }
+        Self {
+            buf,
+            pos: 0,
+            encoding: DecoderEncoding::None,
+        }
     }
 
     pub fn with_encoding(mut self, encoding: DecoderEncoding) -> Self {
@@ -67,7 +71,7 @@ impl<'a> Iterator for Draining<'a> {
             match decode(&self.buf[self.pos..], self.encoding, true) {
                 Incremental::Some(event, len) => {
                     self.pos += len;
-                    return Some(event)
+                    return Some(event);
                 }
                 Incremental::None(0) => break,
                 Incremental::None(len) => self.pos += len,
@@ -93,7 +97,7 @@ impl<'a> Iterator for Flushing<'a> {
             match decode(&self.buf[self.pos..], self.encoding, false) {
                 Incremental::Some(event, len) => {
                     self.pos += len;
-                    return Some(event)
+                    return Some(event);
                 }
                 Incremental::None(0) => break,
                 Incremental::None(len) => self.pos += len,
@@ -103,4 +107,3 @@ impl<'a> Iterator for Flushing<'a> {
         None
     }
 }
-

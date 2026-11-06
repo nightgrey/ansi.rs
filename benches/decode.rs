@@ -3,7 +3,7 @@
 //! Exercises `ansi::decode` (the primitive) and the `Decoding` batch
 //! iterator across representative input mixes: plain text, UTF-8, legacy
 //! CSI/SS3 keys, SGR mouse, and kitty keyboard sequences.
-use ansi::{decode, DecoderEncoding, Decoding};
+use ansi::{DecoderEncoding, Decoding, decode};
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::time::Duration;
@@ -139,7 +139,7 @@ fn bench_decode(c: &mut Criterion) {
                             } else {
                                 break;
                             }
-                        },
+                        }
                     }
                 }
                 black_box(events)

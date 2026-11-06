@@ -1,12 +1,12 @@
+use crate::ParametersError;
+use crate::core::from_str_manual;
 use crate::{Escape, Param, ParametersArray, Params};
 use crate::{Parameterized, ParameterizedMut};
-use crate::{ParametersError};
 use std::fmt;
 use std::ops::{Index, IndexMut};
 use std::slice::SliceIndex;
 use std::str::FromStr;
 use utils::{Nested, NestedFrom, NestedInfallibleMut, NestedIter, NestedVariableMut, NestedVec};
-use crate::core::from_str_manual;
 
 /// Owned, growable parameters of a CSI/DCS control sequence.
 ///

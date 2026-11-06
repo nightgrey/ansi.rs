@@ -40,6 +40,8 @@ pub enum Segmentation<'a> {
 }
 
 impl<'a> Segmentation<'a> {
+    /// Segment `text` into grapheme clusters, taking the ASCII fast path
+    /// when the text allows it.
     #[inline]
     #[must_use]
     pub fn new(text: &'a str) -> Self {

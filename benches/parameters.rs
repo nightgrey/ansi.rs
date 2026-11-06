@@ -31,12 +31,7 @@ const PARAM_STRINGS: &[&str] = &[
 #[inline]
 fn accumulate<P: ParameterizedMut>(acc: &mut Accumulating<P>, s: &str) {
     for &byte in s.as_bytes() {
-        match byte {
-            b'0'..=b'9' => acc.digit(byte),
-            b';' => acc.next(),
-            b':' => acc.sub(),
-            _ => {}
-        }
+        acc.feed(byte).unwrap();
     }
     acc.flush();
 }
@@ -56,7 +51,7 @@ fn bench_accumulator(c: &mut Criterion) {
             for &s in black_box(PARAM_STRINGS) {
                 acc.clear();
                 accumulate(&mut acc, s);
-                total += acc.len() + usize::from(acc.did_accumulate());
+                total += acc.len() + usize::from(acc.is_any());
                 black_box(acc.as_params());
             }
             black_box(total)

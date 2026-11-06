@@ -12,17 +12,27 @@
 
 use super::super::GraphemeClassifier;
 use crate::{
-    Cluster, Grapheme, GraphemeClass, GraphemeContextExt, GraphemeContextMut, GraphemeError,
+    Cluster, Grapheme, GraphemeCategory, GraphemeContextExt, GraphemeContextMut, GraphemeError,
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+/// A source of exactly one grapheme: anything that can be turned into a
+/// single [`Grapheme`] handle — a `char`, an ASCII `u8`, a string holding one
+/// cluster, or a handle passed straight through.
 pub trait Source {
+    /// The source's text, if it has any to borrow or materialise.
     fn as_cluster(&self) -> Option<Cluster<'_>>;
 
-    fn classify(&self) -> (u8, GraphemeClass);
+    /// The source's display width (cells, `0..=2`) and [`GraphemeCategory`].
+    ///
+    /// Every implementation routes this to
+    /// [`GraphemeClassifier`](crate::GraphemeClassifier) — the policy is
+    /// written once, and equal text must classify equally.
+    fn classify(&self) -> (u8, GraphemeCategory);
 
+    /// The source's [`GraphemeCategory`].
     #[inline]
-    fn class(&self) -> GraphemeClass {
+    fn class(&self) -> GraphemeCategory {
         self.classify().1
     }
 
@@ -36,21 +46,28 @@ pub trait Source {
     fn display_width(&self) -> u8 {
         self.classify().0
     }
+    /// Columns the grapheme occupies — [`display_width`](Self::display_width),
+    /// but at least 1.
     #[inline]
     fn column_width(&self) -> u8 {
         self.display_width().max(1)
     }
 
+    /// `true` when the source's grapheme is a control character.
     fn is_control(&self) -> bool;
 
+    /// The source's length in UTF-8 bytes.
     fn len_utf8(&self) -> usize;
 
+    /// `true` when the source holds no text at all.
     fn is_empty(&self) -> bool {
         self.len_utf8() == 0
     }
 
+    /// Mint a handle without a context — fails when the source needs an arena.
     fn try_inline(&self) -> Result<Grapheme, GraphemeError>;
 
+    /// Mint a handle, interning into `ctx` when the source cannot be inlined.
     fn try_extended<C: GraphemeContextMut + ?Sized>(
         &self,
         ctx: &mut C,
@@ -95,7 +112,7 @@ impl Source for char {
     }
 
     #[inline]
-    fn classify(&self) -> (u8, GraphemeClass) {
+    fn classify(&self) -> (u8, GraphemeCategory) {
         GraphemeClassifier::char(*self)
     }
 
@@ -129,7 +146,7 @@ impl Source for u8 {
     }
 
     #[inline]
-    fn classify(&self) -> (u8, GraphemeClass) {
+    fn classify(&self) -> (u8, GraphemeCategory) {
         GraphemeClassifier::ascii(*self)
     }
 
@@ -163,7 +180,7 @@ impl Source for str {
     }
 
     #[inline]
-    fn classify(&self) -> (u8, GraphemeClass) {
+    fn classify(&self) -> (u8, GraphemeCategory) {
         GraphemeClassifier::str(self)
     }
 
@@ -206,7 +223,7 @@ impl Source for String {
     }
 
     #[inline]
-    fn classify(&self) -> (u8, GraphemeClass) {
+    fn classify(&self) -> (u8, GraphemeCategory) {
         str::classify(self)
     }
 
@@ -251,8 +268,8 @@ impl Source for Grapheme {
     /// `AsSource::class`, which calls `classify`: unbounded recursion, and a
     /// stack overflow for every `Grapheme` fed back in as a source.
     #[inline]
-    fn classify(&self) -> (u8, GraphemeClass) {
-        (Grapheme::display_width(*self), Grapheme::class(*self))
+    fn classify(&self) -> (u8, GraphemeCategory) {
+        (Grapheme::display_width(*self), Grapheme::category(*self))
     }
     #[inline]
     fn display_width(&self) -> u8 {
@@ -294,7 +311,7 @@ impl Source for Cluster<'_> {
     }
 
     #[inline]
-    fn classify(&self) -> (u8, GraphemeClass) {
+    fn classify(&self) -> (u8, GraphemeCategory) {
         <str as Source>::classify(self.as_str())
     }
 
@@ -330,7 +347,7 @@ impl<S: Source + ?Sized> Source for &S {
         (**self).as_cluster()
     }
     #[inline]
-    fn classify(&self) -> (u8, GraphemeClass) {
+    fn classify(&self) -> (u8, GraphemeCategory) {
         (**self).classify()
     }
     #[inline]
@@ -360,9 +377,9 @@ impl<S: Source + ?Sized> Source for &S {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Buffer, Cell};
     use super::super::super::*;
     use super::*;
+    use crate::{Buffer, Cell};
 
     const FAMILY: &str = "👨\u{200D}👩\u{200D}👧";
 
@@ -383,7 +400,7 @@ mod tests {
         .map(|c| c.unwrap())
         {
             assert_eq!(source.try_extended(&mut arena).unwrap(), expected);
-            assert_eq!(source.classify(), (2, GraphemeClass::Text));
+            assert_eq!(source.classify(), (2, GraphemeCategory::Text));
         }
         assert!(arena.is_empty(), "a single scalar never reaches the arena");
     }
@@ -398,12 +415,12 @@ mod tests {
             let mut buf = [0u8; 4];
             let s: &str = c.encode_utf8(&mut buf);
 
-            assert_eq!(c.classify(), (0, GraphemeClass::Control), "{c:?}");
-            assert_eq!(s.classify(), (0, GraphemeClass::Control), "{c:?}");
+            assert_eq!(c.classify(), (0, GraphemeCategory::Control), "{c:?}");
+            assert_eq!(s.classify(), (0, GraphemeCategory::Control), "{c:?}");
             assert!(c.is_control() && s.is_control(), "{c:?}");
             assert_eq!(
                 Grapheme::from_char(c).classify(),
-                (0, GraphemeClass::Control)
+                (0, GraphemeCategory::Control)
             );
         }
     }
@@ -424,7 +441,7 @@ mod tests {
 
         let family = arena.insert(FAMILY);
         assert!(family.is_extended());
-        assert_eq!(family.classify(), (2, GraphemeClass::Emoji));
+        assert_eq!(family.classify(), (2, GraphemeCategory::Emoji));
         // ...and an extended handle has no text of its own to hand back.
         assert_eq!(family.as_cluster(), None);
         assert_eq!(arena.get(family).unwrap(), FAMILY);
@@ -464,7 +481,6 @@ mod tests {
     fn inline_panics_on_a_cluster() {
         let _ = FAMILY.inline();
     }
-
 
     /// One grapheme: the two front doors.
     #[test]
@@ -549,24 +565,23 @@ mod tests {
         let mut buffer = Buffer::new(20, 4);
 
         // No arena in sight.
-        assert_eq!(buffer.set_line(0, "abc", None), Some(3));
+        assert_eq!(buffer.line((0u16, 0u16), "abc", None), Some(3));
         assert_eq!(buffer[(0u16, 0u16)], Cell::new('a'));
 
         // The same call, now able to render an extended cluster.
-        buffer.set_line(1, Graphemes::extended(FAMILY, &mut arena), None);
+        buffer.line((0u16, 1u16), Graphemes::extended(FAMILY, &mut arena), None);
         assert_eq!(arena.get(buffer[(0u16, 1u16)].grapheme()).unwrap(), FAMILY);
 
         // Without one it degrades to the replacement rather than failing.
-        buffer.set_line(2, FAMILY, None);
+        buffer.line((0u16, 2u16), FAMILY, None);
         assert_eq!(buffer[(0u16, 2u16)].grapheme(), Grapheme::REPLACEMENT);
 
         // Sources that are not text at all.
-        assert_eq!(buffer.set_line(3, ['x', 'y'], None), Some(2));
-        assert_eq!(buffer.set_text(0.., "hi", None), Some(2));
+        assert_eq!(buffer.line((0u16, 3u16), ['x', 'y'], None), Some(2));
+        assert_eq!(buffer.text(0.., "hi", None), Some(2));
 
         // Out of bounds is `None`, not a panic — `set_line` used to slice the row
         // unchecked.
-        assert_eq!(buffer.set_line(99, "off the end", None), None);
+        assert_eq!(buffer.line((0u16, 99u16), "off the end", None), None);
     }
-
 }

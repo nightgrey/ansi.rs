@@ -1,5 +1,5 @@
 use crate::Params;
-use crate::events::{
+use crate::event::{
     Event, Key, KeyEvent, KeyEventKind, MediaKey, Meta, ModifierKey, NumpadKey, WithMeta,
 };
 use crate::{Parameterized, control::*};

@@ -5,6 +5,7 @@
 #![feature(const_range_bounds)]
 #![feature(const_trait_impl)]
 #![feature(const_destruct)]
+#![feature(generic_const_exprs)]
 #![feature(iter_intersperse)]
 #![feature(const_ops)]
 #![feature(formatting_options)]
@@ -33,6 +34,7 @@
 #![feature(try_trait_v2)]
 #![feature(try_blocks)]
 #![feature(is_ascii_octdigit)]
+#![feature(iter_collect_into)]
 
 pub mod capabilities;
 mod core;

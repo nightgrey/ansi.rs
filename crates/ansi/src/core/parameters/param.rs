@@ -3,15 +3,18 @@ use maybe::Maybe;
 use std::fmt;
 use std::num::NonZeroU16;
 
-/// Param
+/// A single parameter value in an ANSI control sequence.
 ///
-/// A value in an ANSI control sequence.
+/// The value may be omitted in the sequence (e.g. `CSI m`), which is a
+/// first-class state: [`Param::None`] carries no value, and most accessors
+/// let you supply the per-sequence default for it.
 #[derive(Copy, Hash, Default, Into, From)]
 #[derive_const(Clone, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct Param(Option<NonZeroU16>);
 
 impl Param {
+    /// An omitted parameter (carries no value).
     #[allow(non_upper_case_globals)]
     pub const None: Self = Param(None);
 
@@ -20,6 +23,8 @@ impl Param {
     /// domain (and far beyond ECMA-48's 16383 cap anyway).
     pub const MAX: u16 = u16::MAX - 1;
 
+    /// A present parameter with the given value; values above
+    /// [`Param::MAX`] clamp to it.
     #[inline]
     #[allow(non_snake_case)]
     pub const fn Some(value: u16) -> Self {
@@ -27,6 +32,7 @@ impl Param {
         Param(NonZeroU16::new(value.saturating_add(1)))
     }
 
+    /// The parameter's value, or `None` if it was omitted in the sequence.
     #[inline]
     pub const fn get(self) -> Option<u16> {
         match self.0 {
@@ -35,11 +41,13 @@ impl Param {
         }
     }
 
+    /// The parameter's value, or `default` if it was omitted.
     #[inline]
     pub const fn get_or(self, default: u16) -> u16 {
         self.get().unwrap_or(default)
     }
 
+    /// The parameter's value, or `0` if it was omitted.
     #[inline]
     pub const fn get_or_default(self) -> u16 {
         self.get().unwrap_or_default()

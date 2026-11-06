@@ -4,7 +4,6 @@ mod painter;
 mod presenter;
 mod renderer;
 
-mod surfaces;
 #[cfg(test)]
 mod tests;
 
@@ -13,4 +12,3 @@ pub use encoder::*;
 pub use painter::*;
 pub use presenter::*;
 pub use renderer::*;
-pub use surfaces::*;

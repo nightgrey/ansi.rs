@@ -1,4 +1,5 @@
-use crate::{Param, ParameterizedMut, Params};
+use utils::bitflags;
+use crate::{Param, ParameterizedMut, Params, ParametersError};
 
 /// Accumulator for the numeric parameter string of an ECMA-48 CSI or DCS
 /// control sequence.
@@ -11,8 +12,9 @@ use crate::{Param, ParameterizedMut, Params};
 /// | `;`       | Starts a new *main* parameter. |
 /// | `:`       | Starts a new *sub-parameter* inside the current main parameter. |
 ///
-/// The storage is a [`ParametersArray`] capped at [`MAX_PARAMETERS`], the
-/// maximum parameter count defined by ECMA-48.
+/// The storage is a [`ParametersArray`](crate::ParametersArray) capped at
+/// [`MAX_PARAMETERS`](crate::MAX_PARAMETERS), the maximum parameter count
+/// defined by ECMA-48.
 ///
 /// # Semantics
 ///
@@ -22,7 +24,7 @@ use crate::{Param, ParameterizedMut, Params};
 ///   per-sequence defaults. A trailing `;` before the final character
 ///   (`CSI 4 ; m`) emits a trailing omitted parameter the same way.
 /// * A sequence with no parameter string at all, such as `CSI m`, leaves the
-///   parameter list empty ([`has_any`](Self::did_accumulate) is `false`).
+///   parameter list empty ([`has_any`](Self::is_any) is `false`).
 /// * Numeric values saturate at `u16::MAX`; overflow of the storage capacity
 ///   is silently dropped so dispatch still proceeds with whatever fit.
 ///
@@ -43,93 +45,71 @@ pub struct Accumulating<P> {
     /// Decimal value being built from incoming ASCII digits; `None` while no
     /// digit has arrived for the current field — i.e. an omitted parameter.
     value: Option<u16>,
-    /// Whether a `:` has been seen since the last `;` — i.e. whether `current`
-    /// belongs to an active sub-parameter group.
-    in_group: bool,
-    /// Whether a `;` has opened a fresh main-parameter slot not yet filled.
-    /// Distinguishes `CSI 4 ; m` (trailing `;` → emit `None`) from `CSI m`
-    /// (no separator → stay empty).
-    is_pending: bool,
-    /// Whether any parameter byte (digit or `;`/`:` separator) was seen at all.
-    /// Distinguishes `CSI m` (no params, `flush` still emits a synthetic `0`)
-    /// from `CSI 0 m` (one explicit `0`). The decoder uses this to reject bare
-    /// `CSI u` as unknown.
-    did_accumulate: bool,
+    state: State
 }
 impl<P: ParameterizedMut> Accumulating<P> {
     pub fn new(inner: P) -> Self {
         Self {
             inner,
             value: None,
-            in_group: false,
-            is_pending: false,
-            did_accumulate: false,
+            state: State::None
         }
     }
+
 
     /// Accumulate the next byte.
-    pub fn accumulate(&mut self, byte: u8) {
+    pub fn feed(&mut self, byte: u8) -> Result<(), ParametersError> {
         match byte {
-            b'0'..=b'9' => self.digit(byte),
-            b';' => self.next(),
-            b':' => self.sub(),
-            _ => {}
+            b'0'..=b'9' => self.push_digit(byte),
+            b';' =>self.push_main(),
+            b':' =>self.push_sub(),
+            _ => Err(ParametersError::Invalid)
         }
     }
 
-    /// Accumulate the next byte, or call `f` if it's not a digit or separator.
-    pub fn accumulate_or_else<F: FnOnce(u8)>(&mut self, byte: u8, f: F) {
-        match byte {
-            b'0'..=b'9' => self.digit(byte),
-            b';' => self.next(),
-            b':' => self.sub(),
-            _ => f(byte),
-        }
-    }
     /// Feed one ASCII digit byte (`b'0'`..`b'9'`).
     #[inline]
-    pub fn digit(&mut self, digit: u8) {
+    pub fn push_digit(&mut self, digit: u8) -> Result<(), ParametersError> {
         self.value = Some(
             self.value
                 .unwrap_or(0)
                 .saturating_mul(10)
                 .saturating_add(u16::from(digit - b'0')),
         );
-        self.did_accumulate = true;
+        self.set(State::Any);
+        Ok(())
     }
 
     /// Start a new main parameter.
-    pub fn next(&mut self) {
+    pub fn push_main(&mut self)  -> Result<(), ParametersError>{
         // Set is_pending *before* flush so a leading `;` (CSI ;4m)
         // still pushes the omitted parameter. flush resets is_pending,
         // so set it again after to mark the freshly opened slot.
-        self.is_pending = true;
-        self.flush_value();
-        self.in_group = false;
-        self.is_pending = true;
-        self.did_accumulate = true;
+        self.set(State::Pending);
+        self.push_pending()?;
+        self.unset(State::Sub);
+        self.set(State::Pending | State::Any);
+        Ok(())
     }
 
     /// Start a new sub-parameter.
-    pub fn sub(&mut self) {
+    pub fn push_sub(&mut self) -> Result<(), ParametersError> {
         let value = Param::from(self.value.take());
-        if self.in_group {
+        if self.is(State::Sub) {
             // Already in a sub group — extend the current group.
-            let _ = self.inner.try_extend(value);
-        } else if self.is_pending {
+            self.inner.try_extend(value).map_err(|_| ParametersError::Overflow)?;
+        } else if self.is(State::Pending) {
             // A `;` opened a new main param; the first `:` sub starts it
             // as its own group.
-            if self.inner.try_push(value).is_ok() {
-                self.in_group = true;
-            }
+            self.inner.try_push(value).map_err(|_| ParametersError::Overflow)?;
         } else {
             // No `;` was seen; extend the current (or create if empty) group.
-            if self.inner.try_extend(value).is_ok() {
-                self.in_group = true;
-            }
+            self.inner.try_extend(value).map_err(|_| ParametersError::Overflow)?;
         }
-        self.is_pending = false;
-        self.did_accumulate = true;
+
+        self.unset(State::Pending);
+        self.set(State::Sub | State::Any);
+        Ok(())
     }
 
     /// Called when the final character of the sequence is reached.
@@ -137,21 +117,19 @@ impl<P: ParameterizedMut> Accumulating<P> {
     /// Materializes any pending value and resets the in-flight state so the
     /// accumulator is ready for inspection (or reuse after [`clear`](Self::clear)).
     #[inline]
-    pub fn flush(&mut self) {
-        self.flush_value();
+    pub fn flush(&mut self) -> Result<(), ParametersError> {
+        self.push_pending()?;
         // Reset transient state; `params` is left intact for reading.
-        self.in_group = false;
-        self.is_pending = false;
+        self.unset(State::Sub | State::Pending);
+        Ok(())
     }
 
     /// Reset the accumulator to its initial empty state.
     #[inline]
     pub fn clear(&mut self) {
-        self.inner.clear();
         self.value = None;
-        self.in_group = false;
-        self.is_pending = false;
-        self.did_accumulate = false;
+        self.inner.clear();
+        self.state.clear();
     }
 
     /// Total accumulated parameters, counted flat.
@@ -160,6 +138,7 @@ impl<P: ParameterizedMut> Accumulating<P> {
         self.inner.len()
     }
 
+    /// `true` if no parameters have been accumulated at all.
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.inner.is_empty()
@@ -171,22 +150,21 @@ impl<P: ParameterizedMut> Accumulating<P> {
         self.inner.capacity()
     }
 
-    /// Whether any parameter byte (digit or `;`/`:` separator) was seen.
-    /// `false` means the sequence had no parameter string at all — use this
-    /// to distinguish `CSI m` from `CSI 0 m`.
+    /// Returns `true` when any valid parameter byte was seen.
     #[inline]
-    pub fn did_accumulate(&self) -> bool {
-        self.did_accumulate
+    pub fn is_any(&self) -> bool {
+        self.is(State::Any)
     }
 
+    #[inline]
+    pub fn as_params(&self) -> Params<'_> {
+        self.inner.as_params()
+    }
+
+    /// Consumes the accumulator, returning the underlying storage.
     #[inline]
     pub fn into_inner(self) -> P {
         self.inner
-    }
-
-    #[inline]
-    pub fn inner(&self) -> &P {
-        &self.inner
     }
 
     /// Push the pending value (or an omitted [`Param::None`]) into the
@@ -196,24 +174,32 @@ impl<P: ParameterizedMut> Accumulating<P> {
     /// (`is_pending`) has been seen, nothing is pushed — keeping `CSI m`
     /// (no params) distinguishable from `CSI 0 m` (one explicit `0`).
     #[inline]
-    fn flush_value(&mut self) {
-        if self.value.is_none() && !self.is_pending {
-            return;
+    fn push_pending(&mut self) -> Result<(), ParametersError> {
+        if self.value.is_none() && !self.is(State::Pending) {
+            return Ok(());
         }
 
         let value = Param::from(self.value.take());
-        let _result = if self.in_group {
+        if self.is(State::Sub) {
             self.inner.try_extend(value)
         } else {
             self.inner.try_push(value)
-        };
+        }.map_err(|_| ParametersError::Overflow)?;
 
-        self.is_pending = false;
+        self.unset(State::Pending);
+        Ok(())
     }
 
-    #[inline]
-    pub fn as_params(&self) -> Params<'_> {
-        self.inner.as_params()
+    fn set(&mut self, state: State) {
+        self.state.insert(state)
+    }
+
+    fn unset(&mut self, state: State) {
+        self.state.remove(state)
+    }
+
+    fn is(&self, state: State) -> bool {
+        self.state.contains(state)
     }
 }
 impl<P: ParameterizedMut> From<P> for Accumulating<P> {
@@ -222,8 +208,23 @@ impl<P: ParameterizedMut> From<P> for Accumulating<P> {
     }
 }
 
+bitflags! {
+    #[derive(Default)]
+    struct State: u16 {
+        /// Represents whether a `:` separator has been seen since the last `;` separator.
+        /// Decides whether the current value belongs to an active sub group.
+        const Sub = 0;
+        /// Represents whether a `;` has opened a fresh main parameter slot that did not receive a value yet.
+        const Pending = 1;
+        /// Represents whether any valid parameter byte was accumulated at all.
+        const Any = 2;
+    }
+}
+
+
 #[cfg(test)]
 mod tests {
+    use utils::Nested;
     use super::*;
     use crate::{Parameterized, Parameters};
 
@@ -232,12 +233,7 @@ mod tests {
     fn accumulate(s: &str) -> ParametersAccumulator {
         let mut acc = ParametersAccumulator::default();
         for byte in s.bytes() {
-            match byte {
-                b'0'..=b'9' => acc.digit(byte),
-                b';' => acc.next(),
-                b':' => acc.sub(),
-                _ => unreachable!(),
-            }
+            let _ = acc.feed(byte);
         }
         acc.flush();
         acc
@@ -247,13 +243,13 @@ mod tests {
     fn empty_input_accumulates_nothing() {
         let acc = accumulate("");
         assert!(acc.is_empty());
-        assert!(!acc.did_accumulate());
+        assert!(!acc.is_any());
     }
 
     #[test]
     fn omission_is_preserved() {
         let acc = accumulate(";5");
-        assert!(acc.did_accumulate());
+        assert!(acc.is_any());
         let pa = acc.into_inner();
         assert_eq!(pa.count(), 2);
         assert_eq!(pa.main(0), None);

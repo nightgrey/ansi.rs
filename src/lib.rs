@@ -15,7 +15,6 @@
 #![feature(const_try)]
 #![feature(bound_copied)]
 #![feature(const_clone)]
-#![feature(slice_get_slice)]
 #![feature(int_roundings)]
 #![feature(str_internals)]
 #![feature(const_range)]
@@ -27,6 +26,7 @@
 #![feature(iter_collect_into)]
 #![feature(once_cell_get_mut)]
 #![feature(const_closures)]
+#![feature(reentrant_lock)]
 //! A terminal UI toolkit built around a solved frame geometry and one paint
 //! path.
 //!
@@ -37,9 +37,9 @@
 //! measure     compose       diff          bytes
 //! ```
 //!
-//! Every stage reads the same solved [`Screen`] and keeps only its own belief
-//! about the terminal. `Screen` is branched on in exactly two places: the
-//! layout solve ([`Screen::spacing`]) and addressing ([`Anchor`]).
+//! Every stage reads the same solved [`Viewport`] and keeps only its own belief
+//! about the terminal. [`ViewportMode`] is branched on in exactly two places:
+//! the layout solve ([`Viewport::spacing`]) and addressing ([`Anchor`]).
 //!
 //! # Vocabulary
 //!
@@ -49,10 +49,10 @@
 //! |---|---|---|
 //! | cells | [`Buffer`] | the flat `Cell` grid |
 //! | glyph store | [`Arena`] | interned extended clusters |
-//! | paint target | [`Surface`] | `&mut Buffer` + `&mut Arena` |
+//! | paint target | [`BufferSurface`] | `&mut Buffer` + `&mut Arena` |
 //! | drawing state | [`Painter`] | clip, origin, style |
 //! | retained content | [`Document`] | the element tree |
-//! | frame driver | [`App`] | `Delta<Screen>`, session, the stages |
+//! | frame driver | [`App`] | `Delta<Viewport>`, session, the stages |
 //! | compose | [`Renderer`] | arena + back buffer |
 //! | diff | [`Presenter`] | front buffer + span scratch |
 //! | bytes | [`Encoder`] | out, pen, anchor |
@@ -62,7 +62,7 @@
 //! and damage have exactly one implementation.
 extern crate core;
 
-// Frame driver: `App`, `Screen`, `Content`.
+// Frame driver: `App`, `Viewport`, `Content`.
 mod app;
 pub use app::*;
 
@@ -82,7 +82,12 @@ pub use cell::*;
 mod grapheme;
 pub use grapheme::*;
 
+// The cell grid: `Buffer` and its slices.
 mod buffer;
 pub use buffer::*;
 
+// Immediate-mode layout tree: `Mono` and the element wrappers.
+pub mod mono;
+
+// Line, block and shade symbols: borders, rules, gradients.
 pub mod symbols;

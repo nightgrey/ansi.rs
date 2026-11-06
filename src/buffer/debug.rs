@@ -42,8 +42,8 @@ const PITCH: usize = 4;
 const SEPARATOR: char = '│';
 
 impl Buffer {
-    /// A compact, human-oriented view of the buffer — see the
-    /// [module docs](self) for the format.
+    /// A compact, human-oriented view of the buffer: one line per cell, with a
+    /// style legend below the grid.
     #[must_use]
     pub fn debug(&self) -> BufferDebug<'_> {
         BufferDebug {
@@ -238,13 +238,13 @@ fn runs(row: &[Cell]) -> Vec<Run> {
             continue;
         }
         match runs.last_mut() {
-            Some(run) if run.grapheme == cell.grapheme() && run.style == cell.as_style() => {
+            Some(run) if run.grapheme == cell.grapheme() && run.style == cell.style() => {
                 run.count += 1;
                 run.x.end = x + 1;
             }
             _ => runs.push(Run {
                 grapheme: cell.grapheme(),
-                style: cell.as_style(),
+                style: cell.style(),
                 count: 1,
                 x: x..x + 1,
             }),
@@ -372,8 +372,14 @@ Buffer 5×4
             background: Color::None,
         };
         let buf = Buffer::from_cells([
-            vec![Cell::new('a').styled(styled), Cell::new('b').styled(styled)],
-            vec![Cell::new('c').styled(styled), Cell::new('d').styled(styled)],
+            vec![
+                Cell::new('a').cloned_from(styled),
+                Cell::new('b').cloned_from(styled),
+            ],
+            vec![
+                Cell::new('c').cloned_from(styled),
+                Cell::new('d').cloned_from(styled),
+            ],
             row("ef"),
         ]);
         let out = buf.debug().plain().to_string();
@@ -414,7 +420,7 @@ Buffer 5×4
             foreground: Color::None,
             background: Color::Red,
         };
-        let mut cells = vec![Cell::EMPTY.styled(bg); 4];
+        let mut cells = vec![Cell::EMPTY.cloned_from(bg); 4];
         cells.push(Cell::new('x'));
         let buf = Buffer::from_cells([cells]);
         let out = buf.debug().plain().to_string();

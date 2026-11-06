@@ -244,7 +244,13 @@ impl<K: Id, V> Tree<K, V> {
         self.ensure_exists(id)?;
         self.try_detach(id)?;
 
-        Ok(self.descendants(id).collect())
+        let removed: SmallVec<K, 4> = self.descendants(id).collect();
+
+        for key in &removed {
+            self.inner.remove(*key);
+        }
+
+        Ok(removed)
     }
 
     /// Removes a node **and all of its descendants** from the tree.
@@ -392,12 +398,12 @@ impl<K: Id, V> Tree<K, V> {
         PrecedingSiblings::new(self, id)
     }
 
-    /// Returns a pre-order traversal iterator yielding [`NodeEdge`] events.
+    /// Returns a pre-order traversal iterator yielding [`crate::NodeEdge`] events.
     pub fn traverse(&self, id: K) -> Traverse<'_, K, V> {
         Traverse::new(self, id)
     }
 
-    /// Returns a reverse (post-order) traversal iterator yielding [`NodeEdge`] events.
+    /// Returns a reverse (post-order) traversal iterator yielding [`crate::NodeEdge`] events.
     pub fn reverse_traverse(&self, id: K) -> ReverseTraverse<'_, K, V> {
         ReverseTraverse::new(self, id)
     }

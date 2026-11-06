@@ -12,7 +12,7 @@ pub enum Anchor {
 impl Anchor {
     /// Lifts a viewport-local point into screen coordinates.
     #[must_use]
-    pub fn resolve(self, point: Point) -> Point {
+    pub fn to_screen(self, point: Point) -> Point {
         match self {
             Self::Absolute => point,
             Self::Relative(origin) => Point::new(

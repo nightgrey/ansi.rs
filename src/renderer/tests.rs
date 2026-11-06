@@ -22,12 +22,11 @@
 //! - BCE: scrolls (SU/SD) and ED fill with a blank carrying the *current*
 //!   background — the encoder's reset-bg-before-scroll invariant is
 //!   verified by construction, since our `next` buffers assume default.
-//! - SGR "23" is parsed as reset-Italic (standard ANSI). The crate also uses
-//!   "23" to *set* UnderlineCurly, so the random alphabet below excludes
-//!   UnderlineCurly (and its cousins with ambiguous codes).
+//! - The random alphabet below sticks to attributes whose SGR set codes are
+//!   unambiguous when parsed back (see `rand_style`).
 
-use crate::{Arena, Buffer, Cell, DoubleBuffer, EncoderContext};
-use crate::{Encoder, Mode, Presenter, Screen};
+use crate::{Arena, Buffer, Cell, DoubleBuffer, Renderer};
+use crate::{Encoder, Presenter, ViewportMode, Viewport};
 use ansi::{Attribute, Capabilities, Color, Style, Styled};
 use geometry::{Bounded, Size};
 use std::cell::RefCell;
@@ -120,7 +119,7 @@ impl Oracle {
             !self.phantom,
             "print in the delayed-wrap state — the encoder must CUP after a full-width row"
         );
-        let cell = Cell::new(grapheme).styled(self.style);
+        let cell = Cell::new(grapheme).cloned_from(self.style);
         let w = cell.width();
         assert!(w >= 1, "printing a zero-width cluster");
         assert!(
@@ -134,14 +133,14 @@ impl Oracle {
         // (keeping its style), like real terminals do.
         if self.grid[self.y][self.x].is_continuation() {
             let head = &mut self.grid[self.y][self.x - 1];
-            *head = Cell::EMPTY.styled(head.as_style());
+            *head = Cell::EMPTY.cloned_from(head.style());
         }
         let last = self.x + w - 1;
         if self.grid[self.y][last].width() == 2 && last + 1 < self.width {
-            let head_style = self.grid[self.y][last].as_style();
+            let head_style = self.grid[self.y][last].style();
             let cont = &mut self.grid[self.y][last + 1];
             if cont.is_continuation() {
-                *cont = Cell::EMPTY.styled(head_style);
+                *cont = Cell::EMPTY.cloned_from(head_style);
             }
         }
 
@@ -178,7 +177,7 @@ impl Oracle {
 
     /// The BCE blank: erased cells take the *current* background.
     fn blank(&self) -> Cell {
-        Cell::EMPTY.styled(Style {
+        Cell::EMPTY.cloned_from(Style {
             background: self.style.background,
             ..Style::None
         })
@@ -370,9 +369,7 @@ impl Oracle {
                 53 => attrs.insert(Attribute::Overline),
                 22 => attrs.remove(Attribute::Intensity),
                 23 => attrs.remove(Attribute::Italic),
-                24 => attrs.remove(
-                    Attribute::Underline | Attribute::UnderlineDouble | Attribute::UnderlineCurly,
-                ),
+                24 => attrs.remove(Attribute::Underline | Attribute::UnderlineDouble),
                 25 => attrs.remove(Attribute::Blink | Attribute::RapidBlink),
                 27 => attrs.remove(Attribute::Inverse),
                 28 => attrs.remove(Attribute::Invisible),
@@ -430,7 +427,7 @@ impl Write for Sink {
 struct Rig {
     presenter: Presenter,
     encoder: Encoder<Sink>,
-    geometry: Delta<Screen>,
+    geometry: Delta<Viewport>,
     sink: Sink,
     term: Oracle,
     buffer: DoubleBuffer,
@@ -444,18 +441,16 @@ impl Rig {
 
     fn with_caps(width: u16, height: u16, caps: Capabilities) -> Self {
         let sink = Sink::default();
-        let mut presenter = Presenter::new();
-        presenter.capabilities = caps;
-        let mut encoder = Encoder::new(sink.clone());
-        encoder.capabilities = caps;
+        let mut renderer =
+            Renderer::new(Size::new(width, height), sink.clone()).with_capabilities(caps);
         Self {
-            presenter,
-            encoder,
-            geometry: Delta::from(Screen::new(Size::new(width, height), Mode::Fullscreen)),
+            presenter: renderer.presenter,
+            encoder: renderer.encoder,
+            geometry: Delta::from(Viewport::Fullscreen().with_window(Size::new(width, height))),
             sink,
             term: Oracle::new(width, height),
-            buffer: DoubleBuffer::new(width, height),
-            arena: Arena::new(),
+            buffer: renderer.buffer,
+            arena: renderer.arena,
         }
     }
 
@@ -469,11 +464,7 @@ impl Rig {
             .presenter
             .present(&mut self.buffer.front, &self.buffer.back);
         let arena = Arena::new();
-        let glyphs = EncoderContext {
-            arena: &arena,
-            size: self.buffer.back.size(),
-        };
-        self.encoder.encode(commands, &glyphs).unwrap();
+        self.encoder.encode(commands, &arena).unwrap();
         self.encoder.flush().unwrap();
         std::mem::swap(&mut self.buffer.front, &mut self.buffer.back);
 
@@ -484,12 +475,7 @@ impl Rig {
         if got != self.buffer.front {
             let mut diff = String::new();
             for y in 0..self.buffer.front.height() {
-                for (x, (t, e)) in got
-                    .row(y)
-                    .iter()
-                    .zip(self.buffer.front.row(y))
-                    .enumerate()
-                {
+                for (x, (t, e)) in got.row(y).iter().zip(self.buffer.front.row(y)).enumerate() {
                     if t != e {
                         diff += &format!("({x}, {y}): terminal {t:?} ≠ expected {e:?}\n");
                     }
@@ -521,9 +507,9 @@ impl Rng {
     }
 }
 
-/// Attribute/color alphabet: unambiguous SGR codes only (see module docs —
-/// no UnderlineCurly/UnderlineDouble/RapidBlink/Encircle, whose set codes
-/// collide with other attributes' reset codes when parsed back).
+/// Attribute/color alphabet: unambiguous SGR codes only — no
+/// UnderlineDouble/RapidBlink/Encircle, whose set codes collide with other
+/// attributes' reset codes when parsed back.
 fn rand_style(rng: &mut Rng) -> Style {
     const COLORS: [Color; 8] = [
         Color::None,
@@ -558,11 +544,11 @@ fn rand_single(rng: &mut Rng) -> Cell {
         // plain blank — the erasable common case
         0..35 => Cell::EMPTY,
         // styled blank — goes through the space-printing path
-        35..45 => Cell::EMPTY.styled(rand_style(rng)),
+        35..45 => Cell::EMPTY.cloned_from(rand_style(rng)),
         _ => {
             let cell = Cell::new(CHARS[rng.below(8)]);
             if rng.below(2) == 0 {
-                cell.styled(rand_style(rng))
+                cell.cloned_from(rand_style(rng))
             } else {
                 cell
             }
@@ -574,7 +560,7 @@ fn rand_wide(rng: &mut Rng) -> Cell {
     const WIDE: [char; 3] = ['世', '界', '語'];
     let cell = Cell::new(WIDE[rng.below(3)]);
     if rng.below(2) == 0 {
-        cell.styled(rand_style(rng))
+        cell.cloned_from(rand_style(rng))
     } else {
         cell
     }

@@ -1,4 +1,4 @@
-use crate::{Document, PaintError, Painter, RenderError, Spacing, Surface};
+use crate::{BufferSurface, Document, Painter, PainterError, RenderError, Spacing};
 use geometry::Size;
 use number::Max;
 
@@ -12,50 +12,28 @@ pub trait Content {
     /// The size this content wants under `space`, in cells.
     fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError>;
     /// Paints this content onto `surface`.
-    fn paint(&mut self, surface: &mut Surface) -> Result<(), RenderError>;
-}
-
-impl Content for () {
-    fn measure(&mut self, _spacing: Spacing) -> Result<Size, RenderError> {
-        Ok(Size::MAX)
-    }
-
-    fn paint(&mut self, _surface: &mut Surface<'_>) -> Result<(), RenderError> {
-        Ok(())
-    }
-}
-
-impl Content for Document<'_> {
-    fn measure(&mut self, ctx: Spacing) -> Result<Size, RenderError> {
-        Document::measure(self, ctx)
-    }
-
-    fn paint(&mut self, surface: &mut Surface<'_>) -> Result<(), RenderError> {
-        Document::paint_into(self, &mut Painter::new(surface))?;
-
-        Ok(())
-    }
+    fn paint(&mut self, surface: &mut BufferSurface) -> Result<(), RenderError>;
 }
 
 /// Immediate-mode content: a closure that paints one frame through a
-/// [`Painter`], which carries the clip, origin and style.
+/// [`Painter`], which carries the painter, and with it the clip, origin and style.
 ///
 /// `measure` reports [`Size::MAX`] because an immediate paint has no intrinsic
 /// size to declare — the caller's viewport is the space, and the closure draws
 /// within it.
-pub struct Immediate<F>(pub F) where
-    F: FnMut(&mut Painter<&mut Surface<'_>>) -> Result<(), PaintError>;
-
+pub struct Immediate<F>(pub F)
+where
+    F: FnMut(&mut Painter<BufferSurface>) -> Result<(), PainterError>;
 
 impl<F> Content for Immediate<F>
 where
-    F: FnMut(&mut Painter<&mut Surface<'_>>) -> Result<(), PaintError>,
+    F: FnMut(&mut Painter<BufferSurface>) -> Result<(), PainterError>,
 {
     fn measure(&mut self, _spacing: Spacing) -> Result<Size, RenderError> {
         Ok(Size::MAX)
     }
 
-    fn paint(&mut self, surface: &mut Surface<'_>) -> Result<(), RenderError> {
+    fn paint(&mut self, surface: &mut BufferSurface<'_>) -> Result<(), RenderError> {
         (self.0)(&mut Painter::new(surface))?;
 
         Ok(())
@@ -74,12 +52,12 @@ mod tests {
         let mut buffer = Buffer::new(4, 2);
         let mut arena = Arena::new();
 
-        let mut content = Immediate(|ctx: &mut Painter<&mut Surface<'_>>| {
+        let mut content = Immediate(|ctx: &mut Painter<BufferSurface>| {
             ctx.background(Color::Red).fill(Rect::MAX)?;
             Ok(())
         });
 
-        let mut surface = Surface::new(&mut buffer, &mut arena);
+        let mut surface = BufferSurface::new(&mut buffer, &mut arena);
         content.paint(&mut surface).unwrap();
 
         assert_eq!(buffer[Point::ZERO].style.background, Color::Red);

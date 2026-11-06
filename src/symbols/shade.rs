@@ -1,17 +1,30 @@
 use std::str;
 
+/// A five-step shading level, from blank to solid.
+///
+/// Renders to the classic block glyphs via [`as_str`](Self::as_str):
+/// ` `, `░`, `▒`, `▓`, `█`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 #[repr(u8)]
 pub enum Shade {
+    /// No shading (blank).
     #[default]
     None,
+    /// Light shading (`░`).
     Light,
+    /// Medium shading (`▒`).
     Medium,
+    /// Strong shading (`▓`).
     Strong,
+    /// Solid fill (`█`).
     Full,
 }
 
 impl Shade {
+    /// Quantise a `0.0..=1.0` fraction to a shade level.
+    ///
+    /// Values are clamped: `0.0` is `None`, `1.0` is `Full`, and the
+    /// quarters in between map to `Light`, `Medium`, and `Strong`.
     #[must_use]
     pub const fn new(value: f32) -> Self {
         match value.clamp(0.0, 1.0) {
@@ -22,6 +35,7 @@ impl Shade {
             _ => Self::Full,
         }
     }
+    /// One step toward blank.
     #[must_use]
     pub const fn lighten(self) -> Self {
         match self {
@@ -33,6 +47,7 @@ impl Shade {
         }
     }
 
+    /// One step toward solid.
     #[must_use]
     pub const fn darken(self) -> Self {
         match self {
@@ -44,6 +59,7 @@ impl Shade {
         }
     }
 
+    /// Mirror the shade around `Medium` (`None ↔ Full`, `Light ↔ Strong`).
     #[must_use]
     pub const fn invert(self) -> Self {
         match self {
@@ -55,6 +71,7 @@ impl Shade {
         }
     }
 
+    /// The glyph the shade renders as — a blank for [`None`](Self::None).
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         static SHADES: [&str; 5] = [" ", "░", "▒", "▓", "█"];

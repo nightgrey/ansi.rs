@@ -12,6 +12,7 @@ pub struct DoubleBuffer {
 }
 
 impl DoubleBuffer {
+    /// A double buffer with both sides at `width × height`, all blank.
     #[must_use]
     pub fn new(width: u16, height: u16) -> Self {
         Self {
@@ -20,19 +21,30 @@ impl DoubleBuffer {
         }
     }
 
+    /// Make the painted back buffer the new screen model.
+    ///
+    /// Call this only after the frame has been applied to the terminal.
     pub fn swap(&mut self) {
         std::mem::swap(&mut self.front, &mut self.back);
     }
 
+    /// Resize both buffers to `size`.
+    ///
+    /// Note that resizing does **not** [`invalidate`](Self::invalidate) — a
+    /// caller that wants the next frame to repaint everything must do that
+    /// explicitly, as [`Renderer::resize`](crate::Renderer::resize) does.
     pub fn resize(&mut self, size: Size) {
         self.front.resize(size);
         self.back.resize(size);
     }
 
+    /// Forget what the terminal shows: the front buffer is cleared, so the
+    /// next present diffs against an empty screen and repaints everything.
     pub fn invalidate(&mut self) {
         self.front.clear();
     }
 
+    /// Clear both buffers.
     pub fn clear(&mut self) {
         self.front.clear();
         self.back.clear();
@@ -78,13 +90,13 @@ impl Bounded<u16> for DoubleBuffer {
 
     /// The number of cells the bounds cover.
     #[inline]
-    fn len(&self) -> usize {
-        Bounded::len(&self.back)
+    fn area(&self) -> usize {
+        Bounded::area(&self.back)
     }
 
     #[inline]
-    fn is_empty(&self) -> bool {
-        Bounded::is_empty(&self.back)
+    fn is_degenerate(&self) -> bool {
+        Bounded::is_degenerate(&self.back)
     }
 
     #[inline]

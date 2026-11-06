@@ -28,13 +28,24 @@ pub trait GraphemeContext {
     /// Works for **both** kinds of handle: an extended one borrows from the
     /// context, an inline one materialises its scalar into the returned
     /// [`Cluster`]. Only a dangling extended slot yields `None`.
+    ///
+    /// The handle is taken **by value** — it is a `Copy` `u32`, so a `&Grapheme`
+    /// parameter buys nothing and costs a lifetime: `&'x Grapheme` would appear
+    /// in the signature and force the resolved text to live as long as the
+    /// *handle* borrow, which for a temporary handle is not where the text
+    /// lives. The returned text borrows the *context*, never the handle.
     fn get(&self, grapheme: Grapheme) -> Option<Cluster<'_>>;
 
     /// [`get`](Self::get) with a fallback for unresolvable handles.
+    ///
+    /// Both the context and the fallback outlive the result, so they share one
+    /// lifetime: the default `&'a str` is returned as-is when `get` yields
+    /// nothing.
     fn get_or<'a>(&'a self, grapheme: Grapheme, default: &'a str) -> Cluster<'a> {
         self.get(grapheme).unwrap_or(Cluster::new(default))
     }
 
+    /// `true` when the handle resolves in this context.
     fn contains(&self, grapheme: Grapheme) -> bool {
         self.get(grapheme).is_some()
     }
@@ -42,7 +53,6 @@ pub trait GraphemeContext {
     /// Number of interned clusters. Inline graphemes aren't counted — they
     /// aren't stored.
     fn len(&self) -> usize;
-
 
     /// `true` when nothing is interned. Says nothing about inline handles.
     fn is_empty(&self) -> bool {
@@ -198,7 +208,7 @@ mod tests {
     #[test]
     fn a_dangling_slot_does_not_resolve() {
         let arena = Arena::new();
-        let bogus = Grapheme::from_extended_raw_parts(7, 1, crate::GraphemeClass::Text);
+        let bogus = Grapheme::from_extended_raw_parts(7, 1, crate::GraphemeCategory::Text);
         assert_eq!(arena.get(bogus), None);
         assert!(!arena.contains(bogus));
         assert_eq!(arena.get_or(bogus, "?"), "?");

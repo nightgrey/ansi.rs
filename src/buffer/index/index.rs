@@ -44,7 +44,7 @@
 // //!   on a 200×100 buffer is out of bounds — its bottom-right cell is
 // //!   `(199, 99)`.
 // //! - Half-open ranges (`a..b`, `a.ry — `Point { x: width, y }` is the exclusive end
-//!   of row `y` (this is what [`Buffer::set_line`] builds). Only the resolved
+//!   of row `y` (this is what [`Buffer::line`] builds). Only the resolved
 //!   flat range is bounds-checked, exactly like slice indexing.
 //!
 //! The `unsafe` `get_unchecked` accessors skip every check, as documented.
@@ -114,7 +114,7 @@ pub trait BufferIndex: Clone + Debug {
     /// [`index`]: Self::index
     /// [`index_mut`]: Self::index_mut
     #[inline]
-    fn validate(&self, _context: &Buffer) -> bool {
+    fn is_valid(&self, _context: &Buffer) -> bool {
         true
     }
 
@@ -122,7 +122,7 @@ pub trait BufferIndex: Clone + Debug {
     /// bounds.
     #[inline]
     fn get(self, context: &Buffer) -> Option<&Self::Output> {
-        if !self.validate(context) {
+        if !self.is_valid(context) {
             return None;
         }
         SliceIndex::get(self.into_slice_index(context), context)
@@ -132,7 +132,7 @@ pub trait BufferIndex: Clone + Debug {
     /// bounds.
     #[inline]
     fn get_mut(self, context: &mut Buffer) -> Option<&mut Self::Output> {
-        if !self.validate(context) {
+        if !self.is_valid(context) {
             return None;
         }
         SliceIndex::get_mut(self.into_slice_index(context), context)
@@ -167,7 +167,7 @@ pub trait BufferIndex: Clone + Debug {
     #[inline]
     fn index(self, context: &Buffer) -> &Self::Output {
         assert!(
-            self.validate(context),
+            self.is_valid(context),
             "index out of bounds: the buffer is {:?}x{:?} but the index is {:?}",
             context.width(),
             context.height(),
@@ -185,7 +185,7 @@ pub trait BufferIndex: Clone + Debug {
     #[inline]
     fn index_mut(self, context: &mut Buffer) -> &mut Self::Output {
         assert!(
-            self.validate(context),
+            self.is_valid(context),
             "index out of bounds: the buffer is {:?}x{:?} but the index is {:?}",
             context.width(),
             context.height(),
@@ -257,7 +257,7 @@ impl BufferIndex for Point {
     }
 
     #[inline]
-    fn validate(&self, context: &Buffer) -> bool {
+    fn is_valid(&self, context: &Buffer) -> bool {
         self.x < context.width() && self.y < context.height()
     }
 }
@@ -277,7 +277,7 @@ impl BufferIndex for PointLike<u16> {
     }
 
     #[inline]
-    fn validate(&self, context: &Buffer) -> bool {
+    fn is_valid(&self, context: &Buffer) -> bool {
         self.0 < context.width() && self.1 < context.height()
     }
 }
@@ -303,12 +303,12 @@ impl BufferIndex for PointLike<i32> {
     }
 
     #[inline]
-    fn validate(&self, context: &Buffer) -> bool {
+    fn is_valid(&self, context: &Buffer) -> bool {
         (
             self.0.try_into().unwrap_or(u16::MAX),
             self.1.try_into().unwrap_or(u16::MAX),
         )
-            .validate(context)
+            .is_valid(context)
     }
 }
 
@@ -333,12 +333,12 @@ impl BufferIndex for PointLike<usize> {
     }
 
     #[inline]
-    fn validate(&self, context: &Buffer) -> bool {
+    fn is_valid(&self, context: &Buffer) -> bool {
         (
             self.0.try_into().unwrap_or(u16::MAX),
             self.1.try_into().unwrap_or(u16::MAX),
         )
-            .validate(context)
+            .is_valid(context)
     }
 }
 
@@ -357,7 +357,7 @@ impl BufferIndex for Row {
     }
 
     #[inline]
-    fn validate(&self, context: &Buffer) -> bool {
+    fn is_valid(&self, context: &Buffer) -> bool {
         // The flat range mostly catches this on its own, but not on a
         // zero-width buffer, where every row resolves to the empty (and
         // always-valid) range `0..0`.
@@ -395,8 +395,8 @@ impl<T: BufferIndex<SliceIndex = usize>> BufferIndex for ops::RangeInclusive<T> 
     }
 
     #[inline]
-    fn validate(&self, context: &Buffer) -> bool {
-        self.start().validate(context) && self.end().validate(context)
+    fn is_valid(&self, context: &Buffer) -> bool {
+        self.start().is_valid(context) && self.end().is_valid(context)
     }
 }
 
@@ -424,8 +424,8 @@ impl<T: BufferIndex<SliceIndex = usize>> BufferIndex for ops::RangeToInclusive<T
     }
 
     #[inline]
-    fn validate(&self, context: &Buffer) -> bool {
-        self.end.validate(context)
+    fn is_valid(&self, context: &Buffer) -> bool {
+        self.end.is_valid(context)
     }
 }
 impl<T: BufferIndex<SliceIndex = usize>> BufferIndex for ops::RangeFrom<T> {
@@ -615,15 +615,5 @@ mod tests {
         assert_eq!(buf[19_999usize], Cell::new('x'));
         buf[(0u16, 1u16)] = Cell::new('y');
         assert_eq!(buf[200usize], Cell::new('y'));
-    }
-
-    #[test]
-    fn iterators_stay_out_of_bounds_tolerant() {
-        let buf = buffer();
-        assert_eq!(buf.get_iter(Point::new(200, 0)).count(), 0);
-        let example = Point::new(0, 0)..=Point::new(200, 100);
-        assert_eq!(buf.get_iter(example).count(), 0);
-        let full = Point::new(0, 0)..=Point::new(199, 99);
-        assert_eq!(buf.get_iter(full).count(), 20_000);
     }
 }

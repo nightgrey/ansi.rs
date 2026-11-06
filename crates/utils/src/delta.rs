@@ -1,17 +1,9 @@
 use std::ops::{Deref, DerefMut};
 
-/// A trait for types that can be diffed.
-pub trait Compare {
-    type Output;
-
-    fn compare(&self, other: &Self) -> Self::Output;
-}
-
-/// Handles previous/current state usage, as well as diffing via [`Delta::diff`]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Delta<T> {
     pub previous: T,
-    pub current: T,
+    pub next: T,
 }
 
 impl<T> Delta<T> {
@@ -21,44 +13,35 @@ impl<T> Delta<T> {
     {
         Self {
             previous: value.clone(),
-            current: value,
+            next: value,
         }
     }
 
+    /// Returns the difference between the current and previous state.
     #[inline]
-    pub fn is_different(&self) -> bool
+    pub fn compare(&self) -> T::Output
+    where
+        T: Compare,
+    {
+        self.next.compare(&self.previous)
+    }
+
+    #[inline]
+    pub fn is_eq(&self) -> bool
     where
         T: PartialEq,
     {
-        self.previous != self.current
+        self.previous != self.next
     }
 
-    /// Replace the current value with a new one, returning the previous value.
-    pub fn replace(&mut self, value: T) -> &T
-    where
-        T: PartialEq,
-    {
-        self.previous = std::mem::replace(&mut self.current, value);
-        &self.previous
-    }
-
-    /// Commit the current value as the previous value.
+    /// Commit the next value to the current value.
     pub fn commit(&mut self)
     where
         T: Clone + PartialEq,
     {
-        if self.previous != self.current {
-            self.previous.clone_from(&self.current);
+        if self.previous != self.next {
+            self.previous.clone_from(&self.next);
         }
-    }
-}
-
-// Specific method for `Geometry` – avoids touching `previous` directly.
-impl<T: Compare> Delta<T> {
-    /// Returns the difference between the current and previous state.
-    #[inline]
-    pub fn diff(&self) -> T::Output {
-        self.current.compare(&self.previous)
     }
 }
 
@@ -66,22 +49,25 @@ impl<T: Compare> Delta<T> {
 impl<T> Deref for Delta<T> {
     type Target = T;
     fn deref(&self) -> &T {
-        &self.current
+        &self.next
     }
 }
+
 impl<T> DerefMut for Delta<T> {
     fn deref_mut(&mut self) -> &mut T {
-        &mut self.current
+        &mut self.next
     }
 }
+
 impl<T> AsRef<T> for Delta<T> {
     fn as_ref(&self) -> &T {
-        &self.current
+        &self.next
     }
 }
+
 impl<T> AsMut<T> for Delta<T> {
     fn as_mut(&mut self) -> &mut T {
-        &mut self.current
+        &mut self.next
     }
 }
 
@@ -89,7 +75,23 @@ impl<T: Clone> From<T> for Delta<T> {
     fn from(value: T) -> Self {
         Self {
             previous: value.clone(),
-            current: value,
+            next: value,
         }
     }
+}
+
+impl<T> From<(T, T)> for Delta<T> {
+    fn from(value: (T, T)) -> Self {
+        Self {
+            previous: value.0,
+            next: value.1,
+        }
+    }
+}
+
+/// A trait for types that can be compared.
+pub trait Compare {
+    type Output;
+
+    fn compare(&self, other: &Self) -> Self::Output;
 }

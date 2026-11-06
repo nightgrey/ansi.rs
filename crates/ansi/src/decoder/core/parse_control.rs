@@ -1,11 +1,11 @@
 use crate::control::*;
-use crate::decoder::decode::DecoderOptions;
-use crate::events::{Event, Key, KeyEvent, Meta, WithMeta};
+use crate::DecoderEncoding;
+use crate::event::{Event, Key, KeyEvent, Meta, WithMeta};
 
-pub fn parse_control(b: u8, flags: DecoderOptions) -> Event {
+pub fn parse_control(b: u8, flags: DecoderEncoding) -> Event {
     let k = match b {
         NUL => {
-            if flags.contains(DecoderOptions::CtrlAt) {
+            if flags.contains(DecoderEncoding::CtrlAt) {
                 KeyEvent::Down(Key::Char('@')).and(Meta::Ctrl)
             } else {
                 KeyEvent::Down(Key::Space).and(Meta::Ctrl)
@@ -13,28 +13,28 @@ pub fn parse_control(b: u8, flags: DecoderOptions) -> Event {
         }
         BS => KeyEvent::Down(Key::Char('h')).and(Meta::Ctrl),
         TAB => {
-            if flags.contains(DecoderOptions::CtrlI) {
+            if flags.contains(DecoderEncoding::CtrlI) {
                 KeyEvent::Down(Key::Char('i')).and(Meta::Ctrl)
             } else {
                 KeyEvent::Down(Key::Tab)
             }
         }
         CR => {
-            if flags.contains(DecoderOptions::CtrlM) {
+            if flags.contains(DecoderEncoding::CtrlM) {
                 KeyEvent::Down(Key::Char('m')).and(Meta::Ctrl)
             } else {
                 KeyEvent::Down(Key::Enter)
             }
         }
         ESC => {
-            if flags.contains(DecoderOptions::CtrlOpenBracket) {
+            if flags.contains(DecoderEncoding::CtrlOpenBracket) {
                 KeyEvent::Down(Key::Char('[')).and(Meta::Ctrl)
             } else {
                 KeyEvent::Down(Key::Escape)
             }
         }
         DEL => {
-            if flags.contains(DecoderOptions::Backspace) {
+            if flags.contains(DecoderEncoding::Backspace) {
                 KeyEvent::Down(Key::Delete)
             } else {
                 KeyEvent::Down(Key::Backspace)

@@ -1,8 +1,8 @@
 use crate::{
     At, Error, Id, Node, Tree,
     iter::{
-        Ancestors, Children, Descendants, FollowingSiblings, Iter, IterMut, Keys, Nodes,
-        NodesMut, PrecedingSiblings, Predecessors, ReverseTraverse, Traverse,
+        Ancestors, Children, Descendants, FollowingSiblings, Iter, IterMut, Keys, Nodes, NodesMut,
+        PrecedingSiblings, Predecessors, ReverseTraverse, Traverse,
     },
 };
 use derive_more::{Deref, DerefMut, IntoIterator};

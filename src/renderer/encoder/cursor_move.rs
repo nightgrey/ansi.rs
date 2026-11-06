@@ -8,7 +8,7 @@ use maybe::Maybe;
 /// The cheapest *relative* cursor movement `from` → `to`, one
 /// [`Movement`] per axis (y first). Translated from cellbuf's
 /// `relativeCursorMove` (screen.go); returns a plan instead of writing so
-/// [`move_to`](Self::move_to) can cost whole alternatives against each
+/// [`move_to`](crate::renderer::Pen::move_to) can cost whole alternatives against each
 /// other before anything hits the wire.
 ///
 /// Not translated: hard-tab movement (needs a `TabStops` model + capability
@@ -22,12 +22,17 @@ pub enum Movement {
     /// Nothing to do on this axis — a finished plan's `None` costs 0; during
     /// planning it means "no candidate yet" (guarded via [`Movement::is_none`]).
     None,
+    /// Jump straight to a row (CUP-style, absolute row).
     Vertical(VerticalPositionAbsolute),
+    /// Jump straight to a column within the current row.
     Horizontal(HorizontalPositionAbsolute),
+    /// Move down `n` rows.
     Down(CursorDown),
+    /// Move up `n` rows.
     Up(CursorUp),
+    /// Move right `n` columns.
     Forward(CursorForward),
-    /// Moves the cursor to the left by a specified number of columns.
+    /// Move left `n` columns.
     Backward(CursorBackward),
     /// `\n` × n
     Newline(u16),

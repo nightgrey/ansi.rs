@@ -1,6 +1,11 @@
 use std::fmt::Display;
 
+/// Something that can be written to a terminal as a control sequence.
+///
+/// Implemented by every escape type in this crate (cursor moves, SGR, …).
+/// See also [`Write`] for the writer side.
 pub const trait Escape {
+    /// Escapes this value into `w` as its raw byte sequence.
     fn escape(&self, w: &mut dyn std::io::Write) -> std::io::Result<()>;
 }
 impl<E: Escape> Escape for &E {
@@ -8,11 +13,21 @@ impl<E: Escape> Escape for &E {
         Escape::escape(*self, w)
     }
 }
+/// A writer of [`Escape`]s, e.g. anything implementing [`std::io::Write`].
+///
+/// This is the writer half of [`Escape`]: `write_escape` converts an
+/// [`Escape`] into bytes and writes them. Blanket-implemented over all
+/// [`std::io::Write`] writers.
 pub const trait Write {
+    /// Writes the escaped byte sequence of `escape` to this writer.
     fn write_escape(&mut self, escape: impl Escape) -> std::io::Result<()>;
 }
 
+/// The [`fmt`](std::fmt) counterpart of [`Write`]: writes escaped control
+/// sequences into a [`std::fmt::Write`] writer, e.g. via `write!`.
+/// Blanket-implemented over all [`std::fmt::Write`] writers.
 pub const trait Fmt {
+    /// Writes the escaped byte sequence of `escape` to this writer.
     fn write_escape(&mut self, escape: impl Escape) -> std::fmt::Result;
 }
 
@@ -82,13 +97,9 @@ impl<W: std::fmt::Write> Fmt for W {
 
 /// Writes escaped content to a writer, handling multiple arguments with short-circuit error handling.
 ///
-/// This macro accepts a 'writer' and a list of values to be escaped. Values will be
-/// escaped and the result will be passed to the writer. The writer may be any value
-/// with a `write_fmt` method; generally this comes from an
-/// implementation of either the [`std::fmt::EscapeFmt`] or the [`std::io::EscapeWrite`] trait. The macro
-/// returns whatever the `write_fmt` method returns; commonly a [`std::fmt::Result`], or an
-/// [`std::io::Result`].
-///
+/// The writer must implement the crate's [`Write`](crate::Write) trait
+/// (blanket-implemented over all [`std::io::Write`] writers). The macro
+/// returns an [`std::io::Result`].
 ///
 /// # Examples
 ///
@@ -110,8 +121,8 @@ impl<W: std::fmt::Write> Fmt for W {
 ///
 /// * `$dst` - A mutable reference to any type implementing [`std::io::Write`]. The destination
 ///   where escaped content will be written.
-/// * `$arg` - One or more expressions to be escaped and written. Each argument is processed
-///   in order and must be compatible with [`Write::escape`].
+/// * `$arg` - One or more expressions to be escaped and written. Each argument is
+///   processed in order and must implement [`Escape`](crate::Escape).
 ///
 /// # Returns
 ///

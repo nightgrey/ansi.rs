@@ -1,10 +1,11 @@
 mod checked;
 mod saturating;
-pub mod saturating_extra;
+mod saturating_extra;
 mod wrapping;
 
 pub use checked::*;
 pub use saturating::*;
+pub use saturating_extra::*;
 pub use wrapping::*;
 
 use std::ops::{

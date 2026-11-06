@@ -37,29 +37,34 @@ pub struct Layer {
 }
 
 impl Layer {
+    /// A visible layer at `z: 0` with default focus policy.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Sets the paint order.
     #[must_use]
     pub fn z(mut self, z: i16) -> Self {
         self.z = z;
         self
     }
 
+    /// Sets how the layer answers input.
     #[must_use]
     pub fn focus(mut self, focus: FocusMode) -> Self {
         self.focus = focus;
         self
     }
 
+    /// Sets whether the layer's elements are painted.
     #[must_use]
     pub fn visible(mut self, visible: bool) -> Self {
         self.visible = visible;
         self
     }
 
+    /// A hidden layer: its elements are skipped by the paint pass.
     #[must_use]
     pub fn hidden(self) -> Self {
         self.visible(false)
@@ -127,6 +132,7 @@ impl Layers {
         LayerId::from(0usize)
     }
 
+    /// A table holding just the base layer.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -210,19 +216,9 @@ impl Layers {
         &self.order
     }
 
-    /// Every element, grouped by layer id ascending. Note this is *creation*
-    /// order, not `z` order — walk [`order`](Self::order) and
-    /// [`elements`](Self::elements_of) when the stacking matters.
-    pub fn paint_order(&self) -> &[ElementId] {
-        self.partition.as_slice()
-    }
-
+    /// The number of layers, including the base layer.
     pub fn len(&self) -> usize {
         self.layers.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.layers.is_empty()
     }
 
     /// Drops every element assignment and the resolved index, keeping the
@@ -281,7 +277,7 @@ impl Index<ElementId> for Layers {
 pub enum FocusMode {
     /// Captures input within bounds only
     #[default]
-    Default,
+    Bounds,
     /// Input passes through to lower layers
     Bubble,
     /// Captures all input; lower layers blocked

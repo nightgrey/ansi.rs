@@ -3,11 +3,11 @@ test:
 
 # Run an example: `just run document` or `just run immediate`
 run name:
-    cargo run --quiet --example {{name}}
+    cargo run --quiet --example {{ name }}
 
 # Re-run an example on file changes: `just watch document`
 watch name:
-    cargo watch -q -c -x "run --quiet --example {{name}}"
+    cargo watch  -x "run --example {{ name }}"
 
 # Format and lint-fix the whole workspace
 fmt:

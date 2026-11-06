@@ -1,8 +1,9 @@
 use super::ops::{BitOps, ConditionalOps, WrappingOps};
 use crate::number::Number;
+use crate::{SaturatingSigned, SaturatingUnsigned};
 use std::num::ParseIntError;
-use std::ops::Not;
 use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, Shl, Shr};
+use std::ops::{Neg, Not};
 
 pub const trait Integer:
     [const] Number
@@ -365,10 +366,14 @@ pub const trait Integer:
     fn pow(self, exp: u32) -> Self;
 }
 
-pub const trait Unsigned: [const] Integer + [const] BitOps {
+pub const trait Unsigned:
+    [const] Integer + [const] BitOps + [const] SaturatingSigned<Self::Signed>
+{
     type Signed: Signed<Unsigned = Self>;
 }
-pub const trait Signed: [const] Integer {
+pub const trait Signed:
+    [const] Integer + [const] Neg<Output = Self> + [const] SaturatingUnsigned<Self::Unsigned>
+{
     type Unsigned: Unsigned<Signed = Self>;
 }
 

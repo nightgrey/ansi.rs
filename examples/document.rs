@@ -4,22 +4,16 @@
 //!
 //! The immediate-mode counterpart is `canvas.rs`.
 
-use ansi::{Color, Event, Key, KeyEventKind, Meta, ModeSetting};
-use kosmos::{
-    App, AppOptions, Border, Document, Element, Layer, Stylize,
-};
+use ansi::{Color, Key, KeyEventKind, Meta};
+use kosmos::{App, AppOptions, BorderStyle, Document, Element, Layer, Stylize};
 use std::io;
 use std::io::stdout;
-use terminal::events::event;
+use terminal::find;
 use tree::At;
 
 fn main() -> io::Result<()> {
     let mut stdout = stdout();
-    let mut app = App::new(
-        Document::new(),
-        stdout.lock(),
-        AppOptions::default(),
-    )?;
+    let mut app = App::new(Document::new(), stdout.lock(), AppOptions::default())?;
 
     let mut document = &mut app.content;
 
@@ -34,16 +28,21 @@ fn main() -> io::Result<()> {
             .w(40)
             .h(8)
             .p(1)
-            .border(Border::Rounded)
+            .border(BorderStyle::Rounded)
             .flex_col()
             .gap(1),
         At::Child(root),
     );
     document.insert_at(
-        Element::span("kosmos gallery").bold().fg(Color::Green),
+        Element::span("kosmos gallery")
+            .bold()
+            .foreground(Color::Green),
         At::Child(panel),
     );
-    document.insert_at(Element::div().w(38).h(1).bg(Color::Blue), At::Child(panel));
+    document.insert_at(
+        Element::div().w(38).h(1).background(Color::Blue),
+        At::Child(panel),
+    );
     document.insert_at(
         Element::span("a Document tree, laid out by taffy, painted into a Buffer").italic(),
         At::Child(panel),
@@ -56,11 +55,14 @@ fn main() -> io::Result<()> {
             .left(12)
             .w(20)
             .h(3)
-            .border(Border::Solid)
-            .bg(Color::Red),
+            .border(BorderStyle::Solid)
+            .background(Color::Red),
         At::Child(root),
     );
-    document.insert_at(Element::span("a modal").fg(Color::White), At::Child(modal));
+    document.insert_at(
+        Element::span("a modal").foreground(Color::White),
+        At::Child(modal),
+    );
     document.assign(modal, modal_layer);
 
     let badge = document.insert_at(
@@ -70,11 +72,11 @@ fn main() -> io::Result<()> {
             .left(16)
             .w(12)
             .h(1)
-            .bg(Color::Yellow),
+            .background(Color::Yellow),
         At::Child(root),
     );
     document.insert_at(
-        Element::span("z: 20").fg(Color::Black).bold(),
+        Element::span("z: 20").foreground(Color::Black).bold(),
         At::Child(badge),
     );
     document.assign(badge, badge_layer);
@@ -85,13 +87,16 @@ fn main() -> io::Result<()> {
 
 /// Blocks until Ctrl+C, ignoring every other event.
 fn wait_for_ctrl_c() -> io::Result<()> {
-    loop {
-        if let Event::Key(key) = event()?
-            && key.kind == KeyEventKind::Down
-            && key.key == Key::Char('c')
-            && key.meta.contains(Meta::Ctrl)
-        {
-            return Ok(());
-        }
-    }
+    // A blocking wait, for the same reason as in `immediate.rs`: polling
+    // `try_read` in a loop would spin, and a timed `find` would wake up with
+    // nothing to do.
+    find(None, |event| {
+        event.key().is_some_and(|key| {
+            key.kind == KeyEventKind::Down
+                && key.key == Key::Char('c')
+                && key.meta.contains(Meta::Ctrl)
+        })
+    })?;
+
+    Ok(())
 }

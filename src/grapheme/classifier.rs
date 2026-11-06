@@ -1,4 +1,4 @@
-use crate::GraphemeClass;
+use crate::GraphemeCategory;
 use icu_properties::props::{
     EastAsianWidth, EmojiPresentation, GeneralCategory, GraphemeClusterBreak,
 };
@@ -38,10 +38,20 @@ const COMPOSING_LETTER_BLOCKS: [(u32, u32); 4] = [
 /// a trie lookup; it replaces one outright.
 const REGIONAL_INDICATORS: (u32, u32) = (0x1F1E6, 0x1F1FF);
 
+/// The single authority on a grapheme's display width and
+/// [`GraphemeCategory`].
+///
+/// Every source shape — `char`, `str`, a handle, a cluster — routes its
+/// classification through here, so equal text always classifies equally and
+/// the width/class policy lives in one place.
 pub struct GraphemeClassifier {
+    /// `General_Category` — the first and cheapest lookup for most code points.
     gc: CodePointMapDataBorrowed<'static, GeneralCategory>,
+    /// `East_Asian_Width` — decides the 1-vs-2-cell split.
     eaw: CodePointMapDataBorrowed<'static, EastAsianWidth>,
+    /// `Grapheme_Cluster_Break` — consulted only for the composing `Lo`/`Lm`/`Mc`/`Sk` cases.
     gcb: CodePointMapDataBorrowed<'static, GraphemeClusterBreak>,
+    /// `Emoji_Presentation` — the last test, only for wide or regional-indicator code points.
     ep: CodePointSetDataBorrowed<'static>,
 }
 
@@ -78,27 +88,27 @@ impl GraphemeClassifier {
     /// [`Grapheme::from_ascii`](crate::Grapheme::from_ascii) — which restates the
     /// ASCII half again because it must be callable in `const` — is pinned to it
     /// by `ascii_agrees_with_classify_char`.
-    const LATIN1: [(u8, GraphemeClass); 256] = {
-        let mut t = [(0, GraphemeClass::Control); 256];
+    const LATIN1: [(u8, GraphemeCategory); 256] = {
+        let mut t = [(0, GraphemeCategory::Control); 256];
         let mut i = 0;
         while i < 256 {
             let b = i as u8;
             t[i] = if i < 128 {
                 if b.is_ascii_control() {
-                    (0, GraphemeClass::Control)
+                    (0, GraphemeCategory::Control)
                 } else if b.is_ascii_whitespace() {
-                    (1, GraphemeClass::Whitespace) // only ' ' reaches here
+                    (1, GraphemeCategory::Whitespace) // only ' ' reaches here
                 } else {
-                    (1, GraphemeClass::Text)
+                    (1, GraphemeCategory::Text)
                 }
             } else if i < 0xA0 {
-                (0, GraphemeClass::Control) // C1
+                (0, GraphemeCategory::Control) // C1
             } else if i == 0xA0 {
-                (1, GraphemeClass::Whitespace) // NBSP
+                (1, GraphemeCategory::Whitespace) // NBSP
             } else if i == 0xAD {
-                (0, GraphemeClass::Combining) // SOFT HYPHEN, a format character
+                (0, GraphemeCategory::Combining) // SOFT HYPHEN, a format character
             } else {
-                (1, GraphemeClass::Text)
+                (1, GraphemeCategory::Text)
             };
             i += 1;
         }
@@ -107,7 +117,7 @@ impl GraphemeClassifier {
 
     /// The shared Unicode property data.
     ///
-    /// Only needed **above** [`LATIN1_MAX`]. Every entry point here tests for
+    /// Only needed **above** `LATIN1_MAX`. Every entry point here tests for
     /// Latin-1 before calling this, so ordinary Western text never initialises
     /// or dereferences it.
     #[inline]
@@ -122,17 +132,23 @@ impl GraphemeClassifier {
         &*INSTANCE
     }
 
+    /// The width and class of one ASCII byte, answered from the table.
+    ///
     /// # Panics
     ///
     /// In debug builds, if `b` is not ASCII.
     #[inline]
-    pub const fn ascii(b: u8) -> (u8, GraphemeClass) {
+    pub const fn ascii(b: u8) -> (u8, GraphemeCategory) {
         debug_assert!(b.is_ascii());
         Self::LATIN1[b as usize]
     }
 
+    /// The width and class of one scalar.
+    ///
+    /// Latin-1 scalars are answered from the table; anything above pays for
+    /// the [`global`](Self::global) Unicode property data.
     #[inline]
-    pub fn char(c: char) -> (u8, GraphemeClass) {
+    pub fn char(c: char) -> (u8, GraphemeCategory) {
         // The Latin-1 test comes first so the common case is a table index and
         // nothing else — no lazy-init check, no vtable, no trie.
         let code = c as u32;
@@ -142,15 +158,20 @@ impl GraphemeClassifier {
         Self::global().char_impl(c)
     }
 
+    /// The width and class of one grapheme cluster.
+    ///
+    /// Single scalars — including two-byte Latin-1 — are answered from the
+    /// table; a genuine multi-scalar cluster goes through
+    /// `cluster_impl`.
     #[inline]
-    pub fn str(s: &str) -> (u8, GraphemeClass) {
+    pub fn str(s: &str) -> (u8, GraphemeCategory) {
         let bytes = s.as_bytes();
 
         match bytes {
             // A single ASCII byte is a whole cluster and by far the most common
             // input, so it short-circuits ahead of the lazy data too.
             [b] if b.is_ascii() => return Self::ascii(*b),
-            [] => return (0, GraphemeClass::Control),
+            [] => return (0, GraphemeCategory::Control),
             // `0xC2`/`0xC3` lead exactly `U+0080..=U+00FF`, and a two-byte
             // string holding one is a single Latin-1 scalar — table-answerable,
             // so `"é"` skips the Unicode data as surely as `'é'` does.
@@ -164,6 +185,7 @@ impl GraphemeClassifier {
         Self::global().cluster_impl(s)
     }
 
+    /// The Unicode `General_Category` of one scalar.
     pub fn general_category(c: char) -> GeneralCategory {
         Self::global().gc.get(c)
     }
@@ -196,7 +218,7 @@ impl GraphemeClassifier {
     /// path's cost is decided by what the *caller* can hold, so the guard is to
     /// keep this function's code out of it.
     #[inline(never)]
-    fn char_impl(&self, c: char) -> (u8, GraphemeClass) {
+    fn char_impl(&self, c: char) -> (u8, GraphemeCategory) {
         let code = c as u32;
         if code <= LATIN1_MAX {
             return Self::LATIN1[code as usize];
@@ -204,14 +226,14 @@ impl GraphemeClassifier {
 
         let category = self.gc.get(c);
         match category {
-            GeneralCategory::Control => return (0, GraphemeClass::Control),
+            GeneralCategory::Control => return (0, GraphemeCategory::Control),
             // Cf: ZWSP, word joiner, bidi controls, ZWJ. Zero cells.
-            GeneralCategory::Format => return (0, GraphemeClass::Combining),
+            GeneralCategory::Format => return (0, GraphemeCategory::Combining),
             // `Grapheme_Extend` is defined as `Me + Mn + Other_Grapheme_Extend`,
             // so every one of these is `GCB=Extend` and the trie below could
             // only agree with the category we already have.
             GeneralCategory::NonspacingMark | GeneralCategory::EnclosingMark => {
-                return (0, GraphemeClass::Combining);
+                return (0, GraphemeCategory::Combining);
             }
             // Above ASCII, `White_Space` is exactly `Zs ∪ Zl ∪ Zp`: the only
             // other white space up here is `U+0085`, which is `Cc` and already
@@ -227,7 +249,7 @@ impl GraphemeClassifier {
             // format break, not a cleanup.
             GeneralCategory::SpaceSeparator
             | GeneralCategory::LineSeparator
-            | GeneralCategory::ParagraphSeparator => return (1, GraphemeClass::Whitespace),
+            | GeneralCategory::ParagraphSeparator => return (1, GraphemeCategory::Whitespace),
             _ => {}
         }
 
@@ -235,10 +257,10 @@ impl GraphemeClassifier {
             match self.gcb.get(c) {
                 // Grapheme_Extend: emoji modifiers, the spacing marks in
                 // Other_Grapheme_Extend, the halfwidth voiced sound marks.
-                GraphemeClusterBreak::Extend => return (0, GraphemeClass::Combining),
+                GraphemeClusterBreak::Extend => return (0, GraphemeCategory::Combining),
                 // Conjoining jamo compose onto a preceding L.
                 GraphemeClusterBreak::V | GraphemeClusterBreak::T => {
-                    return (0, GraphemeClass::Combining);
+                    return (0, GraphemeCategory::Combining);
                 }
                 _ => {}
             }
@@ -255,9 +277,9 @@ impl GraphemeClassifier {
         // Greek, Cyrillic, Arabic, Hebrew, Thai and Devanagari, none of which
         // contain an emoji but all of which used to pay to prove it.
         let class = if (wide || is_regional_indicator(c)) && self.ep.contains(c) {
-            GraphemeClass::Emoji
+            GraphemeCategory::Emoji
         } else {
-            GraphemeClass::Text
+            GraphemeCategory::Text
         };
 
         (if wide { 2 } else { 1 }, class)
@@ -268,11 +290,11 @@ impl GraphemeClassifier {
     /// `#[inline(never)]`, like [`char_impl`](Self::char_impl) and for the same
     /// reason — see the note there.
     #[inline(never)]
-    fn cluster_impl(&self, s: &str) -> (u8, GraphemeClass) {
+    fn cluster_impl(&self, s: &str) -> (u8, GraphemeCategory) {
         let mut chars = s.chars();
         // An empty cluster is a caller bug, not a combining mark.
         let Some(base) = chars.next() else {
-            return (0, GraphemeClass::Control);
+            return (0, GraphemeCategory::Control);
         };
 
         let (w, class) = self.char_impl(base);
@@ -292,10 +314,10 @@ impl GraphemeClassifier {
             match c {
                 // A ZWJ sequence or explicit emoji presentation renders as one
                 // double-width glyph regardless of the base's width table.
-                ZWJ | VS16 => return (2, GraphemeClass::Emoji),
+                ZWJ | VS16 => return (2, GraphemeCategory::Emoji),
                 VS15 => vs15 = true,
                 _ if regional_indicator && is_regional_indicator(c) => {
-                    return (2, GraphemeClass::Emoji);
+                    return (2, GraphemeCategory::Emoji);
                 }
                 _ => regional_indicator = false,
             }
@@ -304,8 +326,8 @@ impl GraphemeClassifier {
         // VS15 only means something for a base that *defaults* to emoji
         // presentation; after a narrow text base it's a no-op, and it must not
         // narrow a genuinely wide CJK base.
-        if vs15 && class == GraphemeClass::Emoji {
-            return (1, GraphemeClass::Text);
+        if vs15 && class == GraphemeCategory::Emoji {
+            return (1, GraphemeCategory::Text);
         }
         (w, class)
     }
@@ -380,7 +402,7 @@ mod tests {
     /// class are frozen into each minted handle, and two spellings of one
     /// scalar disagreeing here mints two unequal `u32`s for the same glyph,
     /// which silently breaks cell diffing.
-    fn reference(c: char) -> (u8, GraphemeClass) {
+    fn reference(c: char) -> (u8, GraphemeCategory) {
         let ws = CodePointSetData::new::<WhiteSpace>();
         let this = GraphemeClassifier::global();
 
@@ -388,17 +410,17 @@ mod tests {
             return GraphemeClassifier::ascii(c as u8);
         }
         match this.gc.get(c) {
-            GeneralCategory::Control => return (0, GraphemeClass::Control),
-            GeneralCategory::Format => return (0, GraphemeClass::Combining),
+            GeneralCategory::Control => return (0, GraphemeCategory::Control),
+            GeneralCategory::Format => return (0, GraphemeCategory::Combining),
             _ => {}
         }
         if ws.contains(c) {
-            return (1, GraphemeClass::Whitespace);
+            return (1, GraphemeCategory::Whitespace);
         }
         match this.gcb.get(c) {
-            GraphemeClusterBreak::Extend => return (0, GraphemeClass::Combining),
+            GraphemeClusterBreak::Extend => return (0, GraphemeCategory::Combining),
             GraphemeClusterBreak::V | GraphemeClusterBreak::T => {
-                return (0, GraphemeClass::Combining);
+                return (0, GraphemeCategory::Combining);
             }
             _ => {}
         }
@@ -407,9 +429,9 @@ mod tests {
             _ => 1,
         };
         let class = if this.ep.contains(c) {
-            GraphemeClass::Emoji
+            GraphemeCategory::Emoji
         } else {
-            GraphemeClass::Text
+            GraphemeCategory::Text
         };
         (w, class)
     }
@@ -559,27 +581,27 @@ mod tests {
     #[test]
     fn controls_beat_whitespace() {
         // '\n' is both `is_control` and `is_whitespace`; control wins.
-        assert_eq!('\n'.classify(), (0, GraphemeClass::Control));
-        assert_eq!('\t'.classify(), (0, GraphemeClass::Control));
-        assert_eq!(' '.classify(), (1, GraphemeClass::Whitespace));
+        assert_eq!('\n'.classify(), (0, GraphemeCategory::Control));
+        assert_eq!('\t'.classify(), (0, GraphemeCategory::Control));
+        assert_eq!(' '.classify(), (1, GraphemeCategory::Whitespace));
     }
 
     #[test]
     fn widths() {
-        assert_eq!('a'.classify(), (1, GraphemeClass::Text));
-        assert_eq!('中'.classify(), (2, GraphemeClass::Text));
-        assert_eq!('\u{0301}'.classify(), (0, GraphemeClass::Combining));
+        assert_eq!('a'.classify(), (1, GraphemeCategory::Text));
+        assert_eq!('中'.classify(), (2, GraphemeCategory::Text));
+        assert_eq!('\u{0301}'.classify(), (0, GraphemeCategory::Combining));
     }
 
     /// Latin-1 is answered from the table; these are the entries that are not
     /// simply "one cell of text".
     #[test]
     fn latin1_has_more_than_letters_in_it() {
-        assert_eq!('é'.classify(), (1, GraphemeClass::Text));
-        assert_eq!('\u{00A0}'.classify(), (1, GraphemeClass::Whitespace)); // NBSP
-        assert_eq!('\u{00AD}'.classify(), (0, GraphemeClass::Combining)); // SHY
-        assert_eq!('\u{0085}'.classify(), (0, GraphemeClass::Control)); // NEL
-        assert_eq!('\u{0080}'.classify(), (0, GraphemeClass::Control)); // C1
+        assert_eq!('é'.classify(), (1, GraphemeCategory::Text));
+        assert_eq!('\u{00A0}'.classify(), (1, GraphemeCategory::Whitespace)); // NBSP
+        assert_eq!('\u{00AD}'.classify(), (0, GraphemeCategory::Combining)); // SHY
+        assert_eq!('\u{0085}'.classify(), (0, GraphemeCategory::Control)); // NEL
+        assert_eq!('\u{0080}'.classify(), (0, GraphemeCategory::Control)); // C1
     }
 
     #[test]
@@ -596,32 +618,35 @@ mod tests {
     fn zwj_and_vs16_are_wide_emoji() {
         assert_eq!(
             "👨\u{200D}👩\u{200D}👧".classify(),
-            (2, GraphemeClass::Emoji)
+            (2, GraphemeCategory::Emoji)
         );
-        assert_eq!("☺\u{FE0F}".classify(), (2, GraphemeClass::Emoji));
-        assert_eq!("☺\u{FE0E}".classify(), (1, GraphemeClass::Text));
+        assert_eq!("☺\u{FE0F}".classify(), (2, GraphemeCategory::Emoji));
+        assert_eq!("☺\u{FE0E}".classify(), (1, GraphemeCategory::Text));
         // A ZWJ after a text-presentation selector still wins: the answer is
         // fixed the moment either emoji marker is seen.
-        assert_eq!("☺\u{FE0E}\u{200D}☺".classify(), (2, GraphemeClass::Emoji));
+        assert_eq!(
+            "☺\u{FE0E}\u{200D}☺".classify(),
+            (2, GraphemeCategory::Emoji)
+        );
     }
 
     #[test]
     fn a_pair_of_regional_indicators_is_a_flag() {
-        assert_eq!("🇩🇪".classify(), (2, GraphemeClass::Emoji));
+        assert_eq!("🇩🇪".classify(), (2, GraphemeCategory::Emoji));
         // A lone one is half a flag: `Emoji_Presentation`, but East Asian
         // Neutral, so it takes a single cell.
-        assert_eq!('\u{1F1E9}'.classify(), (1, GraphemeClass::Emoji));
+        assert_eq!('\u{1F1E9}'.classify(), (1, GraphemeCategory::Emoji));
     }
 
     #[test]
     fn combining_cluster_takes_the_base_width() {
-        assert_eq!("e\u{0301}".classify(), (1, GraphemeClass::Text));
-        assert_eq!("中\u{0301}".classify(), (2, GraphemeClass::Text));
+        assert_eq!("e\u{0301}".classify(), (1, GraphemeCategory::Text));
+        assert_eq!("中\u{0301}".classify(), (2, GraphemeCategory::Text));
     }
 
     #[test]
     fn an_empty_cluster_is_zero_width() {
-        assert_eq!("".classify(), (0, GraphemeClass::Control));
+        assert_eq!("".classify(), (0, GraphemeCategory::Control));
     }
 
     /// Conjoining jamo are `Lo`, like every CJK ideograph, and `may_compose`
@@ -630,10 +655,10 @@ mod tests {
     /// (wrong), so both directions are worth a named example.
     #[test]
     fn jamo_compose_and_ideographs_do_not() {
-        assert_eq!('\u{1161}'.classify(), (0, GraphemeClass::Combining)); // V
-        assert_eq!('\u{11A8}'.classify(), (0, GraphemeClass::Combining)); // T
-        assert_eq!('\u{1100}'.classify(), (2, GraphemeClass::Text)); // L, a real cell
-        assert_eq!('中'.classify(), (2, GraphemeClass::Text));
+        assert_eq!('\u{1161}'.classify(), (0, GraphemeCategory::Combining)); // V
+        assert_eq!('\u{11A8}'.classify(), (0, GraphemeCategory::Combining)); // T
+        assert_eq!('\u{1100}'.classify(), (2, GraphemeCategory::Text)); // L, a real cell
+        assert_eq!('中'.classify(), (2, GraphemeCategory::Text));
     }
 
     #[test]
@@ -643,21 +668,21 @@ mod tests {
         for b in 0u8..=127 {
             let c = b as char;
             let g = Grapheme::from_ascii(b);
-            assert_eq!((g.display_width(), g.class()), c.classify(), "{c:?}");
+            assert_eq!((g.display_width(), g.category()), c.classify(), "{c:?}");
         }
     }
 
     #[test]
     fn bits_round_trip() {
         for class in [
-            GraphemeClass::Text,
-            GraphemeClass::Emoji,
-            GraphemeClass::Whitespace,
-            GraphemeClass::Control,
-            GraphemeClass::Continuation,
-            GraphemeClass::Combining,
+            GraphemeCategory::Text,
+            GraphemeCategory::Emoji,
+            GraphemeCategory::Whitespace,
+            GraphemeCategory::Control,
+            GraphemeCategory::Continuation,
+            GraphemeCategory::Combining,
         ] {
-            assert_eq!(GraphemeClass::from(class as u8), class);
+            assert_eq!(GraphemeCategory::from(class as u8), class);
         }
     }
 }

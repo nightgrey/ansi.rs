@@ -1,87 +1,121 @@
 use super::*;
 use ansi::Color;
 
+/// CSS-like style setters in the spirit of the
+/// [Tailwind utilities](https://tailwindcss.com/docs), consumed by the
+/// document layout. Each setter returns `self` so styles read as fluent
+/// chains: `Element::div().p(1).gap(2).flex_row()`.
 pub const trait Stylize: Sized {
     /// Returns a reference to the style.
     fn style(&self) -> &Style;
     /// Returns a mutable reference to the style.
     fn style_mut(&mut self) -> &mut Style;
 
+    /// Sets the padding on all four sides.
+    /// [Docs](https://tailwindcss.com/docs/padding)
     fn p(mut self, padding: impl [const] Into<Length>) -> Self {
         let value = padding.into();
         self.style_mut().padding = Insets::new(value, value, value, value);
         self
     }
 
+    /// Sets the left padding.
+    /// [Docs](https://tailwindcss.com/docs/padding)
     fn pl(mut self, padding: impl [const] Into<Length>) -> Self {
         self.style_mut().padding.left = padding.into();
         self
     }
 
+    /// Sets the right padding.
+    /// [Docs](https://tailwindcss.com/docs/padding)
     fn pr(mut self, padding: impl [const] Into<Length>) -> Self {
         self.style_mut().padding.right = padding.into();
         self
     }
 
+    /// Sets the top padding.
+    /// [Docs](https://tailwindcss.com/docs/padding)
     fn pt(mut self, padding: impl [const] Into<Length>) -> Self {
         self.style_mut().padding.top = padding.into();
         self
     }
 
+    /// Sets the bottom padding.
+    /// [Docs](https://tailwindcss.com/docs/padding)
     fn pb(mut self, padding: impl [const] Into<Length>) -> Self {
         self.style_mut().padding.bottom = padding.into();
         self
     }
 
+    /// Sets the horizontal (left and right) padding.
+    /// [Docs](https://tailwindcss.com/docs/padding)
     fn px(mut self, padding: impl [const] Into<Length> + Copy) -> Self {
         self.style_mut().padding.left = padding.into();
         self.style_mut().padding.right = padding.into();
         self
     }
 
+    /// Sets the vertical (top and bottom) padding.
+    /// [Docs](https://tailwindcss.com/docs/padding)
     fn py(mut self, padding: impl [const] Into<Length> + Copy) -> Self {
         self.style_mut().padding.top = padding.into();
         self.style_mut().padding.bottom = padding.into();
         self
     }
 
+    /// Sets the margin on all four sides.
+    /// [Docs](https://tailwindcss.com/docs/margin)
     fn m(mut self, margin: impl [const] Into<Length>) -> Self {
         let value = margin.into();
         self.style_mut().margin = Insets::new(value, value, value, value);
         self
     }
+    /// Sets the left margin.
+    /// [Docs](https://tailwindcss.com/docs/margin)
     fn ml(mut self, margin: impl [const] Into<Length>) -> Self {
         self.style_mut().margin.left = margin.into();
         self
     }
 
+    /// Sets the right margin.
+    /// [Docs](https://tailwindcss.com/docs/margin)
     fn mr(mut self, margin: impl [const] Into<Length>) -> Self {
         self.style_mut().margin.right = margin.into();
         self
     }
 
+    /// Sets the top margin.
+    /// [Docs](https://tailwindcss.com/docs/margin)
     fn mt(mut self, margin: impl [const] Into<Length>) -> Self {
         self.style_mut().margin.top = margin.into();
         self
     }
 
+    /// Sets the bottom margin.
+    /// [Docs](https://tailwindcss.com/docs/margin)
     fn mb(mut self, margin: impl [const] Into<Length>) -> Self {
         self.style_mut().margin.bottom = margin.into();
         self
     }
 
+    /// Sets the horizontal (left and right) margin.
+    /// [Docs](https://tailwindcss.com/docs/margin)
     fn mx(mut self, margin: impl [const] Into<Length> + Copy) -> Self {
         self.style_mut().margin.left = margin.into();
         self.style_mut().margin.right = margin.into();
         self
     }
 
+    /// Sets the vertical (top and bottom) margin.
+    /// [Docs](https://tailwindcss.com/docs/margin)
     fn my(mut self, margin: impl [const] Into<Length> + Copy) -> Self {
         self.style_mut().margin.top = margin.into();
         self.style_mut().margin.bottom = margin.into();
         self
     }
 
+    /// Sets the display type of the element.
+    /// [Docs](https://tailwindcss.com/docs/display)
     fn display(mut self, display: Display) -> Self {
         self.style_mut().display = display;
         self
@@ -235,6 +269,8 @@ pub const trait Stylize: Sized {
         self
     }
 
+    /// Sets the flex direction of the element.
+    /// [Docs](https://tailwindcss.com/docs/flex-direction)
     fn flex_direction(mut self, direction: FlexDirection) -> Self {
         self.style_mut().flex_direction = direction;
         self
@@ -363,57 +399,57 @@ pub const trait Stylize: Sized {
     /// [Docs](https://tailwindcss.com/docs/gap)
     fn gap(mut self, gap: impl [const] Into<Length>) -> Self {
         let dimension = gap.into();
-        self.style_mut().gap.h = dimension;
-        self.style_mut().gap.v = dimension;
+        self.style_mut().gap.horizontal = dimension;
+        self.style_mut().gap.vertical = dimension;
         self
     }
 
     /// Sets the gap between columns of items.
     /// [Docs](https://tailwindcss.com/docs/gap#columns)
     fn gap_x(mut self, horizontal: impl [const] Into<Length>) -> Self {
-        self.style_mut().gap.h = horizontal.into();
+        self.style_mut().gap.horizontal = horizontal.into();
         self
     }
 
     /// Sets the gap between rows of items.
     /// [Docs](https://tailwindcss.com/docs/gap#rows)
     fn gap_y(mut self, vertical: impl [const] Into<Length>) -> Self {
-        self.style_mut().gap.v = vertical.into();
+        self.style_mut().gap.vertical = vertical.into();
         self
     }
 
     /// Sets the element to align flex items to the start of the container's cross axis.
     /// [Docs](https://tailwindcss.com/docs/align-items#start)
     fn items_start(mut self) -> Self {
-        self.style_mut().align_items = Some(AlignItems::Start);
+        self.style_mut().align_items = (AlignItems::Start);
         self
     }
 
     /// Sets the element to align flex items to the end of the container's cross axis.
     /// [Docs](https://tailwindcss.com/docs/align-items#end)
     fn items_end(mut self) -> Self {
-        self.style_mut().align_items = Some(AlignItems::End);
+        self.style_mut().align_items = (AlignItems::End);
         self
     }
 
     /// Sets the element to align flex items along the center of the container's cross axis.
     /// [Docs](https://tailwindcss.com/docs/align-items#center)
     fn items_center(mut self) -> Self {
-        self.style_mut().align_items = Some(AlignItems::Center);
+        self.style_mut().align_items = (AlignItems::Center);
         self
     }
 
     /// Sets the element to align flex items along the baseline of the container's cross axis.
     /// [Docs](https://tailwindcss.com/docs/align-items#baseline)
     fn items_baseline(mut self) -> Self {
-        self.style_mut().align_items = Some(AlignItems::Baseline);
+        self.style_mut().align_items = (AlignItems::Baseline);
         self
     }
 
     /// Sets the element to stretch flex items to fill the available space along the container's cross axis.
     /// [Docs](https://tailwindcss.com/docs/align-items#stretch)
     fn items_stretch(mut self) -> Self {
-        self.style_mut().align_items = Some(AlignItems::Stretch);
+        self.style_mut().align_items = (AlignItems::Stretch);
         self
     }
 
@@ -532,21 +568,21 @@ pub const trait Stylize: Sized {
     /// Sets the element to justify flex items against the start of the container's main axis.
     /// [Docs](https://tailwindcss.com/docs/justify-content#start)
     fn justify_start(mut self) -> Self {
-        self.style_mut().justify_content = Some(JustifyContent::Start);
+        self.style_mut().justify_content = (JustifyContent::Start);
         self
     }
 
     /// Sets the element to justify flex items against the end of the container's main axis.
     /// [Docs](https://tailwindcss.com/docs/justify-content#end)
     fn justify_end(mut self) -> Self {
-        self.style_mut().justify_content = Some(JustifyContent::End);
+        self.style_mut().justify_content = (JustifyContent::End);
         self
     }
 
     /// Sets the element to justify flex items along the center of the container's main axis.
     /// [Docs](https://tailwindcss.com/docs/justify-content#center)
     fn justify_center(mut self) -> Self {
-        self.style_mut().justify_content = Some(JustifyContent::Center);
+        self.style_mut().justify_content = (JustifyContent::Center);
         self
     }
 
@@ -554,7 +590,7 @@ pub const trait Stylize: Sized {
     /// such that there is an equal amount of space between each item.
     /// [Docs](https://tailwindcss.com/docs/justify-content#space-between)
     fn justify_between(mut self) -> Self {
-        self.style_mut().justify_content = Some(JustifyContent::SpaceBetween);
+        self.style_mut().justify_content = (JustifyContent::SpaceBetween);
         self
     }
 
@@ -562,7 +598,7 @@ pub const trait Stylize: Sized {
     /// that there is an equal amount of space on each side of each item.
     /// [Docs](https://tailwindcss.com/docs/justify-content#space-around)
     fn justify_around(mut self) -> Self {
-        self.style_mut().justify_content = Some(JustifyContent::SpaceAround);
+        self.style_mut().justify_content = (JustifyContent::SpaceAround);
         self
     }
 
@@ -572,35 +608,35 @@ pub const trait Stylize: Sized {
     /// each item when using justify-around.
     /// [Docs](https://tailwindcss.com/docs/justify-content#space-evenly)
     fn justify_evenly(mut self) -> Self {
-        self.style_mut().justify_content = Some(JustifyContent::SpaceEvenly);
+        self.style_mut().justify_content = (JustifyContent::SpaceEvenly);
         self
     }
 
     /// Sets the element to pack content items in their default position as if no align-content value was set.
     /// [Docs](https://tailwindcss.com/docs/align-content#normal)
     fn content_none(mut self) -> Self {
-        self.style_mut().align_content = None;
+        self.style_mut().align_content = AlignContent::Start;
         self
     }
 
     /// Sets the element to pack content items in the center of the container's cross axis.
     /// [Docs](https://tailwindcss.com/docs/align-content#center)
     fn content_center(mut self) -> Self {
-        self.style_mut().align_content = Some(AlignContent::Center);
+        self.style_mut().align_content = (AlignContent::Center);
         self
     }
 
     /// Sets the element to pack content items against the start of the container's cross axis.
     /// [Docs](https://tailwindcss.com/docs/align-content#start)
     fn content_start(mut self) -> Self {
-        self.style_mut().align_content = Some(AlignContent::Start);
+        self.style_mut().align_content = (AlignContent::Start);
         self
     }
 
     /// Sets the element to pack content items against the end of the container's cross axis.
     /// [Docs](https://tailwindcss.com/docs/align-content#end)
     fn content_end(mut self) -> Self {
-        self.style_mut().align_content = Some(AlignContent::End);
+        self.style_mut().align_content = (AlignContent::End);
         self
     }
 
@@ -608,7 +644,7 @@ pub const trait Stylize: Sized {
     /// such that there is an equal amount of space between each item.
     /// [Docs](https://tailwindcss.com/docs/align-content#space-between)
     fn content_between(mut self) -> Self {
-        self.style_mut().align_content = Some(AlignContent::SpaceBetween);
+        self.style_mut().align_content = (AlignContent::SpaceBetween);
         self
     }
 
@@ -616,7 +652,7 @@ pub const trait Stylize: Sized {
     /// such that there is an equal amount of space on each side of each item.
     /// [Docs](https://tailwindcss.com/docs/align-content#space-around)
     fn content_around(mut self) -> Self {
-        self.style_mut().align_content = Some(AlignContent::SpaceAround);
+        self.style_mut().align_content = (AlignContent::SpaceAround);
         self
     }
 
@@ -624,19 +660,19 @@ pub const trait Stylize: Sized {
     /// such that there is an equal amount of space between each item.
     /// [Docs](https://tailwindcss.com/docs/align-content#space-evenly)
     fn content_evenly(mut self) -> Self {
-        self.style_mut().align_content = Some(AlignContent::SpaceEvenly);
+        self.style_mut().align_content = (AlignContent::SpaceEvenly);
         self
     }
 
     /// Sets the element to allow content items to fill the available space along the container's cross axis.
     /// [Docs](https://tailwindcss.com/docs/align-content#stretch)
     fn content_stretch(mut self) -> Self {
-        self.style_mut().align_content = Some(AlignContent::Stretch);
+        self.style_mut().align_content = (AlignContent::Stretch);
         self
     }
 
     /// Sets the background color of the element.
-    fn bg<F>(mut self, color: F) -> Self
+    fn background<F>(mut self, color: F) -> Self
     where
         F: [const] Into<Color>,
         Self: Sized,
@@ -646,20 +682,22 @@ pub const trait Stylize: Sized {
     }
 
     /// Sets the border style of the element.
-    fn border(mut self, border: Border) -> Self {
+    fn border(mut self, border: BorderStyle) -> Self {
         self.style_mut().border = border;
         self
     }
 
+    /// Removes the border of the element.
+    /// [Docs](https://tailwindcss.com/docs/border-style)
     fn no_border(mut self) -> Self {
-        self.style_mut().border = Border::None;
+        self.style_mut().border = BorderStyle::None;
         self
     }
 
     /// Sets the text color of this element.
     ///
     /// This value cascades to its child elements.
-    fn fg(mut self, color: impl [const] Into<Color>) -> Self {
+    fn foreground(mut self, color: impl [const] Into<Color>) -> Self {
         self.style_mut().color = Some(color.into());
         self
     }
@@ -672,6 +710,8 @@ pub const trait Stylize: Sized {
         self
     }
 
+    /// Sets the font weight of the element to bold.
+    /// [Docs](https://tailwindcss.com/docs/font-weight#bold)
     fn bold(mut self) -> Self {
         self.style_mut().font_weight = Some(FontWeight::Bold);
         self

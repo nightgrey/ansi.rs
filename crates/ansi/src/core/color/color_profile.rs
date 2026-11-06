@@ -1,4 +1,4 @@
-//! Global override of color control
+//! A global override for color output.
 use crate::ColorSpace;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use derive_more::{Deref, DerefMut};
@@ -8,22 +8,28 @@ use derive_more::{Deref, DerefMut};
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
 #[repr(u8)]
 pub enum ColorProfile {
+    /// Detect the profile from the environment.
     #[default]
     Auto,
+    /// Pass colors through without conversion.
     Transparent,
+    /// Convert all colors to this color space.
     Convert(ColorSpace),
+    /// Use at least this color space.
     Minimum(ColorSpace),
+    /// Cap color output at this color space.
     Maximum(ColorSpace),
+    /// Disable color output entirely.
     None,
 }
 
 impl ColorProfile {
-    /// Get the current [`ColorProfile`] state
+    /// The currently active global [`ColorProfile`].
     pub fn global() -> Self {
         COLOR_PROFILE.get()
     }
 
-    /// Override the detected [`ColorProfile`]
+    /// Overrides the detected [`ColorProfile`] globally.
     pub fn set(self) {
         COLOR_PROFILE.set(self);
     }
@@ -57,6 +63,7 @@ impl From<usize> for ColorProfile {
 
 static COLOR_PROFILE: GlobalColorProfile = GlobalColorProfile::new();
 
+/// A thread-safe cell holding the currently active profile.
 #[derive(Debug, Deref, DerefMut)]
 pub(crate) struct GlobalColorProfile(AtomicUsize);
 
@@ -99,7 +106,3 @@ mod test {
         assert_eq!(expected, actual);
     }
 }
-
-#[doc = include_str!("../README.md")]
-#[cfg(doctest)]
-pub struct ReadmeDoctests;

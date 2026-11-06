@@ -3,6 +3,7 @@
 /// This is the static dual of `Escape`—`cost()` must return the exact
 /// number of bytes that `escape()` would write.
 pub trait CostModel {
+    /// The number of bytes that this value's escape sequence occupies.
     fn cost(&self) -> usize;
 }
 

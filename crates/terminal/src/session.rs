@@ -3,172 +3,300 @@
 //! A [`Session`] is an exclusive claim on the controlling terminal while it is
 //! alive. [`Session::try_new`] switches the terminal into the modes described
 //! by its [`SessionOptions`] and records how to undo them; the terminal is
-//! restored on drop, on an explicit [`Session::teardown`], or from the panic
-//! hook. Only one session can exist at a time, enforced by a process-wide
-//! [`Latch`].
+//! restored on drop, on an explicit [`Session::teardown`](crate::teardown), or
+//! from the panic hook.
+//!
+//! Only one session can exist at a time, enforced by a process-wide latch: a
+//! second [`Session::try_new`] fails with [`io::ErrorKind::ResourceBusy`]
+//! instead of silently taking over the first session's undo action.
+//!
+//! ```no_run
+//! use terminal::{Session, SessionOptions};
+//!
+//! # fn main() -> std::io::Result<()> {
+//! let mut session = Session::try_new(SessionOptions::default())?;
+//! let size = session.try_size()?;
+//! # let _ = size;
+//! # Ok(())
+//! # }
+//! ```
 
-use crate::ops::TerminalOps;
-use crate::{Latch, Teardown, TtyRaw};
-use ansi::{Kitty, KittyKeyboardProtocol, Mode, ModeSetting, Modes, Write as _};
+use crate::{FdOps, TtyOps};
+use crate::{TtyRaw, teardown};
+use ansi::{Kitty, Mode, Modes, ResetMode, SetMode, Setting, Write as _};
 use derive_more::Deref;
 use geometry::Size;
-use rustix::termios::Termios;
-use smallvec::SmallVec;
-use std::io;
-use std::io::{Read, Write};
-use std::os::fd::*;
-use std::sync::atomic::AtomicBool;
+use std::io::{self, BufWriter, Write};
+use std::io::{ErrorKind, IsTerminal};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, RawFd};
+use std::sync::atomic::{AtomicBool, Ordering};
+/// Whether a live session holds the terminal.
+static LATCHED: AtomicBool = AtomicBool::new(false);
 
-/// Guards the single-session-per-process invariant by holding the only [`Latch`].
-static SESSION_LOCKED: AtomicBool = AtomicBool::new(false);
+/// The process-wide claim that makes [`Session`] exclusive.
+///
+/// Sessions write terminal state that only one owner can restore — raw mode,
+/// the alternate screen, the mode set — and they all restore it through the
+/// single teardown action. Two live sessions would overwrite each other's undo
+/// action, so the second one could restore neither its own nor the first's
+/// state. Acquiring the latch turns that into a construction error.
+#[derive(Debug)]
+struct Latch;
+
+impl Latch {
+    fn try_acquire() -> io::Result<Self> {
+        if LATCHED
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return Err(io::Error::new(
+                ErrorKind::ResourceBusy,
+                "a terminal session is already active",
+            ));
+        }
+
+        Ok(Self)
+    }
+}
+
+impl Drop for Latch {
+    fn drop(&mut self) {
+        LATCHED.store(false, Ordering::Release);
+    }
+}
 
 /// An exclusive, restorable terminal session.
 ///
 /// Constructing a session applies raw mode and the [`SessionOptions`] mode set,
 /// and arms a teardown that restores the terminal. The session holds an owned
-/// handle to the tty and is the natural [`Read`]/[`Write`] target for its
+/// handle to the tty and is the natural [`Write`] target for its
 /// lifetime.
+///
+/// Input does not live here: reads go through the process-wide listener
+/// ([`events`](crate::events::events)), so a session and the application never
+/// race for the same keystrokes.
 #[derive(Debug)]
 pub struct Session {
-    tty: TtyRaw,
-    teardown: Teardown,
+    /// The state the session was created with.
+    options: SessionOptions,
+    /// Buffered output. Frames are written through here, so call
+    /// [`flush`](Write::flush) when the bytes have to be visible now.
+    tty: BufWriter<TtyRaw>,
     latch: Latch,
 }
 
 impl Session {
-    /// Opens an exclusive session with the given `options`, or fails if another
-    /// session is already live or the terminal cannot be put into the requested
-    /// state.
+    /// Opens an exclusive session with `options`.
     ///
     /// On success the terminal is in raw mode with the option modes applied;
     /// they are undone on drop. On failure the terminal is left exactly as it
-    /// was found: any partial setup is rolled back before returning the error.
+    /// was found: anything already applied is rolled back before returning the
+    /// error.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::ErrorKind::ResourceBusy`] if another session is already
+    /// live, and the underlying error if the terminal cannot be opened or put
+    /// into the requested state.
     pub fn try_new(options: SessionOptions) -> io::Result<Self> {
-        let latch = Latch::try_new(&SESSION_LOCKED)?;
-        let mut tty = TtyRaw::try_new()?;
-        let original = tty.make_raw()?;
-        let modes = SessionPlan::new(options);
-        let mut teardown = {
-            // The undo owns everything it needs — a dup'd tty, the saved termios,
-            // and its own copy of the mode plan — so it can restore from the panic
-            // hook with no access to `self`. The only fallible step that must
-            // precede arming is this dup; if it fails, raw mode is the sole change
-            // applied, so undo exactly that.
-            let mut tty = tty.try_clone().inspect_err(|e| {
-                let _ = tty.set(&original);
-            })?;
-            let modes = modes.clone();
+        Self::try_with(TtyRaw::try_new()?, options)
+    }
 
-            Teardown::new(move || {
-                modes
-                    .teardown(&mut tty)
-                    .and(tty.flush())
-                    .and(tty.set(&original))
-            })
-        };
+    /// Opens an exclusive session on an already-open terminal handle.
+    ///
+    /// This is the seam for tests and for callers that opened the terminal
+    /// themselves (with [`TtyRaw::try_open`], say) and want the session to own
+    /// it afterwards. [`try_new`](Self::try_new) is this with a handle it opens
+    /// itself.
+    ///
+    /// # Errors
+    ///
+    /// As [`try_new`](Self::try_new).
+    pub fn try_with(fd: impl AsFd, options: SessionOptions) -> io::Result<Self> {
+        let latch = Latch::try_acquire()?;
+        let mut fd = TtyRaw::try_with(fd)?;
+        {
+            let previous = fd.get_attributes()?;
+            let reverse = options.reverse();
+            let has_kitty = options.kitty.is_some();
+            let mut undo = fd.try_clone()?;
 
-        // Armed *before* applying, so a mid-`apply` failure is still recoverable
-        // (resetting a mode setup never reached is a harmless no-op).
-        if let Err(e) = modes.setup(&mut tty).and_then(|_| tty.flush()) {
-            let _ = teardown.try_run();
-            return Err(e);
+            // Armed *before* applying, so a failure part-way through `apply` is
+            // still recoverable: resetting a mode that was never set is a harmless
+            // no-op.
+            teardown::set_action(move || {
+                // Pop the kitty stack *before* the modes: the stack is per screen,
+                // and resetting the alternate screen switches which one is active.
+                if has_kitty {
+                    // Pop exactly one level. `KittyKeyboardProtocol::Pop` takes the
+                    // flags to pop and encodes their *bit count*, so it cannot say
+                    // "one" once two flags are set.
+                    let _ = undo.write_all(b"\x1b[<u");
+                }
+
+                let _ = undo.write_escape(&reverse);
+                let _ = undo.flush();
+
+                undo.set_attributes(&previous)
+            });
         }
 
-        Ok(Session {
-            tty,
-            teardown,
+        if let Err(error) = {
+            fd.make_raw()?;
+            fd.write_escape(&options.modes)?;
+
+            if options.kitty.is_some() {
+                fd.write_escape(options.kitty.push())?;
+            }
+
+            fd.flush()
+        } {
+            // This session will never be constructed, so nothing would run the
+            // undo action; a half-applied mode set is worse than the error.
+            let _ = teardown::run();
+            return Err(error);
+        }
+
+        Ok(Self {
+            options,
+            tty: BufWriter::new(fd),
             latch,
         })
     }
 
-    /// Returns the terminal size in columns and rows.
-    #[inline]
-    pub fn size(&self) -> io::Result<Size> {
-        self.tty.size()
-    }
-
-    /// Applies `termios` as the terminal's attributes immediately.
-    #[inline]
-    pub fn set(&self, termios: &Termios) -> io::Result<()> {
-        self.tty.set(termios)
-    }
-
-    /// Returns the terminal's current attributes.
-    #[inline]
-    pub fn get(&self) -> io::Result<Termios> {
-        self.tty.get()
-    }
-
-    /// Switches the terminal into raw mode, returning the attributes that were
-    /// in effect beforehand.
+    /// The terminal window size, in columns and rows.
     ///
-    /// Pass the result back to [`set`](Self::set) to restore them, or use
-    /// [`with_raw`](Self::with_raw) for a scoped window.
-    #[inline]
-    pub fn make_raw(&self) -> io::Result<Termios> {
-        self.tty.make_raw()
-    }
-
-    /// Runs `f` with the terminal in raw mode, restoring the previous
-    /// attributes afterwards even if `f` returns an error.
-    #[inline]
-    pub fn with_raw(&self, f: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
-        self.tty.with_raw(f)
-    }
-
-    /// Enables or disables non-blocking reads and writes on the session's tty.
-    #[inline]
-    pub fn set_non_blocking(&self, non_blocking: bool) -> io::Result<()> {
-        self.tty.set_non_blocking(non_blocking)
-    }
-
-    /// Restores the terminal now instead of at drop.
+    /// # Errors
     ///
-    /// Idempotent: a later drop, or the panic hook, becomes a no-op.
-    pub fn teardown(&mut self) -> io::Result<()> {
-        self.teardown.try_run()
+    /// Returns the error from the `TIOCGWINSZ` query.
+    pub fn try_size(&self) -> io::Result<Size> {
+        FdOps::try_size(self)
+    }
+
+    pub fn modes(&self) -> &Modes {
+        &self.options.modes
+    }
+
+    pub fn modes_mut(&mut self) -> &mut Modes {
+        &mut self.options.modes
+    }
+
+    pub fn kitty(&self) -> &Kitty {
+        &self.options.kitty
+    }
+
+    pub fn kitty_mut(&mut self) -> &mut Kitty {
+        &mut self.options.kitty
+    }
+
+    #[inline]
+    pub fn set(&mut self, mode: Mode) -> io::Result<Option<Setting>> {
+        let result = self.modes_mut().set(mode);
+        self.write_escape(SetMode(mode)).map(|_| result)
+    }
+
+    #[inline]
+    pub fn reset(&mut self, mode: Mode) -> io::Result<Option<Setting>> {
+        let result = self.modes_mut().reset(mode);
+        self.write_escape(ResetMode(mode)).map(|_| result)
+    }
+
+    #[inline]
+    pub fn contains(&self, mode: Mode) -> bool {
+        self.modes().contains(mode)
+    }
+
+    #[inline]
+    pub fn is_set(&self, mode: Mode) -> bool {
+        self.modes().is_set(mode)
+    }
+
+    #[inline]
+    pub fn is_reset(&self, mode: Mode) -> bool {
+        self.modes().is_reset(mode)
+    }
+
+    #[inline]
+    pub fn is_none_or_reset(&self, mode: Mode) -> bool {
+        self.modes().is_none_or_reset(mode)
+    }
+
+    /// Enters the alternate screen, if not already there.
+    ///
+    /// The alternate screen is what a fullscreen viewport wants: the cursor and
+    /// the screen contents are restored on the way out, so the shell prompt
+    /// comes back to where it was.
+    pub fn enter_alternate_screen(&mut self) -> io::Result<()> {
+        if self.is_set(Mode::AlternateScreen) {
+            return Ok(());
+        }
+
+        self.set(Mode::AlternateScreen)?;
+        self.flush()
+    }
+
+    /// Leaves the alternate screen, if currently on it.
+    ///
+    /// An inline band lives on the main screen, beside the scrollback, so
+    /// switching to one has to leave the alternate screen first.
+    pub fn exit_alternate_screen(&mut self) -> io::Result<()> {
+        if self.is_none_or_reset(Mode::AlternateScreen) {
+            return Ok(());
+        }
+
+        self.reset(Mode::AlternateScreen)?;
+        self.flush()?;
+
+        Ok(())
     }
 }
 
+impl Default for Session {
+    /// Opens a session with [`SessionOptions::default`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if the session cannot be opened. Prefer [`Session::try_new`].
+    fn default() -> Self {
+        Self::try_new(SessionOptions::default()).expect("failed to open a terminal session")
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        // Best effort: the terminal may already be gone, and a panic from a
+        // destructor would abort the process when it unwinds.
+        let _ = teardown::run();
+    }
+}
 impl AsFd for Session {
     fn as_fd(&self) -> BorrowedFd<'_> {
-        self.tty.as_fd()
-    }
-}
-impl AsRawFd for Session {
-    fn as_raw_fd(&self) -> RawFd {
-        self.tty.as_raw_fd()
+        self.tty.get_ref().as_fd()
     }
 }
 
-impl IntoRawFd for Session {
-    fn into_raw_fd(self) -> RawFd {
-        self.tty.into_raw_fd()
+impl AsRawFd for Session {
+    fn as_raw_fd(&self) -> RawFd {
+        self.tty.get_ref().as_raw_fd()
     }
 }
 
 impl Write for Session {
     #[inline]
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.tty.write(buf)
     }
 
-    fn flush(&mut self) -> std::io::Result<()> {
+    #[inline]
+    fn write_vectored(&mut self, bufs: &[std::io::IoSlice<'_>]) -> io::Result<usize> {
+        self.tty.write_vectored(bufs)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
         self.tty.flush()
     }
 }
 
-impl Read for Session {
-    #[inline]
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        self.tty.read(buf)
-    }
-}
-impl Default for Session {
-    fn default() -> Self {
-        Self::try_new(SessionOptions::default()).unwrap()
-    }
-}
 /// The terminal state a [`Session`] is built with.
 ///
 /// The default describes a standard fullscreen TUI: the alternate screen is
@@ -178,7 +306,22 @@ impl Default for Session {
 ///
 /// The type derefs to [`ansi::Modes`], so [`Modes`] methods are available
 /// directly as well.
-#[derive(Debug, Clone, Deref)]
+///
+/// ```no_run
+/// use terminal::{Session, SessionOptions};
+///
+/// # fn main() -> std::io::Result<()> {
+/// // A plain session: raw mode, nothing else.
+/// let session = Session::try_new(SessionOptions::empty())?;
+/// # drop(session);
+///
+/// // A fullscreen TUI with mouse reporting but no bracketed paste.
+/// let session = Session::try_new(SessionOptions::default().bracketed_paste(false))?;
+/// # drop(session);
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Deref)]
 pub struct SessionOptions {
     #[deref]
     modes: Modes,
@@ -186,61 +329,83 @@ pub struct SessionOptions {
 }
 
 impl SessionOptions {
-    /// Turns `mode` on for the duration of the session.
-    pub fn set_mode(mut self, mode: Mode) -> Self {
-        self.modes.set(mode);
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub fn empty() -> Self {
+        Self {
+            modes: Modes::new(),
+            kitty: Kitty::None,
+        }
+    }
+
+    /// Sets `mode` when `value` is `true`, and stops touching it when `false`.
+    #[must_use]
+    pub fn with(mut self, mode: Mode, value: bool) -> Self {
+        if value {
+            self.modes.insert(mode, Setting::Set);
+        } else {
+            self.modes.remove(mode);
+        }
+
         self
     }
 
-    /// Turns `mode` off for the duration of the session.
-    pub fn reset_mode(mut self, mode: Mode) -> Self {
-        self.modes.reset(mode);
-        self
-    }
-
-    /// Sets the Kitty keyboard protocol flags to push while the session is live.
-    pub fn kitty_keyboard(mut self, flags: Kitty) -> Self {
+    /// Requests `flags` from the kitty keyboard protocol.
+    ///
+    /// The flags are pushed on construction and popped on teardown. Setting
+    /// [`Kitty::None`] (the default) leaves the protocol — and any flags a
+    /// parent application already pushed — untouched.
+    #[must_use]
+    pub fn with_kitty(mut self, flags: Kitty) -> Self {
         self.kitty = flags;
         self
     }
 
     /// Selects whether the alternate screen is entered (default: set).
     #[must_use]
-    pub fn alternate_screen(mut self, value: ModeSetting) -> Self {
-        self.modes.insert(Mode::AlternateScreen, value);
-        self
+    pub fn alternate_screen(mut self, value: bool) -> Self {
+        self.with(Mode::AlternateScreen, value)
     }
 
     /// Selects whether the text cursor is shown (default: reset, i.e. hidden).
     #[must_use]
-    pub fn text_cursor(mut self, value: ModeSetting) -> Self {
-        self.modes.insert(Mode::TextCursor, value);
-        self
+    pub fn text_cursor(mut self, value: bool) -> Self {
+        self.with(Mode::TextCursor, value)
     }
 
-    /// Enables or disables all mouse-tracking modes, including SGR reporting.
+    /// Enables or disables mouse tracking, including SGR reporting.
+    ///
+    /// This is the *chatty* form: it also enables
+    /// [`Mode::AnyEventMouseTracking`], so motion is reported with no button
+    /// held. The default set stops at
+    /// [`Mode::ButtonEventMouseTracking`]; enable the extra mode deliberately.
     #[must_use]
-    pub fn mouse_tracking(mut self, value: ModeSetting) -> Self {
-        self.modes.insert(Mode::MouseTracking, value);
-        self.modes.insert(Mode::ButtonEventMouseTracking, value);
-        self.modes.insert(Mode::AnyEventMouseTracking, value);
-
-        self.modes.insert(Mode::SGRMouse, value);
-        self
+    pub fn mouse_tracking(mut self, value: bool) -> Self {
+        self.with(Mode::MouseTracking, value)
+            .with(Mode::ButtonEventMouseTracking, value)
+            .with(Mode::AnyEventMouseTracking, value)
+            .with(Mode::SGRMouse, value)
     }
 
     /// Enables or disables focus in/out event reporting.
     #[must_use]
-    pub fn focus_tracking(mut self, value: ModeSetting) -> Self {
-        self.modes.insert(Mode::FocusTracking, value);
-        self
+    pub fn focus_tracking(mut self, value: bool) -> Self {
+        self.with(Mode::FocusTracking, value)
     }
 
     /// Enables or disables bracketed paste reporting.
     #[must_use]
-    pub fn bracketed_paste(mut self, value: ModeSetting) -> Self {
-        self.modes.insert(Mode::BracketedPaste, value);
-        self
+    pub fn bracketed_paste(mut self, value: bool) -> Self {
+        self.with(Mode::BracketedPaste, value)
+    }
+
+    /// The inverse of every mode, i.e. the sequence that undoes this set.
+    fn reverse(&self) -> Modes {
+        Modes::from_iter(self.modes.reverse())
     }
 }
 
@@ -248,79 +413,112 @@ impl Default for SessionOptions {
     fn default() -> Self {
         Self {
             modes: Modes::from_iter([
-                (Mode::AlternateScreen, ModeSetting::Set),
-                (Mode::MouseTracking, ModeSetting::Set),
-                (Mode::ButtonEventMouseTracking, ModeSetting::Set),
-                (Mode::SGRMouse, ModeSetting::Set),
-                (Mode::FocusTracking, ModeSetting::Set),
-                (Mode::TextCursor, ModeSetting::Reset),
-                (Mode::BracketedPaste, ModeSetting::Reset),
+                (Mode::MouseTracking, Setting::Set),
+                (Mode::ButtonEventMouseTracking, Setting::Set),
+                (Mode::SGRMouse, Setting::Set),
+                (Mode::TextCursor, Setting::Reset),
+                (Mode::BracketedPaste, Setting::Set),
             ]),
-            kitty: Kitty::All,
+            kitty: Kitty::None,
         }
     }
 }
 
-/// An ordered plan of mode changes, derived once from [`SessionOptions`].
-///
-/// [`setup`](Self::setup) applies the changes in order and
-/// [`teardown`](Self::teardown) is its exact inverse: the same changes in
-/// reverse order, each negated. Ordering matters (the alternate screen must be
-/// entered first and left last), so this is a stack rather than a set. It is
-/// deliberately not [`ansi::Modes`], whose `HashMap` shape would lose the order.
-#[derive(Debug, Default, Clone)]
-struct SessionPlan {
-    modes: SmallVec<(Mode, ModeSetting), 32>,
-    kitty_keyboard_protocol: Kitty,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pty::PtyRaw;
 
-impl SessionPlan {
-    /// Captures the ordered mode plan implied by `options`.
-    ///
-    /// This is the single place where option fields become escape sequences, so
-    /// every option with an on-the-wire effect appears here exactly once and a
-    /// field cannot be configured without being applied.
-    fn new(options: SessionOptions) -> Self {
-        SessionPlan {
-            modes: SmallVec::from_iter(options.modes),
-            kitty_keyboard_protocol: options.kitty,
-        }
+    #[test]
+    fn an_empty_option_set_touches_nothing() {
+        let options = SessionOptions::empty();
+
+        assert_eq!(options.len(), 0);
+        assert_eq!(options.reverse().len(), 0);
+        assert_eq!(options.kitty, Kitty::None);
     }
 
-    /// Applies every change in order. The caller flushes.
-    fn setup(&self, out: &mut impl Write) -> io::Result<()> {
-        self.modes
-            .iter()
-            .try_for_each(|(mode, setting)| Self::write(mode, setting, out))
-            .and(out.write_escape(KittyKeyboardProtocol::Push(self.kitty_keyboard_protocol)))
+    #[test]
+    fn new_is_the_standard_fullscreen_state() {
+        let options = SessionOptions::new();
+
+        assert_eq!(options, SessionOptions::default());
+        assert!(options.is_reset(Mode::TextCursor));
+        assert!(!options.is_set(Mode::AnyEventMouseTracking));
     }
 
-    /// The exact inverse of [`setup`](Self::setup): every change reversed, in
-    /// reverse order.
-    ///
-    /// Best-effort: keeps going past a write error and returns the first one,
-    /// since teardown must attempt every step.
-    fn teardown(&self, out: &mut impl Write) -> io::Result<()> {
-        self.modes
-            .iter()
-            .rev()
-            .fold(Ok(()), |result, (mode, setting)| {
-                result.and_then(|_| Self::write(mode, &setting.reverse(), out))
-            })
-            .and(out.write_escape(KittyKeyboardProtocol::Pop(
-                self.kitty_keyboard_protocol.count(),
-            )))
+    /// `mouse_tracking` is deliberately more aggressive than the default set.
+    #[test]
+    fn mouse_tracking_enables_all_motion() {
+        let options = SessionOptions::default().mouse_tracking(true);
+
+        assert!(options.is_set(Mode::AnyEventMouseTracking));
     }
 
-    /// Writes one mode change, treating permanently-set/reset like set/reset.
-    fn write(mode: &Mode, setting: &ModeSetting, w: &mut impl Write) -> io::Result<()> {
-        use ansi::Write;
-        match setting {
-            ModeSetting::Set => w.write_escape(mode.set()),
-            ModeSetting::Reset => w.write_escape(mode.reset()),
-            ModeSetting::PermanentlySet => w.write_escape(mode.set()),
-            ModeSetting::PermanentlyReset => w.write_escape(mode.reset()),
-            _ => Ok(()),
-        }
+    /// The latch is what makes a session *exclusive*: a second one would take
+    /// over the first one's teardown action, restoring neither correctly.
+    #[test]
+    fn a_second_live_session_is_rejected() {
+        let pty = PtyRaw::new();
+
+        let first = Session::try_with(
+            pty.try_clone_to_owned().expect("clone pty"),
+            SessionOptions::empty(),
+        )
+        .expect("first session");
+
+        let second = Session::try_with(
+            pty.try_clone_to_owned().expect("clone pty"),
+            SessionOptions::empty(),
+        );
+
+        assert_eq!(
+            second
+                .expect_err("the latch rejects a second session")
+                .kind(),
+            ErrorKind::ResourceBusy
+        );
+
+        // Dropping the first session releases the latch.
+        drop(first);
+
+        Session::try_with(
+            pty.try_clone_to_owned().expect("clone pty"),
+            SessionOptions::empty(),
+        )
+        .expect("a session can be opened again");
+    }
+
+    /// Screen switching is tracked, so entering or leaving twice is a no-op
+    /// instead of a second escape sequence.
+    #[test]
+    fn switching_screens_is_tracked() {
+        let pty = PtyRaw::new();
+
+        let mut session = Session::try_with(
+            pty.try_clone_to_owned().expect("clone pty"),
+            SessionOptions::empty(),
+        )
+        .expect("session");
+
+        assert!(!session.is_set(Mode::AlternateScreen));
+
+        session.enter_alternate_screen().expect("enter");
+        assert!(session.is_set(Mode::AlternateScreen));
+        session.enter_alternate_screen().expect("enter again");
+
+        session.exit_alternate_screen().expect("leave");
+        assert!(!session.is_set(Mode::AlternateScreen));
+        session.exit_alternate_screen().expect("leave again");
+    }
+
+    #[test]
+    fn reverse_inverts_every_mode() {
+        let options = SessionOptions::default();
+        let reverse = options.reverse();
+
+        assert_eq!(reverse.len(), options.len());
+        assert!(reverse.is_reset(Mode::AlternateScreen));
+        assert!(reverse.is_set(Mode::TextCursor));
     }
 }

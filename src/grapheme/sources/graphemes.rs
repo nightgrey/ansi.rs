@@ -11,15 +11,15 @@
 //! let mut arena = Arena::new();
 //!
 //! // No arena: single scalars mint inline, a cluster would be REPLACEMENT.
-//! buffer.set_line(0, "hello", None);
+//! buffer.line(0, "hello", None);
 //! // With one: extended clusters intern and render.
-//! buffer.set_line(1, Graphemes::extended("héllo 👨\u{200D}👩", &mut arena), None);
+//! buffer.line(1, Graphemes::extended("héllo 👨\u{200D}👩", &mut arena), None);
 //! ```
 //!
-//! Because `Encoded` is itself an `Iterator<Item = Grapheme>` and a
-//! `Grapheme` is an [`Source`], it satisfies [`Sources`] through the
-//! ordinary iterator impl — there is no special case anywhere downstream, and
-//! re-wrapping one costs nothing (a handle passes through minting unchanged).
+//! A `Graphemes` is itself an `Iterator<Item = Grapheme>` and a
+//! [`Grapheme`] is a [`Source`], so it satisfies [`Sources`] by returning
+//! itself — the context rides along with it, and re-wrapping one costs
+//! nothing (a handle passes through minting unchanged).
 
 use crate::{Grapheme, GraphemeContextMut, GraphemeError, Inline, Source, Sources};
 use std::iter::FusedIterator;
@@ -201,18 +201,23 @@ impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Iterator for TryGraphemes
 impl<I: FusedIterator<Item: Source>, C: GraphemeContextMut> FusedIterator for TryGraphemes<I, C> {}
 
 impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Sources for Graphemes<I, C> {
-    type Iter = I;
+    // Already minted: return *self*, not the raw iterator — the context must
+    // ride along, and a handle passes through re-minting unchanged, so the
+    // ordinary `graphemes()` below is a no-op rather than a re-mint that
+    // would silently drop the arena and degrade clusters to REPLACEMENT.
+    type Iter = Self;
 
     fn into_sources(self) -> Self::Iter {
-        self.iter
+        self
     }
 }
 
 impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Sources for TryGraphemes<I, C> {
-    type Iter = I;
+    // The lossy view: errors become REPLACEMENT, the context survives.
+    type Iter = Graphemes<I, C>;
 
     fn into_sources(self) -> Self::Iter {
-        self.0.iter
+        self.0
     }
 }
 
@@ -260,7 +265,7 @@ mod tests {
         assert!(matches!(results.as_slice(), [Ok(g)] if g.is_extended()));
     }
 
-    /// A `Encoded` is an ordinary iterator of handles, so it goes back in
+    /// A `Graphemes` is an ordinary iterator of handles, so it goes back in
     /// wherever sources go — and a handle passes through minting unchanged.
     #[test]
     fn handles_round_trip_through_the_pipeline() {

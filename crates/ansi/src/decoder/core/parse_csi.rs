@@ -1,27 +1,29 @@
+use rustix::ioctl::opcode::read;
 use crate::decoder::core::{parse_alt, parse_sgr_mouse_fast, parse_xterm_meta};
 use crate::decoder::{
-    DecoderOptions, parse_kitty_key, parse_kitty_key_ext, parse_legacy_key, parse_sgr_mouse,
+    DecoderEncoding, parse_kitty_key, parse_kitty_key_ext, parse_legacy_key, parse_sgr_mouse,
     parse_x10_mouse, parse_xterm_modify_other_keys, sequence, unknown_csi,
 };
-use crate::events::{ColorScheme, Event, Key, KeyEvent, Meta, WithMeta};
+use crate::event::{ColorScheme, Event, Key, KeyEvent, Meta, WithMeta};
 use crate::{
-    Accumulating, CsiSequence, Intermediates, Mode, ModeSetting, Parameterized, ParametersArray,
+    Accumulating, CsiSequence, Intermediates, Mode, Setting, Parameterized, ParametersArray,
     Resize, Sequence, control::*,
 };
 use utils::Incremental;
+use geometry::Size;
 
-pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Event> {
+pub fn parse_csi(b: &[u8], flags: DecoderEncoding, more: bool) -> Incremental<Event> {
     if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {
-            Incremental::Ok(
-                Event::Key(
-                    KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase()))
-                        .and(Meta::Alt | Meta::Shift),
-                ),
+            // A dangling `ESC [` at the end of input: report alt+[, the
+            // same as the recursive alt path in `decode` — `[` has no
+            // case, so no Shift.
+            Incremental::Some(
+                Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt)),
                 2,
             )
         } else {
-            Incremental::Advance(0)
+            Incremental::None(0)
         };
     }
 
@@ -44,8 +46,8 @@ pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Eve
 
     let mut accumulator = Accumulating::new(ParametersArray::<32>::new());
     let (sequence, i) = match sequence(b, more, &mut accumulator) {
-        Incremental::Advance(len) => return Incremental::Advance(len),
-        Incremental::Ok(sequence, len) => (sequence, len),
+        Incremental::None(len) => return Incremental::None(len),
+        Incremental::Some(sequence, len) => (sequence, len),
     };
 
     let params = accumulator.into_inner();
@@ -64,7 +66,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Eve
             };
             let value = params.main_or(1, 0);
 
-            match (Mode::Dec(mode), ModeSetting::try_from(value)) {
+            match (Mode::Dec(mode), Setting::try_from(value)) {
                 (Some(mode), Ok(setting)) => Some(Event::Report(mode, setting)),
                 _ => None,
             }
@@ -139,7 +141,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Eve
             if i + 3 > b.len() {
                 if more {
                     // Truncated: the payload may still arrive.
-                    return Incremental::Advance(0);
+                    return Incremental::None(0);
                 } else {
                     Some(unknown_csi(&b[..i]))
                 }
@@ -154,7 +156,7 @@ pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Eve
             };
             let value = params.main_or(1, 0);
 
-            match (Mode::Ansi(mode), ModeSetting::try_from(value)) {
+            match (Mode::Ansi(mode), Setting::try_from(value)) {
                 (Some(mode), Ok(setting)) => Some(Event::Report(mode, setting)),
                 _ => None,
             }
@@ -193,11 +195,11 @@ pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Eve
             }
 
             let key = match param {
-                1 if flags.contains(DecoderOptions::Find) => Key::Find,
+                1 if flags.contains(DecoderEncoding::Find) => Key::Find,
                 1 => Key::Home,
                 2 => Key::Insert,
                 3 => Key::Delete,
-                4 if flags.contains(DecoderOptions::Select) => Key::Select,
+                4 if flags.contains(DecoderEncoding::Select) => Key::Select,
                 4 => Key::End,
                 5 => Key::PageUp,
                 6 => Key::PageDown,
@@ -241,26 +243,26 @@ pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Eve
                 (4, 3) => {
                     let height = params.main_or(1, 0);
                     let width = params.main_or(2, 0);
-                    break 'arm Some(Event::Resize(Resize::Pixel { width, height }));
+                    break 'arm Some(Event::Resize(Size { width, height }));
                 }
                 // Report terminal character cell size.
                 (6, 3) => {
                     let height = params.main_or(1, 0);
                     let width = params.main_or(2, 0);
-                    break 'arm Some(Event::Resize(Resize::CellSize { width, height }));
+                    break 'arm Some(Event::Resize(Size { width, height }));
                 }
                 (8, 3) => {
                     // Report terminal window size in cells.
                     let height = params.main_or(1, 0);
                     let width = params.main_or(2, 0);
-                    break 'arm Some(Event::Resize(Resize::Cell { width, height }));
+                    break 'arm Some(Event::Resize(Size { width, height }));
                 }
                 (48, 5) => {
                     // In-band terminal size report: cells + pixels. The
                     // pixel part has no Event variant and is dropped.
                     let cell_height = params.main_or(1, 0);
                     let cell_width = params.main_or(2, 0);
-                    break 'arm Some(Event::Resize(Resize::Pixel {
+                    break 'arm Some(Event::Resize(Size {
                         width: cell_width,
                         height: cell_height,
                     }));
@@ -277,8 +279,8 @@ pub fn parse_csi(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Eve
         _ => None,
     };
     match event {
-        Some(event) => Incremental::Ok(event, i),
-        None => Incremental::Ok(
+        Some(event) => Incremental::Some(event, i),
+        None => Incremental::Some(
             Event::Sequence(Sequence::Csi(CsiSequence {
                 params: params.into_parameters(),
                 prefix: sequence.prefix,

@@ -2,7 +2,7 @@ use crate::{Bounds, Point, Rect, Size};
 use std::marker::Destruct;
 
 /// Trait for ordering by component-wise comparison.
-pub const trait OrdBy<T> {
+pub const trait OrdBy {
     /// Returns the smaller value by component-wise comparison.
     ///
     /// # Example
@@ -48,7 +48,7 @@ pub const trait OrdBy<T> {
     }
 }
 
-const impl<T: [const] Ord + [const] Destruct> OrdBy<T> for Point<T> {
+const impl<T: [const] Ord + [const] Destruct> OrdBy for Point<T> {
     fn min_component(self, other: Self) -> Self {
         Point {
             x: Ord::min(self.x, other.x),
@@ -63,7 +63,7 @@ const impl<T: [const] Ord + [const] Destruct> OrdBy<T> for Point<T> {
     }
 }
 
-const impl<T: [const] Ord + [const] Destruct> OrdBy<T> for Size<T> {
+const impl<T: [const] Ord + [const] Destruct> OrdBy for Size<T> {
     fn min_component(self, other: Self) -> Self {
         Size {
             width: Ord::min(self.width, other.width),
@@ -78,7 +78,7 @@ const impl<T: [const] Ord + [const] Destruct> OrdBy<T> for Size<T> {
     }
 }
 
-const impl<T: [const] Ord + [const] Destruct> OrdBy<T> for Rect<T> {
+const impl<T: [const] Ord + [const] Destruct> OrdBy for Rect<T> {
     fn min_component(self, other: Self) -> Self {
         Rect {
             min: OrdBy::min_component(self.min, other.min),
@@ -93,7 +93,7 @@ const impl<T: [const] Ord + [const] Destruct> OrdBy<T> for Rect<T> {
     }
 }
 
-const impl<T: [const] Ord + [const] Destruct> OrdBy<T> for Bounds<T> {
+const impl<T: [const] Ord + [const] Destruct> OrdBy for Bounds<T> {
     fn min_component(self, other: Self) -> Self {
         Bounds {
             origin: OrdBy::min_component(self.origin, other.origin),

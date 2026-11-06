@@ -262,6 +262,10 @@ pub trait NestedVariableMut<T, O: Offset = usize>: NestedFixedMut<T, O> {
         items: impl IntoIterator<Item = U>,
     ) -> Result<(), Self::Error>;
 
+    /// Ends the current group.
+    /// The next value, either by `.extend` or `.push`, will be in a new group.
+    fn try_separate(&mut self) -> Result<(), Self::Error>;
+
     /// Keeps only the first `len` **elements**, removing the rest.
     ///
     /// Group boundaries past the cut are dropped; the group containing the
@@ -349,6 +353,15 @@ pub trait NestedInfallibleMut<T, O: Offset = usize>:
         }
     }
 
+    /// Ends the current group.
+    /// The next value, either by `.extend` or `.push`, will be in a new group.
+    fn separate(&mut self) {
+        match self.try_separate() {
+            Ok(()) => (),
+            Err(e) => match e {},
+        }
+    }
+    
     /// Builds a nested structure from an iterator of groups.
     #[inline]
     fn from_groups<U, G, I>(iter: I) -> Self

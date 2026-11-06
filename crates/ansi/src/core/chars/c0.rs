@@ -43,7 +43,7 @@ pub const BEL: u8 = 0x07;
 /// opposite to that of the implicit movement.
 ///
 /// The direction of the implicit movement depends on the parameter value of Select Implicit Movement Direction
-/// ([`SIMD`][crate::control_sequences::SIMD]).
+/// (`SIMD`).
 pub const BS: u8 = 0x08;
 
 /// Cancel.
@@ -55,30 +55,30 @@ pub const CAN: u8 = 0x18;
 
 /// Carriage Return.
 ///
-/// The effect of `CR` depends on the setting of the DEVICE COMPONENT SELECT MODE ([`DCSM`][crate::modes::DCSM]) and
-/// on the parameter value of SELECT IMPLICIT MOVEMENT DIRECTION ([`SIMD`][crate::control_sequences::SIMD]).
+/// The effect of `CR` depends on the setting of the DEVICE COMPONENT SELECT MODE (`DCSM`) and
+/// on the parameter value of SELECT IMPLICIT MOVEMENT DIRECTION (`SIMD`).
 ///
-/// If the DEVICE COMPONENT SELECT MODE ([`DCSM`][crate::modes::DCSM]) is set to PRESENTATION and with the parameter
-/// value of [`SIMD`][crate::control_sequences::SIMD] equal to
-/// [`Normal`][crate::control_sequences::MovementDirection::Normal], `CR` causes the active presentation position to be
+/// If the DEVICE COMPONENT SELECT MODE (`DCSM`) is set to PRESENTATION and with the parameter
+/// value of `SIMD` equal to
+/// `Normal`, `CR` causes the active presentation position to be
 /// moved to the line home position of the same line in the presentation component. The line home position is
-/// established by the parameter value of SET LINE HOME ([`SLH`][crate::control_sequences::SLH]).
+/// established by the parameter value of SET LINE HOME (`SLH`).
 ///
-/// With a parameter value of [`SIMD`][crate::control_sequences::SIMD] equal to
-/// [`Opposite`][crate::control_sequences::MovementDirection::Opposite], `CR` causes the active presentation position to
+/// With a parameter value of `SIMD` equal to
+/// `Opposite`, `CR` causes the active presentation position to
 /// be moved to the line limit position of the same line in the presentation component. The line limit position is
-/// established by the parameter value of SET LINE LIMIT ([`SLL`][crate::control_sequences::SLL]).
+/// established by the parameter value of SET LINE LIMIT (`SLL`).
 ///
-/// If the DEVICE COMPONENT SELECT MODE ([`DCSM`][crate::modes::DCSM]) is set to DATA and with a parameter of
-/// [`SIMD`][crate::control_sequences::SIMD] equal to [`Normal`][crate::control_sequences::MovementDirection::Normal],
+/// If the DEVICE COMPONENT SELECT MODE (`DCSM`) is set to DATA and with a parameter of
+/// `SIMD` equal to `Normal`,
 /// `CR` causes the active data position to be moved to the line home position of the same line in the data component.
 /// The line home position is established by the parameter value of SET LINE HOME
-/// ([`SLH`][crate::control_sequences::SLH]).
+/// (`SLH`).
 ///
-/// With a parameter value of [`SIMD`][crate::control_sequences::SIMD] equal to
-/// [`Opposite`][crate::control_sequences::MovementDirection::Opposite], `CR` causes the active data position to be
+/// With a parameter value of `SIMD` equal to
+/// `Opposite`, `CR` causes the active data position to be
 /// moved to the line limit position of the same line in the data component. The line limit position is established by
-/// the parameter value of SET LINE LIMIT ([`SLL`][crate::control_sequences::SLL]).
+/// the parameter value of SET LINE LIMIT (`SLL`).
 pub const CR: u8 = 0x0D;
 
 /// Device Control One.
@@ -178,7 +178,7 @@ pub const ETX: u8 = 0x03;
 ///
 /// `FF` causes the active presentation position to be moved to the corresponding character position of the line at the
 /// page home position of the next form or page in the presentation component. The page home position is established by
-/// the parameter value of SET PAGE HOME ([`SPH`][crate::control_sequences::SPH]).
+/// the parameter value of SET PAGE HOME (`SPH`).
 pub const FF: u8 = 0x0C;
 
 /// Character Tabulation.
@@ -187,11 +187,11 @@ pub const FF: u8 = 0x0C;
 /// presentation component.
 ///
 /// In addition, if that following character tabulation stop has been set by TABULATION ALIGN CENTRE
-/// ([`TAC`][crate::control_sequences::TAC]), TABULATION ALIGN LEADING EDGE ([`TALE`][crate::control_sequences::TALE]),
-/// TABULATION ALIGN TRAILING EDGE ([`TATE`][crate::control_sequences::TATE]) or TABULATION CENTRED ON CHARACTER
-/// ([`TCC`][crate::control_sequences::TCC]), `HT` indicates the beginning of a string of text which is to be positioned
+/// (`TAC`), TABULATION ALIGN LEADING EDGE (`TALE`),
+/// TABULATION ALIGN TRAILING EDGE (`TATE`) or TABULATION CENTRED ON CHARACTER
+/// (`TCC`), `HT` indicates the beginning of a string of text which is to be positioned
 /// within a line according to the properties of that tabulation stop. The end of the string is indicated by the next
-/// occurrence of `HT` or CARRIAGE RETURN ([`CR`]) or NEXT LINE ([`NEL`][crate::c1::NEL]) in the data stream.
+/// occurrence of `HT` or CARRIAGE RETURN ([`CR`]) or NEXT LINE (`NEL`) in the data stream.
 pub const HT: u8 = 0x09;
 
 /// Information Separator One (US - Unit Separator).
@@ -220,11 +220,11 @@ pub const IS4: u8 = 0x18;
 
 /// Line Feed.
 ///
-/// If the DEVICE COMPONENT SELECT MODE ([`DCSM`][crate::modes::DCSM]) is set to PRESENTATION, `LF` causes the active
+/// If the DEVICE COMPONENT SELECT MODE (`DCSM`) is set to PRESENTATION, `LF` causes the active
 /// presentation position to be moved to the corresponding character position of the following line in the presentation
 /// component.
 ///
-/// If the DEVICE COMPONENT SELECT MODE ([`DCSM`][crate::modes::DCSM]) is set to DATA, `LF` causes the active data
+/// If the DEVICE COMPONENT SELECT MODE (`DCSM`) is set to DATA, `LF` causes the active data
 /// position to be moved to the corresponding character position of the following line in the data component.
 pub const LF: u8 = 0x0A;
 
@@ -309,7 +309,7 @@ pub const SOH: u8 = 0x01;
 
 /// Start of Text.
 ///
-/// `STX` is used to indicate the beginning of a text and the ned of a heading.
+/// `STX` is used to indicate the beginning of a text and the end of a heading.
 ///
 /// The use of `STX` is defined in [ISO 1745][iso-1745].
 ///

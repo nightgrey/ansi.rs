@@ -14,10 +14,8 @@
 //! ## Index
 //! - [`Row`] - A vertical position.
 //! - [`Column`] - A horizontal position.
-//! - [`Position`] - `row` (vertical) and `col` (horizontal) index coordinates.
 //!
 //! ## Traits
-//! - [`Location`] - An (x, y) coordinate with getters, setters, and a `from_xy` constructor.
 //! - [`Bounded`] - A geometry with a half-open `[min, max)` bounding rectangle.
 
 #![feature(const_clone)]
@@ -36,7 +34,6 @@
 #![feature(const_result_trait_fn)]
 mod geometry;
 mod index;
-mod macros;
 mod ops;
 pub mod prelude;
 mod traits;
@@ -46,40 +43,39 @@ pub use index::*;
 pub use ops::*;
 pub use traits::*;
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    use geometry::*;
     use crate::SaturatingTranslateSigned;
+    use geometry::*;
 
     type Delta = Point<i16>;
 
     #[test]
     fn max_is_exclusive() {
-        let a = Rect::new(Point::new(0, 0), Point::new(2, 2));
+        let a = Rect::min_max(Point::new(0, 0), Point::new(2, 2));
         assert_eq!(a.size(), Size::new(2, 2));
         assert!(a.contains(&Point::new(1, 1)));
         assert!(!a.contains(&Point::new(2, 2)));
-        assert!(Rect::new(Point::new(5, 5), Point::new(5, 5)).is_empty());
+        assert!(Rect::min_max(Point::new(5, 5), Point::new(5, 5)).is_degenerate());
     }
 
     #[test]
     fn touching_rects_do_not_intersect() {
         assert_eq!(
-            Rect::new(Point::new(0, 0), Point::new(2, 2))
-                .try_intersect(&Rect::new(Point::new(2, 0), Point::new(4, 2))),
+            Rect::min_max(Point::new(0, 0), Point::new(2, 2))
+                .try_intersect(&Rect::min_max(Point::new(2, 0), Point::new(4, 2))),
             None
         );
         assert_eq!(
-            Rect::new(Point::new(0, 0), Point::new(4, 4))
-                .try_intersect(&Rect::new(Point::new(2, 2), Point::new(6, 6))),
-            Some(Rect::new(Point::new(2, 2), Point::new(4, 4)))
+            Rect::min_max(Point::new(0, 0), Point::new(4, 4))
+                .try_intersect(&Rect::min_max(Point::new(2, 2), Point::new(6, 6))),
+            Some(Rect::min_max(Point::new(2, 2), Point::new(4, 4)))
         );
         assert_eq!(
-            Rect::new(Point::new(0, 0), Point::new(1, 1))
-                .try_intersect(&Rect::new(Point::new(9, 9), Point::new(10, 10))),
+            Rect::min_max(Point::new(0, 0), Point::new(1, 1))
+                .try_intersect(&Rect::min_max(Point::new(9, 9), Point::new(10, 10))),
             None
         );
     }
@@ -88,34 +84,34 @@ mod tests {
     fn disjoint_intersection_never_wraps() {
         // The bug this API exists to prevent: u16 underflow producing a
         // ~65k-wide clip rect and a buffer index panic three layers away.
-        let clip = Rect::bounds(0, 0, 10, 10).try_intersect(&Rect::bounds(20, 20, 30, 30));
+        let clip = Rect::new(0, 0, 10, 10).try_intersect(&Rect::new(20, 20, 30, 30));
         assert!(clip.is_none());
     }
 
     #[test]
     fn constructor_normalizes_inverted_corners() {
         assert_eq!(
-            Rect::new(Point::new(9, 9), Point::new(3, 3)),
-            Rect::new(Point::new(9, 9), Point::new(3, 3))
+            Rect::min_max(Point::new(9, 9), Point::new(3, 3)),
+            Rect::min_max(Point::new(9, 9), Point::new(3, 3))
         );
     }
 
     #[test]
     fn union_treats_empty_as_identity() {
         let empty = Rect::empty();
-        let a = Rect::new(Point::new(4, 4), Point::new(6, 6));
+        let a = Rect::min_max(Point::new(4, 4), Point::new(6, 6));
 
         assert_eq!(empty.union(&a), a);
         assert_eq!(a.union(&empty), a);
 
         // Folding a damage set from an empty seed.
         let damage = [
-            Rect::new(Point::new(1, 1), Point::new(2, 2)),
-            Rect::new(Point::new(8, 8), Point::new(9, 9)),
+            Rect::min_max(Point::new(1, 1), Point::new(2, 2)),
+            Rect::min_max(Point::new(8, 8), Point::new(9, 9)),
         ]
-            .into_iter()
-            .fold(empty, |acc, rect| acc.union(&rect));
-        assert_eq!(damage, Rect::new(Point::new(1, 1), Point::new(9, 9)));
+        .into_iter()
+        .fold(empty, |acc, rect| acc.union(&rect));
+        assert_eq!(damage, Rect::min_max(Point::new(1, 1), Point::new(9, 9)));
     }
 
     #[test]
@@ -150,11 +146,11 @@ mod tests {
             Bounds::new(Point::new(1, 1), Size::new(2u16, 2u16))
         );
 
-        let crushed = b.inset(Edges::all(9u16));
-        assert!(crushed.is_empty());
+        let crushed = b.saturating_inset(Edges::all(9u16));
+        assert!(crushed.is_degenerate());
 
         let rect: Rect = crushed.into();
-        assert!(rect.is_empty());
+        assert!(rect.is_degenerate());
         assert_eq!(rect.size(), Size::new(0u16, 0u16));
     }
 
@@ -162,14 +158,14 @@ mod tests {
     fn local_global_reframing() {
         // A layer at (10, 5) reports damage in its own coordinates.
         let layer = Bounds::<u16>::new(Point::new(10, 5), Size::new(20u16, 8u16));
-        let local_damage = Rect::new(Point::new(0, 0), Point::new(4u16, 2u16));
+        let local_damage = Rect::min_max(Point::new(0, 0), Point::new(4u16, 2u16));
 
         let global = local_damage.saturating_translate(&layer.origin);
-        assert_eq!(global, Rect::new(Point::new(10, 5), Point::new(14, 7)));
+        assert_eq!(global, Rect::min_max(Point::new(10, 5), Point::new(14, 7)));
 
         // Clipped against the layer, then folded into the back buffer.
         let visible = global.try_intersect(&layer.rect()).unwrap();
-        assert_eq!(visible, Rect::new(Point::new(10, 5), Point::new(14, 7)));
+        assert_eq!(visible, Rect::min_max(Point::new(10, 5), Point::new(14, 7)));
         assert_eq!(
             visible.saturating_translate_signed(&Delta::new(-10, -5)),
             local_damage
@@ -192,9 +188,8 @@ mod tests {
 
     #[test]
     fn signed_scalars_work() {
-        let d: Rect<i16> = Rect::new(Point::new(-4, -4), Point::new(4, 4));
+        let d: Rect<i16> = Rect::min_max(Point::new(-4, -4), Point::new(4, 4));
         assert_eq!(d.size(), Size::new(8, 8));
         assert!(d.contains(&Point::new(-1, 0)));
     }
-
 }

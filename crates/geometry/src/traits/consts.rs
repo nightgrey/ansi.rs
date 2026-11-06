@@ -1,4 +1,4 @@
-use crate::{Bounds, Column, Edges, Point, Rect, Row, Sides, Size};
+use crate::{Bounds, Column, Edges, Line, Point, Rect, Row, Sides, Size};
 use number::{Max, Min, Number, One, Zero};
 
 const impl<T: [const] Zero> Zero for Point<T> {
@@ -162,25 +162,53 @@ const impl<T: [const] Max> Max for Edges<T> {
 
 const impl<T: [const] Zero> Zero for Sides<T> {
     const ZERO: Self = Self {
-        h: T::ZERO,
-        v: T::ZERO,
+        horizontal: T::ZERO,
+        vertical: T::ZERO,
     };
 }
 const impl<T: [const] One> One for Sides<T> {
     const ONE: Self = Self {
-        h: T::ONE,
-        v: T::ONE,
+        horizontal: T::ONE,
+        vertical: T::ONE,
     };
 }
 const impl<T: [const] Min> Min for Sides<T> {
     const MIN: Self = Self {
-        h: T::MIN,
-        v: T::MIN,
+        horizontal: T::MIN,
+        vertical: T::MIN,
     };
 }
 const impl<T: [const] Max> Max for Sides<T> {
     const MAX: Self = Self {
-        h: T::MAX,
-        v: T::MAX,
+        horizontal: T::MAX,
+        vertical: T::MAX,
+    };
+}
+
+const impl<T: [const] Zero> Zero for Line<T> {
+    const ZERO: Self = Self {
+        start: Point::ZERO,
+        end: Point::ZERO,
+    };
+}
+
+const impl<T: [const] One> One for Line<T> {
+    const ONE: Self = Self {
+        start: Point::ONE,
+        end: Point::ONE,
+    };
+}
+
+const impl<T: [const] Min> Min for Line<T> {
+    const MIN: Self = Self {
+        start: Point::MIN,
+        end: Point::MIN,
+    };
+}
+
+const impl<T: [const] Max> Max for Line<T> {
+    const MAX: Self = Self {
+        start: Point::MAX,
+        end: Point::MAX,
     };
 }

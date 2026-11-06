@@ -2,7 +2,7 @@
 //!
 //! [`SmallBitmapVec`] behaves exactly like [`BitmapVec`](super::BitmapVec) but
 //! keeps its first `N` words on the stack. See the
-//! [macros module](super::r#impl) for the `len` / `capacity` / `blocks`
+//! [`super::base`] for the `len` / `capacity` / `blocks`
 //! vocabulary all the bitmaps share.
 //!
 //! # Examples
@@ -32,8 +32,8 @@ use smallvec::SmallVec;
 /// # Sizing
 ///
 /// - [`len`](Self::len) is the number of bits the bitmap logically holds
-/// - [`capacity`](Self::capacity) is `blocks() * usize::BITS`
-/// - [`blocks`](Self::blocks) is the number of `usize` words
+/// - [`capacity`](Self::capacity) is `count() * usize::BITS`
+/// - [`count`](Self::count) is the number of `usize` words
 ///
 /// Every bit at or past `len` is guaranteed clear.
 ///

@@ -5,14 +5,17 @@ use number::{Max, Min, Number, One, TryFromAny, Zero};
 use std::fmt;
 use std::marker::Destruct;
 
+/// A width and height, both [`Length`]s.
 pub type Sizing = ::geometry::Size<Length>;
+/// A width and height, both [`Space`]s.
 pub type Spacing = ::geometry::Size<Space>;
+/// One [`Length`] per side: top, right, bottom, left.
 pub type Insets = ::geometry::Edges<Length>;
+/// One [`Length`] per axis: horizontal and vertical.
 pub type Gap = ::geometry::Sides<Length>;
 
-/// Space
-///
-/// Defines the amount of available space as a definite number or an indefinite constraint.
+/// The amount of space a node is laid out against: a definite number or an
+/// indefinite constraint.
 #[derive(Copy, Debug)]
 #[derive_const(Clone, PartialEq, Default, Eq)]
 pub enum Space<T = u16> {
@@ -26,10 +29,13 @@ pub enum Space<T = u16> {
 }
 
 impl<T> Space<T> {
+    /// A definite amount of space.
+    #[must_use]
     pub const fn new(value: impl [const] Into<T> + Copy) -> Self {
         Self::Value(value.into())
     }
 
+    /// Resolve the constraint against the given min/max-content sizes.
     pub fn resolve(self, min: T, max: T) -> T {
         match self {
             Self::Value(value) => value,
@@ -40,6 +46,8 @@ impl<T> Space<T> {
 }
 
 impl<T: Min + Max> Space<T> {
+    /// Collapse to a number, treating the min/max constraints as the
+    /// smallest and largest representable values.
     pub fn into(self) -> T {
         match self {
             Self::Value(value) => value,
@@ -82,19 +90,22 @@ where
         }
     }
 }
-/// Length
-///
-/// A defined length: Auto, a definite number or a percentage.
+/// A length for layout: `Auto` (the content decides), a definite number, or
+/// a percentage of the space offered.
 #[derive(Copy)]
 #[derive_const(Clone, PartialEq, Default)]
 pub enum Length<T = u16> {
+    /// Unresolved: the axis is answered by measuring the content.
     #[default]
     Auto,
+    /// A definite number.
     Value(T),
+    /// A fraction (0.0–1.0) of the offered space.
     Percent(f32),
 }
 
 const impl<T> Length<T> {
+    /// `true` when the length is `Auto`.
     #[inline]
     pub fn is_auto(self) -> bool
     where
@@ -198,11 +209,15 @@ pub enum TextAlign {
     End,
 }
 
+/// A text decoration line drawn through the element's text.
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Maybe)]
 pub enum TextDecoration {
     #[default]
+    /// No decoration.
     None,
+    /// A line under the text.
     Underline,
+    /// A line through the middle of the text.
     Strikethrough,
 }
 
@@ -222,10 +237,13 @@ impl From<TextDecoration> for Attribute {
     }
 }
 
+/// How heavy the text is drawn.
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub enum FontWeight {
     #[default]
+    /// Regular weight.
     Normal,
+    /// Bold weight.
     Bold,
 }
 
@@ -248,15 +266,17 @@ impl From<FontWeight> for Attribute {
     }
 }
 
+/// How the text is slanted.
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 #[repr(u8)]
 pub enum FontStyle {
     #[default]
+    /// Upright text.
     Normal,
+    /// Slanted text.
     Italic,
 }
 
-// Block styling
 impl From<FontStyle> for Attribute {
     fn from(value: FontStyle) -> Self {
         match value {
@@ -266,13 +286,17 @@ impl From<FontStyle> for Attribute {
     }
 }
 
+/// How a node participates in its parent's layout.
 #[derive(Copy, Debug, Clone, PartialEq, Default)]
 pub enum Display {
     /// The node is hidden, and it's children will also be hidden
     None,
+    /// The node flows inline with its siblings.
     Inline,
+    /// The node is a block: it starts a new line and stacks its children.
     #[default]
     Block,
+    /// The node is a flex container for its children.
     Flex,
 }
 
@@ -281,7 +305,6 @@ pub enum Display {
 /// WARNING: this enum follows the behavior of [CSS's `position` property](https://developer.mozilla.org/en-US/docs/Web/CSS/position),
 /// which can be unintuitive.
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum Position {
     /// The element is positioned according to the normal flow of the document.
     /// The top, right, bottom, left, and z-index properties have no effect. This is the default value.
@@ -293,340 +316,24 @@ pub enum Position {
     Absolute,
 }
 
-/// Visual style of the border that is drawn around a box or table.
-///
-/// Each variant maps to a concrete set of Unicode (or ASCII) characters that
-/// are used for the top, bottom, left, right, corners and edge centers.
-#[derive(Copy, Maybe, Clone, PartialEq, Eq, Debug, Default)]
-#[repr(u8)]
-pub enum Border {
-    #[none]
-    None,
-    /// A standard border using normal line-drawing characters
-    ///
-    /// Creates a clean, lightweight border suitable for general use.
-    ///
-    /// # Example
-    /// ```text
-    ///  ┌───────┐
-    ///  │       │
-    ///  │  xxx  │
-    ///  │  xxx  │
-    ///  │       │
-    ///  └───────┘
-    /// ```
-    #[default]
-    Solid,
-
-    /// A bold border using bold line-drawing characters
-    ///
-    /// Creates a prominent border with increased visual weight.
-    ///
-    /// # Example
-    /// ```text
-    ///  ┏━━━━━━━┓
-    ///  ┃       ┃
-    ///  ┃  xxx  ┃
-    ///  ┃  xxx  ┃
-    ///  ┃       ┃
-    ///  ┗━━━━━━━┛
-    /// ```
-    Bold,
-
-    /// A rounded border with smooth corners
-    ///
-    /// Creates a softer, more approachable visual style.
-    ///
-    /// # Example
-    /// ```text
-    ///  ╭───────╮
-    ///  │       │
-    ///  │  xxx  │
-    ///  │  xxx  │
-    ///  │       │
-    ///  ╰───────╯
-    /// ```
-    Rounded,
-
-    /// A double-line border using pipe-style characters
-    ///
-    /// Creates a formal, structured appearance with parallel lines.
-    ///
-    /// # Example
-    /// ```text
-    ///  ╔═══════╗
-    ///  ║       ║
-    ///  ║  xxx  ║
-    ///  ║  xxx  ║
-    ///  ║       ║
-    ///  ╚═══════╝
-    /// ```
-    Double,
-
-    /// A border using single-dashed lines
-    ///
-    /// Creates a subtle, non-intrusive border for secondary content.
-    ///
-    /// # Example
-    /// ```text
-    ///  ┌╌╌╌╌╌╌╌┐
-    ///  ╎       ╎
-    ///  ╎  xxx  ╎
-    ///  ╎  xxx  ╎
-    ///  ╎       ╎
-    ///  └╌╌╌╌╌╌╌┘
-    /// ```
-    Dashed,
-
-    /// A bold border using single-dashed lines
-    ///
-    /// Combines emphasis with visual lightness through dashed styling.
-    ///
-    /// # Example
-    /// ```text
-    ///  ┏╍╍╍╍╍╍╍┓
-    ///  ╏       ╏
-    ///  ╏  xxx  ╏
-    ///  ╏  xxx  ╏
-    ///  ╏       ╏
-    ///  ┗╍╍╍╍╍╍╍┛
-    /// ```
-    DashedBold,
-
-    /// A border using triple-dashed lines
-    ///
-    /// Creates a delicate, decorative border with lighter visual weight.
-    ///
-    /// # Example
-    /// ```text
-    ///  ┌┄┄┄┄┄┄┄┐
-    ///  ┆       ┆
-    ///  ┆  xxx  ┆
-    ///  ┆  xxx  ┆
-    ///  ┆       ┆
-    ///  └┄┄┄┄┄┄┄┘
-    /// ```
-    DashedTriple,
-
-    /// A bold border using triple-dashed lines
-    ///
-    /// Provides emphasis while maintaining an airy, segmented appearance.
-    ///
-    /// # Example
-    /// ```text
-    ///  ┏┅┅┅┅┅┅┅┓
-    ///  ┇       ┇
-    ///  ┇  xxx  ┇
-    ///  ┇  xxx  ┇
-    ///  ┇       ┇
-    ///  ┗┅┅┅┅┅┅┅┛
-    /// ```
-    DashedTripleBold,
-
-    /// A border using quadruple-dashed lines
-    ///
-    /// Creates the most subtle dashed border, ideal for minimal interference.
-    ///
-    /// # Example
-    /// ```text
-    ///  ┌┈┈┈┈┈┈┈┐
-    ///  ┊       ┊
-    ///  ┊  xxx  ┊
-    ///  ┊  xxx  ┊
-    ///  ┊       ┊
-    ///  └┈┈┈┈┈┈┈┘
-    /// ```
-    DashedQuadruple,
-
-    /// A bold border using quadruple-dashed lines
-    ///
-    /// Balances prominence with segmentation for distinctive framing.
-    ///
-    /// # Example
-    /// ```text
-    ///  ┏┉┉┉┉┉┉┉┓
-    ///  ┋       ┋
-    ///  ┋  xxx  ┋
-    ///  ┋  xxx  ┋
-    ///  ┋       ┋
-    ///  ┗┉┉┉┉┉┉┉┛
-    /// ```
-    DashedQuadrupleBold,
-
-    /// A thick border using bold block characters pointing outward
-    ///
-    /// Creates a solid, impactful frame with maximum visual presence.
-    ///
-    /// # Example
-    /// ```text
-    ///  ▛▀▀▀▀▀▀▀▜
-    ///  ▌       ▐
-    ///  ▌  xxx  ▐
-    ///  ▌  xxx  ▐
-    ///  ▌       ▐
-    ///  ▙▄▄▄▄▄▄▄▟
-    /// ```
-    BlockThickOuter,
-
-    /// A thick border using block characters pointing inward
-    ///
-    /// Creates an inverted effect where borders appear to contain the space.
-    ///
-    /// # Example
-    /// ```text
-    /// ▗▄▄▄▄▄▄▄▖
-    ///  ▌       ▐
-    ///  ▌  xxx  ▐
-    ///  ▌  xxx  ▐
-    ///  ▌       ▐
-    ///  ▝▀▀▀▀▀▀▀▘
-    /// ```
-    BlockThickInner,
-
-    /// A thin border using thin one-eighth block characters
-    ///
-    /// Creates an extremely subtle frame with minimal visual weight.
-    ///
-    /// # Example
-    /// ```text
-    ///  ▁▁▁▁▁▁▁▁▁
-    ///  ▏       ▕
-    ///  ▏  xxx  ▕
-    ///  ▏  xxx  ▕
-    ///  ▏       ▕
-    ///  ▔▔▔▔▔▔▔▔▔
-    /// ```
-    BlockThin,
-
-    /// A tall thin border using the `McGugan` rendering technique
-    ///
-    /// Optimizes vertical alignment for better proportions in terminal display.
-    ///
-    /// # Example
-    /// ```text
-    ///  ▕▔▔▔▔▔▔▔▏
-    ///  ▕       ▏
-    ///  ▕  xxx  ▏
-    ///  ▕  xxx  ▏
-    ///  ▕       ▏
-    ///  ▕▁▁▁▁▁▁▁▏
-    /// ```
-    BlockThinTall,
-
-    /// A proportional border with balanced visual weight
-    ///
-    /// Uses four-eighth blocks for top and bottom, eight-eighth for sides,
-    /// creating horizontal and vertical lines that appear equal in thickness.
-    ///
-    /// # Example
-    /// ```text
-    ///  ▄▄▄▄▄▄▄▄▄
-    ///  █       █
-    ///  █  xxx  █
-    ///  █  xxx  █
-    ///  █       █
-    ///  ▀▀▀▀▀▀▀▀▀
-    /// ```
-    BlockMedium,
-
-    /// A tall proportional border with enhanced vertical balance
-    ///
-    /// Uses eight-eighth blocks for all sides except top and bottom edges,
-    /// which use four-eighth blocks to maintain proportional appearance.
-    ///
-    /// # Example
-    /// ```text
-    ///  ▕█▀▀▀▀▀▀▀█
-    ///  ▕█       █
-    ///  ▕█  xxx  █
-    ///  ▕█  xxx  █
-    ///  ▕█       █
-    ///  ▕█▄▄▄▄▄▄▄█
-    /// ```
-    BlockTallMediumTall,
-
-    /// A solid block border using full-width characters
-    ///
-    /// Creates the most substantial border with complete visual enclosure.
-    ///
-    /// # Example
-    /// ```text
-    ///  ██████████
-    ///  █        █
-    ///  █  xxx   █
-    ///  █  xxx   █
-    ///  █        █
-    ///  ██████████
-    /// ```
-    BlockSolid,
-
-    /// An invisible border using whitespace
-    ///
-    /// Preserves spacing and layout structure without visible border characters.
-    /// Useful for consistent padding, layering effects, or placeholder borders.
-    ///
-    /// # Example
-    /// ```text
-    ///
-    ///
-    ///     xxx
-    ///     xxx
-    ///
-    ///
-    /// ```
-    Invisible,
-}
-
-impl Border {
-    #[must_use]
-    pub fn is_visible(&self) -> bool {
-        match self {
-            Border::None | Border::Invisible => false,
-            _ => true,
-        }
-    }
-    pub fn into_insets(self) -> Insets {
-        if !self.is_some() {
-            return Insets::ZERO;
-        }
-
-        self.into_symbols().to_inset()
-    }
-
-    /// Convert a border style into a [`BorderSymbols`].
-    #[must_use]
-    pub fn into_symbols(self) -> BorderSymbols {
-        match self {
-            Border::Solid => BorderSymbols::SINGLE,
-            Border::Bold => BorderSymbols::BOLD,
-            Border::Rounded => BorderSymbols::ROUNDED,
-            Border::Double => BorderSymbols::DOUBLE,
-            Border::Dashed => BorderSymbols::DASHED,
-            Border::DashedBold => BorderSymbols::DASHED_BOLD,
-            Border::DashedTriple => BorderSymbols::DASHED_TRIPLE,
-            Border::DashedTripleBold => BorderSymbols::DASHED_TRIPLE_BOLD,
-            Border::DashedQuadruple => BorderSymbols::DASHED_QUADRUPLE,
-            Border::DashedQuadrupleBold => BorderSymbols::DASHED_QUADRUPLE_BOLD,
-            Border::BlockThickOuter => BorderSymbols::BLOCK_THICK_OUTER,
-            Border::BlockThickInner => BorderSymbols::BLOCK_THICK_INNER,
-            Border::BlockThin => BorderSymbols::BLOCK_THIN,
-            Border::BlockThinTall => BorderSymbols::BLOCK_THIN_TALL,
-            Border::BlockMedium => BorderSymbols::BLOCK_MEDIUM,
-            Border::BlockTallMediumTall => BorderSymbols::BLOCK_MEDIUM_TALL,
-            Border::BlockSolid => BorderSymbols::BLOCK_SOLID,
-            Border::Invisible => BorderSymbols::INVISIBLE,
-            Border::None => BorderSymbols::NONE,
-        }
-    }
-}
-impl From<Border> for BorderSymbols {
-    fn from(style: Border) -> Self {
-        style.into_symbols()
-    }
-}
+pub type BorderStyle = crate::symbols::BorderStyle;
+pub type LineStyle = crate::symbols::LineStyle;
 
 pub type FlexDirection = taffy::FlexDirection;
 pub type FlexWrap = taffy::FlexWrap;
+
+#[derive(Default, Copy, Clone, PartialEq, Eq, Debug)]
+pub enum Align {
+    #[default]
+    /// Aligns toward the start of the axis
+    Start,
+    /// Aligns toward the end of the axis
+    End,
+    /// Aligns along the center of the cross axis
+    Center,
+    /// Stretches to fill the parent container
+    Stretch,
+}
 
 #[derive(Default, Copy, Clone, PartialEq, Eq, Debug)]
 pub enum ItemAlignment {
@@ -692,9 +399,17 @@ impl From<ContentAlignment> for taffy::AlignContent {
     }
 }
 
+// The CSS alignment properties share value sets, so the role-specific
+// names in [`Style`](super::Style) are aliases of these two.
+/// Cross-axis alignment of a flex item.
 pub type AlignSelf = AlignItems;
+/// Alignment of wrapped flex lines inside a container.
 pub type AlignContent = ContentAlignment;
+/// Cross-axis alignment of a container's flex items.
 pub type AlignItems = ItemAlignment;
+/// Main-axis distribution of a container's items.
 pub type JustifyContent = ContentAlignment;
+/// Inline-axis alignment of an item in its grid cell.
 pub type JustifyItems = ItemAlignment;
+/// Inline-axis alignment of a single item in its grid cell.
 pub type JustifySelf = JustifyItems;

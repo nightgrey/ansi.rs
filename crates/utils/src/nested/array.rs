@@ -168,6 +168,17 @@ impl<T: Default, const N: usize, const M: usize, O: Offset> NestedVariableMut<T,
         Ok(())
     }
 
+    fn try_separate(&mut self) -> Result<(), Self::Error> {
+        if self.values.len() >= N || self.starts.len() + self.starts_needed(true) > M {
+            return Err(NestedError::Overflow);
+        }
+        if self.starts.is_empty() {
+            self.starts.push(O::from_usize(0));
+        }
+        self.starts.push(O::from_usize(self.values.len()));
+        Ok(())
+    }
+
     fn truncate(&mut self, len: usize) {
         if len >= self.values.len() {
             return;

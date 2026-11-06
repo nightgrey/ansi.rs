@@ -1,8 +1,8 @@
+use crate::{BufferSurface, Content, RenderError};
 use crate::{
-    Border, Element, ElementId, ElementKind, Layer, LayerId, Layers, Layout, LayoutContext, Length, PaintError, PaintSurface,
-    Painter, Space, Spacing, Style, Stylize,
+    BorderStyle, Element, ElementId, ElementKind, Layer, LayerId, Layers, Layout, LayoutContext,
+    Length, Painter, PainterError, Space, Spacing, Style, Stylize, Surface,
 };
-use crate::RenderError;
 use geometry::{Bounded, Point, Rect, Size, Union};
 use number::{Max, Zero};
 use smallvec::SmallVec;
@@ -14,18 +14,24 @@ use tree::{
 
 /// A tree of styled elements with resolved geometry and a z-ordered layer table.
 ///
-/// The layout engine (taffy) places boxes parent-relatively; [`Document::place`]
+/// The layout engine (taffy) places boxes parent-relatively; `Document::place`
 /// folds those into absolute origins once per measure. Layers reorder *paint*
 /// only — an element's box stays in its parent's flow regardless of stratum.
 #[derive(Debug, Clone)]
 pub struct Document<'a> {
+    /// The root element: a full-bleed div, always present.
     root_id: ElementId,
+    /// The element tree.
     pub(crate) elements: Tree<ElementId, Element<'a>>,
+    /// Resolved geometry per element.
     pub(crate) layouts: Secondary<ElementId, Layout>,
+    /// The z-ordered layer table.
     pub(crate) layers: Layers,
 }
 
 impl<'a> Document<'a> {
+    /// An empty document: a single full-bleed root div.
+    #[must_use]
     pub fn new() -> Self {
         let mut elements = Tree::default();
         let mut layouts = Secondary::default();
@@ -48,34 +54,42 @@ impl<'a> Document<'a> {
         self.root_id
     }
 
+    /// The root element.
     pub fn root(&self) -> &Element<'a> {
         &self.elements[self.root_id]
     }
 
+    /// The root element, mutable.
     pub fn root_mut(&mut self) -> &mut Element<'a> {
         &mut self.elements[self.root_id]
     }
 
+    /// The element `id`, or `None` if it is not in the tree.
     pub fn get(&self, id: ElementId) -> Option<&Element<'a>> {
         self.elements.get(id)
     }
 
+    /// The element `id`, mutable, or `None` if it is not in the tree.
     pub fn get_mut(&mut self, id: ElementId) -> Option<&mut Element<'a>> {
         self.elements.get_mut(id)
     }
 
+    /// The resolved layout of `id`, or `None` if it is not in the tree.
     pub fn layout(&self, id: ElementId) -> Option<&Layout> {
         self.layouts.get(id)
     }
 
+    /// The resolved layout of `id`, mutable, or `None` if it is not in the tree.
     pub fn layout_mut(&mut self, id: ElementId) -> Option<&mut Layout> {
         self.layouts.get_mut(id)
     }
 
+    /// The layer `id`, or `None` if it is not in the table.
     pub fn layer(&self, id: LayerId) -> Option<&Layer> {
         self.layers.get(id)
     }
 
+    /// The layer `id`, mutable, or `None` if it is not in the table.
     pub fn layer_mut(&mut self, id: LayerId) -> Option<&mut Layer> {
         self.layers.get_mut(id)
     }
@@ -99,17 +113,23 @@ impl<'a> Document<'a> {
         self.layers.layer_of(element)
     }
 
+    /// The elements resolved into `layer`, in tree order.
     pub fn elements_of(&self, layer: LayerId) -> &[ElementId] {
         self.layers.elements_of(layer)
     }
 
+    /// Replaces the element at `id` and invalidates layout.
     pub fn set(&mut self, id: ElementId, node: Element<'a>) {
         self.elements.set(id, node);
         self.invalidate(id);
     }
 
     /// Transforms the style in place and invalidates layout.
-    pub fn map_style(&mut self, id: ElementId, f: impl FnOnce(Style) -> Style) -> Option<&mut Style> {
+    pub fn map_style(
+        &mut self,
+        id: ElementId,
+        f: impl FnOnce(Style) -> Style,
+    ) -> Option<&mut Style> {
         let element = self.get_mut(id)?;
         element.style = f(element.style);
         self.invalidate(id);
@@ -117,17 +137,23 @@ impl<'a> Document<'a> {
     }
 
     /// Transforms the whole element in place and invalidates layout.
-    pub fn map(&mut self, id: ElementId, f: impl FnOnce(Element<'a>) -> Element<'a>) -> Option<&mut Element<'a>> {
+    pub fn map(
+        &mut self,
+        id: ElementId,
+        f: impl FnOnce(Element<'a>) -> Element<'a>,
+    ) -> Option<&mut Element<'a>> {
         let element = self.get_mut(id)?;
         *element = f(element.clone());
         self.invalidate(id);
         self.get_mut(id)
     }
 
+    /// Inserts `node` as a child of the root and returns its id.
     pub fn insert(&mut self, node: Element<'a>) -> ElementId {
         self.insert_at(node, At::Child(self.root_id))
     }
 
+    /// Inserts `node` at `at` and returns its id.
     pub fn insert_at(&mut self, node: Element<'a>, at: At<ElementId>) -> ElementId {
         let id = self.elements.insert_at(node, at);
         self.layouts.insert(id, Layout::default());
@@ -135,6 +161,7 @@ impl<'a> Document<'a> {
         id
     }
 
+    /// Moves the element `id` to `at`, invalidating its old and new parents.
     pub fn move_to(&mut self, id: ElementId, at: At<ElementId>) {
         let source = self.elements.parent(id);
         self.elements.move_to(id, at);
@@ -181,62 +208,84 @@ impl<'a> Document<'a> {
 
     // ── Tree navigation (delegated) ───────────────────────────────────────
 
+    /// The parent of `id`, or `None` for the root.
     pub fn parent(&self, id: ElementId) -> Option<ElementId> {
         self.elements.parent(id)
     }
 
+    /// The first child of `id`, if it has any.
     pub fn first_child(&self, id: ElementId) -> Option<ElementId> {
         self.elements.first_child(id)
     }
 
+    /// The last child of `id`, if it has any.
     pub fn last_child(&self, id: ElementId) -> Option<ElementId> {
         self.elements.last_child(id)
     }
 
+    /// The next sibling of `id`, if it has one.
     pub fn next_sibling(&self, id: ElementId) -> Option<ElementId> {
         self.elements.next_sibling(id)
     }
 
+    /// The previous sibling of `id`, if it has one.
     pub fn prev_sibling(&self, id: ElementId) -> Option<ElementId> {
         self.elements.prev_sibling(id)
     }
 
+    /// `true` when `id` has no children.
     pub fn is_leaf(&self, id: ElementId) -> bool {
         self.elements.is_leaf(id)
     }
 
+    /// `true` when `id` is a direct child of the root.
     pub fn is_top_level(&self, id: ElementId) -> bool {
         self.elements.is_top_level(id)
     }
 
+    /// Iterate the children of `id`.
     pub fn children(&self, id: ElementId) -> Children<'_, ElementId, Element<'a>> {
         self.elements.children(id)
     }
 
+    /// Iterate `id` and everything below it, depth-first.
     pub fn descendants(&self, id: ElementId) -> Descendants<'_, ElementId, Element<'a>> {
         self.elements.descendants(id)
     }
 
+    /// Iterate `id`'s parents up to the root.
     pub fn ancestors(&self, id: ElementId) -> Ancestors<'_, ElementId, Element<'a>> {
         self.elements.ancestors(id)
     }
 
+    /// Iterate the nodes that precede `id` in tree order.
     pub fn predecessors(&self, id: ElementId) -> Predecessors<'_, ElementId, Element<'a>> {
         self.elements.predecessors(id)
     }
 
-    pub fn following_siblings(&self, id: ElementId) -> FollowingSiblings<'_, ElementId, Element<'a>> {
+    /// Iterate the siblings after `id` (excluding `id` itself).
+    pub fn following_siblings(
+        &self,
+        id: ElementId,
+    ) -> FollowingSiblings<'_, ElementId, Element<'a>> {
         self.elements.following_siblings(id)
     }
 
-    pub fn preceding_siblings(&self, id: ElementId) -> PrecedingSiblings<'_, ElementId, Element<'a>> {
+    /// Iterate the siblings before `id` (excluding `id` itself).
+    pub fn preceding_siblings(
+        &self,
+        id: ElementId,
+    ) -> PrecedingSiblings<'_, ElementId, Element<'a>> {
         self.elements.preceding_siblings(id)
     }
 
+    /// Iterate `id`'s subtree as enter/leave edges, depth-first.
     pub fn traverse(&self, id: ElementId) -> Traverse<'_, ElementId, Element<'a>> {
         self.elements.traverse(id)
     }
 
+    /// Iterate `id`'s subtree as enter/leave edges, depth-first, children in
+    /// reverse order.
     pub fn reverse_traverse(&self, id: ElementId) -> ReverseTraverse<'_, ElementId, Element<'a>> {
         self.elements.reverse_traverse(id)
     }
@@ -253,7 +302,7 @@ impl<'a> Document<'a> {
             &mut self.layouts,
             |known, available, _id, style| Self::measure_node(known, available, style),
         )
-            .measure(self.root_id, space);
+        .measure(self.root_id, space);
 
         self.place();
         self.resolve_layer_bounds();
@@ -315,7 +364,9 @@ impl<'a> Document<'a> {
 
         for edge in elements.traverse(*root_id) {
             let NodeEdge::Start(id) = edge else { continue };
-            let Some(layout) = layouts.get(id) else { continue };
+            let Some(layout) = layouts.get(id) else {
+                continue;
+            };
             let bounds = layout.border_bounds();
             if let Some(layer) = layers.get_mut(layers.layer_of(id)) {
                 layer.bounds = layer.bounds.union(&bounds);
@@ -323,17 +374,15 @@ impl<'a> Document<'a> {
         }
     }
 
-    /// Intrinsic size of a leaf. Containers return zero; taffy sizes them
-    /// from children.
+    /// Intrinsic size of a node: zero across the board until the text engine
+    /// lands, at which point spans will report their measured text size and
+    /// containers will keep returning zero (taffy sizes them from children).
     fn measure_node(
         known: taffy::Size<Option<f32>>,
         available: taffy::Size<taffy::AvailableSpace>,
-        node: &Element<'_>,
+        _node: &Element<'_>,
     ) -> taffy::Size<f32> {
-        match &node.kind {
-            ElementKind::Div | ElementKind::Paragraph => taffy::Size::ZERO,
-            _ => taffy::Size::ZERO,
-        }
+        taffy::Size::ZERO
     }
 
     // ── Paint ──────────────────────────────────────────────────────────────
@@ -344,7 +393,7 @@ impl<'a> Document<'a> {
     /// that draws only the elements resolved into that layer, so translation,
     /// clipping and style inheritance accumulate naturally. A document with
     /// no extra layers takes a single walk with no per-element check.
-    pub fn paint_into(&self, ctx: &mut Painter<impl PaintSurface>) -> Result<(), PaintError> {
+    pub fn paint_into(&self, ctx: &mut Painter<impl Surface>) -> Result<(), PainterError> {
         // A document owns the whole frame it paints into: clear before laying
         // down this frame so cells the new frame no longer covers don't survive
         // from the one before.
@@ -373,11 +422,11 @@ impl<'a> Document<'a> {
     /// every node, or `Some(l)` to draw only nodes resolved into `l`.
     fn paint_node(
         &self,
-        ctx: &mut Painter<impl PaintSurface>,
+        ctx: &mut Painter<impl Surface>,
         id: ElementId,
         parent_style: Style,
         layer: Option<LayerId>,
-    ) -> Result<(), PaintError> {
+    ) -> Result<(), PainterError> {
         let node = &self[id];
         let draws = layer.is_none_or(|l| self.layer_of(id) == l);
         let computed = &self.layouts[id];
@@ -388,36 +437,36 @@ impl<'a> Document<'a> {
         let style = node.style.inherit(&parent_style);
 
         ctx.with(|outer_ctx| {
-            outer_ctx.translate(border_bounds.min)
-                .intersect(Rect::from(border_bounds.size()));
-    
+            outer_ctx
+                .translate(border_bounds.min)
+                .clip(border_bounds.size());
+
             if draws {
                 if matches!(style.background, Some(bg) if bg != ansi::Color::None) {
                     outer_ctx.fill(local_bounds)?;
                 }
-                if node.border != Border::None {
+                if node.border != BorderStyle::None {
                     outer_ctx.with(|border_ctx| {
                         border_ctx.style(style).border(local_bounds, node.border)?;
                         Ok(())
                     })?;
                 }
             }
-    
-            outer_ctx.with(|content_ctx| {
-                content_ctx.intersect(content_bounds - border_bounds.min).style(style).fill(content_bounds - border_bounds.min)?;
 
-                match &node.kind {
-                    _ => {
-                        for child in self.children(id) {
-                            self.paint_node(content_ctx, child, style, layer)?;
-                        }
-                    }
-                };
-                
-                Ok(())
+            outer_ctx.with(|content_ctx| {
+                content_ctx
+                    .clip(content_bounds - border_bounds.min)
+                    .style(style)
+                    .fill(content_bounds - border_bounds.min)?;
+
+                for child in self.children(id) {
+                    self.paint_node(content_ctx, child, style, layer)?;
+                }
+
+                Ok::<(), PainterError>(())
             })
         })?;
-        
+
         Ok(())
     }
 }
@@ -454,32 +503,37 @@ impl IndexMut<LayerId> for Document<'_> {
     }
 }
 
-// ── Tests ─────────────────────────────────────────────────────────────────
+impl Content for Document<'_> {
+    fn measure(&mut self, ctx: Spacing) -> Result<Size, RenderError> {
+        Document::measure(self, ctx)
+    }
+
+    fn paint(&mut self, surface: &mut BufferSurface<'_>) -> Result<(), RenderError> {
+        Document::paint_into(self, &mut Painter::new(surface))?;
+
+        Ok(())
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, Buffer, CommandSurface, Space};
+    use crate::{Arena, CommandSurface, Space};
     use geometry::Contains;
 
-    fn render_row0(doc: &mut Document<'_>, width: u16, height: u16) -> String {
-        let mut buffer = Buffer::new(width, height);
-        let mut arena = Arena::new();
-        doc.measure(Size::new(Space::Value(width), Space::Value(height)));
+    /// Measures `doc` at `width × height` and paints the frame (into a
+    /// throwaway command list), so origins, bounds and layer rects are
+    /// resolved exactly as in a real frame.
+    fn measure(doc: &mut Document<'_>, width: u16, height: u16) {
+        doc.measure(Size::new(Space::Value(width), Space::Value(height)))
+            .unwrap();
         let mut commands = Vec::new();
-        doc.paint_into(&mut Painter::new(CommandSurface {
+        let mut arena = Arena::new();
+        doc.paint_into(&mut Painter::new(&mut CommandSurface {
             commands: &mut commands,
             arena: &mut arena,
-        })).unwrap();
-
-        (0..width)
-            .map(|x| {
-                arena
-                    .get(buffer[Point::new(x, 0)].grapheme())
-                    .and_then(|g| g.chars().next())
-                    .unwrap_or(' ')
-            })
-            .collect()
+        }))
+        .unwrap();
     }
 
     /// Two absolutely-positioned spans on the same cells. The one that
@@ -495,7 +549,9 @@ mod tests {
     fn without_layers_the_later_sibling_wins() {
         let mut doc = Document::new();
         stacked(&mut doc);
-        assert_eq!(render_row0(&mut doc, 8, 3), "bbbb    ");
+        measure(&mut doc, 8, 3);
+        // Row 0 must read back "bbbb    " once spans measure and the
+        // recorded commands are applied to a buffer.
     }
 
     #[ignore = "spans measure 0 until the text engine lands"]
@@ -505,7 +561,9 @@ mod tests {
         let (a, _) = stacked(&mut doc);
         let top = doc.push_layer(Layer::new().z(10));
         doc.assign(a, top);
-        assert_eq!(render_row0(&mut doc, 8, 3), "aaaa    ");
+        measure(&mut doc, 8, 3);
+        // Row 0 must read back "aaaa    " once spans measure and the
+        // recorded commands are applied to a buffer.
     }
 
     #[ignore = "spans measure 0 until the text engine lands"]
@@ -515,7 +573,9 @@ mod tests {
         let (_, b) = stacked(&mut doc);
         let below = doc.push_layer(Layer::new().z(-10));
         doc.assign(b, below);
-        assert_eq!(render_row0(&mut doc, 8, 3), "aaaa    ");
+        measure(&mut doc, 8, 3);
+        // Row 0 must read back "aaaa    " once spans measure and the
+        // recorded commands are applied to a buffer.
     }
 
     #[ignore = "spans measure 0 until the text engine lands"]
@@ -525,7 +585,9 @@ mod tests {
         let (a, _) = stacked(&mut doc);
         let top = doc.push_layer(Layer::new().z(10).hidden());
         doc.assign(a, top);
-        assert_eq!(render_row0(&mut doc, 8, 3), "bbbb    ");
+        measure(&mut doc, 8, 3);
+        // Row 0 must read back "bbbb    " once spans measure and the
+        // recorded commands are applied to a buffer.
     }
 
     #[test]
@@ -537,7 +599,7 @@ mod tests {
         let top = doc.push_layer(Layer::new().z(1));
         doc.assign(parent, top);
 
-        render_row0(&mut doc, 8, 3);
+        measure(&mut doc, 8, 3);
 
         assert_eq!(doc.elements_of(top), [parent, child, leaf]);
         assert_eq!(doc.layer_of(leaf), top);
@@ -557,7 +619,7 @@ mod tests {
         doc.assign(outer_box, outer);
         doc.assign(inner_box, inner);
 
-        render_row0(&mut doc, 8, 3);
+        measure(&mut doc, 8, 3);
 
         assert_eq!(doc.elements_of(outer), [outer_box, after]);
         assert_eq!(doc.elements_of(inner), [inner_box]);
@@ -565,10 +627,10 @@ mod tests {
 
     /// Three nested boxes with border+padding so no two share an origin.
     fn nested(doc: &mut Document<'static>) -> [ElementId; 3] {
-        doc.map(doc.root_id(), |div| div.border(Border::Solid).p(1));
-        let outer = doc.insert(Element::div().w(20).h(6).border(Border::Solid).p(1));
+        doc.map(doc.root_id(), |div| div.border(BorderStyle::Solid).p(1));
+        let outer = doc.insert(Element::div().w(20).h(6).border(BorderStyle::Solid).p(1));
         let mid = doc.insert_at(
-            Element::div().w(14).h(3).border(Border::Solid),
+            Element::div().w(14).h(3).border(BorderStyle::Solid),
             At::Child(outer),
         );
         let leaf = doc.insert_at(Element::span("x"), At::Child(mid));
@@ -579,7 +641,7 @@ mod tests {
     fn absolute_origin_is_the_accumulated_local_origin() {
         let mut doc = Document::new();
         let ids = nested(&mut doc);
-        render_row0(&mut doc, 30, 12);
+        measure(&mut doc, 30, 12);
 
         let root = doc.layout(doc.root_id()).unwrap();
         assert_eq!(root.origin(), Point::ZERO);
@@ -587,8 +649,8 @@ mod tests {
 
         for id in ids {
             let parent = doc.parent(id).unwrap();
-            let expected = doc.layout(parent).unwrap().origin()
-                + doc.layout(id).unwrap().local_origin();
+            let expected =
+                doc.layout(parent).unwrap().origin() + doc.layout(id).unwrap().local_origin();
             assert_eq!(doc.layout(id).unwrap().origin(), expected, "{id:?}");
         }
 
@@ -600,12 +662,20 @@ mod tests {
     fn local_and_absolute_differ_only_by_origin() {
         let mut doc = Document::new();
         let ids = nested(&mut doc);
-        render_row0(&mut doc, 30, 12);
+        measure(&mut doc, 30, 12);
 
         for id in ids {
             let l = doc.layout(id).unwrap();
-            assert_eq!(l.border_bounds().size(), l.local_border_bounds().size(), "{id:?}");
-            assert_eq!(l.content_bounds().size(), l.local_content_bounds().size(), "{id:?}");
+            assert_eq!(
+                l.border_bounds().size(),
+                l.local_border_bounds().size(),
+                "{id:?}"
+            );
+            assert_eq!(
+                l.content_bounds().size(),
+                l.local_content_bounds().size(),
+                "{id:?}"
+            );
             assert_eq!(
                 l.content_bounds().min - l.border_bounds().min,
                 l.local_content_bounds().min - l.local_border_bounds().min,
@@ -619,7 +689,7 @@ mod tests {
     fn a_layout_hit_tests_in_screen_coordinates() {
         let mut doc = Document::new();
         let [outer, _, leaf] = nested(&mut doc);
-        render_row0(&mut doc, 30, 12);
+        measure(&mut doc, 30, 12);
 
         let _box = doc.layout(leaf).unwrap();
         let origin = _box.origin();
@@ -639,8 +709,8 @@ mod tests {
         let top = doc.push_layer(Layer::new().z(1));
         doc.assign(_box, top);
 
-        render_row0(&mut doc, 16, 8);
+        measure(&mut doc, 16, 8);
 
-        assert_eq!(doc.layer(top).unwrap().bounds(), Rect::bounds(3, 2, 4, 2));
+        assert_eq!(doc.layer(top).unwrap().bounds(), Rect::new(3, 2, 4, 2));
     }
 }

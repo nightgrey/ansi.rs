@@ -155,13 +155,13 @@ const impl<T: Copy> Edges<T> {
     ///
     /// ```rust
     /// # use geometry::Edges;
-    /// let edges = Edges::sides(2, 1);  // 2 on left/right, 1 on top/bottom
+    /// let edges = Edges::symmetric(2, 1);  // 2 on left/right, 1 on top/bottom
     /// assert_eq!(edges.left, 2);
     /// assert_eq!(edges.right, 2);
     /// assert_eq!(edges.top, 1);
     /// assert_eq!(edges.bottom, 1);
     /// ```
-    pub fn sides(x: T, y: T) -> Self {
+    pub fn symmetric(x: T, y: T) -> Self {
         Self {
             top: y,
             right: x,
@@ -225,7 +225,7 @@ where
     T: std::marker::Copy,
 {
     fn from(value: (T, T)) -> Self {
-        Self::sides(value.0, value.1)
+        Self::symmetric(value.0, value.1)
     }
 }
 

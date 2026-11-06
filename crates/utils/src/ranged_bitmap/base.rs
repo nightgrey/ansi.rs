@@ -1,26 +1,3 @@
-//! Base module containing core bitmap operations and utilities.
-//!
-//! # General
-//!
-//! ## Performance Characteristics
-//!
-//! - Individual bit operations: O(1) with single memory access
-//! - Range operations: O(n) where n is the number of blocks affected
-//! - Full block operations use memset-like optimizations
-//! - All functions are const and marked `#[inline(always)]`
-//!
-//! ## Units
-//!
-//! Every function here takes **bit** indices and **bit** lengths; the only
-//! place `usize` words ("blocks") are counted is [`calculate_capacity`] and
-//! the `blocks.len()` bounds checks. Mixing the two up is the one mistake
-//! this module is built to make loud, so the debug assertions all compare
-//! against `blocks.len() * BITS_IN_USIZE`.
-//!
-//! ## Safety
-//!
-//! All functions perform bound checking in debug builds. In release builds,
-//! bounds are elided for maximum performance. Callers must ensure valid indices.
 //! The shared method bodies every bitmap container gets.
 //!
 //! The containers here differ only in how they *store* their blocks, so the
@@ -28,7 +5,8 @@
 //! Each macro takes the field holding the blocks — an ident (`data`) or a tuple
 //! index (`0`) — and expands to inherent methods.
 //!
-//! # Macros
+//! # Units
+//!
 //! Three quantities, three names, never mixed:
 //!
 //! | method | unit | meaning |
@@ -36,6 +14,12 @@
 //! | `blocks` | `usize` words | how much storage is allocated |
 //! | `capacity` | bits | `blocks() * BITS_IN_USIZE`, always derived, never stored |
 //! | `len` | bits | how many bits the container logically holds |
+//!
+//! Every bit-addressing method takes **bit** indices and **bit** lengths; the
+//! only place `usize` words ("blocks") are counted is [`calculate_capacity`]
+//! and the `blocks.len()` bounds checks. Mixing the two up is the one mistake
+//! this module is built to make loud, so the debug assertions all compare
+//! against `blocks.len() * BITS_IN_USIZE`.
 //!
 //! # The invariant
 //!
@@ -55,24 +39,29 @@
 //!
 //! # The macros
 //!
-//! - [`bitmap_read`] — everything immutable. Needs `len()` to exist.
-//! - [`bitmap_write`] — `unset`, which never changes `len`.
-//! - [`bitmap_fixed`] — `set`/`try_set` for containers that cannot grow;
+//! - `bitmap_read!` — everything immutable. Needs `len()` to exist.
+//! - `bitmap_write_common!` — `unset`, which never changes `len`.
+//! - `bitmap_write_fixed!` — `set`/`try_set` for containers that cannot grow;
 //!   out of range is a bug and panics.
-//! - [`bitmap_grow`] — `set` that extends `len`, plus `reserve`, `resize`,
-//!   `truncate`, `push`, `pop`.
-//! - [`bitmap_ops`] — set operations; [`bitmap_operators`] wires them to
+//! - `bitmap_write_variable!` — `set` that extends `len`, plus `reserve`,
+//!   `resize`, `truncate`, `push`, `pop`.
+//! - `bitmap_ops!` — set operations; its `impl`/`const impl` arms wire them to
 //!   `|`, `&`, `^`, `-` and their assigning forms.
 //!
 //! A container defines `len()` itself — one line either way — because that is
 //! the single thing that genuinely differs between the fixed and growable
-//! flavours. `bitmap_fixed!`/`bitmap_grow!` supply the `grow_to_fit`/`clamp_len`
-//! hooks that `bitmap_ops!` builds on.
+//! flavours. `bitmap_write_fixed!`/`bitmap_write_variable!` supply the
+//! `grow_to_fit`/`clamp_len` hooks that `bitmap_ops!` builds on.
 //!
-//! This module provides low-level bitmap operations that serve
-//! as the foundation for the higher-level `FixedBitMap` interface. All operations
-//! are optimized for performance with aggressive inlining and precomputed
-//! lookup tables.
+//! # Performance
+//!
+//! - Individual bit operations: O(1) with a single memory access
+//! - Range operations: O(n) where n is the number of blocks affected
+//! - Full block operations use memset-like optimizations
+//! - All methods are `#[inline]`
+//!
+//! Methods perform bound checking in debug builds; in release builds the
+//! checks compile out and invalid indices are undefined behaviour.
 
 use crate::Bits;
 use std::ops::Range;
@@ -160,15 +149,14 @@ macro_rules! bitmap_read {
         /// # Example
         ///
         /// ```rust
-        /// use utils::ranged_bitmap::base::{set, iter};
+        /// # use utils::ranged_bitmap::BitmapVec;
+        /// let mut bits = BitmapVec::new();
         ///
-        /// let mut blocks = [0usize; 1];
+        /// bits.set(1);
+        /// bits.set(3);
         ///
-        /// set(&mut blocks, 1);
-        /// set(&mut blocks, 3);
-        ///
-        /// let bits: Vec<bool> = iter(&blocks, 4).collect();
-        /// assert_eq!(bits, vec![false, true, false, true]);
+        /// let values: Vec<bool> = bits.iter().collect();
+        /// assert_eq!(values, vec![false, true, false, true]);
         /// ```
         #[inline]
         pub fn iter(&self) -> $crate::ranged_bitmap::base::Iter<'_> {
@@ -183,15 +171,14 @@ macro_rules! bitmap_read {
         /// # Example
         ///
         /// ```rust
-        /// use utils::ranged_bitmap::base::{set, iter_range};
+        /// # use utils::ranged_bitmap::BitmapVec;
+        /// let mut bits = BitmapVec::new();
         ///
-        /// let mut blocks = [0usize; 1];
+        /// bits.set(10);
+        /// bits.set(12);
         ///
-        /// set(&mut blocks, 10);
-        /// set(&mut blocks, 12);
-        ///
-        /// let bits: Vec<bool> = iter_range(&blocks, 9, 4).collect();
-        /// assert_eq!(bits, vec![false, true, false, true]);
+        /// let values: Vec<bool> = bits.iter_range(9..13).collect();
+        /// assert_eq!(values, vec![false, true, false, true]);
         /// ```
         #[inline]
         pub fn iter_range(
@@ -207,14 +194,13 @@ macro_rules! bitmap_read {
         /// # Example
         ///
         /// ```rust
-        /// use utils::ranged_bitmap::base::{set, ones};
+        /// # use utils::ranged_bitmap::BitmapVec;
+        /// let mut bits = BitmapVec::new();
         ///
-        /// let mut blocks = [0usize; 2];
+        /// bits.set(3);
+        /// bits.set(70);
         ///
-        /// set(&mut blocks, 3);
-        /// set(&mut blocks, 70);
-        ///
-        /// assert_eq!(ones(&blocks, 128).collect::<Vec<_>>(), vec![3, 70]);
+        /// assert_eq!(bits.iter_ones().collect::<Vec<_>>(), vec![3, 70]);
         /// ```
         #[inline]
         pub fn iter_ones(&self) -> $crate::ranged_bitmap::base::Ones<'_> {
@@ -226,14 +212,14 @@ macro_rules! bitmap_read {
         /// # Example
         ///
         /// ```rust
-        /// use utils::ranged_bitmap::base::{set_range, unset, zeros};
+        /// # use utils::ranged_bitmap::BitmapVec;
+        /// let mut bits = BitmapVec::new();
         ///
-        /// let mut blocks = [0usize; 1];
+        /// bits.resize(5);
+        /// bits.set(0..5);
+        /// bits.unset(2);
         ///
-        /// set_range(&mut blocks, 0, 5);
-        /// unset(&mut blocks, 2);
-        ///
-        /// assert_eq!(zeros(&blocks, 5).collect::<Vec<_>>(), vec![2]);
+        /// assert_eq!(bits.iter_zeros().collect::<Vec<_>>(), vec![2]);
         /// ```
         #[inline]
         pub fn iter_zeros(&self) -> $crate::ranged_bitmap::base::Zeros<'_> {
@@ -496,18 +482,18 @@ macro_rules! bitmap_write_common {
         /// # Example
         ///
         /// ```rust
-        /// use utils::ranged_bitmap::base::{unset_range, get};
+        /// # use utils::ranged_bitmap::BitmapVec;
+        /// let mut bits = BitmapVec::new();
         ///
-        /// let mut blocks = [usize::MAX; 2];  // All bits set
-        ///
-        /// unset_range(&mut blocks, 10, 50); // Clear bits 10-59
+        /// bits.set(0..64);
+        /// bits.unset(10..60); // Clear bits 10-59
         ///
         /// for i in 10..60 {
-        ///     assert!(!get(&blocks, i));
+        ///     assert!(!bits.get(i));
         /// }
         ///
-        /// assert!(get(&blocks, 9));   // Before range remains set
-        /// assert!(get(&blocks, 60));  // After range remains set
+        /// assert!(bits.get(9));  // Before range remains set
+        /// assert!(bits.get(60)); // After range remains set
         /// ```
         #[inline]
         pub fn unset(&mut self, index: impl $crate::ranged_bitmap::BitIndex) {
@@ -533,14 +519,15 @@ macro_rules! bitmap_write_common {
         /// # Example
         ///
         /// ```rust
+        /// # use utils::ranged_bitmap::{BitError, BitmapVec};
+        /// let mut bits = BitmapVec::new();
         ///
-        /// let mut blocks = BitmapVec::new();
+        /// bits.set(0..64);
+        /// assert!(bits.try_unset(10..60).is_ok());
+        /// assert!(!bits.get(59));
         ///
-        /// assert!(blocks.try_unset_range(10, 50).is_ok());
-        /// assert!(!blocks.get(59));
-        ///
-        /// // Past the end of the blocks provided:
-        /// assert_eq!(blocks.try_unset_range(10, 60), Err(BitError::OutOfBounds));
+        /// // Past the end of the bitmap:
+        /// assert_eq!(bits.try_unset(10..70), Err(BitError::OutOfBounds));
         /// ```
         pub fn try_unset(
             &mut self,
@@ -587,17 +574,18 @@ macro_rules! bitmap_write_fixed {
         /// # Example
         ///
         /// ```rust
-        /// use utils::ranged_bitmap::base::{set_range, get};
+        /// # use utils::ranged_bitmap::BitmapArray;
+        /// let mut bits = BitmapArray::<2>::new(); // 2 blocks of usize::BITS bits
         ///
-        /// let mut blocks = [0usize; 2];
-        /// set_range(&mut blocks, 10, 50);  // Set bits 10-59
+        /// bits.set(10..60); // Set bits 10-59
         ///
         /// for i in 10..60 {
-        ///     assert!(get(&blocks, i));
+        ///     assert!(bits.get(i));
         /// }
         ///
-        /// assert!(!get(&blocks, 9));   // Before range is not set
-        /// assert!(!get(&blocks, 60));  // After range is not set       ///
+        /// assert!(!bits.get(9));  // Before range is not set
+        /// assert!(!bits.get(60)); // After range is not set
+        /// ```
         ///
         /// # Panics
         ///
@@ -635,15 +623,14 @@ macro_rules! bitmap_write_fixed {
         /// # Example
         ///
         /// ```rust
-        /// use utils::ranged_bitmap::base::{try_set_range, get, BitError};
+        /// # use utils::ranged_bitmap::{BitError, BitmapArray};
+        /// let mut bits = BitmapArray::<4>::new();
         ///
-        /// let mut blocks = [0usize; 1];
+        /// assert!(bits.try_set(10..50).is_ok());
+        /// assert!(bits.get(49));
         ///
-        /// assert!(try_set_range(&mut blocks, 10, 50).is_ok());
-        /// assert!(get(&blocks, 59));
-        ///
-        /// // Past the end of the blocks provided:
-        /// assert_eq!(try_set_range(&mut blocks, 10, 60), Err(BitError::OutOfBounds));
+        /// // Past the end of the bitmap:
+        /// assert_eq!(bits.try_set(10..300), Err(BitError::OutOfBounds));
         /// ```
         #[inline]
         pub fn try_set(
@@ -847,7 +834,7 @@ macro_rules! bitmap_write_variable {
 
 /// Set operations as methods or traits. See the [module docs](self).
 ///
-/// ```
+/// ```ignore
 /// bitmap_ops!(impl BitmapVec); // traits
 /// bitmap_ops!(const impl BitmapVec); // const traits
 /// bitmap_ops!(data); // methods
@@ -876,7 +863,6 @@ macro_rules! bitmap_write_variable {
 /// The container invariant makes these correct without masking: past the
 /// shorter operand's length every bit is already zero, so `&` and `-` cannot
 /// produce a set bit out there in the first place.
-#[doc(hidden)]
 macro_rules! bitmap_ops {
     // Implement operations as methods.
     ($property:tt) => {

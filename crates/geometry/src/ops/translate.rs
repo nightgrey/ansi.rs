@@ -1,6 +1,6 @@
-use crate::{Bounds, Point, Rect, Size};
-use number::saturating_extra::{SaturatingSigned, SaturatingUnsigned};
-use number::{Number, SaturatingAdd};
+use crate::{Bounds, Line, Point, Rect, Size};
+use number::{Number, SaturatingAdd, Signed, Unsigned};
+use number::{SaturatingSigned, SaturatingUnsigned};
 use std::ops::Add;
 
 /// Translation with a value. Computes self + rhs.
@@ -44,7 +44,16 @@ where
     }
 }
 
-/// Saturating translation with a signed value. Computes self + rhs, saturating at the numeric bounds instead of overflowing.
+impl<N: Number> Translate<Point<N>> for Line<N>
+where
+    Line<N>: Add<Point<N>, Output = Line<N>>,
+{
+    fn translate(self, rhs: &Point<N>) -> Self {
+        Add::add(self, *rhs)
+    }
+}
+
+/// Saturating translation with a value. Computes self + rhs, saturating at the numeric bounds instead of overflowing.
 pub trait SaturatingTranslate<Rhs = Self> {
     fn saturating_translate(self, rhs: &Rhs) -> Self;
 }
@@ -85,12 +94,21 @@ where
     }
 }
 
+impl<N: Number> SaturatingTranslate<Point<N>> for Line<N>
+where
+    Line<N>: SaturatingAdd<Point<N>, Output = Line<N>>,
+{
+    fn saturating_translate(self, rhs: &Point<N>) -> Self {
+        SaturatingAdd::saturating_add(self, *rhs)
+    }
+}
+
 /// Saturating translation with a signed value. Computes self + rhs, saturating at the numeric bounds instead of overflowing.
 pub trait SaturatingTranslateSigned<Rhs = Self> {
     fn saturating_translate_signed(self, rhs: &Rhs) -> Self;
 }
 
-impl<N: Number + SaturatingSigned> SaturatingTranslateSigned<Point<N::Signed>> for Point<N> {
+impl<N: Number + Unsigned> SaturatingTranslateSigned<Point<N::Signed>> for Point<N> {
     fn saturating_translate_signed(self, by: &Point<N::Signed>) -> Self {
         Self {
             x: self.x.saturating_add_signed(by.x),
@@ -99,7 +117,7 @@ impl<N: Number + SaturatingSigned> SaturatingTranslateSigned<Point<N::Signed>> f
     }
 }
 
-impl<N: Number + SaturatingSigned> SaturatingTranslateSigned<Point<N::Signed>> for Rect<N> {
+impl<N: Number + Unsigned> SaturatingTranslateSigned<Point<N::Signed>> for Rect<N> {
     fn saturating_translate_signed(self, by: &Point<N::Signed>) -> Self {
         Self {
             min: self.min.saturating_translate_signed(by),
@@ -108,7 +126,7 @@ impl<N: Number + SaturatingSigned> SaturatingTranslateSigned<Point<N::Signed>> f
     }
 }
 
-impl<N: Number + SaturatingSigned> SaturatingTranslateSigned<Point<N::Signed>> for Bounds<N> {
+impl<N: Number + Unsigned> SaturatingTranslateSigned<Point<N::Signed>> for Bounds<N> {
     fn saturating_translate_signed(self, by: &Point<N::Signed>) -> Self {
         Self {
             origin: self.origin.saturating_translate_signed(by),
@@ -117,11 +135,20 @@ impl<N: Number + SaturatingSigned> SaturatingTranslateSigned<Point<N::Signed>> f
     }
 }
 
-impl<N: Number + SaturatingSigned> SaturatingTranslateSigned<Point<N::Signed>> for Size<N> {
+impl<N: Number + Unsigned> SaturatingTranslateSigned<Point<N::Signed>> for Size<N> {
     fn saturating_translate_signed(self, by: &Point<N::Signed>) -> Self {
         Self {
             width: self.width.saturating_add_signed(by.x),
             height: self.height.saturating_add_signed(by.y),
+        }
+    }
+}
+
+impl<N: Number + Unsigned> SaturatingTranslateSigned<Point<N::Signed>> for Line<N> {
+    fn saturating_translate_signed(self, by: &Point<N::Signed>) -> Self {
+        Self {
+            start: self.start.saturating_translate_signed(by),
+            end: self.end.saturating_translate_signed(by),
         }
     }
 }
@@ -131,7 +158,7 @@ pub trait SaturatingTranslateUnsigned<Rhs = Self> {
     fn saturating_translate_unsigned(self, rhs: &Rhs) -> Self;
 }
 
-impl<N: Number + SaturatingUnsigned> SaturatingTranslateUnsigned<Point<N::Unsigned>> for Point<N> {
+impl<N: Number + Signed> SaturatingTranslateUnsigned<Point<N::Unsigned>> for Point<N> {
     fn saturating_translate_unsigned(self, by: &Point<N::Unsigned>) -> Self {
         Self {
             x: self.x.saturating_add_unsigned(by.x),
@@ -140,7 +167,7 @@ impl<N: Number + SaturatingUnsigned> SaturatingTranslateUnsigned<Point<N::Unsign
     }
 }
 
-impl<N: Number + SaturatingUnsigned> SaturatingTranslateUnsigned<Point<N::Unsigned>> for Rect<N> {
+impl<N: Number + Signed> SaturatingTranslateUnsigned<Point<N::Unsigned>> for Rect<N> {
     fn saturating_translate_unsigned(self, by: &Point<N::Unsigned>) -> Self {
         Self {
             min: self.min.saturating_translate_unsigned(by),
@@ -149,7 +176,7 @@ impl<N: Number + SaturatingUnsigned> SaturatingTranslateUnsigned<Point<N::Unsign
     }
 }
 
-impl<N: Number + SaturatingUnsigned> SaturatingTranslateUnsigned<Point<N::Unsigned>> for Bounds<N> {
+impl<N: Number + Signed> SaturatingTranslateUnsigned<Point<N::Unsigned>> for Bounds<N> {
     fn saturating_translate_unsigned(self, by: &Point<N::Unsigned>) -> Self {
         Self {
             origin: self.origin.saturating_translate_unsigned(by),
@@ -158,11 +185,20 @@ impl<N: Number + SaturatingUnsigned> SaturatingTranslateUnsigned<Point<N::Unsign
     }
 }
 
-impl<N: Number + SaturatingUnsigned> SaturatingTranslateUnsigned<Point<N::Unsigned>> for Size<N> {
+impl<N: Number + Signed> SaturatingTranslateUnsigned<Point<N::Unsigned>> for Size<N> {
     fn saturating_translate_unsigned(self, by: &Point<N::Unsigned>) -> Self {
         Self {
             width: self.width.saturating_add_unsigned(by.x),
             height: self.height.saturating_add_unsigned(by.y),
+        }
+    }
+}
+
+impl<N: Number + Signed> SaturatingTranslateUnsigned<Point<N::Unsigned>> for Line<N> {
+    fn saturating_translate_unsigned(self, by: &Point<N::Unsigned>) -> Self {
+        Self {
+            start: self.start.saturating_translate_unsigned(by),
+            end: self.end.saturating_translate_unsigned(by),
         }
     }
 }

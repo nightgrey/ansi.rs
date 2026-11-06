@@ -1,15 +1,15 @@
 use crate::decoder::core::{arrow, parse_alt, parse_xterm_meta, unknown, unknown_ss3};
-use crate::events::{Event, Key, KeyEvent, Meta, NumpadKey, WithMeta};
-use crate::{DecoderOptions, control::*};
+use crate::event::{Event, Key, KeyEvent, Meta, NumpadKey, WithMeta};
+use crate::{DecoderEncoding, control::*};
 use utils::Incremental;
 
 /// Parses an SS3 sequence.
 ///
 /// See <https://vt100.net/docs/vt220-rm/chapter4.html#S4.4.4.2>
-pub fn parse_ss3(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Event> {
+pub fn parse_ss3(b: &[u8], _flags: DecoderEncoding, more: bool) -> Incremental<Event> {
     if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {
-            Incremental::Ok(
+            Incremental::Some(
                 Event::Key(
                     KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase()))
                         .and(Meta::Shift | Meta::Alt),
@@ -17,7 +17,7 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
                 2,
             )
         } else {
-            Incremental::Advance(0)
+            Incremental::None(0)
         };
     }
 
@@ -41,9 +41,9 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
     if i >= b.len() || !(0x21..=0x7E).contains(&b[i]) {
         if more && i >= b.len() {
             // Truncated: the GL byte may still arrive.
-            return Incremental::Advance(0);
+            return Incremental::None(0);
         }
-        return Incremental::Ok(unknown(&b[..i]), i);
+        return Incremental::Some(unknown(&b[..i]), i);
     }
 
     let gl = b[i];
@@ -66,7 +66,7 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
         b'n' => KeyEvent::Down(Key::Keypad(NumpadKey::Decimal)),
         b'o' => KeyEvent::Down(Key::Keypad(NumpadKey::Divide)),
         b'p'..=b'y' => KeyEvent::Down(Key::Keypad(NumpadKey::Digit(gl - b'p'))),
-        _ => return Incremental::Ok(unknown_ss3(&b[..i]), i),
+        _ => return Incremental::Some(unknown_ss3(&b[..i]), i),
     };
 
     // Handle weird SS3 <modifier> Func.
@@ -74,5 +74,5 @@ pub fn parse_ss3(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
         k.meta |= parse_xterm_meta(m - 1);
     }
 
-    Incremental::Ok(Event::Key(k), i)
+    Incremental::Some(Event::Key(k), i)
 }

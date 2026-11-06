@@ -1,6 +1,6 @@
 use super::Stylize;
 use super::{
-    AlignContent, AlignItems, AlignSelf, Border, Display, FlexDirection, FlexWrap, FontStyle,
+    AlignContent, AlignItems, AlignSelf, BorderStyle, Display, FlexDirection, FlexWrap, FontStyle,
     FontWeight, Gap, Insets, JustifyContent, JustifyItems, JustifySelf, Length, Position,
     TextAlign, TextDecoration,
 };
@@ -10,53 +10,80 @@ use compact_str::CompactString;
 use number::Zero;
 use taffy::prelude::TaffyZero;
 
+/// The CSS-like style of one document node.
+///
+/// Unset (`None` or `Auto`/zero) fields mean "inherit or decide during
+/// layout"; the inheritable text properties are the `Option`s at the bottom,
+/// which [`inherit`](Self::inherit) fills from a parent only when unset.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Style {
-    // Block
+    /// Whether the node is a block, a flex container, or gone.
     pub display: Display,
+    /// In-flow or taken out of it and positioned against an ancestor.
     pub position: Position,
+    /// Offsets used by absolutely-positioned nodes.
     pub inset: Insets,
+    /// The desired size; `Auto` shrink-wraps.
     pub size: Sizing,
+    /// The smallest size the layout may assign.
     pub min_size: Sizing,
+    /// The largest size the layout may assign.
     pub max_size: Sizing,
-    // Inline
 
-    // This
+    /// Space between the content and the border.
     pub padding: Insets,
+    /// Space between the border and the parent's content.
     pub margin: Insets,
-    pub border: Border,
+    /// Which borders to draw, and how thick.
+    pub border: BorderStyle,
 
-    // Flex
+    /// Main axis of a flex container.
     pub flex_direction: FlexDirection,
+    /// Whether flex items may wrap to new lines.
     pub flex_wrap: FlexWrap,
+    /// Initial main-axis size of a flex item before grow/shrink.
     pub flex_basis: Length,
+    /// How much a flex item may grow to fill free space.
     pub flex_grow: f32,
+    /// How much a flex item may shrink to fit tight space.
     pub flex_shrink: f32,
+    /// Space between flex lines (vertical) and items (horizontal).
     pub gap: Gap,
-    pub align_items: Option<AlignItems>,
+    /// Cross-axis alignment of a container's items, if overridden.
+    pub align_items: AlignItems,
+    /// Cross-axis alignment of this item, overriding its container.
     pub align_self: Option<AlignSelf>,
-    pub align_content: Option<AlignContent>,
+    /// Alignment of wrapped flex lines inside the container.
+    pub align_content: AlignContent,
+    /// Inline-axis alignment of items inside their grid cell.
     pub justify_items: Option<JustifyItems>,
+    /// Inline-axis alignment of this item inside its grid cell.
     pub justify_self: Option<JustifySelf>,
-    pub justify_content: Option<JustifyContent>,
+    /// Main-axis distribution of a container's items.
+    pub justify_content: JustifyContent,
 
-    // Inline (inheritable)
+    // The inheritable text properties: `None` means "inherit from the parent".
+    /// The text color.
     pub color: Option<Color>,
+    /// The background color.
     pub background: Option<Color>,
+    /// Underline or strikethrough, if any.
     pub text_decoration: Option<TextDecoration>,
+    /// Bold, if set.
     pub font_weight: Option<FontWeight>,
+    /// Italic or normal.
     pub font_style: Option<FontStyle>,
+    /// Horizontal alignment of the text content.
     pub text_align: Option<TextAlign>,
 }
 
-#[allow(non_upper_case_globals)]
 impl Style {
     pub const DEFAULT: Style = Style {
         display: Display::Block,
         position: Position::Static,
         margin: Insets::ZERO,
         padding: Insets::ZERO,
-        border: Border::None,
+        border: BorderStyle::None,
         color: None,
         background: None,
         text_decoration: None,
@@ -66,12 +93,12 @@ impl Style {
         max_size: Sizing::both(Length::Auto),
         gap: Gap::ZERO,
         // Alignment
-        align_items: None,
+        align_items: AlignItems::Start,
         align_self: None,
         justify_items: None,
         justify_self: None,
-        align_content: None,
-        justify_content: None,
+        align_content: AlignContent::Start,
+        justify_content: JustifyContent::Start,
         flex_direction: FlexDirection::Row,
         flex_wrap: FlexWrap::NoWrap,
         flex_grow: 0.0,
@@ -89,34 +116,27 @@ impl Style {
         inset: Insets::new(Length::Auto, Length::Auto, Length::Auto, Length::Auto),
     };
 
+    /// The default style: block, in-flow, auto-sized, nothing set.
     #[must_use]
     pub const fn new() -> Self {
         Self::DEFAULT
     }
 
+    /// Returns a style with the inheritable text properties filled in from
+    /// `parent` wherever this one left them unset.
     #[must_use]
     pub fn inherit(self, parent: &Self) -> Self {
         let mut next = self;
-
-        fn inherit<T>(parent: Option<T>, current: Option<T>) -> Option<T> {
-            match (parent, current) {
-                (Some(_), Some(x)) => Some(x),
-                (Some(x), None) => Some(x),
-                (None, Some(x)) => Some(x),
-                (None, None) => None,
-            }
-        }
-
-        next.color = inherit(parent.color, self.color);
-        next.background = inherit(parent.background, self.background);
-        next.text_decoration = inherit(parent.text_decoration, self.text_decoration);
-        next.font_weight = inherit(parent.font_weight, self.font_weight);
-        next.font_style = inherit(parent.font_style, self.font_style);
-        next.text_align = inherit(parent.text_align, self.text_align);
-
+        next.color = parent.color.or(self.color);
+        next.background = parent.background.or(self.background);
+        next.text_decoration = parent.text_decoration.or(self.text_decoration);
+        next.font_weight = parent.font_weight.or(self.font_weight);
+        next.font_style = parent.font_style.or(self.font_style);
+        next.text_align = parent.text_align.or(self.text_align);
         next
     }
 
+    /// `true` when the style is exactly [`DEFAULT`](Self::DEFAULT).
     #[must_use]
     pub fn is_default(&self) -> bool {
         self == &Self::DEFAULT
@@ -424,21 +444,21 @@ impl taffy::FlexboxContainerStyle for Style {
     #[inline(always)]
     fn gap(&self) -> taffy::Size<taffy::LengthPercentage> {
         taffy::Size {
-            width: self.gap.h.into(),
-            height: self.gap.v.into(),
+            width: self.gap.horizontal.into(),
+            height: self.gap.vertical.into(),
         }
     }
     #[inline(always)]
-    fn align_content(&self) -> Option<taffy::AlignContent> {
-        self.align_content.map(Into::into)
+    fn align_content(&self) -> taffy::AlignContent {
+        self.align_content.into()
     }
     #[inline(always)]
-    fn align_items(&self) -> Option<taffy::AlignItems> {
-        self.align_items.map(Into::into)
+    fn align_items(&self) -> taffy::AlignItems {
+        self.align_items.into()
     }
     #[inline(always)]
-    fn justify_content(&self) -> Option<taffy::JustifyContent> {
-        self.justify_content.map(Into::into)
+    fn justify_content(&self) -> taffy::JustifyContent {
+        self.justify_content.into()
     }
 }
 
@@ -459,4 +479,6 @@ impl taffy::FlexboxItemStyle for Style {
     fn align_self(&self) -> Option<taffy::AlignSelf> {
         self.align_self.map(Into::into)
     }
+}
+impl taffy::OofItemStyle for Style {
 }

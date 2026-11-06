@@ -1,23 +1,33 @@
 use crate::{AnsiChars, DataString, Escape, Final, Params, SequenceKind, SequenceLike, control::*};
 use maybe::Maybe;
 
+/// An owned Operating System Command (`ESC ]`, terminated by `BEL`/`ST`).
+///
+/// Carries a data string only — e.g. `ESC ] 2;title ST` (set window title).
+/// See [`SequenceLike`](crate::SequenceLike) for the shared read API.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OscSequence {
+    /// The payload between the `]` and the terminator.
     pub data: DataString,
+    /// The terminator byte that closes the string.
     pub final_char: Final,
 }
 impl OscSequence {
+    /// An empty `OSC` with no data.
     pub fn new() -> Self {
         Self {
             data: DataString::empty(),
             final_char: Final::None,
         }
     }
+    /// Extends the payload data.
     pub fn with_data(mut self, data: &[u8]) -> Self {
         self.data.extend_from_slice(data);
         self
     }
 
+    /// Sets the terminator byte, keeping the old one if `final_char`
+    /// doesn't convert.
     pub fn with_final_char<T>(mut self, final_char: T) -> Self
     where
         Final: TryFrom<T>,
@@ -65,9 +75,12 @@ impl Escape for OscSequence {
         Escape::escape(&self.as_seq(), w)
     }
 }
+/// A borrowed view of an [`OscSequence`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Osc<'a> {
+    /// The payload data.
     pub data: &'a [u8],
+    /// The terminator byte.
     pub final_char: &'a Final,
 }
 
@@ -78,6 +91,7 @@ impl Default for Osc<'_> {
 }
 
 impl Osc<'_> {
+    /// An empty `OSC` view.
     pub fn new() -> Self {
         Self {
             data: &[],

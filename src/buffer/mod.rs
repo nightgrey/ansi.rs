@@ -52,7 +52,7 @@
 //! let mut buf = Buffer::new(80, 24);
 //!
 //! // The arena rides in with the text, so writing takes no extra parameter.
-//! buf.set_line(0, Graphemes::extended("Hello, 世界!", &mut arena), Some(Style::None));
+//! buf.line(0, Graphemes::extended("Hello, 世界!", &mut arena), Some(Style::None));
 //! ```
 
 mod buffer;

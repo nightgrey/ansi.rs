@@ -13,7 +13,7 @@
 //! Instead the index type's only job is to turn itself into a `Range<usize>`
 //! given the bitmap's length. That is seven one-line impls total, none of which
 //! know a bitmap exists, and the operations stay inherent methods generated
-//! once in [`bitmap_macros`](super::r#impl).
+//! once in the [`super::base`] macros.
 //!
 //! # Resolution
 //!

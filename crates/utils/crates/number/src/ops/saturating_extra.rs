@@ -1,39 +1,39 @@
 use crate::{Signed, Unsigned};
 
-pub const trait SaturatingSigned: [const] Unsigned {
-    fn saturating_add_signed(self, rhs: Self::Signed) -> Self;
-    fn saturating_sub_signed(self, rhs: Self::Signed) -> Self;
-    fn saturating_cast_signed(self) -> Self::Signed;
+pub const trait SaturatingSigned<Rhs> {
+    fn saturating_add_signed(self, rhs: Rhs) -> Self;
+    fn saturating_sub_signed(self, rhs: Rhs) -> Self;
+    fn saturating_cast_signed(self) -> Rhs;
 }
 
-pub const trait SaturatingUnsigned: [const] Signed {
-    fn saturating_add_unsigned(self, rhs: Self::Unsigned) -> Self;
-    fn saturating_sub_unsigned(self, rhs: Self::Unsigned) -> Self;
-    fn saturating_cast_unsigned(self) -> Self::Unsigned;
+pub const trait SaturatingUnsigned<Rhs> {
+    fn saturating_add_unsigned(self, rhs: Rhs) -> Self;
+    fn saturating_sub_unsigned(self, rhs: Rhs) -> Self;
+    fn saturating_cast_unsigned(self) -> Rhs;
 }
 
 macro_rules! impl_integer {
     ($unsigned: ident, $signed: ident) => {
-        const impl SaturatingSigned for $unsigned {
-            fn saturating_add_signed(self, rhs: Self::Signed) -> Self {
+        const impl SaturatingSigned<<$unsigned as Unsigned>::Signed> for $unsigned {
+            fn saturating_add_signed(self, rhs: <$unsigned as Unsigned>::Signed) -> Self {
                 $unsigned::saturating_add_signed(self, rhs)
             }
-            fn saturating_sub_signed(self, rhs: Self::Signed) -> Self {
+            fn saturating_sub_signed(self, rhs: <$unsigned as Unsigned>::Signed) -> Self {
                 $unsigned::saturating_sub_signed(self, rhs)
             }
-            fn saturating_cast_signed(self) -> Self::Signed {
+            fn saturating_cast_signed(self) -> <$unsigned as Unsigned>::Signed {
                 $unsigned::saturating_cast_signed(self)
             }
         }
 
-        const impl SaturatingUnsigned for $signed {
-            fn saturating_add_unsigned(self, rhs: Self::Unsigned) -> Self {
+        const impl SaturatingUnsigned<<$signed as Signed>::Unsigned> for $signed {
+            fn saturating_add_unsigned(self, rhs: <$signed as Signed>::Unsigned) -> Self {
                 $signed::saturating_add_unsigned(self, rhs)
             }
-            fn saturating_sub_unsigned(self, rhs: Self::Unsigned) -> Self {
+            fn saturating_sub_unsigned(self, rhs: <$signed as Signed>::Unsigned) -> Self {
                 $signed::saturating_sub_unsigned(self, rhs)
             }
-            fn saturating_cast_unsigned(self) -> Self::Unsigned {
+            fn saturating_cast_unsigned(self) -> <$signed as Signed>::Unsigned {
                 $signed::saturating_cast_unsigned(self)
             }
         }

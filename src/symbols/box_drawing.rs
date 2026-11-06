@@ -1572,6 +1572,3 @@ pub const SEGMENTED_DIGIT_EIGHT: char = '🯸';
 
 /// U+1FBF9: SEGMENTED DIGIT NINE
 pub const SEGMENTED_DIGIT_NINE: char = '🯹';
-
-/// U+1FBFA: ALARM BELL SYMBOL
-pub const ALARM_BELL_SYMBOL: char = '२';

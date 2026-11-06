@@ -2,8 +2,9 @@ use crate::{Id, Secondary};
 
 /// A bidirectional key ↔ group index with O(1) reassignment.
 ///
-/// Unlike [`Partition`], `members` returns an **unordered** set — mutation
-/// swap-removes. Prefer `Partition` when you consume groups in a fixed order.
+/// Unlike [`super::Partition`], `members` returns an **unordered** set —
+/// mutation swap-removes. Prefer `Partition` when you consume groups in a
+/// fixed order.
 pub struct Buckets<K: Id, G: Id> {
     of: Secondary<K, Slot<G>>,
     buckets: Vec<Vec<K>>,

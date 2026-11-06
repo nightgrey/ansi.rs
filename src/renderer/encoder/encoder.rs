@@ -1,251 +1,297 @@
 use super::cursor_move::Movement;
 use super::pen::Pen;
-use crate::{Anchor, Mode, RenderCommand, RenderError, ScreenContext, Scroll};
+use crate::{Anchor, RenderCommand, RenderError, Scroll, Viewport, ViewportMode};
 use crate::{Arena, Source};
 use ansi::{
     Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition, CursorUp,
     EraseDisplayToEnd, Escape, Home, HorizontalPositionAbsolute, Style, Styled,
-    VerticalPositionAbsolute, Write as _,
-    control::CR,
+    VerticalPositionAbsolute, Write as _, control::CR,
 };
 use geometry::{Bounded, Outer, Point, Size};
 use maybe::Maybe;
+use number::Zero;
 use std::io::{Cursor, Write};
 use std::ops::Deref;
-
-/// The read side of the glyph store — what the encoder needs to turn a
-/// [`RenderCommand`] into bytes, and nothing more.
-///
-/// The encoder never paints, so it takes an [`Arena`] to resolve clusters and
-/// the frame [`Size`] to clamp the pen; it does not need the buffer the frame
-/// was composed into.
-#[derive(Debug, Clone, Copy)]
-pub struct EncoderContext<'a> {
-    pub arena: &'a Arena,
-    pub size: Size,
-}
 
 /// Turns [`RenderCommand`]s into bytes.
 ///
 /// The encoder is the *terminal state model*: it knows where the cursor is
 /// and what the pen is set to, and it knows nothing about what changed.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Encoder<W> {
-    pub out: W,
+    inner: W,
     pub capabilities: Capabilities,
     pen: Pen,
+    mode: ViewportMode,
+    /// The viewport size in local coordinates.
+    size: Size,
+    /// How a viewport-local point becomes a screen point.
     anchor: Anchor,
 }
 
-impl<W> Encoder<W> {
-    pub fn new(out: W) -> Self {
+impl<W: Write> Encoder<W> {
+    pub fn new(inner: W) -> Self {
         Self {
-            out,
-            capabilities: Capabilities::default(),
+            inner,
+            capabilities: Capabilities::env(),
             pen: Default::default(),
-            anchor: Default::default(),
+            mode: ViewportMode::Fullscreen,
+            size: Size::ZERO,
+            anchor: Anchor::Absolute,
         }
     }
-}
 
-impl<W: Write> Encoder<W> {
-    pub fn get_ref(&self) -> &W {
-        &self.out
+    pub fn with_capabilities(mut self, capabilities: Capabilities) -> Self {
+        self.capabilities = capabilities;
+        self
     }
-    pub fn push(
+
+    pub fn set_capabilities(&mut self, capabilities: Capabilities) {
+        self.capabilities = capabilities;
+    }
+
+    /// Gets a reference to the underlying writer.
+    pub fn get_ref(&self) -> &W {
+        &self.inner
+    }
+
+    /// Gets a mutable reference to the underlying writer.
+    pub fn get_mut(&mut self) -> &mut W {
+        &mut self.inner
+    }
+
+    /// Encode a whole list of commands, in order.
+    pub fn encode<'a>(
         &mut self,
-        command: RenderCommand,
-        ctx: &EncoderContext,
+        commands: impl IntoIterator<Item = &'a RenderCommand>,
+        arena: &Arena,
     ) -> Result<(), RenderError> {
-        match command {
-            RenderCommand::Move(to) => {
-                if self.pen.point == Some(to) {
-                    return Ok(());
-                }
-
-                match (self.pen.point, self.anchor) {
-                    // The planner can only win with a known start; an
-                    // unknown pen recovers with CUP. Relative planning
-                    // needs absolute addressing, so inline mode (parked
-                    // in NEXT.md) keeps the plain anchored CUP.
-                    (Some(from), Anchor::Absolute) => {
-                        self.move_absolute(from, to, ctx.size)?
+        for &command in commands {
+            match command {
+                RenderCommand::Move(to) => {
+                    if self.pen.point == Some(to) {
+                        // Already here; this command is a no-op, but the rest
+                        // of the run still has to be printed.
+                        continue;
                     }
-                    _ => {
-                        let at = self.anchor.resolve(to);
-                        self.out.write_escape(CursorPosition(at.x, at.y))?;
-                    }
-                }
 
-                self.pen.move_to(to);
-            }
-            RenderCommand::Style(style) => {
-                if self.pen.style != style {
-                    self.out
-                        .write_escape(ansi::SelectGraphicRendition::Diff(self.pen.style, style))?;
-                    self.pen.style = style;
-                }
-            }
-            RenderCommand::Grapheme(grapheme) => {
-                match ctx.arena.get(grapheme) {
-                    Some(cluster) => {
-                        self.out.write_all(cluster.as_bytes())?;
-                        if let Some(point) = self.pen.as_mut() {
-                            // `x == width` is the delayed-wrap (phantom) state,
-                            // kept in the coordinate rather than a separate flag:
-                            // the row stays exact, and the next `Move` compares
-                            // unequal and re-addresses.
-                            point.x = point
-                                .x
-                                .saturating_add(grapheme.display_width() as u16)
-                                .min(ctx.size.width);
+                    match (self.pen.point, self.mode) {
+                        // The planner can only win with a known start; an
+                        // unknown pen recovers with CUP. Relative planning
+                        // needs absolute addressing, so inline mode (parked
+                        // in NEXT.md) keeps the plain anchored CUP.
+                        (Some(from), ViewportMode::Fullscreen) => {
+                            self.move_absolute(from, to, self.size)?
+                        }
+                        _ => {
+                            self.inner
+                                .write_escape(CursorPosition::from(self.to_screen(to)))?;
                         }
                     }
-                    None => return Err(RenderError::Encode),
+
+                    self.pen.move_to(to);
                 }
-            }
-            RenderCommand::Fill(size, grapheme) => {
-                let str = ctx.arena.get(grapheme).unwrap();
-                // The handle's tag bits are the canonical width policy —
-                // the same value a fresh classification of `str` would give.
-                let width = grapheme.display_width() as u16;
-                for y in size.range_y() {
-                    let mut x = size.left();
-                    // A wide grapheme that would straddle the right edge is not
-                    // drawn: half of a cluster is not a cell.
-                    while x.saturating_add(width as u16) <= size.right() {
-                        self.out.write_all(str.as_bytes())?;
-                        x = x.saturating_add(width as u16);
-                    }
-                }
-            }
-            RenderCommand::Scroll(Scroll { top, bottom, by }) if by != 0 => {
-                // BCE: exposed rows are erased with the *current*
-                // background, and the presenter's moved `front` models them
-                // as default blanks — so the background has to be default
-                // when this executes.
-                self.reset_background()?;
-
-                // The region is what makes this a scroll rather than a
-                // whole-screen edit: without DECSTBM, IL/DL move every row
-                // below the cursor and `bottom` means nothing. Both edges
-                // go through the anchor, since an inline region's rows are
-                // not screen rows.
-                let top_row = self.anchor.resolve((0, top).into()).y;
-                let bottom_row = self.anchor.resolve((0, bottom).into()).y;
-
-                self.out
-                    .write_escape(ansi::SetTopBottomMargins::Some(top_row, bottom_row))?;
-                if by > 0 {
-                    self.out.write_escape(ansi::ScrollUp(by as usize))?;
-                } else {
-                    self.out
-                        .write_escape(ansi::ScrollDown(by.unsigned_abs() as usize))?;
-                }
-                self.out.write_escape(ansi::SetTopBottomMargins::None)?;
-
-                // DECSTBM homes the cursor on some terminals and leaves it
-                // on others, and origin mode changes what "home" means.
-                // Don't model the zoo — forget the position so the next
-                // `Move` re-addresses instead of being wrongly elided.
-                self.pen.clear();
-            }
-            RenderCommand::Scroll(_) => {}
-
-            RenderCommand::ClearToEnd => {
-                // A resize or mode switch invalidated the frame, and the
-                // screen below the origin may still hold rows from a
-                // larger viewport. Address the origin and erase
-                // everything below it; BCE needs the background default
-                // first (ED fills with the current one), and the pen
-                // ends known where the cursor is.
-                let at = self.anchor.resolve(Point::ZERO);
-                self.out.write_escape(CursorPosition(at.x, at.y))?;
-                self.reset_background()?;
-                self.out.write_escape(EraseDisplayToEnd)?;
-                self.pen.move_to(Point::ZERO);
-            }
-            RenderCommand::Cell(cell) => {
-                if cell.is_continuation() {
-                    // Continuation cells are advanced over, not printed:
-                    // the head grapheme covers both columns.
-                    if let Some(point) = self.pen.as_mut() {
-                        point.x = point.x.saturating_add(1);
-                    }
-                } else {
-                    // Cell carries its own style; push it before printing.
-                    let cell_style = cell.as_style();
-                    if self.pen.style != cell_style {
-                        self.out.write_escape(ansi::SelectGraphicRendition::Diff(
+                RenderCommand::Style(style) => {
+                    if self.pen.style != style {
+                        self.inner.write_escape(ansi::SelectGraphicRendition::Diff(
                             self.pen.style,
-                            cell_style,
+                            style,
                         ))?;
-                        self.pen.style = cell_style;
+                        self.pen.style = style;
                     }
-                    let grapheme = cell.grapheme;
-                    match ctx.arena.get(grapheme) {
+                }
+                RenderCommand::Grapheme(grapheme) => {
+                    match arena.get(grapheme) {
                         Some(cluster) => {
-                            self.out.write_all(cluster.as_bytes())?;
+                            self.inner.write_all(cluster.as_bytes())?;
                             if let Some(point) = self.pen.as_mut() {
+                                // `x == width` is the delayed-wrap (phantom) state,
+                                // kept in the coordinate rather than a separate flag:
+                                // the row stays exact, and the next `Move` compares
+                                // unequal and re-addresses.
                                 point.x = point
                                     .x
-                                    .saturating_add(grapheme.display_width() as u16)
-                                    .min(ctx.size.width);
+                                    .saturating_add(cluster.display_width() as u16)
+                                    .min(self.size.width());
                             }
                         }
                         None => return Err(RenderError::Encode),
                     }
                 }
+                RenderCommand::Fill(size, grapheme) => {
+                    let Some(str) = arena.get(grapheme) else {
+                        return Err(RenderError::Encode);
+                    };
+                    // The handle's tag bits are the canonical width policy —
+                    // the same value a fresh classification of `str` would give.
+                    let width = grapheme.display_width() as u16;
+                    for y in size.range_y() {
+                        let mut x = size.left();
+                        // A wide grapheme that would straddle the right edge is not
+                        // drawn: half of a cluster is not a cell.
+                        while x.saturating_add(width as u16) <= size.right() {
+                            self.inner.write_all(str.as_bytes())?;
+                            x = x.saturating_add(width as u16);
+                        }
+                    }
+                }
+                RenderCommand::Scroll(Scroll { top, bottom, by }) if by != 0 => {
+                    // BCE: exposed rows are erased with the *current*
+                    // background, and the presenter's moved `front` models them
+                    // as default blanks — so the background has to be default
+                    // when this executes.
+                    self.reset_background()?;
+
+                    // The region is what makes this a scroll rather than a
+                    // whole-screen edit: without DECSTBM, IL/DL move every row
+                    // below the cursor and `bottom` means nothing. Both edges
+                    // go through the anchor, since an inline region's rows are
+                    // not screen rows.
+                    let top_row = self.to_screen((0, top).into()).y;
+                    let bottom_row = self.to_screen((0, bottom).into()).y;
+
+                    self.inner
+                        .write_escape(ansi::SetTopBottomMargins::Some(top_row, bottom_row))?;
+                    if by > 0 {
+                        self.inner.write_escape(ansi::ScrollUp(by as usize))?;
+                    } else {
+                        self.inner
+                            .write_escape(ansi::ScrollDown(by.unsigned_abs() as usize))?;
+                    }
+                    self.inner.write_escape(ansi::SetTopBottomMargins::None)?;
+
+                    // DECSTBM homes the cursor on some terminals and leaves it
+                    // on others, and origin mode changes what "home" means.
+                    // Don't model the zoo — forget the position so the next
+                    // `Move` re-addresses instead of being wrongly elided.
+                    self.pen.clear();
+                }
+                RenderCommand::Scroll(_) => {}
+
+                RenderCommand::ClearToEnd => {
+                    // A resize or mode switch invalidated the frame, and the
+                    // screen below the origin may still hold rows from a
+                    // larger viewport. Address the origin and erase
+                    // everything below it; BCE needs the background default
+                    // first (ED fills with the current one), and the pen
+                    // ends known where the cursor is.
+                    let at = self.to_screen(Point::ZERO);
+                    self.inner.write_escape(CursorPosition(at.x, at.y))?;
+                    self.reset_background()?;
+                    self.inner.write_escape(EraseDisplayToEnd)?;
+                    self.pen.move_to(Point::ZERO);
+                }
+                RenderCommand::Cell(cell) => {
+                    if cell.is_continuation() {
+                        // Continuation cells are advanced over, not printed:
+                        // the head grapheme covers both columns.
+                        if let Some(point) = self.pen.as_mut() {
+                            point.x = point.x.saturating_add(1);
+                        }
+                    } else {
+                        // Cell carries its own style; push it before printing.
+                        let cell_style = cell.style();
+                        if self.pen.style != cell_style {
+                            self.inner.write_escape(ansi::SelectGraphicRendition::Diff(
+                                self.pen.style,
+                                cell_style,
+                            ))?;
+                            self.pen.style = cell_style;
+                        }
+                        match arena.get(cell.grapheme) {
+                            Some(cluster) => {
+                                self.inner.write_all(cluster.as_bytes())?;
+                                if let Some(point) = self.pen.as_mut() {
+                                    point.x = point
+                                        .x
+                                        .saturating_add(cluster.display_width() as u16)
+                                        .min(self.size.width());
+                                }
+                            }
+                            None => return Err(RenderError::Encode),
+                        }
+                    }
+                }
             }
         }
 
         Ok(())
     }
 
-    pub fn encode<'a>(
-        &mut self,
-        commands: impl IntoIterator<Item = &'a RenderCommand>,
-        ctx: &EncoderContext,
-    ) -> Result<(), RenderError> {
-        for &command in commands {
-            self.push(command, ctx)?;
-        }
-
-        Ok(())
-    }
-
-    /// The second — and last — place `Screen` is consulted: addressing.
+    /// Reconciles the encoder with a solved viewport.
     ///
-    /// A mode switch or an extent change invalidates the whole belief; an
-    /// origin change moves only the anchor, which is what makes an inline
-    /// band that scrolled cost zero bytes.
-    pub fn reanchor(&mut self, context: &ScreenContext) {
-        if context.is_invalid() {
-            self.pen.clear();
-        }
-        self.anchor = match context.mode() {
-            Mode::Fullscreen => Anchor::Absolute,
-            Mode::Inline { .. } => Anchor::Relative(context.origin()),
+    /// Returns `true` when the screen model must be invalidated (mode or size
+    /// changed). An origin change only forgets the cursor: an inline band that
+    /// scrolled moved *with* the terminal, so the cells are still correct and
+    /// only the anchor is stale.
+    pub fn reconcile(&mut self, viewport: &Viewport) -> bool {
+        let mode_changed = self.mode != viewport.mode();
+        let resized = self.size != viewport.size();
+        let anchor = match viewport.mode() {
+            ViewportMode::Fullscreen => Anchor::Absolute,
+            ViewportMode::Inline(_) | ViewportMode::Fixed(_) => Anchor::Relative(viewport.origin()),
         };
+        let reanchored = self.anchor != anchor;
+
+        self.mode = viewport.mode();
+        self.size = viewport.size();
+        self.anchor = anchor;
+
+        if mode_changed || resized {
+            self.pen.clear();
+        } else if reanchored {
+            self.pen.home();
+        }
+
+        mode_changed || resized
     }
 
-    pub fn resize(&mut self, size: Size) -> Result<(), RenderError> {
-        self.invalidate()
+    pub fn resize(&mut self, bounds: Size) {
+        if self.size != bounds {
+            self.size = bounds;
+            self.pen.home();
+        }
+    }
+
+    pub fn switch(&mut self, mode: ViewportMode) {
+        if self.mode != mode {
+            self.mode = mode;
+            self.pen.home();
+        }
+    }
+
+    pub fn mode(&self) -> ViewportMode {
+        self.mode
+    }
+
+    pub fn size(&self) -> Size {
+        self.size
     }
 
     pub fn invalidate(&mut self) -> Result<(), RenderError> {
+        self.pen.clear();
         // A resize or mode switch invalidated the frame, and the
         // screen below the origin may still hold rows from a
         // larger viewport. Address the origin and erase
         // everything below it; BCE needs the background default
         // first (ED fills with the current one), and the pen
         // ends known where the cursor is.
-        let anchor = self.anchor.resolve(Point::ZERO);
-        self.out.write_escape(CursorPosition::from(anchor))?;
+        let at = self.origin();
+        self.inner.write_escape(CursorPosition(at.x, at.y))?;
         self.reset_background()?;
-        self.out.write_escape(EraseDisplayToEnd)?;
+        self.inner.write_escape(EraseDisplayToEnd)?;
         self.pen.move_to(Point::ZERO);
         Ok(())
+    }
+
+    /// The screen position of the viewport's top-left corner.
+    pub fn origin(&self) -> Point {
+        self.anchor.to_screen(Point::ZERO)
+    }
+
+    /// Lifts a viewport-local point into screen coordinates.
+    pub fn to_screen(&self, point: Point) -> Point {
+        self.anchor.to_screen(point)
     }
 
     /// Ends the frame: resets the pen if it is dirty and pushes the bytes out.
@@ -254,11 +300,12 @@ impl<W: Write> Encoder<W> {
     /// next frame's first `Move` diffs against.
     pub fn flush(&mut self) -> Result<(), RenderError> {
         if self.pen.style != Style::None {
-            self.out.write_escape(ansi::SelectGraphicRendition::Reset)?;
+            self.inner
+                .write_escape(ansi::SelectGraphicRendition::Reset)?;
             self.pen.style = Style::None;
         };
 
-        self.out.flush()?;
+        self.inner.flush()?;
         Ok(())
     }
     /// Cheapest *true* sequence that moves the cursor from a known position.
@@ -280,7 +327,7 @@ impl<W: Write> Encoder<W> {
         // then just loses its tie against method #1, which is exact.)
         let mut from = from;
         if from.x == size.width {
-            self.out.write_all(&[CR])?;
+            self.inner.write_all(&[CR])?;
             from.x = 0;
         }
 
@@ -294,7 +341,7 @@ impl<W: Write> Encoder<W> {
             && to.x < size.width.saturating_sub(1 + DIST)
             && from.y.abs_diff(to.y) + from.x.abs_diff(to.x) > DIST
         {
-            return self.out.write_escape(cup).map_err(Into::into);
+            return self.inner.write_escape(cup).map_err(Into::into);
         }
 
         let cup_cost = cup.cost();
@@ -313,28 +360,30 @@ impl<W: Write> Encoder<W> {
             .min(from_here_cost)
             .min(from_zero_cost)
             .min(from_home_cost);
+        // Each branch writes the components of the plan that *won* — a
+        // movement on one axis of a losing plan is a stray sequence.
         if min == cup_cost {
-            self.out.write_escape(cup)?;
+            self.inner.write_escape(cup)?;
         } else if min == from_here_cost {
-            self.out.write_escape(from_here.y)?;
-            self.out.write_escape(from_here.x)?;
+            self.inner.write_escape(from_here.y)?;
+            self.inner.write_escape(from_here.x)?;
         } else if min == from_zero_cost {
-            self.out.write_all(&[CR])?;
-            self.out.write_escape(from_here.y)?;
-            self.out.write_escape(from_here.x)?;
+            self.inner.write_all(&[CR])?;
+            self.inner.write_escape(from_zero.y)?;
+            self.inner.write_escape(from_zero.x)?;
         } else {
-            self.out.write_escape(Home)?;
-            self.out.write_escape(from_here.y)?;
-            self.out.write_escape(from_here.x)?;
+            self.inner.write_escape(Home)?;
+            self.inner.write_escape(from_home.y)?;
+            self.inner.write_escape(from_home.x)?;
         }
         Ok(())
     }
 
-    /// CursorMoves the cheapest *relative* cursor movement `from` → `to`, one
+    /// Plans the cheapest *relative* cursor movement `from` → `to`, one
     /// [`Movement`] per axis (y first). Translated from cellbuf's
     /// `relativeCursorMove` (screen.go); returns a plan instead of writing so
-    /// [`move_to`](Self::move_absolute) can cost whole alternatives against each
-    /// other before anything hits the wire.
+    /// [`move_absolute`](Self::move_absolute) can cost whole alternatives
+    /// against each other before anything hits the wire.
     ///
     /// Not translated: hard-tab movement (needs a `TabStops` model + capability
     /// gating) and the primary screen's `\n`-forcing row-creation machinery —
@@ -409,7 +458,7 @@ impl<W: Write> Encoder<W> {
                 background: ansi::Color::None,
                 ..self.pen.style
             };
-            self.out
+            self.inner
                 .write_escape(ansi::SelectGraphicRendition::Diff(self.pen.style, cleared))?;
             self.pen.style = cleared;
         }
@@ -418,33 +467,23 @@ impl<W: Write> Encoder<W> {
 }
 
 impl Encoder<Cursor<Vec<u8>>> {
+    /// The bytes encoded so far, without consuming them.
     pub fn as_bytes(&self) -> &[u8] {
-        self.out.get_ref().as_ref()
+        self.inner.get_ref().as_ref()
     }
 
+    /// Take the encoded bytes as a string and start a fresh buffer.
     pub fn take_last(&mut self) -> String {
-        let rendered = unsafe { str::from_utf8_unchecked(self.out.get_ref()) }.to_owned();
+        let rendered = unsafe { str::from_utf8_unchecked(self.inner.get_ref()) }.to_owned();
 
-        self.out.get_mut().clear();
+        self.inner.get_mut().clear();
         rendered
     }
 }
-
-impl<W: Write + Default> Default for Encoder<W> {
-    fn default() -> Self {
-        Self {
-            out: Default::default(),
-            capabilities: Capabilities::default(),
-            pen: Default::default(),
-            anchor: Default::default(),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use crate::{Arena, EncoderContext};
-    use crate::{Mode, RenderCommand, Screen, Scroll};
+    use crate::{Arena, ViewportMode};
+    use crate::{RenderCommand, Scroll, Viewport};
     use ansi::Capabilities;
     use geometry::{Bounded, Point, Size};
     use std::io::Cursor;
@@ -459,16 +498,9 @@ mod tests {
             let commands = $commands;
             let mut out = Cursor::new(Vec::new());
             let mut encoder = Encoder::new(out);
+            encoder.reconcile(&screen);
             let arena = Arena::new();
-            encoder
-                .encode(
-                    commands,
-                    &EncoderContext {
-                        arena: &arena,
-                        size: screen.size(),
-                    },
-                )
-                .expect("encoding failed");
+            encoder.encode(commands, &arena).expect("encoding failed");
             encoder.take_last()
         }};
 
@@ -477,16 +509,9 @@ mod tests {
             let screen = $screen;
             let commands = $commands;
 
+            $encoder.sync(&screen);
             let arena = Arena::new();
-            $encoder
-                .encode(
-                    commands,
-                    &EncoderContext {
-                        arena: &arena,
-                        size: screen.size(),
-                    },
-                )
-                .expect("encoding failed");
+            $encoder.encode(commands, &arena).expect("encoding failed");
             $encoder.take_last()
         }};
     }
@@ -496,16 +521,9 @@ mod tests {
         ($encoder:expr, $screen:expr, $commands:expr, $expected:expr $(,)?) => {{
             let screen = $screen;
             let commands = $commands;
+            $encoder.sync(&screen);
             let arena = Arena::new();
-            $encoder
-                .encode(
-                    commands,
-                    &EncoderContext {
-                        arena: &arena,
-                        size: screen.size(),
-                    },
-                )
-                .expect("encoding failed");
+            $encoder.encode(commands, &arena).expect("encoding failed");
             assert_eq!($encoder.take_last(), $expected);
         }};
 
@@ -516,16 +534,9 @@ mod tests {
             let mut out = Cursor::new(Vec::new());
 
             let mut encoder = Encoder::new(out);
+            encoder.reconcile(&screen);
             let arena = Arena::new();
-            encoder
-                .encode(
-                    commands,
-                    &EncoderContext {
-                        arena: &arena,
-                        size: screen.size(),
-                    },
-                )
-                .expect("encoding failed");
+            encoder.encode(commands, &arena).expect("encoding failed");
             assert_eq!(encoder.take_last(), $expected);
         }};
     }
@@ -533,7 +544,7 @@ mod tests {
     #[test]
     fn a_move_is_absolute_and_row_major() {
         assert_encode!(
-            Screen::new(Size::new(80, 24), Mode::Fullscreen),
+            Viewport::Fullscreen().with_window(Size::new(80, 24)),
             &[RenderCommand::Move(Point::new(4, 2))],
             "\x1b[3;5H"
         );
@@ -541,9 +552,9 @@ mod tests {
     #[test]
     fn an_inline_move_is_offset_by_the_region_origin() {
         assert_encode!(
-            Screen::new(Size::new(80, 24), Mode::Inline(5)),
+            Viewport::Inline(5).with_window(Size::new(80, 24)).with_origin(Point::new(0, 10)),
             &[RenderCommand::Move(Point::new(0, 1))],
-            "\x1b[2;1H"
+            "\x1b[12;1H"
         );
     }
 
@@ -552,34 +563,19 @@ mod tests {
     #[test]
     fn a_move_to_where_the_cursor_already_is_emits_nothing() {
         let mut encoder = Encoder::default();
-        let mut screen = Delta::from(Screen::new(Size::new(80, 24), Mode::Fullscreen));
+        let mut screen = Delta::from(Viewport::Fullscreen().with_window(Size::new(80, 24)));
+        encoder.reconcile(&screen);
         let mut arena = Arena::new();
         let commands = [RenderCommand::Move(Point::new(4, 2))];
 
-        encoder
-            .encode(
-                &commands,
-                &EncoderContext {
-                    arena: &arena,
-                    size: screen.size(),
-                },
-            )
-            .unwrap();
+        encoder.encode(&commands, &arena).unwrap();
         assert_eq!(encoder.as_bytes(), b"\x1b[3;5H");
         let after_first = encoder.get_ref().position();
 
         // Nothing changed, so the change set is empty and the pen belief
         // survives the frame boundary: the same move costs nothing.
         screen.commit();
-        encoder
-            .encode(
-                &commands,
-                &EncoderContext {
-                    arena: &arena,
-                    size: screen.size(),
-                },
-            )
-            .unwrap();
+        encoder.encode(&commands, &arena).unwrap();
 
         assert_eq!(
             encoder.get_ref().position(),
@@ -592,23 +588,18 @@ mod tests {
     #[test]
     fn an_extent_change_forgets_the_cursor() {
         let mut encoder = Encoder::default();
+        let screen = Viewport::Fullscreen().with_window(Size::new(80, 24));
+        encoder.reconcile(&screen);
         let arena = Arena::new();
-        let mut glyphs = EncoderContext {
-            arena: &arena,
-            size: Size::new(80, 24),
-        };
 
         encoder
-            .encode(&[RenderCommand::Move(Point::new(4, 2))], &glyphs)
+            .encode(&[RenderCommand::Move(Point::new(4, 2))], &arena)
             .unwrap();
         let after_first = encoder.get_ref().position();
 
-        // The terminal resized: nothing about the old position can be trusted,
-        // so the identical move must be re-stated rather than elided.
-        glyphs.size = Size::new(80, 2);
         encoder.invalidate().unwrap();
         encoder
-            .encode(&[RenderCommand::Move(Point::new(4, 2))], &glyphs)
+            .encode(&[RenderCommand::Move(Point::new(4, 2))], &arena)
             .unwrap();
         let after_resize = encoder.get_ref().position();
         assert!(
@@ -622,7 +613,7 @@ mod tests {
         // The region is the whole point: without DECSTBM, IL/DL would move
         // every row below the cursor and `bottom` would mean nothing.
         assert_encode!(
-            Screen::new(Size::new(80, 24), Mode::Fullscreen),
+            Viewport::Fullscreen().with_window(Size::new(80, 24)),
             &[RenderCommand::Scroll(Scroll {
                 top: 2,
                 bottom: 7,
@@ -635,7 +626,7 @@ mod tests {
     #[test]
     fn a_scroll_down_scrolls_down() {
         assert_encode!(
-            Screen::new(Size::new(80, 24), Mode::Fullscreen),
+            Viewport::Fullscreen().with_window(Size::new(80, 24)),
             &[RenderCommand::Scroll(Scroll {
                 top: 0,
                 bottom: 3,
@@ -651,7 +642,7 @@ mod tests {
         // after a scroll must re-address rather than be elided against a pen
         // that was never updated.
         let bytes = encoder!(
-            Screen::new(Size::new(80, 24), Mode::Fullscreen),
+            Viewport::Fullscreen().with_window(Size::new(80, 24)),
             &[
                 RenderCommand::Move(Point::new(0, 0)),
                 RenderCommand::Scroll(Scroll {
@@ -674,13 +665,13 @@ mod tests {
         // An inline region's rows are not screen rows, so both margins go
         // through the anchor like every other address.
         assert_encode!(
-            Screen::new(Size::new(80, 24), Mode::Inline(5)),
+            Viewport::Inline(5).with_window(Size::new(80, 24)).with_origin(Point::new(0, 10)),
             &[RenderCommand::Scroll(Scroll {
                 top: 0,
                 bottom: 4,
                 by: 1,
             })],
-            "\x1b[1;5r\x1b[S\x1b[r"
+            "\x1b[11;15r\x1b[S\x1b[r"
         );
     }
 
@@ -691,17 +682,13 @@ mod tests {
     /// on a screen where every row exists, not about pen recovery.
     fn moved(from: (u16, u16), to: (u16, u16)) -> String {
         let mut encoder = Encoder::default();
+        encoder.capabilities = Capabilities::All;
+        let screen = Viewport::Fullscreen().with_window(Size::new(80, 24));
+        encoder.reconcile(&screen);
         encoder.pen.move_to(Point::new(from.0, from.1));
-        let mut screen = Delta::from(Screen::new(Size::new(80, 24), Mode::Fullscreen));
         let arena = Arena::new();
         encoder
-            .encode(
-                &[RenderCommand::Move(Point::new(to.0, to.1))],
-                &EncoderContext {
-                    arena: &arena,
-                    size: screen.size(),
-                },
-            )
+            .encode(&[RenderCommand::Move(Point::new(to.0, to.1))], &arena)
             .unwrap();
         assert_eq!(encoder.pen, Some(Point::new(to.0, to.1)));
         encoder.take_last()
@@ -773,8 +760,9 @@ mod tests {
         // delayed-wrap state; the next move CRs out of it and plans
         // relatively — the row survived, no CUP needed.
         let mut encoder = Encoder::default();
+        let screen = Viewport::Fullscreen().with_window(Size::new(80, 24));
+        encoder.reconcile(&screen);
         encoder.pen.move_to(Point::new(79, 0));
-        let mut screen = Delta::from(Screen::new(Size::new(80, 24), Mode::Fullscreen));
         let arena = Arena::new();
         let g = crate::Cell::new('a').grapheme();
         encoder
@@ -783,10 +771,7 @@ mod tests {
                     RenderCommand::Grapheme(g),
                     RenderCommand::Move(Point::new(0, 1)),
                 ],
-                &EncoderContext {
-                    arena: &arena,
-                    size: screen.size(),
-                },
+                &arena,
             )
             .unwrap();
         assert_eq!(encoder.pen, Some(Point::new(0, 1)));
@@ -799,17 +784,12 @@ mod tests {
         // TERM=dumb gets no absolute-only sequences.
         let mut encoder = Encoder::default();
         encoder.capabilities = Capabilities::empty();
+        let screen = Viewport::Fullscreen().with_window(Size::new(80, 24));
+        encoder.reconcile(&screen);
         encoder.pen.move_to(Point::new(0, 1));
-        let mut screen = Delta::from(Screen::new(Size::new(80, 24), Mode::Fullscreen));
         let arena = Arena::new();
         encoder
-            .encode(
-                &[RenderCommand::Move(Point::new(0, 21))],
-                &EncoderContext {
-                    arena: &arena,
-                    size: screen.size(),
-                },
-            )
+            .encode(&[RenderCommand::Move(Point::new(0, 21))], &arena)
             .unwrap();
         assert_eq!(encoder.take_last(), "\x1b[20B");
     }

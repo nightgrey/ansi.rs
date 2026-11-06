@@ -8,17 +8,11 @@ smallvec = { workspace = true, features = ["extract_if", "bytes", "specializatio
 derive_more = { workspace = true }
 compact_bytes = "0.2.1"
 thiserror = { workspace = true }
-itertools = "0.14.0"
 number = { workspace = true }
 orengine-utils = "*"
-binary-merge = "*"
-inplace-vec-builder = { version = "*", features = ["smallvec"] }
-ref-cast = "*"
 utils-derive = { workspace = true }
-log = "0.4.32"
 paste = "1.0.15"
 itoaaa = "0.1.1"
-parking_lot = "0.12.5"
 tinyvec = { version = "*", features = ["alloc", "default", "nightly_slice_partition_dedup"] }
 
 [lints]
@@ -36,28 +30,17 @@ members = [
     "crates/maybe/derive",
 ]
 
-[workspace.package]
-version = "0.0.1"
-edition = "2024"
-authors = ["Nico"]
-license = "MIT"
-repository = "https://github.com/nightgrey/ansi.rs.git"
-
 [workspace.dependencies]
 # Workspace
 number = { path = "crates/number" }
 utils-derive = { path = "crates/utils-derive" }
-tagged = { path = "crates/tagged/core" }
 tagged-derive = { path = "crates/tagged/derive" }
-maybe = { path = "crates/maybe/core" }
 maybe-derive = { path = "crates/maybe/derive" }
-geometry = { path = "../geometry" }
 
 # Shared dependencies
 smallvec = { version = "2.0.0-alpha.12", features = ["specialization", "bytes", "extract_if"] }
 derive_more = { version = "2.1.1", features = ["full"] }
 thiserror = "2.0.19"
-tinyvec = "1.12.0"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "allow"

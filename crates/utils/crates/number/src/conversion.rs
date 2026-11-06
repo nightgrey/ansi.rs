@@ -1,9 +1,8 @@
 use core::mem::size_of;
 use core::num::Wrapping;
 use core::num::{
-    NonZeroI128, NonZeroI16, NonZeroI32, NonZeroI64,
-    NonZeroI8, NonZeroIsize, NonZeroU128,
-    NonZeroU16, NonZeroU32, NonZeroU64, NonZeroU8, NonZeroUsize,
+    NonZeroI8, NonZeroI16, NonZeroI32, NonZeroI64, NonZeroI128, NonZeroIsize, NonZeroU8,
+    NonZeroU16, NonZeroU32, NonZeroU64, NonZeroU128, NonZeroUsize,
 };
 
 /// Provides various conversion traits for numeric types.
@@ -16,23 +15,19 @@ use core::num::{
 /// # Examples
 ///
 /// ```
-/// # use number::*;
+/// # use number::TryFromNumber;
 ///
 /// // Negative integer -> unsigned integer fails.
-/// let negative_to_unsigned: u32 = N::try_from(-3);
-/// assert_eq!(negative_to_unsigned, None);
+/// assert_eq!(u32::try_from_i8(-3), None);
 ///
 /// // Large integer -> small integer fails.
-/// let large_to_small: i32 = N::try_from(1_000_000_000_000_000_000i64);
-/// assert_eq!(large_to_small, None);
+/// assert_eq!(i32::try_from_i64(1_000_000_000_000_000_000), None);
 ///
-/// // Decimal -> integer truncates.
-/// let decimal_to_integer: i32 = N::try_from(3.14159265f32);
-/// assert_eq!(decimal_to_integer, Some(3));
+/// // Float -> integer truncates.
+/// assert_eq!(i32::try_from_f32(3.14159265), Some(3));
 ///
 /// // Large float -> small float saturates.
-/// let large_float_to_small_float: f32 = N::try_from(1.04E+17f64);
-/// assert_eq!(large_float_to_small_float, Some(f32::INFINITY));
+/// assert_eq!(f32::try_from_f64(1.04E+40), Some(f32::INFINITY));
 /// ```
 pub const trait Conversion:
     [const] TryIntoNumber + [const] TryFromNumber + [const] TryFromAny

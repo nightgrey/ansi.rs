@@ -13,7 +13,7 @@
 //!   scripts) interned in an [`Arena`] and referenced by slot.
 //!
 //! Because width and class live in the handle, [`Grapheme::display_width`] and
-//! [`Grapheme::class`] are inherent, `const`, infallible and context-free — so
+//! [`Grapheme::category`] are inherent, `const`, infallible and context-free — so
 //! layout, diffing, damage and compositing are pure `u32` work. The arena is
 //! needed at exactly two boundaries: interning on the way in, [`Cluster`]
 //! resolution on the way out.
@@ -23,7 +23,7 @@
 //! | Type | Role |
 //! |---|---|
 //! | [`Grapheme`] | The 4-byte handle: inline scalar or arena slot. |
-//! | [`GraphemeClass`] | What a grapheme is — text, whitespace, control, … |
+//! | [`GraphemeCategory`] | What a grapheme is — text, whitespace, control, … |
 //! | [`Arena`] | Append-only interner for extended clusters. |
 //! | [`Cluster`] | Resolved text: borrowed from an arena or materialised. |
 //! | [`Source`] / [`Source`] | Exactly one grapheme, and what converts into it. |
@@ -49,8 +49,8 @@
 //! let mut buffer = Buffer::new(20, 2);
 //! let mut arena = Arena::new();
 //!
-//! buffer.set_line(0, "no arena needed", None);
-//! buffer.set_line(1, Graphemes::extended("family: 👨\u{200D}👩\u{200D}👧", &mut arena), None);
+//! buffer.line(0, "no arena needed", None);
+//! buffer.line(1, Graphemes::extended("family: 👨\u{200D}👩\u{200D}👧", &mut arena), None);
 //! ```
 //!
 //! # Example
@@ -60,7 +60,7 @@
 //! implementation — bring the trait into scope the way you would `io::Read`.
 //!
 //! ```
-//! use kosmos::{Arena, GraphemeClass, GraphemeContext};
+//! use kosmos::{Arena, GraphemeCategory, GraphemeContext};
 //!
 //! let mut arena = Arena::new();
 //!
@@ -73,7 +73,7 @@
 //! // A ZWJ sequence interns, and classifies as wide emoji.
 //! let family = arena.insert("👨\u{200D}👩\u{200D}👧");
 //! assert!(family.is_extended());
-//! assert_eq!(family.class(), GraphemeClass::Emoji);
+//! assert_eq!(family.category(), GraphemeCategory::Emoji);
 //!
 //! // Resolution is uniform across both.
 //! assert_eq!(arena.get(wide).unwrap(), "中");
@@ -83,16 +83,16 @@
 mod arena;
 mod class;
 mod classifier;
+mod cluster;
 mod error;
 mod grapheme;
-mod sources;
 mod inline;
-mod cluster;
+mod sources;
 
 pub use arena::*;
 pub use class::*;
 pub use classifier::*;
 pub use error::*;
 pub use grapheme::*;
-pub use sources::*;
 pub use inline::*;
+pub use sources::*;

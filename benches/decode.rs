@@ -3,8 +3,7 @@
 //! Exercises `ansi::decode` (the primitive) and the `Decoding` batch
 //! iterator across representative input mixes: plain text, UTF-8, legacy
 //! CSI/SS3 keys, SGR mouse, and kitty keyboard sequences.
-
-use ansi::{DecoderOptions, Decoding, decode};
+use ansi::{decode, DecoderEncoding, Decoding};
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::time::Duration;
@@ -121,26 +120,26 @@ fn bench_decode(c: &mut Criterion) {
             })
         });
 
-        // The primitive tier: drive `decode` directly, counting bytes
+        // The primitive tier: drive `decode_incremental` directly, counting bytes
         // consumed regardless of whether they yielded an event.
         group.bench_function(format!("primitive/{name}"), |b| {
             b.iter(|| {
                 let mut rest: &[u8] = black_box(buf);
                 let mut events = 0usize;
                 while !rest.is_empty() {
-                    match decode(rest, DecoderOptions::None, false) {
-                        Incremental::Ok(event, len) => {
+                    match decode(rest, DecoderEncoding::None, false) {
+                        Incremental::Some(event, len) => {
                             black_box(&event);
                             events += 1;
                             rest = &rest[len..];
                         }
-                        Incremental::Advance(len) => {
+                        Incremental::None(len) => {
                             if len > 0 {
                                 rest = &rest[len..]
                             } else {
                                 break;
                             }
-                        }
+                        },
                     }
                 }
                 black_box(events)

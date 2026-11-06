@@ -38,14 +38,14 @@ use utils::{NestedFrom, NestedIter, NestedSlice};
 pub struct Params<'a>(pub(super) NestedSlice<'a, Param, u8>);
 
 impl<'a> Params<'a> {
+    /// An empty view with no parameters.
     #[inline]
     #[must_use]
     pub fn new() -> Self {
         Self(NestedSlice::default())
     }
 
-    /// Creates a view over raw parts (see [`utils::NestedFrom`] for the
-    /// invariant the parts must uphold).
+    /// Creates a view over the owned storage of a [`Parameters`].
     #[inline]
     #[must_use]
     pub fn from_parameters<const N: usize>(params: &'a Parameters<N>) -> Self {
@@ -92,6 +92,7 @@ impl Display for Params<'_> {
             if i > 0 {
                 f.write_str(";")?;
             }
+
             for (j, value) in group.iter().enumerate() {
                 if j > 0 {
                     f.write_str(":")?;
@@ -105,17 +106,11 @@ impl Display for Params<'_> {
 
 impl Debug for Params<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_list()
-            .entries(self.param_groups().map(|group| {
-                fmt::from_fn(|f2| {
-                    if group.len() > 1 {
-                        f2.debug_list().entries(group.iter()).finish()
-                    } else {
-                        write!(f2, "{:?}", group[0])
-                    }
-                })
-            }))
-            .finish()
+        if self.is_empty() {
+            f.write_str("Params::Empty")
+        } else {
+            f.debug_tuple("Params").field(&fmt::from_fn(|f| Display::fmt(self, f))).finish()
+        }
     }
 }
 

@@ -142,9 +142,9 @@ impl Parser {
             }
 
             Action::Param => match byte {
-                b'0'..=b'9' => self.params.digit(byte),
-                b';' => self.params.next(),
-                b':' => self.params.sub(),
+                b'0'..=b'9' => self.params.push_digit(byte).unwrap(),
+                b';' => self.params.push_main().unwrap(),
+                b':' => self.params.push_sub().unwrap(),
                 // Prefixes
                 b' '..=b'/' | b'<'..=b'?' => {
                     self.prefix = byte;

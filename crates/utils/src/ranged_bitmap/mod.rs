@@ -5,9 +5,9 @@
 //! | [`BitmapArray<N>`] | inline `[usize; N]` | no |
 //! | [`BitmapVec`] | boxed slice | yes |
 //! | [`SmallBitmapVec<N>`] | `N` blocks inline, then heap | yes |
-//! | [`Bits`] / [`BitsMut`] | borrowed `[usize]` | no |
+//! | [`Bits`] | borrowed `[usize]` | no |
 //!
-//! All four share one vocabulary, defined once in [`r#impl`]:
+//! All four share one vocabulary, defined once in [`base`]:
 //!
 //! - `len()` — the number of **bits** the bitmap logically holds
 //! - `capacity()` — the number of **bits** addressable without reallocating,

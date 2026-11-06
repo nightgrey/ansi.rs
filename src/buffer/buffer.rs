@@ -15,7 +15,7 @@
 //!
 //! # Text writing
 //!
-//! [`set_string`](Buffer::set_text) and [`set_line`](Buffer::set_line) accept
+//! [`set_string`](Buffer::text) and [`set_line`](Buffer::line) accept
 //! any index type and any [`Sources`] — text, containers, iterators, or a
 //! [`Graphemes`](crate::Graphemes) carrying an arena — delegate the writing to
 //! [`CellsExt::write`], and clip gracefully at the end of the row.
@@ -28,11 +28,14 @@
 //! [`Cell::EMPTY`].
 
 use super::{BufferIndex, BufferIndexExt, BufferIndexMany};
-use crate::{Arena, BufferSingleIndex, Cell, CellsExt, Cluster, Grapheme, GraphemeContext, GraphemeError, Source, Sources};
+use crate::{
+    Arena, Cell, CellsExt, Cluster, Grapheme, GraphemeCategory, GraphemeContext, GraphemeError,
+    Source, Sources,
+};
 use ansi::{Style, Styled};
 use derive_more::{Deref, DerefMut, IntoIterator};
 use geometry::{Bounded, Contains, Outer, Point, Row, Size};
-use std::borrow::{Borrow, BorrowMut};
+use std::borrow::{Borrow, BorrowMut, Cow};
 use std::fmt::{Debug, Display, Formatter, Write};
 use std::{iter, ops};
 use unicode_segmentation::UnicodeSegmentation;
@@ -52,18 +55,19 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 ///
 /// let mut buf = Buffer::new(10, 3);
 /// buf[(0u16, 0u16)] = Cell::new('>').foreground(Color::Green);
-/// buf.set_text(1.., "Hello!", None);
+/// buf.text(1.., "Hello!", None);
 /// ```
 pub struct Buffer {
     #[deref(forward)]
     #[deref_mut(forward)]
     #[into_iterator(owned, ref, ref_mut)]
-    pub(crate) inner: Vec<Cell>,
+    inner: Vec<Cell>,
     width: u16,
     height: u16,
 }
 
 impl Buffer {
+    /// An empty, zero-sized buffer.
     pub const EMPTY: Self = Self {
         inner: Vec::new(),
         width: 0,
@@ -78,8 +82,10 @@ impl Buffer {
     ///
     /// # Example
     ///
-    /// ```ignore
-    /// let mut buf = Buffer::new(80, 24);
+    /// ```
+    /// use kosmos::Buffer;
+    ///
+    /// let buf = Buffer::new(80, 24);
     /// assert_eq!(buf.width(), 80);
     /// assert_eq!(buf.height(), 24);
     /// assert_eq!(buf.len(), 80 * 24);
@@ -93,25 +99,11 @@ impl Buffer {
         }
     }
 
-    /// Create a buffer filled with [`Cell::EMPTY`] cells, based on the given [`Bounded`].
+    /// Create a buffer from a slice of `(index, source, style)` tuples.
     ///
-    /// # Example
-    ///
-    /// ```ignore
-    /// let mut buf = Buffer::bounded(Rect::new(Point::Zero, Point::new(80, 24));
-    /// assert_eq!(buf.width(), 80);
-    /// assert_eq!(buf.height(), 24);
-    /// assert_eq!(buf.len(), 80 * 24);
-    /// ```
-    pub fn bounds(bounded: impl Bounded) -> Self {
-        Self::new(bounded.width(), bounded.height())
-    }
-
-    /// Create a buffer from a slice of `(index, char, style)` tuples.
-    ///
-    /// Each tuple places a styled character at the given index. Indices can
-    /// be any [`BufferIndexExt`] type — points set a single cell, ranges fill
-    /// a region.
+    /// Each tuple places a styled grapheme at the given index. Indices can
+    /// be any [`BufferIndexExt`] type with `Output = Cell`. Out-of-bounds
+    /// indices are skipped.
     ///
     /// Mostly used for constructing expected buffers in tests.
     pub fn from_elements<I: BufferIndexExt<Output = Cell>, const N: usize>(
@@ -122,20 +114,18 @@ impl Buffer {
         let mut buffer = Self::new(width, height);
         for (index, source, style) in elements {
             if let Some(cell) = buffer.get_mut(index) {
-                cell.set(source.try_into().unwrap()).styled(style);
+                cell.set(source.try_into().unwrap()).cloned_from(style);
             }
         }
         buffer
     }
 
-    /// Create a buffer from an iterator of string slices, one per row.
+    /// Create a buffer from string slices, one per row.
     ///
-    /// The buffer's width is the display width of the longest line;
-    /// its height is the number of lines. Shorter lines are padded with
-    /// empty cells. Every line is written via [`set_line`](Self::set_line),
-    /// so wide characters and style handling go through the normal path.
-    ///
-    /// Empty input produces a zero-sized buffer.
+    /// The buffer is created with the explicit `width` × `height`, so lines
+    /// are clipped at the row edge and rows past the end of `text` stay
+    /// blank. Every line is written via [`CellsExt::write`](crate::CellsExt::write),
+    /// so wide characters go through the normal path.
     pub fn from_strings<'a>(
         width: u16,
         height: u16,
@@ -148,12 +138,13 @@ impl Buffer {
         buffer
     }
 
-    /// Create a buffer from an iterator of iterators of grapheme sources, one per row.
+    /// Create a buffer from string slices, one per row, sized to fit.
     ///
     /// The buffer's width is the display width of the longest line;
     /// its height is the number of lines. Shorter lines are padded with
-    /// empty cells. Every line is written via [`set_line`](Self::set_line),
-    /// so wide characters and style handling go through the normal path.
+    /// empty cells. Every line is written via
+    /// [`CellsExt::write`](crate::CellsExt::write), so wide characters go
+    /// through the normal path.
     ///
     /// Empty input produces a zero-sized buffer.
     #[must_use]
@@ -172,11 +163,16 @@ impl Buffer {
         buffer
     }
 
-    /// Creates a [`Buffer`] by calling `f` for each cell position.
+    /// Creates a [`Buffer`] by calling `f` for each cell position, in
+    /// row-major order, with the row first.
     ///
     /// # Example
-    /// ```ignore
-    /// let buf = Buffer::from_fn(10, 5, |row, col| Cell::inline(char::from(b'A' + (row * 10 + col) as u8 % 26)));
+    ///
+    /// ```
+    /// use kosmos::{Buffer, Cell};
+    ///
+    /// let buf = Buffer::from_fn(10, 5, |row, col| Cell::new((b'A' + (row * 10 + col) as u8 % 26) as char));
+    /// assert_eq!(buf[(0u16, 0u16)], Cell::new('A'));
     /// ```
     pub fn from_fn(width: u16, height: u16, f: impl Fn(u16, u16) -> Cell) -> Self {
         let mut inner = Vec::with_capacity(width as usize * height as usize);
@@ -258,103 +254,67 @@ impl Buffer {
         self.height
     }
 
-    /// Returns a shared reference to the output at this location, if in
-    /// bounds.
+    /// Returns the cell at `index`, if in bounds.
     #[inline]
     pub fn get<I: BufferIndex>(&self, index: I) -> Option<&I::Output> {
         index.get(self)
     }
 
-    /// Returns a slice of shared references to the output at this location, if in
-    /// bounds.
+    /// Returns the cells covered by `index` as a slice, if in bounds.
     #[inline]
     pub fn get_many<I: BufferIndexMany>(&self, index: I) -> Option<&[Cell]> {
         index.get_many(self)
     }
 
-    /// Returns a mutable reference to the output at this location, if in
-    /// bounds.
+    /// Returns a mutable reference to the cell at `index`, if in bounds.
     #[inline]
     pub fn get_mut<I: BufferIndex>(&mut self, index: I) -> Option<&mut I::Output> {
         index.get_mut(self)
     }
 
-    /// Returns a slice of mutable references to the output at this location, if in
-    /// bounds.
+    /// Returns the cells covered by `index` as a mutable slice, if in bounds.
     #[inline]
     pub fn get_many_mut<I: BufferIndexMany>(&mut self, index: I) -> Option<&mut [Cell]> {
         index.get_many_mut(self)
     }
 
-    /// Iterate over the cells covered by `index`.
+    /// Returns the cell at `index` without any bounds checking.
     ///
-    /// Out-of-bounds indices produce an empty iterator — no panic, no `None`
-    /// wrapper. This is the ergonomic alternative to `get`/`get_mut` for
-    /// loops that should silently skip invalid ranges.
+    /// # Safety
     ///
-    /// # Example
-    ///
-    /// ```ignore
-    /// for cell in buf.get_iter(Row(3)) {
-    ///     // operates on row 3, does nothing if row 3 is out of bounds
-    /// }
-    /// ```
-    #[inline]
-    pub fn get_iter(&self, index: impl BufferIndexExt) -> impl Iterator<Item = &Cell> {
-        index.get_iter(self)
-    }
-
-    /// Iterate mutably over the cells covered by `index`.
-    ///
-    /// See [`get_iter`](Self::get_iter) for the borrowing equivalent.
-    #[inline]
-    pub fn get_iter_mut(&mut self, index: impl BufferIndexExt) -> impl Iterator<Item = &mut Cell> {
-        index.get_iter_mut(self)
-    }
-
-    /// Returns a pointer to the output at this location, without
-    /// performing any bounds checking.
-    ///
-    /// Calling this method with an out-of-bounds index or a dangling `slice` pointer
-    /// is *[undefined behavior]* even if the resulting pointer is not used.
-    ///
-    /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
+    /// `index` must cover cells that lie within the buffer's bounds.
     #[inline]
     pub unsafe fn get_unchecked<I: BufferIndex>(&self, index: I) -> &I::Output {
         index.get_unchecked(self).as_ref_unchecked()
     }
 
-    /// Returns a slice of pointers to the output at this location, without
-    /// performing any bounds checking.
+    /// Returns the cells covered by `index` without any bounds checking.
     ///
-    /// Calling this method with an out-of-bounds index or a dangling `slice` pointer
-    /// is *[undefined behavior]* even if the resulting pointer is not used.
+    /// # Safety
     ///
-    /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
+    /// `index` must cover cells that lie within the buffer's bounds.
     #[inline]
     pub unsafe fn get_many_unchecked<I: BufferIndexMany>(&self, index: I) -> &[Cell] {
         index.get_many_unchecked(self).as_ref_unchecked()
     }
 
-    /// Returns a mutable pointer to the output at this location, without
-    /// performing any bounds checking.
+    /// Returns a mutable reference to the cell at `index` without any bounds
+    /// checking.
     ///
-    /// Calling this method with an out-of-bounds index or a dangling `slice` pointer
-    /// is *[undefined behavior]* even if the resulting pointer is not used.
+    /// # Safety
     ///
-    /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
+    /// `index` must cover cells that lie within the buffer's bounds.
     #[inline]
     pub unsafe fn get_unchecked_mut<I: BufferIndex>(&mut self, index: I) -> &mut I::Output {
         index.get_unchecked_mut(self).as_mut_unchecked()
     }
 
-    /// Returns a slice of mutable pointers to the output at this location, without
-    /// performing any bounds checking.
+    /// Returns the cells covered by `index` as a mutable slice without any
+    /// bounds checking.
     ///
-    /// Calling this method with an out-of-bounds index or a dangling `slice` pointer
-    /// is *[undefined behavior]* even if the resulting pointer is not used.
+    /// # Safety
     ///
-    /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
+    /// `index` must cover cells that lie within the buffer's bounds.
     #[inline]
     pub unsafe fn get_many_unchecked_mut<I: BufferIndexMany>(&mut self, index: I) -> &mut [Cell] {
         index.get_many_unchecked_mut(self).as_mut_unchecked()
@@ -381,15 +341,9 @@ impl Buffer {
     /// Returns a mutable iterator of the given column.
     #[inline]
     pub fn column_mut(&mut self, x: u16) -> impl Iterator<Item = &mut Cell> {
-        self.inner[x as usize..].iter_mut().step_by(self.width as usize)
-    }
-
-    pub fn cluster<'a>(&'a self, index: impl BufferIndexExt<Output = Cell>, arena: &'a Arena) -> Option<Cluster<'a>>{
-        self.get(index).map(|cell| arena.get(cell.grapheme)).flatten()
-    }
-
-    pub fn clusters<'a>(&'a self, index: impl BufferIndexExt<Output = [Cell]>, arena: &'a Arena) -> impl Iterator<Item = Option<Cluster<'a>>>{
-        self.get(index).unwrap_or(&[]).iter().map(|cell| arena.get(cell.grapheme))
+        self.inner[x as usize..]
+            .iter_mut()
+            .step_by(self.width as usize)
     }
 
     /// Returns `true` if `index` lies within the buffer's bounds.
@@ -410,39 +364,10 @@ impl Buffer {
         index.within(self)
     }
 
-    /// Returns `true` if `index` lies within the buffer's bounds and is valid.
+    /// Write a grapheme at the given index.
     ///
-    /// Point-like indices require `x < width` and `y < height` so a point past the row edge is
-    /// rejected rather than aliased into the next row.
-    #[inline]
-    pub fn contains_valid(&self, index: &impl BufferIndexExt) -> bool {
-        self.contains(index) && self.validate(index)
-    }
-
-    /// Returns `true` if `index` is valid for this buffer.
-    ///
-    ///  Point-like indices require `x < width` and `y < height` so a point past the row edge is
-    /// rejected rather than aliased into the next row.
-    ///
-    /// # Example
-    ///
-    /// ```ignore
-    /// # use kosmos::{Buffer, BufferIndex, BufferIndexExt};
-    /// let buf = Buffer::new(10, 5);
-    /// assert!(buf.validate(&(5, 3)));          // valid point
-    /// assert!(!buf.validate(&(15, 3)));         // x out of bounds
-    /// assert!(buf.validate(&(0usize..50usize)));  // valid range
-    ///
-    /// buf[(10, 5)] // index out of bounds: the buffer is 10x5 but the index is (10, 5)
-    /// ```
-    #[inline]
-    pub fn validate(&self, index: &impl BufferIndexExt) -> bool {
-        index.validate(self)
-    }
-
-    /// Write a grapheme at the given index
-    ///
-    /// Returns the number of cells written.
+    /// Returns the number of cells written, or `None` when the grapheme does
+    /// not fit between the index's column and the row's end.
     ///
     /// # Example
     ///
@@ -454,25 +379,26 @@ impl Buffer {
     /// let mut arena = Arena::new();
     /// // A skin-tone sequence is multi-scalar, so it interns.
     /// let grapheme = arena.insert("👴🏿");
-    /// let written = buf.set_grapheme((0, 0), grapheme, None);
+    /// let written = buf.put((0, 0), grapheme, None);
     /// assert_eq!(written, Some(2));
     /// assert_eq!(arena.get(buf[Point::ZERO].grapheme()).unwrap(), "👴🏿");
     /// assert_eq!(buf[(1u16, 0u16)], Cell::CONTINUATION);
     /// ```
-    pub fn set_grapheme(
+    pub fn put(
         &mut self,
         index: impl BufferIndexExt<Output = Cell>,
-        grapheme: Grapheme,
+        grapheme: impl Source,
         style: Option<Style>,
     ) -> Option<usize> {
         if self.x_of(&index) + grapheme.column_width() as u16 > self.width {
             return None;
         }
 
-        Some(self.set_grapheme_unchecked(index, grapheme, style))
+        Some(self.put_unchecked(index, grapheme, style))
     }
 
-    /// Write a grapheme at the given index
+    /// Unchecked version of [`put`](Self::put): assumes the index is in
+    /// bounds and the grapheme fits before the row's end.
     ///
     /// Returns the number of cells written.
     ///
@@ -485,33 +411,19 @@ impl Buffer {
     /// let mut buf = Buffer::new(10, 5);
     /// let mut arena = Arena::new();
     /// let grapheme = arena.insert("👴🏿");
-    /// let written = buf.set_grapheme_unchecked((0, 0), grapheme, None);
+    /// let written = buf.put_unchecked((0, 0), grapheme, None);
     /// assert_eq!(written, 2);
     /// assert_eq!(arena.get(buf[Point::ZERO].grapheme()).unwrap(), "👴🏿");
     /// assert_eq!(buf[(1u16, 0u16)], Cell::CONTINUATION);
     /// ```
-    pub fn set_grapheme_unchecked(
+    pub fn put_unchecked(
         &mut self,
         index: impl BufferIndexExt<Output = Cell>,
         source: impl Source,
         style: Option<Style>,
     ) -> usize {
-        let grapheme = source.inline();
-        let width = grapheme.column_width() as usize;
         let index = self.index_of(&index);
-        if let Some((cell, rest)) =
-            unsafe { self.get_many_unchecked_mut(index..index + width) }.split_first_mut()
-        {
-            cell.set(grapheme.inline());
-            if let Some(style) = style {
-                cell.style = style;
-            }
-            for cell in rest.iter_mut().take(width - 1) {
-                *cell = Cell::CONTINUATION;
-            }
-        }
-
-        width
+        self[index..].write_one(source, style).unwrap_or(0)
     }
 
     /// Write sources from `index` to the end of the range it names.
@@ -529,14 +441,14 @@ impl Buffer {
     /// let mut buf = Buffer::new(20, 2);
     /// let mut arena = Arena::new();
     ///
-    /// assert_eq!(buf.set_text(0.., "Hello World", None), Some(11));
+    /// assert_eq!(buf.text(0.., "Hello World", None), Some(11));
     /// assert_eq!(buf[0], Cell::new("H"));
     ///
     /// // A multi-scalar cluster needs a context; it rides in with the sources.
-    /// buf.set_text(20.., Graphemes::extended("e\u{0301}", &mut arena), None);
+    /// buf.text(20.., Graphemes::extended("e\u{0301}", &mut arena), None);
     /// assert_eq!(arena.get(buf[20usize].grapheme()).unwrap(), "e\u{0301}");
     /// ```
-    pub fn set_text(
+    pub fn text(
         &mut self,
         index: impl BufferIndexExt,
         sources: impl Sources,
@@ -546,10 +458,12 @@ impl Buffer {
             return None;
         }
 
-        self.set_text_unchecked(index, sources, style)
+        self.text_unchecked(index, sources, style)
     }
 
-    pub fn set_text_unchecked(
+    /// Unchecked version of [`set_text`](Self::text): assumes `index` is
+    /// in bounds.
+    pub fn text_unchecked(
         &mut self,
         index: impl BufferIndexExt,
         sources: impl Sources,
@@ -558,10 +472,14 @@ impl Buffer {
         unsafe { self.get_many_unchecked_mut(index) }.write(sources, style)
     }
 
-    /// Write sources across row `y`, from column 0 to the row's end.
-    pub fn set_line(
+    /// Write sources into the row containing `index`, from the index's column
+    /// to the row's end.
+    ///
+    /// Returns the number of cells written, or `None` when `index` is out of
+    /// bounds.
+    pub fn line(
         &mut self,
-        index: impl BufferSingleIndex,
+        index: impl BufferIndexExt<Output = Cell>,
         sources: impl Sources,
         style: Option<Style>,
     ) -> Option<usize> {
@@ -569,6 +487,20 @@ impl Buffer {
             return None;
         }
 
+        self.line_unchecked(index, sources, style)
+    }
+
+    /// Write sources into the row containing `index`, from the index's column
+    /// to the row's end.
+    ///
+    /// Returns the number of cells written, or `None` when `index` is out of
+    /// bounds.
+    pub fn line_unchecked(
+        &mut self,
+        index: impl BufferIndexExt<Output = Cell>,
+        sources: impl Sources,
+        style: Option<Style>,
+    ) -> Option<usize> {
         let start = self.point_of(&index);
         let end = Point::new(self.width, start.y);
 
@@ -630,9 +562,9 @@ impl Buffer {
         }
 
         if next.height > current.height {
-            self.inner.resize(next.len(), Cell::EMPTY);
+            self.inner.resize(next.area(), Cell::EMPTY);
         } else if next.height < current.height {
-            self.inner.truncate(next.len());
+            self.inner.truncate(next.area());
         }
 
         self.height = next.height;
@@ -723,7 +655,7 @@ impl Buffer {
     /// full-screen scroll region. `n >= height` clears the buffer.
     pub fn scroll_up(&mut self, n: u16) {
         if self.height > 0 {
-            self.scroll_region(0, self.height - 1, n.min(self.height) as i16);
+            self.scroll(0, self.height - 1, n.min(self.height) as i16);
         }
     }
 
@@ -732,13 +664,16 @@ impl Buffer {
     /// full-screen scroll region. `n >= height` clears the buffer.
     pub fn scroll_down(&mut self, n: u16) {
         if self.height > 0 {
-            self.scroll_region(0, self.height - 1, -(n.min(self.height) as i16));
+            self.scroll(0, self.height - 1, -(n.min(self.height) as i16));
         }
     }
 
+    /// Scroll the whole buffer by `n` rows — positive is up (see
+    /// [`scroll_up`](Self::scroll_up)), negative is down (see
+    /// [`scroll_down`](Self::scroll_down)).
     pub fn scroll_by(&mut self, n: i16) {
         if self.height > 0 {
-            self.scroll_region(0, self.height - 1, n.min(self.height as i16));
+            self.scroll(0, self.height - 1, n.min(self.height as i16));
         }
     }
 
@@ -749,7 +684,7 @@ impl Buffer {
     ///
     /// A no-op when the region is empty or inverted; a shift of at least
     /// the region height blanks the whole region.
-    pub fn scroll_region(&mut self, top: u16, bottom: u16, by: i16) {
+    pub fn scroll(&mut self, top: u16, bottom: u16, by: i16) {
         let bottom = bottom.min(self.height.saturating_sub(1));
         if by == 0 || top > bottom {
             return;
@@ -768,12 +703,25 @@ impl Buffer {
         }
     }
 
+    /// The buffer's cells as a flat, row-major slice.
+    #[inline]
+    #[must_use]
     pub fn as_slice(&self) -> &[Cell] {
         &self.inner
     }
 
+    /// The buffer's cells as a flat, row-major mutable slice.
+    #[inline]
     pub fn as_mut_slice(&mut self) -> &mut [Cell] {
         &mut self.inner
+    }
+
+    /// Returns `true` if every cell is [`Cell::EMPTY`] — i.e. the buffer has
+    /// no visible content. A zero-sized buffer counts as empty.
+    #[inline]
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.iter().all(|c| c.is_empty())
     }
 
     /// Reset every cell in the buffer to [`Cell::EMPTY`].
@@ -783,6 +731,32 @@ impl Buffer {
     /// reclaim grapheme arena storage, call [`Arena::clear`] separately.
     pub fn clear(&mut self) {
         self.inner.fill(Cell::EMPTY);
+    }
+
+    /// The buffer's text content, one line per row.
+    ///
+    /// [`Cell::EMPTY`] cells become spaces and continuation cells are folded
+    /// into their cluster by the arena lookup, so the result reads the way
+    /// the buffer is meant to be displayed.
+    #[must_use]
+    pub fn to_string(&self, arena: &Arena) -> Cow<'_, str> {
+        if self.is_empty() {
+            return Cow::Borrowed("");
+        }
+
+        let mut out = String::with_capacity(self.area());
+        for y in 0..self.height {
+            if y > 0 {
+                out.push('\n');
+            }
+            for x in 0..self.width {
+                arena
+                    .get(self[(x, y)].grapheme)
+                    .map(|s| out.push_str(s.as_str()));
+            }
+        }
+
+        Cow::Owned(out)
     }
 }
 const impl Default for Buffer {
@@ -850,28 +824,6 @@ impl Debug for Buffer {
     }
 }
 
-impl Display for Buffer {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        if self.height == 0 || self.width == 0 {
-            return Ok(());
-        }
-
-        for y in 0..self.height {
-            if y > 0 {
-                f.write_char('\n')?;
-            }
-
-            let start = y as usize * self.width as usize;
-            let end = start + self.width as usize;
-
-            for cell in &self.inner[start..end] {
-                write!(f, "{cell:?}")?;
-            }
-        }
-        Ok(())
-    }
-}
-
 impl Bounded<u16> for Buffer {
     fn min_x(&self) -> u16 {
         0
@@ -900,8 +852,8 @@ impl Bounded<u16> for Buffer {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Arena, Painter, Surface};
     use super::*;
+    use crate::{Arena, BufferSurface, Painter};
 
     fn buf(rows: [&str; 4]) -> Buffer {
         Buffer::from_lines(rows)
@@ -931,7 +883,7 @@ mod tests {
     #[test]
     fn scroll_region_leaves_outside_rows_untouched() {
         let mut b = buf(["aaa", "bbb", "ccc", "ddd"]);
-        b.scroll_region(1, 2, 1);
+        b.scroll(1, 2, 1);
         assert_eq!(b, buf(["aaa", "ccc", "   ", "ddd"]));
     }
 
@@ -939,16 +891,16 @@ mod tests {
     fn buffers_larger_than_u16_cells() {
         // 500 × 200 = 100,000 cells > u16::MAX.
         let mut buffer = Buffer::new(500, 200);
-        assert_eq!(buffer.len(), 100_000);
+        assert_eq!(buffer.area(), 100_000);
 
         let mut arena = Arena::new();
         // Writes in the region beyond cell index 65,535 must land correctly.
-        buffer.set_line(199, "bottom row", None);
-        buffer.set_grapheme((490u16, 150u16), Grapheme::inline('中'), None);
+        buffer.line((0u16, 199u16), "bottom row", None);
+        buffer.put((490u16, 150u16), Grapheme::inline('中'), None);
         assert_eq!(buffer[(0u16, 199u16)].as_cluster_or(" "), ("b"));
         assert_eq!(buffer[(490u16, 150u16)].as_cluster_or(" "), ("中"));
         // The drawing context takes the same index path.
-        let mut surface = Surface {
+        let mut surface = BufferSurface {
             buffer: &mut buffer,
             arena: &mut arena,
         };
@@ -958,8 +910,7 @@ mod tests {
 
         // Content-preserving resize across the u16 boundary.
         buffer.resize(Size::new(400, 180));
-        assert_eq!(buffer.len(), 72_000);
+        assert_eq!(buffer.area(), 72_000);
         assert_eq!(buffer[(3u16, 179u16)].as_cluster_or(" "), (" "));
     }
-
 }

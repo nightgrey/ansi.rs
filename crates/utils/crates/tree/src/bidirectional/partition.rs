@@ -10,7 +10,7 @@ use std::ops::Index;
 ///
 /// Use this when the whole assignment is derived from some source each pass
 /// (a tree walk, a query, a scene graph). For scattered O(1) mutation between
-/// reads, see [`Buckets`].
+/// reads, see [`super::Buckets`].
 pub struct Partition<K: Id, V: Id> {
     of: Secondary<K, V>,
     input: Vec<K>,

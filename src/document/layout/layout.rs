@@ -1,6 +1,8 @@
 use geometry::{Bounded, Edges, Point, Rect};
 use tree::Id;
 
+/// The resolved geometry of one element: taffy's layout, in parent-relative
+/// and absolute frames, plus the taffy cache the next measure reuses.
 #[derive(Debug, Clone)]
 pub struct Layout {
     pub(crate) cache: taffy::Cache,
@@ -17,6 +19,7 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// The resolved border widths, in cells.
     #[must_use]
     pub fn border(&self) -> Edges {
         Edges::new(
@@ -27,6 +30,7 @@ impl Layout {
         )
     }
 
+    /// The resolved padding widths, in cells.
     #[must_use]
     pub fn padding(&self) -> Edges {
         Edges::new(
@@ -37,6 +41,7 @@ impl Layout {
         )
     }
 
+    /// The resolved margin widths, in cells.
     #[must_use]
     pub fn margin(&self) -> Edges {
         Edges::new(
@@ -90,7 +95,7 @@ impl Layout {
     /// are one function of an origin — the absolute and local forms cannot
     /// drift apart into disagreeing about a size or an edge.
     fn border_box(&self, origin: Point) -> Rect {
-        Rect::bounds(
+        Rect::new(
             origin.x,
             origin.y,
             self.finalized.size.width.max(0.0) as u16,
@@ -105,7 +110,7 @@ impl Layout {
         // border and padding were drawn at.
         let (border, padding) = (self.border(), self.padding());
 
-        Rect::bounds(
+        Rect::new(
             origin.x + border.left + padding.left,
             origin.y + border.top + padding.top,
             self.finalized.content_box_width().max(0.0) as u16,

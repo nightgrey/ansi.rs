@@ -38,11 +38,11 @@ pub trait BufferIndexMany: BufferIndex {
     /// Returns a shared reference to the output at this location, if in
     /// bounds.
     ///
-    /// Applies the same grid-level [`in_bounds`](BufferIndex::validate)
+    /// Applies the same grid-level [`in_bounds`](BufferIndex::is_valid)
     /// pre-check as [`BufferIndex::get`].
     #[inline]
     fn get_many(self, context: &Buffer) -> Option<&[Cell]> {
-        if !self.validate(context) {
+        if !self.is_valid(context) {
             return None;
         }
         SliceIndex::get(self.into_slice_index_many(context), context)
@@ -51,11 +51,11 @@ pub trait BufferIndexMany: BufferIndex {
     /// Returns a mutable reference to the output at this location, if in
     /// bounds.
     ///
-    /// Applies the same grid-level [`in_bounds`](BufferIndex::validate)
+    /// Applies the same grid-level [`in_bounds`](BufferIndex::is_valid)
     /// pre-check as [`BufferIndex::get_mut`].
     #[inline]
     fn get_many_mut(self, context: &mut Buffer) -> Option<&mut [Cell]> {
-        if !self.validate(context) {
+        if !self.is_valid(context) {
             return None;
         }
         let index = self.into_slice_index_many(context);
@@ -93,7 +93,7 @@ pub trait BufferIndexMany: BufferIndex {
     #[inline]
     fn index_many(self, context: &Buffer) -> &[Cell] {
         assert!(
-            self.validate(context),
+            self.is_valid(context),
             "index {:?} out of bounds for a {}×{} buffer",
             self,
             context.width(),
@@ -108,7 +108,7 @@ pub trait BufferIndexMany: BufferIndex {
     #[inline]
     fn index_many_mut(self, context: &mut Buffer) -> &mut [Cell] {
         assert!(
-            self.validate(context),
+            self.is_valid(context),
             "index {:?} out of bounds for a {}×{} buffer",
             self,
             context.width(),

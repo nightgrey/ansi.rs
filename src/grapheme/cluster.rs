@@ -49,7 +49,6 @@ impl<'a> Cluster<'a> {
     /// U+FFFD REPLACEMENT CHARACTER
     pub const REPLACEMENT: Self = Self(Repr::Inline([0xEF, 0xBF, 0xBD, 0], 3));
 
-
     /// Build from anything convertible — `char`, `&str`, `&String`.
     #[inline]
     pub fn new<T: Into<Self>>(source: T) -> Self {
@@ -86,6 +85,7 @@ impl<'a> Cluster<'a> {
         self.as_str().len()
     }
 
+    /// `true` when the cluster has no bytes.
     #[inline]
     #[must_use]
     pub const fn is_empty(&self) -> bool {

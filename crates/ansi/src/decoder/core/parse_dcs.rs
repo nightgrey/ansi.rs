@@ -1,5 +1,5 @@
-use crate::decoder::{DecoderOptions, parse_alt, sequence};
-use crate::events::{Event, Key, KeyEvent, Meta, WithMeta};
+use crate::decoder::{DecoderEncoding, parse_alt, sequence};
+use crate::event::{Event, Key, KeyEvent, Meta, WithMeta};
 use crate::skip::skip_osc_data;
 use crate::{
     Accumulating, DataString, DcsSequence, Intermediates, Parameterized, Parameters,
@@ -7,10 +7,10 @@ use crate::{
 };
 use utils::Incremental;
 
-pub fn parse_dcs(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Event> {
+pub fn parse_dcs(b: &[u8], _flags: DecoderEncoding, more: bool) -> Incremental<Event> {
     if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {
-            Incremental::Ok(
+            Incremental::Some(
                 Event::Key(
                     KeyEvent::Down(Key::Char((b[1] as char).to_ascii_lowercase()))
                         .and(Meta::Alt | Meta::Shift),
@@ -18,7 +18,7 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
                 2,
             )
         } else {
-            Incremental::Advance(0)
+            Incremental::None(0)
         };
     }
     let mut i = 0;
@@ -28,8 +28,8 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
     let mut accumulator = Accumulating::new(ParametersArray::<32>::new());
 
     let (sequence, mut i) = match sequence(b, more, &mut accumulator) {
-        Incremental::Advance(len) => return Incremental::Advance(len),
-        Incremental::Ok(sequence, len) => (sequence, len),
+        Incremental::None(len) => return Incremental::None(len),
+        Incremental::Some(sequence, len) => (sequence, len),
     };
 
     let params = accumulator.into_inner();
@@ -40,14 +40,15 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
     if i >= b.len() {
         if more {
             // Truncated: the terminator may still arrive.
-            return Incremental::Advance(0);
+            return Incremental::None(0);
         }
-        return Incremental::Ok(
+        return Incremental::Some(
             Event::Sequence(Sequence::Dcs(DcsSequence {
                 params: Parameters::from_params(params.as_params()),
                 prefix: sequence.prefix,
                 intermediates: Intermediates::from([sequence.intermediate]),
-                final_char: St::from_u8(sequence.final_char.to_u8()),
+                // No terminator observed: the string ran into EOF.
+                final_char: St::None,
                 data: DataString::new(&b[start..i]),
             })),
             i,
@@ -60,11 +61,17 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
     // Check the 7-bit ST (string terminator) character.
     if more && i >= b.len() && b[i - 1] == ESC {
         // Truncated: the `\` of a 7-bit ST may still arrive.
-        return Incremental::Advance(0);
+        return Incremental::None(0);
     }
-    if i < b.len() && b[i - 1] == ESC && b[i] == b'\\' {
+    // `St` records the terminator that actually ended the string: the `ESC`
+    // of a 7-bit ST, matching the parser's `DcsEnd` convention; CAN/SUB/EOF
+    // endings are `St::None`.
+    let final_char = if i < b.len() && b[i - 1] == ESC && b[i] == b'\\' {
         i += 1;
-    }
+        St::Escape
+    } else {
+        St::None
+    };
 
     // None of the DCS responses map to a currently defined Event; the
     // sequence is consumed and dropped. The params are in `params`, the
@@ -105,12 +112,12 @@ pub fn parse_dcs(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
         }
     }
 
-    Incremental::Ok(
+    Incremental::Some(
         Event::Sequence(Sequence::Dcs(DcsSequence {
             params: Parameters::from_params(params.as_params()),
             prefix: sequence.prefix,
             intermediates: Intermediates::from([sequence.intermediate]),
-            final_char: St::from_u8(sequence.final_char.to_u8()),
+            final_char,
             data: DataString::new(&b[start..i]),
         })),
         i,

@@ -1,6 +1,9 @@
 use crate::{Color, ColorSpace};
 
 const impl Color {
+    /// Convert to the closest 256-color palette index. Base colors map to
+    /// `0..=15`; RGB colors are matched against the color cube and the grey
+    /// ramp.
     fn to_index(self) -> Self {
         match self {
             Color::None => self,
@@ -25,6 +28,7 @@ const impl Color {
         }
     }
 
+    /// Convert to the closest one of the sixteen base ANSI colors.
     fn to_basic(self) -> Self {
         match self {
             Color::None => Color::None,
@@ -34,6 +38,7 @@ const impl Color {
         }
     }
 
+    /// Convert to an explicit RGB triple using the reference palette.
     fn to_rgb(self) -> Self {
         match self {
             Color::None => Color::None,
@@ -58,6 +63,8 @@ const impl Color {
         }
     }
 
+    /// Convert to the given color space; [`ColorSpace::None`] yields
+    /// [`Color::None`].
     fn convert(self, space: ColorSpace) -> Self {
         match space {
             ColorSpace::None => Color::None,
@@ -135,7 +142,7 @@ const fn rgb_to_index(rgb: (u8, u8, u8)) -> u8 {
     if distance((r, g, b), cube_color) <= distance((r, g, b), grey_color) {
         cube_index
     } else {
-        cube_index
+        grey_index
     }
 }
 
@@ -269,3 +276,53 @@ static INDEX_TO_BASIC: [u8; 256] = [
     9, 9, 9, 13, 11, 11, 11, 11, 11, 15, 0, 0, 0, 0, 0, 0, 8, 8, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 15,
     15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rgb_to_index_prefers_grey_ramp_when_closer() {
+        // (128,128,128) is exactly the grey-ramp entry at index 244
+        // (level 128), so the grey color is distance 0 and must win over the
+        // nearest cube color. Before the fix, both branches returned the cube
+        // index, so this returned a cube index (16..=231).
+        assert_eq!(rgb_to_index((128, 128, 128)), 244);
+    }
+
+    #[test]
+    fn base_colors_index_stably() {
+        for (color, index) in [
+            (Color::Black, 0u8),
+            (Color::Red, 1),
+            (Color::White, 7),
+            (Color::BrightWhite, 15),
+        ] {
+            assert_eq!(color.to_index(), Color::Index(index));
+        }
+        // A base color is its own best basic match.
+        assert_eq!(Color::Red.to_basic(), Color::Red);
+    }
+
+    #[test]
+    fn to_rgb_round_trips_base_colors() {
+        // The base colors map onto the reference palette's RGB values.
+        assert_eq!(Color::Black.to_rgb(), Color::Rgb(0, 0, 0));
+        assert_eq!(Color::White.to_rgb(), Color::Rgb(192, 192, 192));
+        // RGB is its own best RGB match.
+        assert_eq!(Color::Rgb(10, 20, 30).to_rgb(), Color::Rgb(10, 20, 30));
+        assert_eq!(Color::None.to_rgb(), Color::None);
+    }
+
+    #[test]
+    fn convert_dispatches_by_space() {
+        assert_eq!(Color::Red.convert(ColorSpace::None), Color::None);
+        assert_eq!(Color::Red.convert(ColorSpace::Base), Color::Red);
+        // Pure black is the cube's first entry (index 16) in the extended
+        // palette, not base index 0.
+        assert_eq!(
+            Color::Rgb(0, 0, 0).convert(ColorSpace::Extended),
+            Color::Index(16)
+        );
+    }
+}

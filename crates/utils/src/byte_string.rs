@@ -11,7 +11,7 @@ use std::borrow::{Cow, ToOwned};
 
 /// A wrapper for `CompactBytes` representing a human-readable string that's conventionally, but not always, UTF-8.
 ///
-/// The underlying storage is heap-allocated as long as it does not exceed [`N`].
+/// The underlying storage is heap-allocated as long as it does not exceed `N`.
 ///
 /// A `ByteString` owns its contents and can grow and shrink, like a `Vec` or `String`. For a
 /// borrowed intermediates string, see [`SmallByteStr`].

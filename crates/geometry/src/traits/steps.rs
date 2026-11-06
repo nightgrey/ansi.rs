@@ -87,7 +87,7 @@ impl<N: Number + CheckedSub + CheckedAdd, B: Bounded<N>> Step<Point<N>> for B {
         // General path for arbitrary steps.
         let index: N = self.resolve(start);
         let index = index.checked_add(N::from_usize(count))?;
-        if index >= N::from_usize(self.len()) {
+        if index >= N::from_usize(self.area()) {
             return None;
         }
 
@@ -103,7 +103,7 @@ impl<N: Number + CheckedSub + CheckedAdd, B: Bounded<N>> Step<Point<N>> for B {
         }
         // General path: linearize through the exclusive end.
         let idx = if start >= self.max() {
-            self.len()
+            self.area()
         } else {
             self.resolve(start)
         };
@@ -122,7 +122,7 @@ pub struct Steps<N: Number, B: Bounded<N>> {
 
 impl<N: Number, B: Bounded<N>> Steps<N, B> {
     pub fn new(context: B) -> Self {
-        let front = if context.is_empty() {
+        let front = if context.is_degenerate() {
             context.max()
         } else {
             context.min()
@@ -161,7 +161,7 @@ impl<N: Number + CheckedSub + CheckedAdd, B: Bounded<N> + Step<Point<N>>> Iterat
         }
 
         let current: usize = self.context.resolve(self.front);
-        let remaining = self.context.len();
+        let remaining = self.context.area();
         let count = remaining - current;
 
         (count, Some(count))
@@ -173,7 +173,7 @@ impl<N: Number + CheckedSub + CheckedAdd, B: Bounded<N> + Step<Point<N>>> Iterat
             return 0;
         }
         let current: usize = self.context.resolve(self.front);
-        let remaining = self.context.len();
+        let remaining = self.context.area();
 
         remaining - current
     }

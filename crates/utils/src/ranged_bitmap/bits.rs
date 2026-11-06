@@ -1,23 +1,22 @@
 //! Borrowed bitmap views over a `[usize]` slice.
 //!
-//! [`Bits`] and [`BitsMut`] are `repr(transparent)` wrappers that let any
-//! existing block slice be treated as a bitmap without copying. Like
-//! [`BitmapArray`](super::BitmapArray) they are fixed-size: their
-//! [`len`](Bits::len) *is* their capacity, so every bit they name exists.
+//! [`Bits`] is a `repr(transparent)` wrapper that lets any existing block
+//! slice be treated as a bitmap without copying. Like
+//! [`BitmapArray`] it is fixed-size: its
+//! [`len`](Bits::len) *is* its capacity, so every bit it names exists.
 //!
-//! See the [macros module](super::r#impl) for the vocabulary all the bitmaps
+//! See the [`super::base`] module for the vocabulary all the bitmaps
 //! share.
 //!
 //! # Examples
 //!
 //! ```rust
-//! use utils::ranged_bitmap::bits::{Bits, BitsMut};
+//! use utils::ranged_bitmap::{Bits, BitmapArray};
 //!
-//! let mut blocks = [0usize; 2];
+//! let mut array = BitmapArray::<2>::new();
+//! array.set(10..15);
 //!
-//! BitsMut::new(&mut blocks).set(10..15);
-//!
-//! let view = Bits::new(&blocks);
+//! let view = Bits::new(array.as_slice());
 //!
 //! assert_eq!(view.len(), 2 * usize::BITS as usize);
 //! assert_eq!(view.count_ones(), 5);

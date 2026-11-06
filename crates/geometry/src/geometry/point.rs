@@ -1,5 +1,6 @@
-use number::saturating_extra::SaturatingSigned;
-use number::{One, SaturatingAdd, SaturatingSub, Zero};
+use number::{
+    One, SaturatingAdd, SaturatingSigned, SaturatingSub, SaturatingUnsigned, Signed, Unsigned, Zero,
+};
 use std::fmt::{Debug, Display, Formatter};
 use std::marker::Destruct;
 use std::ops::{Add, AddAssign, Sub, SubAssign};
@@ -59,29 +60,60 @@ impl<T> Point<T> {
         Self { x, y }
     }
 }
-impl<T: SaturatingSigned> Point<T> {
-    fn saturating_add_signed(self, rhs: T::Signed) -> Self {
+
+const impl<T: [const] Unsigned> Point<T> {
+    /// Offset both coordinates by a signed value, saturating instead of overflowing.
+    pub fn saturating_add_signed(self, rhs: T::Signed) -> Self {
         Self {
             x: self.x.saturating_add_signed(rhs),
             y: self.y.saturating_add_signed(rhs),
         }
     }
 
-    fn saturating_sub_signed(self, rhs: T::Signed) -> Self {
+    /// Offset both coordinates by the negation of a signed value, saturating instead of overflowing.
+    pub fn saturating_sub_signed(self, rhs: T::Signed) -> Self {
         Self {
             x: self.x.saturating_sub_signed(rhs),
             y: self.y.saturating_sub_signed(rhs),
         }
     }
 
-    fn saturating_cast_signed(self) -> Point<T::Signed> {
+    /// Convert both coordinates to the signed type, saturating at its bounds.
+    pub fn saturating_cast_signed(self) -> Point<T::Signed> {
         Point {
             x: self.x.saturating_cast_signed(),
             y: self.y.saturating_cast_signed(),
         }
     }
 }
+
+const impl<T: [const] Signed> Point<T> {
+    /// Offset both coordinates by an unsigned value, saturating instead of overflowing.
+    pub fn saturating_add_unsigned(self, rhs: T::Unsigned) -> Self {
+        Self {
+            x: self.x.saturating_add_unsigned(rhs),
+            y: self.y.saturating_add_unsigned(rhs),
+        }
+    }
+
+    /// Offset both coordinates by the negation of an unsigned value, saturating instead of overflowing.
+    pub fn saturating_sub_unsigned(self, rhs: T::Unsigned) -> Self {
+        Self {
+            x: self.x.saturating_sub_unsigned(rhs),
+            y: self.y.saturating_sub_unsigned(rhs),
+        }
+    }
+
+    /// Convert both coordinates to the unsigned type, saturating at its bounds.
+    pub fn saturating_cast_unsigned(self) -> Point<T::Unsigned> {
+        Point {
+            x: self.x.saturating_cast_unsigned(),
+            y: self.y.saturating_cast_unsigned(),
+        }
+    }
+}
 const impl<T: [const] One> Point<T> {
+    /// The point (1, 1).
     pub const ONE: Self = Point {
         x: T::ONE,
         y: T::ONE,
@@ -89,6 +121,7 @@ const impl<T: [const] One> Point<T> {
 }
 
 const impl<T: [const] Zero> Point<T> {
+    /// The origin (0, 0).
     pub const ZERO: Self = Point {
         x: T::ZERO,
         y: T::ZERO,
@@ -158,15 +191,21 @@ const impl<T: [const] PartialOrd> PartialOrd for Point<T> {
     }
 }
 
+const impl<T: [const] PartialEq> PartialEq<PointLike<T>> for Point<T> {
+    fn eq(&self, other: &(T, T)) -> bool {
+        self.x == other.0 && self.y == other.1
+    }
+}
+
 impl<T: Display> Display for Point<T> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(f, "[{},{}]", self.x, self.y)
+        write!(f, "({},{})", self.x, self.y)
     }
 }
 
 impl<T: Debug> Debug for Point<T> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(f, "[{:?},{:?}]", self.x, self.y)
+        write!(f, "({:?},{:?})", self.x, self.y)
     }
 }
 
@@ -175,7 +214,7 @@ mod tests {
     use super::*;
     use crate::geometry::rect::Rect;
     use crate::geometry::size::Size;
-    use crate::{Bounded, Contains};
+    use crate::{Bounded, Contains, Line};
 
     // === Point Tests ===
 
@@ -230,14 +269,14 @@ mod tests {
 
     #[test]
     fn test_rect_new() {
-        let r = Rect::new(Point::new(10, 5), Point::new(30, 25));
+        let r = Rect::min_max(Point::new(10, 5), Point::new(30, 25));
         assert_eq!(r.min, Point::new(10, 5));
         assert_eq!(r.max, Point::new(30, 25));
     }
 
     #[test]
     fn test_rect_width_height() {
-        let r = Rect::new(Point::new(10, 5), Point::new(30, 25));
+        let r = Rect::min_max(Point::new(10, 5), Point::new(30, 25));
         assert_eq!(r.width(), 20);
         assert_eq!(r.height(), 20);
     }
@@ -246,12 +285,12 @@ mod tests {
     fn test_rect_inverted_returns_zero() {
         // Inverted rectangles are rejected at construction rather than
         // saturating to an empty rect.
-        assert_eq!(Rect::try_new(Point::new(30, 25), Point::new(10, 5)), None);
+        assert_eq!(Rect::try_min_max(Point::new(30, 25), Point::new(10, 5)), None);
     }
 
     #[test]
     fn test_rect_contains_point() {
-        let r = Rect::new(Point::new(10, 10), Point::new(20, 20));
+        let r = Rect::min_max(Point::new(10, 10), Point::new(20, 20));
 
         // Inside
         assert!(r.contains(&Point::new(15, 15)));
@@ -269,16 +308,16 @@ mod tests {
 
     #[test]
     fn test_rect_area() {
-        let r = Rect::new(Point::new(0, 0), Point::new(10, 5));
-        assert_eq!(r.len(), 50);
+        let r = Rect::min_max(Point::new(0, 0), Point::new(10, 5));
+        assert_eq!(r.area(), 50);
 
-        let empty = Rect::new(Point::new(5, 5), Point::new(5, 5));
-        assert_eq!(empty.len(), 0);
+        let empty = Rect::min_max(Point::new(5, 5), Point::new(5, 5));
+        assert_eq!(empty.area(), 0);
     }
 
     #[test]
     fn test_rect_size() {
-        let r = Rect::new(Point::new(10, 5), Point::new(30, 25));
+        let r = Rect::min_max(Point::new(10, 5), Point::new(30, 25));
         let size = r.size();
         assert_eq!(size.width, 20);
         assert_eq!(size.height, 20);
@@ -289,16 +328,33 @@ mod tests {
         let rect: Rect = Rect::ZERO;
         assert_eq!(rect.width(), 0);
         assert_eq!(rect.height(), 0);
-        assert_eq!(rect.len(), 0);
+        assert_eq!(rect.area(), 0);
     }
 
     #[test]
     fn test_rect_degenerate_is_empty() {
         // A zero-extent rect is the empty case `Rect::new` still accepts.
-        let r = Rect::new(Point::new(5, 5), Point::new(5, 5));
+        let r = Rect::min_max(Point::new(5, 5), Point::new(5, 5));
         assert_eq!(r.width(), 0);
         assert_eq!(r.height(), 0);
-        assert_eq!(r.len(), 0);
-        assert!(r.is_empty());
+        assert_eq!(r.area(), 0);
+        assert!(r.is_degenerate());
+    }
+
+    // === Line Tests ===
+
+    #[test]
+    fn test_line_bounded_is_direction_independent() {
+        // `Bounded for Line` must report the component-wise min/max regardless
+        // of endpoint order — raw endpoints would make `width()` underflow
+        // for a right-to-left or bottom-to-top line.
+        let forward = Line::new((0u16, 0), (10, 5));
+        let backward = Line::new((10u16, 5), (0, 0));
+
+        assert_eq!(forward.size(), backward.size());
+        assert_eq!(backward.min(), Point::new(0, 0));
+        assert_eq!(backward.max(), Point::new(10, 5));
+        assert_eq!(backward.width(), 10);
+        assert_eq!(backward.height(), 5);
     }
 }

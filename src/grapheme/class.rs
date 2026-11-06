@@ -19,7 +19,7 @@ use super::GraphemeClassifier;
 #[derive(Copy, Hash, Debug)]
 #[derive_const(Clone, PartialEq, Eq)]
 #[repr(u8)]
-pub enum GraphemeClass {
+pub enum GraphemeCategory {
     /// Ordinary printable content.
     Text = 0,
     /// Known emoji presentation: a ZWJ sequence, an explicit VS16 selector, a
@@ -45,9 +45,8 @@ pub enum GraphemeClass {
     Combining = 5,
 }
 
-const impl From<u8> for GraphemeClass {
-    #[inline]
-    fn from(bits: u8) -> Self {
+const impl GraphemeCategory {
+    fn from_bits(bits: u32) -> Self {
         match bits {
             0 => Self::Text,
             1 => Self::Emoji,
@@ -60,21 +59,28 @@ const impl From<u8> for GraphemeClass {
     }
 }
 
-const impl From<u32> for GraphemeClass {
+const impl From<u8> for GraphemeCategory {
     #[inline]
-    fn from(bits: u32) -> Self {
-        Self::from(bits as u8)
+    fn from(bits: u8) -> Self {
+        Self::from_bits(bits as u32)
     }
 }
 
-impl From<char> for GraphemeClass {
+const impl From<u32> for GraphemeCategory {
+    #[inline]
+    fn from(bits: u32) -> Self {
+        Self::from_bits(bits)
+    }
+}
+
+impl From<char> for GraphemeCategory {
     #[inline]
     fn from(c: char) -> Self {
         GraphemeClassifier::char(c).1
     }
 }
 
-impl From<&str> for GraphemeClass {
+impl From<&str> for GraphemeCategory {
     #[inline]
     fn from(s: &str) -> Self {
         GraphemeClassifier::str(s).1

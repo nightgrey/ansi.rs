@@ -23,7 +23,7 @@
 //! use tree::*;
 //!
 //! // Create a custom id type (or use `DefaultId`).
-//! id!(pub struct MyId);
+//! id!(MyId);
 //!
 //! let mut tree = Tree::<MyId, &str>::new();
 //! let root  = tree.insert("root");

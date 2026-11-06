@@ -57,7 +57,7 @@ use std::ops::{Range, RangeFrom, RangeFull, RangeInclusive, RangeTo, RangeToIncl
 /// assert_eq!(oob, None);
 /// ```
 pub trait Resolve<T, U> {
-    /// Given [`T`], resolve [`U`] within [`Self`].
+    /// Given `T`, resolve `U` within [`Self`].
     ///
     /// This is the *total* form: it applies the conversion arithmetic without
     /// a bounds check, so a one-past-the-end input still yields the position
@@ -69,7 +69,7 @@ pub trait Resolve<T, U> {
     /// Panics only if the result doesn't fit the target [`Number`].
     fn resolve(&self, value: T) -> U;
 
-    /// If possible, given [`T`], resolve [`U`] within [`Self`].
+    /// If possible, given `T`, resolve `U` within [`Self`].
     ///
     /// Returns `None` when the input is out of bounds, or when the result
     /// doesn't fit the target [`Number`].
@@ -78,7 +78,7 @@ pub trait Resolve<T, U> {
 
 /// The context's cell count, in `usize`.
 ///
-/// [`Bounded::len`] computes `width * height` in the context's *own* unit,
+/// [`Bounded::area`] computes `width * height` in the context's *own* unit,
 /// which overflows for grids that are perfectly ordinary once linearized —
 /// a 500x200 `Bounded<u16>` holds 100,000 cells. Every flat-index conversion
 /// below therefore does its arithmetic in `usize` instead.
@@ -260,9 +260,8 @@ impl<N1: Number, B: Bounded<N1>> Resolve<Row<N1>, Range<usize>> for B {
     fn try_resolve(&self, value: Row<N1>) -> Option<Range<usize>> {
         if value.into_inner() < self.height() {
             let width = self.width().into_usize();
-            let start = (value.into_inner().into_usize() * width);
+            let start = value.into_inner().into_usize() * width;
 
-            dbg!(start, width);
             Some(start..start + width)
         } else {
             None
@@ -398,10 +397,10 @@ where
 }
 impl<N: Number, B: Bounded<N>> Resolve<RangeFull, Range<N>> for B {
     fn resolve(&self, _: RangeFull) -> Range<N> {
-        N::ZERO..N::from_usize(self.len())
+        N::ZERO..N::from_usize(self.area())
     }
     fn try_resolve(&self, _: RangeFull) -> Option<Range<N>> {
-        Some(N::ZERO..N::from_usize(self.len()))
+        Some(N::ZERO..N::from_usize(self.area()))
     }
 }
 
@@ -412,7 +411,7 @@ mod tests {
 
     macro_rules! assert_resolve {
         ($value:expr => $expected:expr, $ty:ty) => {{
-            let resolved: $ty = Rect::bounds(50, 50, 50, 50).resolve($value);
+            let resolved: $ty = Rect::new(50, 50, 50, 50).resolve($value);
             assert_eq!(
                 resolved, $expected,
                 "expected {:?} but got {:?}",
@@ -420,7 +419,7 @@ mod tests {
             );
         }};
         ($value:expr => $expected:expr) => {{
-            let resolved = Rect::bounds(50, 50, 50, 50).resolve($value);
+            let resolved = Rect::new(50, 50, 50, 50).resolve($value);
             assert_eq!(
                 resolved, $expected,
                 "expected {:?} but got {:?}",
@@ -478,7 +477,7 @@ mod tests {
     #[test]
     fn resolve_across_numeric_types() {
         // Context is `u16`, index is `usize`, output is `u16`.
-        let grid = Rect::bounds(0u16, 0, 50, 50);
+        let grid = Rect::new(0u16, 0, 50, 50);
         let point: Point<u16> = grid.resolve(51usize);
         assert_eq!(point, Point::new(1, 1));
 

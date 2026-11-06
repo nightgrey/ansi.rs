@@ -1,6 +1,6 @@
-/// Line
-///
-/// Defines symbols for edges, junctions, crosses and diagonal segments.
+/// A complete set of line-drawing glyphs: edges, corners, junctions, stubs,
+/// crosses and diagonals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LineSymbols {
     pub center: char,
     pub horizontal: char,
@@ -39,7 +39,7 @@ impl LineSymbols {
     /// └─┴─┘
     /// ```
     pub const LIGHT: LineSymbols = LineSymbols {
-        top_junction: ('┬'),
+        top_junction: '┬',
         bottom_junction: '┴',
         right_junction: '┼',
         left_junction: '├',
@@ -61,18 +61,18 @@ impl LineSymbols {
         cross: '╳',
 
         diagonal_left: '╱',
-        diagonal_right: '╱',
+        diagonal_right: '╲',
     };
-    /// Double-line box drawing characters with parallel lines
+    /// Heavy (bold) single-line box drawing characters
     ///
     /// Creates a formal, structured appearance with increased visual emphasis.
     /// Particularly effective for highlighting important sections or primary containers.
     ///
     /// # Character Set
     /// ```text
-    /// ┏╍┳╍┓
-    /// ┣╍╋╍┫
-    /// ┗╍┻╍┛
+    /// ┏━┳━┓
+    /// ┣━╋━┫
+    /// ┗━┻━┛
     /// ```
     pub const BOLD: LineSymbols = LineSymbols {
         top_junction: '┳',
@@ -295,6 +295,8 @@ impl LineSymbols {
     /// ┝━┿━┥
     /// ┕━┷━┙
     /// ```
+    ///
+    /// Stubs follow their axis: horizontal stubs are bold, vertical stubs light.
     pub const BOLD_HORIZONTAL_LIGHT_VERTICAL: LineSymbols = LineSymbols {
         horizontal: LineSymbols::BOLD.horizontal,
         vertical: LineSymbols::LIGHT.vertical,
@@ -313,7 +315,7 @@ impl LineSymbols {
 
         up: LineSymbols::LIGHT.up,
         right: LineSymbols::BOLD.right,
-        left: LineSymbols::BOLD.left,
+        left: LineSymbols::LIGHT.left,
         down: LineSymbols::LIGHT.down,
 
         ..LineSymbols::LIGHT
@@ -375,21 +377,25 @@ impl LineSymbols {
 }
 
 impl LineSymbols {
+    /// The glyph for the top edge.
     #[must_use]
     pub const fn top(&self) -> char {
         self.horizontal
     }
 
+    /// The glyph for the right edge.
     #[must_use]
     pub const fn right(&self) -> char {
         self.vertical
     }
 
+    /// The glyph for the bottom edge.
     #[must_use]
     pub const fn bottom(&self) -> char {
         self.horizontal
     }
 
+    /// The glyph for the left edge.
     #[must_use]
     pub const fn left(&self) -> char {
         self.vertical
@@ -420,16 +426,16 @@ pub enum LineStyle {
     /// ```
     #[default]
     Light,
-    /// Double-line box drawing characters with parallel lines
+    /// Heavy (bold) single-line box drawing characters
     ///
     /// Creates a formal, structured appearance with increased visual emphasis.
     /// Particularly effective for highlighting important sections or primary containers.
     ///
     /// # Character Set
     /// ```text
-    /// ╔═╦═╗
-    /// ╠═╬═╣
-    /// ╚═╩═╝
+    /// ┏━┳━┓
+    /// ┣━╋━┫
+    /// ┗━┻━┛
     /// ```
     Bold,
     /// Rounded corner box drawing characters with smooth curves
@@ -456,7 +462,7 @@ pub enum LineStyle {
     /// ╚═╩═╝
     /// ```
     Double,
-    /// Single-dashed box drawing characters with double-dash segments
+    /// Double-dashed box drawing characters
     ///
     /// Creates subtle, non-intrusive lines suitable for secondary content or dividers.
     /// The dashed pattern reduces visual weight while maintaining clear boundaries.
@@ -572,6 +578,9 @@ pub enum LineStyle {
     /// ╘═╧═╛
     /// ```
     DoubleHorizontalSingleVertical,
+
+    /// Custom
+    Custom(LineSymbols),
 }
 
 impl LineStyle {
@@ -597,9 +606,11 @@ impl LineStyle {
             LineStyle::DoubleHorizontalSingleVertical => {
                 LineSymbols::DOUBLE_HORIZONTAL_SINGLE_VERTICAL
             }
+            LineStyle::Custom(symbols) => symbols,
         }
     }
 }
+
 impl From<LineStyle> for LineSymbols {
     fn from(style: LineStyle) -> Self {
         style.into_symbols()

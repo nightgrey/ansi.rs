@@ -8,11 +8,14 @@ use std::ops::{Add, AddAssign, Sub, SubAssign};
 #[derive(Copy)]
 #[derive_const(Default, Clone, Eq, PartialEq)]
 pub struct Bounds<T = u16> {
+    /// The top-left corner of the region.
     pub origin: Point<T>,
+    /// The extent of the region from the origin.
     pub size: Size<T>,
 }
 
 const impl<T: [const] Default> Bounds<T> {
+    /// Bounds at the default origin with the default (zero) size.
     pub fn empty() -> Self {
         Self {
             origin: Point::default(),

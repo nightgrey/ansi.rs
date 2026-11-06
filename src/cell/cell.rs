@@ -1,5 +1,5 @@
-use crate::Grapheme;
 use crate::{Cluster, Source};
+use crate::{Grapheme, GraphemeCategory};
 use ansi::{Style, Styled};
 use maybe::Maybe;
 use std::fmt::{Debug, Write, from_fn};
@@ -17,7 +17,7 @@ const _: () = assert!(size_of::<Cell>() == 16);
 pub struct Cell {
     /// The grapheme cluster displayed in this cell.
     ///
-    /// 4 bytes: either inline UTF-8 or a arena offset (see [`Grapheme`]).
+    /// 4 bytes: either inline UTF-8 or an arena offset (see [`Grapheme`]).
     pub grapheme: Grapheme,
 
     /// Visual style: text attributes, foreground and background colors.
@@ -28,9 +28,7 @@ impl Cell {
     /// An empty cell — a plain space with default style.
     ///
     /// The grapheme is a literal `' '` so the presenter can emit cell bytes
-    /// verbatim; [`Grapheme::EMPTY`] is reserved for continuation cells.
-    /// This also makes `Cell::new(' ') == Cell::EMPTY` hold structurally,
-    /// which buffer diffing and scroll detection rely on.
+    /// verbatim.
     pub const EMPTY: Self = Self {
         grapheme: Grapheme::SPACE,
         style: Style::None,
@@ -82,8 +80,8 @@ impl Cell {
 
     /// The cell's grapheme cluster handle.
     ///
-    /// See [`Grapheme`] for the inline/extended encoding details. Use
-    /// [`as_str`](Self::as_str) to resolve to a `&str`.
+    /// See [`Grapheme`] for the inline/extended encoding details; once
+    /// resolved from the arena, [`Cluster`] offers `as_str` for the text.
     #[inline]
     #[must_use]
     pub const fn grapheme(&self) -> Grapheme {
@@ -108,7 +106,8 @@ impl Cell {
         self.grapheme.column_width() as usize
     }
 
-    /// Returns `true` if this cell's grapheme is stored inline.
+    /// Returns `true` if this cell's grapheme lives in the arena rather than
+    /// inline in the cell itself.
     #[inline]
     pub const fn is_extended(&self) -> bool {
         self.grapheme.is_extended()
@@ -139,6 +138,17 @@ impl Cell {
         self.grapheme.is_whitespace()
     }
 
+    /// Returns `true` if this cell is blank, i.e. has no visible glyph.
+    #[inline]
+    pub const fn is_blank(self) -> bool {
+        match self.grapheme.category() {
+            GraphemeCategory::Whitespace
+            | GraphemeCategory::Control
+            | GraphemeCategory::Continuation
+            | GraphemeCategory::Combining => true,
+            _ => false,
+        }
+    }
     /// Returns `true` if this cell is completely empty — no glyph **and** no style.
     ///
     /// Use this to find the last drawable cell in a row (trim trailing blanks).
@@ -150,8 +160,18 @@ impl Cell {
         self.grapheme.is_whitespace() && self.style.is_empty()
     }
 
-    pub fn set(&mut self, grapheme: Grapheme) -> &mut Self {
-        self.grapheme = grapheme;
+    /// Replace the cell's grapheme, keeping its style.
+    ///
+    /// Like [`new`](Self::new), the source must be inlineable — no context is
+    /// available here. Returns `&mut self` for chaining.
+    pub fn set(&mut self, grapheme: impl Source) -> &mut Self {
+        self.grapheme = grapheme.inline();
+        self
+    }
+
+    /// Consuming version of [`set`](Self::set).
+    pub fn with(mut self, grapheme: impl Source) -> Self {
+        self.set(grapheme);
         self
     }
 
@@ -161,7 +181,7 @@ impl Cell {
     /// [`GraphemeContext::get`](crate::GraphemeContext::get). Use
     /// [`as_cluster_or`](Self::as_cluster_or) when a fallback will do.
     #[must_use]
-    pub fn as_cluster(&self) -> Option<Cluster<'static>> {
+    pub fn as_cluster<'a>(&self) -> Option<Cluster<'a>> {
         self.grapheme.as_cluster()
     }
 
@@ -171,14 +191,19 @@ impl Cell {
         self.as_cluster().unwrap_or(Cluster::new(default))
     }
 
+    /// The cell's scalar, if it holds exactly one and no extended cluster.
+    ///
+    /// `None` for wide cells, clusters, continuations, and anything that
+    /// needs an arena to resolve.
+    #[must_use]
     pub fn as_char(&self) -> Option<char> {
         self.grapheme.as_char()
     }
 
     /// Reset this cell to default (empty space).
     ///
-    /// Does **not** release arena storage — call
-    /// [`release`](Self::release) first if needed.
+    /// Does **not** release arena storage — the interned cluster stays in
+    /// the arena (deduplicated by content) until the arena itself is cleared.
     pub const fn clear(&mut self) {
         *self = Self::EMPTY;
     }
@@ -220,7 +245,7 @@ impl Debug for Cell {
             (Some(bg), Some(fg), attr) => {
                 let mut debug = f.debug_struct("Cell");
 
-                if !self.grapheme.is_empty() {
+                if !self.is_blank() {
                     debug.field("grapheme", &g);
                 }
                 debug.field("background", &bg);
@@ -243,7 +268,7 @@ impl Debug for Cell {
                     "Cell"
                 });
 
-                if !self.grapheme.is_empty() {
+                if !self.is_blank() {
                     debug.field(&g);
                 }
 
@@ -265,11 +290,11 @@ impl Debug for Cell {
 }
 
 const impl Styled for Cell {
-    fn as_style(&self) -> Style {
+    fn style(&self) -> Style {
         self.style
     }
 
-    fn as_mut_style(&mut self) -> &mut Style {
+    fn style_mut(&mut self) -> &mut Style {
         &mut self.style
     }
 }
@@ -299,8 +324,8 @@ mod tests {
         let cell = Cell::new('A').bold().foreground(Color::Rgb(255, 0, 0));
         assert!(!cell.is_whitespace());
         assert_eq!(cell.width(), 1);
-        assert_eq!(cell.as_style().foreground, Color::Rgb(255, 0, 0));
-        assert!(cell.as_style().attributes.contains(Attribute::Bold));
+        assert_eq!(cell.style().foreground, Color::Rgb(255, 0, 0));
+        assert!(cell.style().attributes.contains(Attribute::Bold));
 
         assert_eq!(cell.as_char(), Some('A'));
     }
@@ -315,7 +340,7 @@ mod tests {
     fn cell_clear() {
         let cell_before = Cell::new('Z').foreground(Color::Index(1));
         let mut cell = cell_before;
-        cell.clear();
+        Cell::clear(&mut cell);
         assert!(cell.is_whitespace());
         assert_eq!(cell, Cell::EMPTY);
     }

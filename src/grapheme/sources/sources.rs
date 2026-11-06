@@ -171,9 +171,10 @@ pub trait Sources {
     /// ```
     /// # use kosmos::{Arena, Sources};
     /// let mut arena = Arena::new();
-    /// let handles: Vec<_> = "e\u{0301}!".try_graphemes().collect();
+    /// let handles: Vec<_> = "e\u{0301}!".try_graphemes().with_context(&mut arena).collect();
     ///
-    /// assert!(handles[0].is_ok());
+    /// assert!(handles[0].as_ref().unwrap().is_extended());
+    /// assert!(handles[1].is_ok());
     /// assert_eq!(handles.len(), 2);
     /// ```
     fn try_graphemes(self) -> TryGraphemes<Self::Iter>

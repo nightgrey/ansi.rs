@@ -14,14 +14,14 @@ pub fn measure_block<'d, 'n, M: MeasureFunction<'n>>(
     // A paragraph is an inline formatting context: its span children
     // are text runs of one leaf measurement, not boxes. They get a
     // hidden (zeroed) layout so nothing downstream sees stale bounds.
-    if matches!(ctx.tree[node_key].kind, ElementKind::Paragraph) {
+    if matches!(ctx.nodes[node_key].kind, ElementKind::Paragraph) {
         for child in ctx.child_ids(id).collect::<SmallVec<taffy::NodeId, 8>>() {
             taffy::compute_hidden_layout(ctx, child);
         }
 
         return taffy::compute_leaf_layout(
             layout_input,
-            &ctx.tree[node_key].style,
+            &ctx.nodes[node_key].style,
             |_, _| 0.0,
             |known_dimensions, available_space| taffy::Size::<f32> {
                 width: 0.0,
@@ -30,7 +30,7 @@ pub fn measure_block<'d, 'n, M: MeasureFunction<'n>>(
         );
     }
 
-    let node = &ctx.tree[node_key];
+    let node = &ctx.nodes[node_key];
     let style = &node.style;
 
     // Dispatch to a layout algorithm based on the node's display style and whether the node has children or not.

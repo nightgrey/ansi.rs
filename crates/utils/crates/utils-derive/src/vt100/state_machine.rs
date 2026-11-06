@@ -3,8 +3,7 @@ use quote::quote;
 use syn::__private::TokenStream2;
 use syn::parse::{Parse, ParseStream};
 use syn::{
-    braced, bracketed, parse_macro_input,
-    Attribute, Error, Expr, Ident, LitInt, Path, Token,
+    Attribute, Error, Expr, Ident, LitInt, Path, Token, braced, bracketed, parse_macro_input,
 };
 
 pub struct Machine {

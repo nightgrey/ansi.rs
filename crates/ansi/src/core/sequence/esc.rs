@@ -3,19 +3,26 @@ use crate::{Escape, control::*};
 use crate::{SequenceKind, SequenceLike};
 use maybe::Maybe;
 
+/// An owned bare `ESC` sequence (no parameters, e.g. `ESC c` — RIS).
+///
+/// See [`SequenceLike`](crate::SequenceLike) for the shared read API.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EscSequence {
+    /// The intermediate bytes, if any.
     pub intermediates: Intermediates,
+    /// The final byte that closes the sequence.
     pub final_char: Final,
 }
 
 impl EscSequence {
+    /// An empty `ESC` sequence.
     pub fn new() -> Self {
         Self {
             intermediates: Intermediates::empty(),
             final_char: Final::None,
         }
     }
+    /// Extends the intermediate bytes.
     pub fn with_intermediates<T>(mut self, intermediates: impl IntoIterator<Item = T>) -> Self
     where
         Intermediates: Extend<T>,
@@ -24,6 +31,8 @@ impl EscSequence {
         self
     }
 
+    /// Sets the final byte, keeping the old one if `final_char` doesn't
+    /// convert.
     pub fn with_final_char<T>(mut self, final_char: T) -> Self
     where
         Final: TryFrom<T>,
@@ -67,9 +76,12 @@ impl Escape for EscSequence {
         Escape::escape(&self.as_seq(), w)
     }
 }
+/// A borrowed view of an [`EscSequence`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Esc<'a> {
+    /// The intermediate bytes, if any.
     pub intermediates: &'a [Inter],
+    /// The final byte that closes the sequence.
     pub final_char: &'a Final,
 }
 
@@ -80,16 +92,11 @@ impl Default for Esc<'_> {
 }
 
 impl Esc<'_> {
+    /// An empty `ESC` view.
     pub fn new() -> Self {
         Self {
             intermediates: &[],
             final_char: &Final::None,
-        }
-    }
-    pub fn to_sequence(&self) -> EscSequence {
-        EscSequence {
-            intermediates: Intermediates::from_iter(self.intermediates.iter().copied()),
-            final_char: *self.final_char,
         }
     }
 }

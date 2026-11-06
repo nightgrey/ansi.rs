@@ -2,7 +2,7 @@
 //!
 //! The containers differ only in storage, so the behavioural tests are written
 //! once as macros and instantiated per type — the same reason the
-//! implementations themselves live in [`bitmap_macros`](super::r#impl). Anything that
+//! implementations themselves live in the [`super::base`] macros. Anything that
 //! is genuinely per-flavour (growth for the growable types, panics for the
 //! fixed ones) lives in its own macro.
 //!

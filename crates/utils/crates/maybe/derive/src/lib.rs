@@ -2,7 +2,7 @@ use proc_macro::TokenStream;
 use quote::quote;
 use std::str::FromStr;
 use syn::__private::TokenStream2;
-use syn::{parse_macro_input, Data, DeriveInput, Error, Fields, Meta};
+use syn::{Data, DeriveInput, Error, Fields, Meta, parse_macro_input};
 
 /// Derive the `Maybe` trait for an enum.
 ///
@@ -25,6 +25,8 @@ use syn::{parse_macro_input, Data, DeriveInput, Error, Fields, Meta};
 /// - `impl From<Option<T>> for T`
 ///
 /// # Examples
+///
+/// ```ignore
 /// // Zero-config: variant named `None` is auto-detected
 /// #[derive(Maybe)]
 /// enum Color {
@@ -42,6 +44,7 @@ use syn::{parse_macro_input, Data, DeriveInput, Error, Fields, Meta};
 ///     Normal,
 ///     Bold,
 /// }
+/// ```
 #[proc_macro_derive(Maybe, attributes(none, maybe))]
 pub fn derive_maybe(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);

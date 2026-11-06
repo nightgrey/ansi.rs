@@ -1,4 +1,4 @@
-use super::{Cluster, GraphemeClass, GraphemeError};
+use super::{Cluster, GraphemeCategory, GraphemeError};
 use crate::{GraphemeContextMut, Source};
 use std::fmt;
 
@@ -13,7 +13,7 @@ use std::fmt;
 /// |---|---|
 /// | 31 | extended tag — set when the payload is an arena slot |
 /// | 29..31 | display width, `0..=2` |
-/// | 26..29 | [`GraphemeClass`] |
+/// | 26..29 | [`GraphemeCategory`] |
 /// | 0..26 | payload |
 ///
 /// **Inline** means the payload is a Unicode scalar (`char as u32`, at most 21
@@ -24,7 +24,7 @@ use std::fmt;
 /// would need all 32 bits and leave nowhere for the tags.
 ///
 /// The point of putting width and class in the handle is that
-/// [`width`](Self::display_width) and [`class`](Self::class) are inherent, `const`,
+/// [`width`](Self::display_width) and [`class`](Self::category) are inherent, `const`,
 /// infallible and context-free. Layout, diffing, damage and compositing are
 /// then pure `u32` work; the arena is needed only at the two boundaries —
 /// interning on the way in, [`Cluster`] resolution on the way out.
@@ -46,44 +46,45 @@ impl Grapheme {
     const EXTENDED_TAG: u32 = 1 << 31;
     const WIDTH_SHIFT: u32 = 29;
     const WIDTH_MASK: u32 = 0b11;
-    const CLASS_SHIFT: u32 = 26;
-    const CLASS_MASK: u32 = 0b111;
+    const CATEGORY_SHIFT: u32 = 26;
+    const CATEGORY_MASK: u32 = 0b111;
     pub(crate) const PAYLOAD_MASK: u32 = (1 << 26) - 1;
 
     /// Largest UTF-8 encoding an inline grapheme can resolve to, in bytes.
     pub const MAX_LEN: usize = char::MAX_LEN_UTF8;
 
     /// No character, no width.
-    pub const EMPTY: Self = Self::from_raw_parts(0, 0, GraphemeClass::Whitespace);
+    pub const EMPTY: Self = Self::from_raw_parts(0, 0, GraphemeCategory::Whitespace);
 
     /// `' '`
     pub const SPACE: Self = Self::from_ascii(b' ');
 
     /// U+FFFD REPLACEMENT CHARACTER
-    pub const REPLACEMENT: Self = Self::from_raw_parts('\u{FFFD}' as u32, 1, GraphemeClass::Text);
+    pub const REPLACEMENT: Self =
+        Self::from_raw_parts('\u{FFFD}' as u32, 1, GraphemeCategory::Text);
 
     /// The trailing cell of a width-2 grapheme. Occupies a column, paints
     /// nothing, and is never produced by a [`Source`] — the buffer writes it.
-    pub const CONTINUATION: Self = Self::from_raw_parts(0, 0, GraphemeClass::Continuation);
+    pub const CONTINUATION: Self = Self::from_raw_parts(0, 0, GraphemeCategory::Continuation);
 
     /// Assemble an inline handle from an already-classified scalar.
     ///
     /// Prefer [`from_char`](Self::from_char), which classifies for you. This is
     /// for the two const constants above and for `Arena`'s interning path.
     #[inline]
-    pub const fn from_raw_parts(payload: u32, width: u8, class: GraphemeClass) -> Self {
+    pub const fn from_raw_parts(payload: u32, width: u8, class: GraphemeCategory) -> Self {
         debug_assert!(width <= 2);
         debug_assert!(payload <= Self::PAYLOAD_MASK);
         Self(
             ((width as u32) << Self::WIDTH_SHIFT)
-                | ((class as u32) << Self::CLASS_SHIFT)
+                | ((class as u32) << Self::CATEGORY_SHIFT)
                 | (payload & Self::PAYLOAD_MASK),
         )
     }
 
     /// Assemble an extended handle pointing at an arena slot.
     #[inline]
-    pub const fn from_extended_raw_parts(slot: u32, width: u8, class: GraphemeClass) -> Self {
+    pub const fn from_extended_raw_parts(slot: u32, width: u8, class: GraphemeCategory) -> Self {
         debug_assert!(width <= 2);
         debug_assert!(slot <= Self::PAYLOAD_MASK);
         Self(Self::EXTENDED_TAG | Self::from_raw_parts(slot, width, class).0)
@@ -111,11 +112,11 @@ impl Grapheme {
     pub const fn from_ascii(b: u8) -> Self {
         assert!(b.is_ascii(), "Grapheme::from_ascii: byte is not ASCII");
         if b.is_ascii_control() {
-            Self::from_raw_parts(b as u32, 0, GraphemeClass::Control)
+            Self::from_raw_parts(b as u32, 0, GraphemeCategory::Control)
         } else if b == b' ' {
-            Self::from_raw_parts(b as u32, 1, GraphemeClass::Whitespace)
+            Self::from_raw_parts(b as u32, 1, GraphemeCategory::Whitespace)
         } else {
-            Self::from_raw_parts(b as u32, 1, GraphemeClass::Text)
+            Self::from_raw_parts(b as u32, 1, GraphemeCategory::Text)
         }
     }
 
@@ -227,22 +228,25 @@ impl Grapheme {
     #[inline]
     #[must_use]
     pub const fn is_empty(self) -> bool {
-        self.is_inline() && self.as_value() == 0
+        self.is_inline() && self.to_value() == 0
     }
 
+    /// `true` when this is the trailing cell of a width-2 grapheme.
     #[inline]
     pub const fn is_continuation(self) -> bool {
-        self.class() == GraphemeClass::Continuation
+        self.category() == GraphemeCategory::Continuation
     }
 
+    /// `true` when the grapheme is whitespace.
     #[inline]
     pub const fn is_whitespace(self) -> bool {
-        self.class() == GraphemeClass::Whitespace
+        self.category() == GraphemeCategory::Whitespace
     }
 
+    /// `true` when the grapheme is a control character.
     #[inline]
     pub const fn is_control(self) -> bool {
-        self.class() == GraphemeClass::Control
+        self.category() == GraphemeCategory::Control
     }
 
     /// Display width in cells, `0..=2`.
@@ -263,16 +267,22 @@ impl Grapheme {
         }
     }
 
+    /// The grapheme's [`GraphemeCategory`].
     #[inline]
-    pub const fn class(self) -> GraphemeClass {
-        GraphemeClass::from((self.0 >> Self::CLASS_SHIFT) & Self::CLASS_MASK)
+    pub const fn category(self) -> GraphemeCategory {
+        GraphemeCategory::from((self.0 >> Self::CATEGORY_SHIFT) & Self::CATEGORY_MASK)
     }
 
-    /// The scalar behind an inline handle, or `None` when extended.
+    /// The scalar behind an inline handle, or `None` when empty or extended.
     #[inline]
     pub const fn as_char(self) -> Option<char> {
         if self.is_inline() {
-            char::from_u32(self.as_value())
+            let value = self.to_value();
+
+            if value == 0 {
+                return None;
+            }
+            char::from_u32(value)
         } else {
             None
         }
@@ -282,17 +292,33 @@ impl Grapheme {
     /// [`EMPTY`](Self::EMPTY) and [`CONTINUATION`](Self::CONTINUATION) resolve
     /// to [`Cluster::EMPTY`], so writing the result emits nothing rather than a
     /// stray NUL.
+    ///
+    /// Takes `self` **by value** and returns `Cluster<'static>`: the handle is a
+    /// `Copy` `u32` and the result is materialised, so there is nothing to
+    /// borrow. Declaring `&self` would silently tie the returned text to the
+    /// handle, which is what stops a resolved cluster from escaping a function
+    /// that received its handle as a parameter.
     #[inline]
-    pub fn as_cluster<'a>(self) -> Option<Cluster<'a>> {
-        if !self.is_inline() {
-            return None;
+    pub fn as_cluster(self) -> Option<Cluster<'static>> {
+        if self.is_inline() {
+            let value = self.to_value();
+
+            if value == 0 {
+                return Some(Cluster::EMPTY);
+            }
+
+            char::from_u32(value).map(Cluster::new)
+        } else {
+            None
         }
-        if self.is_empty() {
-            return Some(Cluster::EMPTY);
-        }
-        self.as_char().map(Cluster::new)
     }
 
+    /// [`as_cluster`](Self::as_cluster), falling back to `default` when the
+    /// handle is extended and cannot be resolved without an arena.
+    ///
+    /// The only borrow in play is the fallback's, so `'a` comes from `default`
+    /// alone — `'static` from [`as_cluster`](Self::as_cluster) is covariant and
+    /// shortens to it.
     pub fn as_cluster_or<'a>(self, default: impl Into<Cluster<'a>>) -> Cluster<'a> {
         self.as_cluster().unwrap_or_else(|| default.into())
     }
@@ -303,7 +329,7 @@ impl Grapheme {
         if self.is_inline() {
             None
         } else {
-            Some(self.as_value())
+            Some(self.to_value())
         }
     }
 
@@ -315,10 +341,12 @@ impl Grapheme {
 
     /// The raw 26-bit value: a scalar when inline, a slot when extended.
     #[inline]
-    const fn as_value(self) -> u32 {
+    pub const fn to_value(self) -> u32 {
         self.0 & Self::PAYLOAD_MASK
     }
 
+    /// The UTF-8 byte length of the inline scalar, or `None` for empty or
+    /// extended handles.
     #[inline]
     pub const fn len_utf8(self) -> Option<usize> {
         match self.as_char() {
@@ -341,12 +369,12 @@ impl fmt::Debug for Grapheme {
         }
 
         let mut debug = f.debug_tuple(match self.class() {
-            GraphemeClass::Continuation => "Grapheme::Continuation",
-            GraphemeClass::Whitespace => "Grapheme::Whitespace",
-            GraphemeClass::Control => "Grapheme::Control",
-            GraphemeClass::Text => "Grapheme::Text",
-            GraphemeClass::Emoji => "Grapheme::Emoji",
-            GraphemeClass::Combining => "Grapheme::Combining",
+            GraphemeCategory::Continuation => "Grapheme::Continuation",
+            GraphemeCategory::Whitespace => "Grapheme::Whitespace",
+            GraphemeCategory::Control => "Grapheme::Control",
+            GraphemeCategory::Text => "Grapheme::Text",
+            GraphemeCategory::Emoji => "Grapheme::Emoji",
+            GraphemeCategory::Combining => "Grapheme::Combining",
         });
 
         match self.as_slot() {
@@ -355,7 +383,7 @@ impl fmt::Debug for Grapheme {
             // which only `from_raw_parts` can build. Debug must not panic on it.
             None => match self.as_char() {
                 Some(c) => debug.field(&c).finish(),
-                None => debug.field(&self.as_value()).finish(),
+                None => debug.field(&self.to_value()).finish(),
             },
         }
     }
@@ -476,26 +504,26 @@ mod tests {
         // The regression that motivated the layout: tag bits must not be
         // readable as payload, and vice versa.
         let g = Grapheme::from_char('中');
-        assert_eq!(g.as_value(), '中' as u32);
+        assert_eq!(g.to_value(), '中' as u32);
         assert_eq!(g.display_width(), 2);
-        assert_eq!(g.class(), GraphemeClass::Text);
+        assert_eq!(g.category(), GraphemeCategory::Text);
         assert_eq!(g.as_char(), Some('中'));
     }
 
     #[test]
     fn extended_handles_keep_their_slot() {
-        let g = Grapheme::from_extended_raw_parts(1234, 2, GraphemeClass::Emoji);
+        let g = Grapheme::from_extended_raw_parts(1234, 2, GraphemeCategory::Emoji);
         assert!(g.is_extended() && !g.is_empty());
         assert_eq!(g.as_slot(), Some(1234));
         assert_eq!(g.as_char(), None);
         assert_eq!(g.as_cluster(), None);
         assert_eq!(g.display_width(), 2);
-        assert_eq!(g.class(), GraphemeClass::Emoji);
+        assert_eq!(g.category(), GraphemeCategory::Emoji);
     }
 
     #[test]
     fn extended_slot_zero_is_not_empty() {
-        let g = Grapheme::from_extended_raw_parts(0, 2, GraphemeClass::Emoji);
+        let g = Grapheme::from_extended_raw_parts(0, 2, GraphemeCategory::Emoji);
         assert!(!g.is_empty());
         assert_eq!(g.as_slot(), Some(0));
     }

@@ -5,9 +5,12 @@ use std::iter::FusedIterator;
 ///
 /// Each input `Grapheme` occupies `column_width()` cells. The first cell is the
 /// grapheme itself, the remaining cells are `Grapheme::CONTINUATION`.
-pub struct Cells<I> {
+pub struct Flatten<I> {
+    /// The graphemes being flattened.
     source: I,
+    /// Whether continuation cells are still being emitted.
     state: State,
+    /// Column index of the next cell to yield.
     pos: usize,
 }
 
@@ -16,16 +19,16 @@ enum State {
     Continuation { remaining: u8 },
 }
 
-impl<I> Cells<I>
+impl<I> Flatten<I>
 where
     I: Iterator<Item = Grapheme>,
 {
-    /// Creates a new `Writing` iterator from any source of `Grapheme`s.
+    /// Create a `Cells` iterator from any source of `Grapheme`s.
     pub fn new<S>(source: S) -> Self
     where
         S: IntoIterator<Item = Grapheme, IntoIter = I>,
     {
-        Cells {
+        Flatten {
             source: source.into_iter(),
             state: State::Idle,
             pos: 0,
@@ -33,7 +36,7 @@ where
     }
 }
 
-impl<I> Iterator for Cells<I>
+impl<I> Iterator for Flatten<I>
 where
     I: Iterator<Item = Grapheme>,
 {
@@ -72,4 +75,4 @@ where
 }
 
 // If the underlying iterator is fused, we can also be fused.
-impl<I> FusedIterator for Cells<I> where I: Iterator<Item = Grapheme> + FusedIterator {}
+impl<I> FusedIterator for Flatten<I> where I: Iterator<Item = Grapheme> + FusedIterator {}

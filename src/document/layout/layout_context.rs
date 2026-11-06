@@ -1,6 +1,7 @@
 use super::measure_block;
-use crate::{Display, Element, ElementId, ElementKind, Layout, Space, Spacing, Style};
+use crate::{Display, Element, ElementId, ElementKind, Layout, Position, Space, Spacing, Style};
 use compact_str::CompactString;
+use taffy::{DetailedLayoutInfo, NodeId};
 use tree::{Id, Secondary, Tree};
 
 /// Style context that holds the tree itself along with a reference to the context.
@@ -16,24 +17,29 @@ pub struct LayoutContext<
         &Element,
     ) -> taffy::Size<f32>,
 > {
-    pub tree: &'d mut Tree<ElementId, Element<'n>>,
+    pub nodes: &'d mut Tree<ElementId, Element<'n>>,
     pub layouts: &'d mut Secondary<ElementId, Layout>,
     pub measure_function: M,
 }
 
 impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
+    /// A layout context over `tree`, with per-element results in `layouts`
+    /// and leaf sizes answered by `measure_function`.
+    #[must_use]
     pub fn new(
         tree: &'d mut Tree<ElementId, Element<'n>>,
         layouts: &'d mut Secondary<ElementId, Layout>,
         measure_function: M,
     ) -> Self {
         Self {
-            tree,
+            nodes: tree,
             layouts,
             measure_function,
         }
     }
 
+    /// Runs taffy's layout over `id`'s subtree given `space` of room, then
+    /// rounds the results to cells.
     pub fn measure(&mut self, id: ElementId, space: Spacing) {
         let taffy_id = from_tree(id);
         taffy::compute_root_layout(
@@ -54,6 +60,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
         );
         taffy::round_layout(self, taffy_id);
     }
+    /// Measures `id` and hands its fresh layout to `f`.
     pub fn measure_and(
         &mut self,
         id: ElementId,
@@ -91,6 +98,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
         output
     }
 
+    /// Prints taffy's tree of `root` for debugging.
     pub(crate) fn print_tree(&mut self, root: ElementId) {
         taffy::util::print_tree(self, from_tree(root));
     }
@@ -101,14 +109,14 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
 
     #[inline]
     fn node(&self, node_id: taffy::NodeId) -> &tree::Node<ElementId, Element<'n>> {
-        self.tree
+        self.nodes
             .node(from_taffy(node_id))
             .expect("node must exist")
     }
 
     #[inline]
     fn node_mut(&mut self, node_id: taffy::NodeId) -> &mut tree::Node<ElementId, Element<'n>> {
-        self.tree
+        self.nodes
             .node_mut(from_taffy(node_id))
             .expect("node must exist")
     }
@@ -131,16 +139,16 @@ impl<'n, M: MeasureFunction<'n>> taffy::TraversePartialTree for LayoutContext<'_
         Self: 'a;
 
     fn child_ids(&self, parent_node_id: taffy::NodeId) -> Self::ChildIter<'_> {
-        LayoutChildren(self.tree.children(from_taffy(parent_node_id)))
+        LayoutChildren(self.nodes.children(from_taffy(parent_node_id)))
     }
 
     fn child_count(&self, parent_node_id: taffy::NodeId) -> usize {
-        self.tree.children(from_taffy(parent_node_id)).count()
+        self.nodes.children(from_taffy(parent_node_id)).count()
     }
 
     fn get_child_id(&self, parent_node_id: taffy::NodeId, child_index: usize) -> taffy::NodeId {
         from_tree(
-            self.tree
+            self.nodes
                 .children(from_taffy(parent_node_id))
                 .nth(child_index)
                 .unwrap(),
@@ -227,25 +235,6 @@ impl<'n, M: MeasureFunction<'n>> taffy::LayoutFlexboxContainer for LayoutContext
         self.style(child_node_id)
     }
 }
-// impl<'d, 'n, MeasureFunction> taffy::LayoutGridContainer for LayoutContext<'d, 'n, MeasureFunction>
-// {
-//     type GridContainerStyle<'a>
-//     = &'a Style
-//     where
-//         Self: 'a;
-//     type GridItemStyle<'a>
-//     = &'a Style
-//     where
-//         Self: 'a;
-//
-//     fn get_grid_container_style(&self, node_id: taffy::NodeId) -> Self::GridContainerStyle<'_> {
-//         taffy::LayoutPartialTree::get_core_container_style(self, node_id)
-//     }
-//
-//     fn get_grid_child_style(&self, child_node_id: taffy::NodeId) -> Self::GridItemStyle<'_> {
-//         taffy::LayoutPartialTree::get_core_container_style(self, child_node_id)
-//     }
-// }
 
 impl<'n, M: MeasureFunction<'n>> taffy::LayoutBlockContainer for LayoutContext<'_, 'n, M> {
     type BlockContainerStyle<'a>
@@ -286,6 +275,52 @@ impl<'n, M: MeasureFunction<'n>> taffy::RoundTree for LayoutContext<'_, 'n, M> {
 
     fn set_final_layout(&mut self, node_id: taffy::NodeId, layout: &taffy::Layout) {
         self.layout_mut(node_id).finalized = *layout;
+    }
+
+    #[inline(always)]
+    fn is_out_of_flow(&self, node_id: NodeId) -> bool {
+        let node = self.node(node_id);
+        node.style.position == Position::Absolute && node.style.display != Display::None
+    }
+
+    #[inline(always)]
+    fn hoisted_child_count(&self, node_id: NodeId) -> usize {
+        self.nodes.children(from_taffy(node_id)).count()
+    }
+
+    #[inline(always)]
+    fn get_hoisted_child_id(&self, node_id: NodeId, index: usize) -> NodeId {
+        self.nodes.children(from_taffy(node_id)).nth(index).map(from_tree).unwrap()
+    }
+}
+
+impl<'n, M: MeasureFunction<'n>> taffy::LayoutContainingBlock for LayoutContext<'_, 'n, M> {
+    type OofItemStyle<'a>
+    = &'a Style
+    where
+        Self: 'a;
+
+    #[inline(always)]
+    fn get_oof_item_style(&self, node_id: NodeId) -> Self::OofItemStyle<'_> {
+        self.style(node_id)
+    }
+
+    #[inline(always)]
+    fn clear_hoisted_children(&mut self, node_id: NodeId) {
+        todo!()
+        // self.node(node_id).hoisted_children.clear();
+    }
+
+    #[inline(always)]
+    fn add_hoisted_children(&mut self, node_id: NodeId, hoisted: &[NodeId]) {
+        todo!()
+        // self.node(node_id).hoisted_children.extend_from_slice(hoisted);
+    }
+
+    #[inline(always)]
+    fn get_detailed_layout_info(&self, node_id: NodeId) -> &DetailedLayoutInfo<Self::CustomIdent> {
+        &DetailedLayoutInfo::None
+        // &self.taffy.nodes[node_id.into()].detailed_layout_info
     }
 }
 
@@ -358,11 +393,13 @@ impl<'n, F> MeasureFunction<'n> for F where
 {
 }
 
+/// Convert a tree-crate id to a taffy node id.
 #[inline]
 pub fn from_tree<K: Id>(id: K) -> taffy::NodeId {
     taffy::NodeId::new(id.data().as_ffi())
 }
 
+/// Convert a taffy node id to a tree-crate id.
 #[inline]
 pub fn from_taffy<K: Id>(id: taffy::NodeId) -> K {
     slotmap::KeyData::from_ffi(u64::from(id)).into()

@@ -1,84 +1,108 @@
 use crate::{Attribute, Color, Style};
 use maybe::Maybe;
 use std::fmt::{Debug, Formatter, from_fn};
+use std::ops::{BitOr, BitOrAssign};
 
+/// A style with only the parts you want to change.
+///
+/// Each field is `None` (leave the target unchanged) or `Some` (override it).
+/// Layer one onto a [`Style`] with `|`; `Style | PartialStyle` fills in only
+/// the fields the partial has set.
 #[derive_const(Eq, Clone, PartialEq)]
 #[derive(Copy, Hash)]
 pub struct PartialStyle {
+    /// The foreground color, if overriding it.
     pub foreground: Option<Color>,
+    /// The background color, if overriding it.
     pub background: Option<Color>,
+    /// The character attributes, if overriding them.
     pub attributes: Option<Attribute>,
 }
 
 #[allow(non_upper_case_globals)]
 const impl PartialStyle {
+    /// An empty partial style (no overrides).
     pub const None: Self = Self {
         attributes: None,
         foreground: None,
         background: None,
     };
 
+    /// A partial style that explicitly resets everything to the defaults
+    /// (no attributes, no colors).
     pub const Reset: Self = Self {
         attributes: Some(Attribute::None),
         foreground: Some(Color::None),
         background: Some(Color::None),
     };
 
+    /// A partial style that sets only [`Attribute::Bold`].
     pub const Bold: Self = Self {
         attributes: Some(Attribute::Bold),
         ..Self::None
     };
 
+    /// A partial style that sets only [`Attribute::Faint`].
     pub const Faint: Self = Self {
         attributes: Some(Attribute::Faint),
         ..Self::None
     };
 
+    /// A partial style that sets only [`Attribute::Italic`].
     pub const Italic: Self = Self {
         attributes: Some(Attribute::Italic),
         ..Self::None
     };
 
+    /// A partial style that sets only [`Attribute::Underline`].
     pub const Underline: Self = Self {
         attributes: Some(Attribute::Underline),
         ..Self::None
     };
 
+    /// A partial style that sets only [`Attribute::Blink`].
     pub const Blink: Self = Self {
         attributes: Some(Attribute::Blink),
         ..Self::None
     };
 
+    /// A partial style that sets only [`Attribute::RapidBlink`].
     pub const RapidBlink: Self = Self {
         attributes: Some(Attribute::RapidBlink),
         ..Self::None
     };
 
+    /// A partial style that sets only [`Attribute::Inverse`].
     pub const Reverse: Self = Self {
         attributes: Some(Attribute::Inverse),
         ..Self::None
     };
 
+    /// A partial style that sets only [`Attribute::Invisible`].
     pub const Conceal: Self = Self {
         attributes: Some(Attribute::Invisible),
         ..Self::None
     };
 
+    /// A partial style that sets only [`Attribute::Strikethrough`].
     pub const Strikethrough: Self = Self {
         attributes: Some(Attribute::Strikethrough),
         ..Self::None
     };
 
+    /// A partial style that sets only [`Attribute::Frame`].
     pub const Frame: Self = Self {
         attributes: Some(Attribute::Frame),
         ..Self::None
     };
 
+    /// A partial style that sets only [`Attribute::Encircle`].
     pub const Encircle: Self = Self {
         attributes: Some(Attribute::Encircle),
         ..Self::None
     };
 
+    /// A partial style that sets only [`Attribute::Overline`].
     pub const Overline: Self = Self {
         attributes: Some(Attribute::Overline),
         ..Self::None
@@ -90,6 +114,7 @@ const impl PartialStyle {
         Self::None
     }
 
+    /// A partial style that sets only `attribute`, and no colors.
     #[must_use]
     pub fn from_attribute(attribute: Attribute) -> Self {
         Self {
@@ -258,7 +283,7 @@ const impl PartialStyle {
         self
     }
 
-    /// Unsets: [`Attribute::Bold`]
+    /// Unsets: [`Attribute::Bold`] and [`Attribute::Italic`].
     #[inline]
     #[must_use]
     pub fn normal(mut self) -> Self {
@@ -266,8 +291,6 @@ const impl PartialStyle {
         self
     }
 
-    /// Sets [`Attribute::NoItalic`].
-    ///
     /// Unsets: [`Attribute::Italic`]
     #[inline]
     #[must_use]
@@ -316,7 +339,7 @@ const impl PartialStyle {
         self
     }
 
-    /// Unsets: [`Attribute::Frame`] [`Attribute::Encircle`]
+    /// Unsets: [`Attribute::Frame`]
     #[inline]
     #[must_use]
     pub fn no_frame(mut self) -> Self {
@@ -340,127 +363,18 @@ const impl PartialStyle {
         self
     }
 
-    #[inline]
-    #[must_use]
-    pub fn difference(self, other: Self) -> Self {
-        Self {
-            attributes: match (self.attributes, other.attributes) {
-                (Some(a), Some(b)) => {
-                    let diff = a.difference(b);
-                    if diff == Attribute::None {
-                        None
-                    } else {
-                        Some(diff)
-                    }
-                }
-                (Some(a), None) => Some(a),
-                _ => None,
-            },
-            foreground: match (self.foreground, other.foreground) {
-                (Some(a), Some(b)) => {
-                    let diff = a.difference(b);
-                    if diff == Color::None {
-                        None
-                    } else {
-                        Some(diff)
-                    }
-                }
-                (Some(a), None) => Some(a),
-                _ => None,
-            },
-            background: match (self.background, other.background) {
-                (Some(a), Some(b)) => {
-                    let diff = a.difference(b);
-                    if diff == Color::None {
-                        None
-                    } else {
-                        Some(diff)
-                    }
-                }
-                (Some(a), None) => Some(a),
-                _ => None,
-            },
-        }
-    }
-
-    #[inline]
-    #[must_use]
-    pub fn intersection(self, other: Self) -> Self {
-        Self {
-            attributes: match (self.attributes, other.attributes) {
-                (Some(a), Some(b)) => {
-                    let inter = a.intersection(b);
-                    if inter == Attribute::None {
-                        None
-                    } else {
-                        Some(inter)
-                    }
-                }
-                _ => None,
-            },
-            foreground: match (self.foreground, other.foreground) {
-                (Some(a), Some(b)) => {
-                    let inter = a.intersection(b);
-                    if inter == Color::None {
-                        None
-                    } else {
-                        Some(inter)
-                    }
-                }
-                _ => None,
-            },
-            background: match (self.background, other.background) {
-                (Some(a), Some(b)) => {
-                    let inter = a.intersection(b);
-                    if inter == Color::None {
-                        None
-                    } else {
-                        Some(inter)
-                    }
-                }
-                _ => None,
-            },
-        }
-    }
-
+    /// Combines both partials; where both set a part, `other`'s wins.
     #[inline]
     #[must_use]
     pub fn union(self, other: Self) -> Self {
         Self {
-            attributes: match (self.attributes, other.attributes) {
-                (Some(a), Some(b)) => {
-                    let union = a.union(b);
-                    if union == Attribute::None {
-                        None
-                    } else {
-                        Some(union)
-                    }
-                }
-                (Some(a), None) => Some(a),
-                (None, Some(b)) => Some(b),
-                _ => None,
-            },
-            foreground: match (self.foreground, other.foreground) {
-                (Some(a), Some(b)) => {
-                    let uni = a.union(b);
-                    if uni == Color::None { None } else { Some(uni) }
-                }
-                (Some(a), None) => Some(a),
-                (None, Some(b)) => Some(b),
-                _ => None,
-            },
-            background: match (self.background, other.background) {
-                (Some(a), Some(b)) => {
-                    let uni = a.union(b);
-                    if uni == Color::None { None } else { Some(uni) }
-                }
-                (Some(a), None) => Some(a),
-                (None, Some(b)) => Some(b),
-                _ => None,
-            },
+            attributes: other.attributes.or(self.attributes),
+            foreground: other.foreground.or(self.foreground),
+            background: other.background.or(self.background),
         }
     }
 
+    /// Returns `true` if a foreground or background color is set.
     #[must_use]
     pub fn is_colored(&self) -> bool {
         self.foreground.is_some() || self.background.is_some()
@@ -471,7 +385,7 @@ const impl PartialStyle {
     pub fn is_none(&self) -> bool {
         self == &Self::None
     }
-    /// Returns `true` if the style is none.
+    /// Returns `true` if any part of the style is set.
     #[must_use]
     pub fn is_some(&self) -> bool {
         !self.is_none()
@@ -495,21 +409,10 @@ const impl PartialStyle {
         *self = Self::None;
     }
 
+    /// Sets attributes and colors to default.
     #[inline]
     pub fn reset(&mut self) {
-        *self = Self::None;
-    }
-
-    /// Apply this partial style to a `Style`, returning a new `Style` with
-    /// the overrides applied. Fields that are `None` in `self` retain their
-    /// original values from `style`.
-    #[must_use]
-    pub fn apply(self, style: Style) -> Style {
-        Style {
-            foreground: self.foreground.unwrap_or(style.foreground),
-            background: self.background.unwrap_or(style.background),
-            attributes: self.attributes.unwrap_or(style.attributes),
-        }
+        *self = Self::Reset;
     }
 }
 
@@ -523,33 +426,17 @@ const impl Default for PartialStyle {
     }
 }
 
-// Convenience: allow applying a PartialStyle directly to a Style using the `|` operator
-// or by calling `style.with_partial(partial)`.
-impl Style {
-    /// Apply a `PartialStyle` to this style, consuming both and returning the merged result.
-    #[must_use]
-    pub fn with_partial(self, partial: PartialStyle) -> Self {
-        partial.apply(self)
-    }
-}
-
-// BitOr combination: merge two partial styles, where `rhs` takes precedence over `self`
-// (i.e., if both have a field set, the value from `rhs` is used).
-impl std::ops::BitOr for PartialStyle {
+const impl BitOr for PartialStyle {
     type Output = Self;
 
     fn bitor(self, rhs: Self) -> Self::Output {
-        Self {
-            foreground: rhs.foreground.or(self.foreground),
-            background: rhs.background.or(self.background),
-            attributes: rhs.attributes.or(self.attributes),
-        }
+        self.union(rhs)
     }
 }
 
-impl std::ops::BitOrAssign for PartialStyle {
+const impl BitOrAssign for PartialStyle {
     fn bitor_assign(&mut self, rhs: Self) {
-        *self = *self | rhs;
+        *self = self.bitor(rhs);
     }
 }
 
@@ -579,10 +466,10 @@ const impl From<PartialStyle> for Style {
 impl Debug for PartialStyle {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         if self.is_none() {
-            return f.write_str("Style::None");
+            return f.write_str("PartialStyle::None");
         }
 
-        let mut debug = f.debug_tuple("Style");
+        let mut debug = f.debug_tuple("PartialStyle");
 
         if let Some(attributes) = self.attributes
             && attributes.is_some()

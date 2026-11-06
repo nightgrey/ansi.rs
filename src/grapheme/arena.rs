@@ -1,8 +1,13 @@
 use super::Grapheme;
 use crate::{Cluster, GraphemeContext, GraphemeContextMut, GraphemeError, Source};
+use derive_more::{Deref, DerefMut};
 use smallvec::SmallVec;
+use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::io::{Read, Write};
+use std::ops::Deref;
+use std::sync::{OnceLock, ReentrantLock, ReentrantLockGuard};
 
 /// An append-only arena for extended grapheme clusters.
 ///
@@ -28,9 +33,8 @@ use std::fmt;
 /// # Inherent methods vs. [`GraphemeContext`]
 ///
 /// The inherent methods here are the *primitives* ([`get`](Self::get),
-/// [`intern`](Self::try_intern), [`len`](Self::len)) plus the generic conveniences
-/// a `dyn`-compatible trait can't express ([`insert`](Self::insert),
-/// [`width`](Self::width)). Everything derivable from the primitives —
+/// [`intern`](Self::try_intern), [`len`](Self::len)) plus the generic conveniences a `dyn`-compatible trait can't express
+/// ([`insert`](Self::insert)). Everything derivable from the primitives —
 /// `get_or`, `contains`, `is_empty` — is written **once**, as a provided method
 /// on [`GraphemeContext`] / [`GraphemeContextMut`]. Bring the trait into scope
 /// to use them; this is the same split `Read`/`Write` use, and it means there
@@ -39,14 +43,14 @@ use std::fmt;
 pub struct Arena {
     /// Cluster bytes, concatenated. Contiguous and append-only — no headers,
     /// no holes.
-    pub(crate) inner: Vec<u8>,
+    inner: Vec<u8>,
 
     /// One entry per slot, indexed by a handle's payload.
-    pub(crate) slots: Vec<Slot>,
+    slots: Vec<Slot>,
 
     /// Cluster hash -> candidate slots. `SmallVec` absorbs collisions without a
     /// heap allocation in the overwhelmingly common case of none.
-    pub(crate) index: BTreeMap<u64, SmallVec<u32, 4>>,
+    index: BTreeMap<u64, SmallVec<u32, 4>>,
 }
 
 /// What the arena stores per interned cluster.
@@ -315,7 +319,6 @@ impl GraphemeContextMut for Arena {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -406,7 +409,7 @@ mod tests {
             let inline = arena.insert(s);
             let interned = arena.try_insert(s).unwrap();
             assert_eq!(inline.display_width(), interned.display_width(), "{s:?}");
-            assert_eq!(inline.class(), interned.class(), "{s:?}");
+            assert_eq!(inline.category(), interned.category(), "{s:?}");
         }
     }
 

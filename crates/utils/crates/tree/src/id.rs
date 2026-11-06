@@ -10,10 +10,12 @@ use std::fmt::Debug;
 /// # Examples
 ///
 /// ```rust
-/// use tree::id;
+/// use tree::{id, Id};
 ///
-/// id!(pub struct WidgetId);
-/// id!(pub(crate) struct NodeId);
+/// id!(WidgetId);
+///
+/// let id: WidgetId = 3_usize.into();
+/// assert_eq!(id.index(), 3);
 /// ```
 #[macro_export]
 macro_rules! id {
@@ -59,10 +61,9 @@ macro_rules! id {
 /// A node identifier with `Option`-like semantics.
 ///
 /// Every [`Id`] is either *some* (points to a valid slot) or *none* (the null
-/// sentinel). This trait layers familiar combinators — [`map`](Id::map),
-/// [`and_then`](Id::and_then), [`or`](Id::or), etc. — directly onto the key
-/// so you can work with structural pointers without constantly wrapping them
-/// in `Option`.
+/// sentinel). The trait layers `Option`-like combinators — [`maybe`](Id::maybe),
+/// [`index`](Id::index), etc. — directly onto the key so you can work with
+/// structural pointers without constantly wrapping them in `Option`.
 ///
 /// You rarely need to implement this trait by hand; use the [`id!`] macro
 /// instead.
@@ -93,5 +94,5 @@ pub trait Id: slotmap::Key + From<KeyData> + From<usize> + Into<usize> {
         Self::into(self)
     }
 }
-/// A general-purpose default id type for trees that don't need a custom key.
+// A general-purpose default id type for trees that don't need a custom key.
 id!(DefaultId);

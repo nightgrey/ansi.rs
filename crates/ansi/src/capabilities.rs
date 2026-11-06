@@ -1,3 +1,4 @@
+use std::str::FromStr;
 use utils::bitflags;
 
 bitflags!(
@@ -31,7 +32,13 @@ bitflags!(
 );
 
 impl Capabilities {
-    pub fn default() -> Self {
+    /// Capabilities detected from the `$TERM` environment variable.
+    ///
+    /// Deliberately shadows the [`Default`] impl (which is always
+    /// [`Capabilities::None`]): calling `Capabilities::default()` infers
+    /// the terminal, while `Default::default(&caps)` / `..Default::default()`
+    /// give the empty set.
+    pub fn env() -> Self {
         Self::from_term(&std::env::var("TERM").unwrap_or_default())
     }
     /// The static `$TERM` table, translated from charm cellbuf's
@@ -54,7 +61,11 @@ impl Capabilities {
         }
     }
 }
-
+impl Default for Capabilities {
+    fn default() -> Self {
+        Self::env()
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

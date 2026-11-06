@@ -423,8 +423,8 @@ pub const trait Maybe: Sized {
     /// Inserts `value` into [`Self`] if it is [`Self::None`], then
     /// returns a mutable reference to the contained value.
     ///
-    /// See also [`Self::insert`], which updates the value even if
-    /// [`Self`] already is "Some".
+    /// The value is only inserted while [`Self`] is "None" — an existing
+    /// value is returned as is.
     ///
     /// # Examples
     ///

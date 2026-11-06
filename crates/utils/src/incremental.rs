@@ -4,7 +4,7 @@ use std::iter::{FusedIterator, TrustedLen};
 use std::marker::Destruct;
 use std::ops::{Deref, DerefMut};
 
-/// `Incremental` is a type that represents either success ([`Ok(T)`]) or advancement ([`Advance`]). Both carry the amount of incremental progress [`U`].
+/// `Incremental` is a type that represents either success (`Ok(T)`) or advancement ([`None`]). Both carry the amount of incremental progress `U`.
 ///
 /// # Examples
 ///
@@ -12,18 +12,17 @@ use std::ops::{Deref, DerefMut};
 /// struct Value;
 ///
 /// type Incremental = utils::Incremental<Value, usize>;
-/// let ok = Incremental::Ok(Value, 10);
+/// let ok = Incremental::Some(Value, 10);
 ///
-/// assert_eq!(ok.progress(), Incremental::Advance(10).progress());
-///
+/// assert_eq!(ok.progress(), Incremental::None(10).progress());///
 #[derive(Copy, Debug, Hash)]
 #[derive_const(PartialEq, PartialOrd, Eq, Ord)]
 pub enum Incremental<T, U = usize> {
     /// Contains the value and progress.
-    Ok(T, U),
+    Some(T, U),
 
-    /// Represents advancement nd contains the progress.
-    Advance(U),
+    /// Represents advancement and contains the progress.
+    None(U),
 }
 impl<T, U> Clone for Incremental<T, U>
 where
@@ -33,19 +32,19 @@ where
     #[inline]
     fn clone(&self) -> Self {
         match self {
-            Ok(x, unit) => Ok(x.clone(), unit.clone()),
-            Advance(x) => Advance(x.clone()),
+            Some(x, unit) => Some(x.clone(), unit.clone()),
+            None(x) => None(x.clone()),
         }
     }
 
     #[inline]
     fn clone_from(&mut self, source: &Self) {
         match (self, source) {
-            (Ok(to, to_unit), Ok(from, from_unit)) => {
+            (Some(to, to_unit), Some(from, from_unit)) => {
                 to.clone_from(from);
                 to_unit.clone_from(from_unit);
             }
-            (Advance(to), Advance(from)) => to.clone_from(from),
+            (None(to), None(from)) => to.clone_from(from),
             (to, from) => *to = from.clone(),
         }
     }
@@ -58,7 +57,7 @@ impl<T, U> Incremental<T, U> {
     #[must_use = "if you intended to assert that this is ok, consider `.unwrap()` instead"]
     #[inline]
     pub const fn is_ok(&self) -> bool {
-        matches!(self, Ok(_, _))
+        matches!(self, Some(_, _))
     }
 
     #[must_use]
@@ -70,7 +69,7 @@ impl<T, U> Incremental<T, U> {
         U: [const] Destruct,
     {
         match self {
-            Ok(x, _) => f(x),
+            Some(x, _) => f(x),
             _ => false,
         }
     }
@@ -78,7 +77,7 @@ impl<T, U> Incremental<T, U> {
     #[must_use = "if you intended to assert that this is partial, consider `.unwrap_advance()` instead"]
     #[inline]
     pub const fn is_advance(&self) -> bool {
-        matches!(self, Advance(_))
+        matches!(self, None(_))
     }
 
     #[must_use]
@@ -90,7 +89,7 @@ impl<T, U> Incremental<T, U> {
         T: [const] Destruct,
     {
         match self {
-            Advance(u) => f(u),
+            None(u) => f(u),
             _ => false,
         }
     }
@@ -102,21 +101,8 @@ impl<T, U> Incremental<T, U> {
         U: [const] Destruct,
     {
         match self {
-            Ok(x, _) => Some(x),
+            Some(x, _) => Option::Some(x),
             _ => Option::None,
-        }
-    }
-
-    /// Returns the advance amount.
-    #[inline]
-    pub const fn advance(self) -> Option<U>
-    where
-        T: [const] Destruct,
-        U: [const] Destruct,
-    {
-        match self {
-            Advance(u) => Some(u),
-            Ok(_, _) => None,
         }
     }
 
@@ -128,8 +114,8 @@ impl<T, U> Incremental<T, U> {
         U: [const] Destruct + Copy,
     {
         match self {
-            Advance(u) => *u,
-            Ok(_, u) => *u,
+            None(u) => *u,
+            Some(_, u) => *u,
         }
     }
 
@@ -137,16 +123,16 @@ impl<T, U> Incremental<T, U> {
     #[inline]
     pub const fn as_ref(&self) -> Incremental<&T, &U> {
         match self {
-            Ok(x, u) => Ok(x, u),
-            Advance(u) => Advance(u),
+            Some(x, u) => Some(x, u),
+            None(u) => None(u),
         }
     }
 
     #[inline]
     pub const fn as_mut(&mut self) -> Incremental<&mut T, &mut U> {
         match self {
-            Ok(x, u) => Ok(x, u),
-            Advance(u) => Advance(u),
+            Some(x, u) => Some(x, u),
+            None(u) => None(u),
         }
     }
 
@@ -160,8 +146,8 @@ impl<T, U> Incremental<T, U> {
         T: [const] Destruct,
     {
         match self {
-            Ok(t, u) => Ok(op(t), u),
-            Advance(u) => Advance(u),
+            Some(t, u) => Some(op(t), u),
+            None(u) => None(u),
         }
     }
 
@@ -175,7 +161,7 @@ impl<T, U> Incremental<T, U> {
         V: [const] Destruct,
     {
         match self {
-            Ok(t, _) => f(t),
+            Some(t, _) => f(t),
             _ => default,
         }
     }
@@ -188,7 +174,7 @@ impl<T, U> Incremental<T, U> {
         Self: [const] Destruct,
     {
         match self {
-            Ok(t, _) => f(t),
+            Some(t, _) => f(t),
             _ => default(),
         }
     }
@@ -202,7 +188,7 @@ impl<T, U> Incremental<T, U> {
         U: [const] Destruct,
     {
         match self {
-            Ok(t, _) => f(t),
+            Some(t, _) => f(t),
             _ => V::default(),
         }
     }
@@ -215,8 +201,8 @@ impl<T, U> Incremental<T, U> {
         Self: [const] Destruct,
     {
         match self {
-            Ok(t, u) => Ok(t, op(u)),
-            Advance(u) => Advance(op(u)),
+            Some(t, u) => Some(t, op(u)),
+            None(u) => None(op(u)),
         }
     }
 
@@ -225,7 +211,7 @@ impl<T, U> Incremental<T, U> {
     where
         F: [const] FnOnce(&T) + [const] Destruct,
     {
-        if let Ok(ref t, _) = self {
+        if let Some(ref t, _) = self {
             f(t);
         }
         self
@@ -236,7 +222,7 @@ impl<T, U> Incremental<T, U> {
     where
         F: [const] FnOnce(&U) + [const] Destruct,
     {
-        if let Advance(ref u) = self {
+        if let None(ref u) = self {
             f(u);
         }
         self
@@ -282,8 +268,8 @@ impl<T, U> Incremental<T, U> {
         U: fmt::Debug,
     {
         match self {
-            Ok(t, _) => t,
-            Advance(u) => unwrap_failed(msg, &u),
+            Some(t, _) => t,
+            None(u) => unwrap_failed(msg, &u),
         }
     }
 
@@ -294,8 +280,8 @@ impl<T, U> Incremental<T, U> {
         U: fmt::Debug,
     {
         match self {
-            Ok(t, _) => t,
-            Advance(u) => unwrap_failed("called `Incremental::unwrap()` on an `Partial` value", &u),
+            Some(t, _) => t,
+            None(u) => unwrap_failed("called `Incremental::unwrap()` on an `Partial` value", &u),
         }
     }
 
@@ -306,7 +292,7 @@ impl<T, U> Incremental<T, U> {
         U: [const] Destruct,
     {
         match self {
-            Ok(t, _) => t,
+            Some(t, _) => t,
             _ => Default::default(),
         }
     }
@@ -320,8 +306,8 @@ impl<T, U> Incremental<T, U> {
         U: fmt::Debug,
     {
         match self {
-            Advance(u) => u,
-            Ok(_t, u) => unwrap_failed(msg, &u),
+            None(u) => u,
+            Some(_t, u) => unwrap_failed(msg, &u),
         }
     }
 
@@ -333,8 +319,8 @@ impl<T, U> Incremental<T, U> {
         U: fmt::Debug,
     {
         match self {
-            Advance(u) => u,
-            Ok(_t, u) => unwrap_failed(
+            None(u) => u,
+            Some(_t, u) => unwrap_failed(
                 "called `Incremental::unwrap_advance()` on an `Ok` value",
                 &u,
             ),
@@ -350,8 +336,8 @@ impl<T, U> Incremental<T, U> {
         V: [const] Destruct,
     {
         match self {
-            Ok(_, _) => res,
-            Advance(u) => Advance(u),
+            Some(_, _) => res,
+            None(u) => None(u),
         }
     }
 
@@ -362,8 +348,8 @@ impl<T, U> Incremental<T, U> {
         Self: [const] Destruct,
     {
         match self {
-            Ok(t, _) => op(t),
-            Advance(u) => Advance(u),
+            Some(t, _) => op(t),
+            None(u) => None(u),
         }
     }
 
@@ -374,7 +360,7 @@ impl<T, U> Incremental<T, U> {
         U: [const] Destruct,
     {
         match self {
-            Ok(t, _) => t,
+            Some(t, _) => t,
             _ => default,
         }
     }
@@ -388,7 +374,7 @@ impl<T, U> Incremental<T, U> {
         Self: [const] Destruct,
     {
         match self {
-            Ok(t, _) => t,
+            Some(t, _) => t,
             _ => op(),
         }
     }
@@ -401,8 +387,8 @@ impl<T, U> Incremental<T, U> {
         Self: [const] Destruct,
     {
         match self {
-            Ok(t, _) => t,
-            Advance(u) => {
+            Some(t, _) => t,
+            None(u) => {
                 std::mem::forget(u);
                 unsafe { hint::unreachable_unchecked() }
             }
@@ -417,7 +403,7 @@ impl<T, U> Incremental<T, U> {
         U: [const] Destruct,
     {
         match self {
-            Advance(u) => u,
+            None(u) => u,
             _ => unsafe { hint::unreachable_unchecked() },
         }
     }
@@ -425,7 +411,7 @@ impl<T, U> Incremental<T, U> {
 impl<T, U: Number> Incremental<T, U> {
     pub fn is_zero(&self) -> bool {
         match self {
-            Ok(_, u) | Advance(u) => u == &U::ZERO,
+            Some(_, u) | None(u) => u == &U::ZERO,
         }
     }
 }
@@ -437,8 +423,8 @@ impl<T, U> Incremental<&T, U> {
         Self: [const] Destruct,
     {
         match self {
-            Ok(&v, u) => Ok(v, u),
-            Advance(u) => Advance(u),
+            Some(&v, u) => Some(v, u),
+            None(u) => None(u),
         }
     }
 
@@ -459,8 +445,8 @@ impl<T, U> Incremental<&mut T, U> {
         Self: [const] Destruct,
     {
         match self {
-            Ok(&mut v, u) => Ok(v, u),
-            Advance(u) => Advance(u),
+            Some(&mut v, u) => Some(v, u),
+            None(u) => None(u),
         }
     }
 
@@ -485,9 +471,9 @@ impl<T, U> Incremental<Option<T>, U> {
         U: [const] Destruct,
     {
         match self {
-            Ok(Some(x), u) => Some(Ok(x, u)),
-            Ok(None, u) => Some(Advance(u)),
-            Advance(u) => Some(Advance(u)),
+            Some(Option::Some(x), u) => Option::Some(Some(x, u)),
+            Some(Option::None, u) => Option::Some(None(u)),
+            None(u) => Option::Some(None(u)),
         }
     }
 }
@@ -499,8 +485,8 @@ impl<T, U> Incremental<Incremental<T, U>, U> {
         Self: [const] Destruct,
     {
         match self {
-            Ok(inner, _) => inner,
-            Advance(u) => Advance(u),
+            Some(inner, _) => inner,
+            None(u) => None(u),
         }
     }
 }
@@ -530,7 +516,7 @@ impl<'a, T> Iterator for Iter<'a, T> {
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
         let n = if self.inner.is_some() { 1 } else { 0 };
-        (n, Some(n))
+        (n, Option::Some(n))
     }
 }
 
@@ -554,7 +540,7 @@ impl<T> Clone for Iter<'_, T> {
     }
 }
 
-/// An iterator over a mutable reference to the [`Ok`] variant of a [`Incremental`].
+/// An iterator over a mutable reference to the [`Some`] variant of a [`Incremental`].
 ///
 /// Created by [`Incremental::iter_mut`].
 #[derive(Debug)]
@@ -572,7 +558,7 @@ impl<'a, T> Iterator for IterMut<'a, T> {
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
         let n = if self.inner.is_some() { 1 } else { 0 };
-        (n, Some(n))
+        (n, Option::Some(n))
     }
 }
 
@@ -612,7 +598,7 @@ impl<T> Iterator for IntoIter<T> {
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
         let n = if self.inner.is_some() { 1 } else { 0 };
-        (n, Some(n))
+        (n, Option::Some(n))
     }
 }
 

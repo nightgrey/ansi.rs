@@ -5,35 +5,40 @@ use ansi::{Capabilities, Style, Styled};
 use geometry::Point;
 use smallvec::SmallVec;
 
+/// Diffs two buffers into a list of [`RenderCommand`]s.
+///
+/// The presenter is the middle stage of the pipeline: it takes the screen
+/// model (`front`) and the composed frame (`back`), detects scrolling, and
+/// emits the minimal command list that turns one into the other. It never
+/// writes bytes — that is the encoder's job.
 #[derive(Debug)]
 pub struct Presenter {
+    /// The command list built by the last [`present`](Self::present) call.
     commands: Vec<RenderCommand>,
+    /// The scroll detector, stateless between frames.
     scroll_detection: ScrollDetection,
     /// What the terminal can do — defaults to the static `$TERM` tier.
     /// A scroll the terminal can't perform is skipped entirely (the cell
     /// diff repaints instead); the detection result is dropped *with* the
     /// command, because applying it to `front` while the screen didn't
     /// move would desync the model.
-    pub capabilities: Capabilities,
-}
-
-impl Default for Presenter {
-    fn default() -> Self {
-        Self {
-            commands: Vec::new(),
-            scroll_detection: ScrollDetection::default(),
-            // Inherent, not the trait — `Capabilities::default()` is
-            // `$TERM`'s static tier, while a `#[derive(Default)]` would
-            // call the bitflags *trait* impl, which is the empty set.
-            capabilities: Capabilities::default(),
-        }
-    }
+    capabilities: Capabilities,
 }
 
 impl Presenter {
+    /// A presenter with the default capability set.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_capabilities(mut self, capabilities: Capabilities) -> Self {
+        self.capabilities = capabilities;
+        self
+    }
+
+    pub fn set_capabilities(&mut self, capabilities: Capabilities) {
+        self.capabilities = capabilities;
     }
 
     /// Produces the commands that turn `front` (what the terminal shows) into
@@ -51,28 +56,19 @@ impl Presenter {
         // Detection reads the pre-scroll front, so the borrow has to end before
         // anything moves — `Scrolls` is a `Drain`, so collect rather than hold
         // it across the mutation.
-        let scrolls: SmallVec<_, 4> = self
+        for scroll in self
             .scroll_detection
             .run(front, back, Spans::new(front, back).coalescing())
-            .collect();
-
-        for scroll in scrolls {
-            let supported = if scroll.by > 0 {
-                self.capabilities.contains(Capabilities::SU)
-            } else {
-                self.capabilities.contains(Capabilities::SD)
-            };
-            if supported {
-                scroll.apply(front);
+        {
+            if scroll.is_supported(self.capabilities) {
+                front.scroll(scroll.top, scroll.bottom, scroll.by);
                 self.commands.push(RenderCommand::Scroll(scroll));
             }
         }
 
         // Re-derived deliberately: `Spans` is `Copy` and captures `&Buffer`, so
         // spans taken before the scroll describe a screen that no longer exists.
-        let spans = Spans::new(front, back).coalescing();
-
-        for span in spans {
+        for span in Spans::new(front, back).coalescing() {
             let y = span.y;
             let next = back.row(y);
             // A shorter front means those rows have never been drawn
@@ -106,17 +102,15 @@ impl Presenter {
                 self.commands
                     .push(RenderCommand::Move(Point::new(start as u16, y)));
 
-                // Unknown, not `Style::default()`: the first style of every span is
-                // emitted and the *encoder* elides it if the pen already matches.
                 let mut style: Option<Style> = None;
 
                 for cell in &next[start..x] {
                     if cell.is_continuation() {
                         continue;
                     }
-                    if style != Some(cell.as_style()) {
-                        style = Some(cell.as_style());
-                        self.commands.push(RenderCommand::Style(cell.as_style()));
+                    if style != Some(cell.style()) {
+                        style = Some(cell.style());
+                        self.commands.push(RenderCommand::Style(cell.style()));
                     }
                     self.commands.push(RenderCommand::Grapheme(cell.grapheme));
                 }
@@ -125,9 +119,15 @@ impl Presenter {
 
         &self.commands
     }
+}
 
-    fn commands(&self) -> &[RenderCommand] {
-        &self.commands
+impl Default for Presenter {
+    fn default() -> Self {
+        Self {
+            commands: Vec::new(),
+            scroll_detection: ScrollDetection::default(),
+            capabilities: Capabilities::env(),
+        }
     }
 }
 
@@ -165,6 +165,7 @@ mod tests {
         );
 
         let mut presenter = Presenter::new();
+        presenter.capabilities = Capabilities::All;
 
         assert_eq!(
             presenter
@@ -209,7 +210,7 @@ mod tests {
     fn a_style_is_emitted_once_per_run_that_uses_it() {
         let mut front = Buffer::new(4, 1);
         let mut back = Buffer::new(4, 1);
-        let mut styled = Cell::new('x').styled(Style::Bold);
+        let mut styled = Cell::new('x').cloned_from(Style::Bold);
         back[(0u16, 0u16)] = styled;
         back[(1u16, 0u16)] = styled;
         back[(2u16, 0u16)] = Cell::new('y');
@@ -285,6 +286,7 @@ mod tests {
         let before = front.clone();
 
         let mut presenter = Presenter::new();
+        presenter.capabilities = Capabilities::All;
         presenter.capabilities.remove(Capabilities::SU);
         let commands = presenter.present(&mut front, &back);
 
@@ -320,6 +322,7 @@ mod tests {
         );
 
         let mut presenter = Presenter::new();
+        presenter.capabilities = Capabilities::All;
         let commands = presenter.present(&mut front, &back);
 
         assert!(

@@ -25,9 +25,10 @@ smallvec = { workspace = true }
 paste = { workspace = true }
 slotmap = { workspace = true }
 compact_str = { workspace = true }
-rapidhash = "4.5.1"
-similar = "3.1.1"
-icu_properties = "2.2.0"
+similar = "3.2.1"
+icu_properties = "2.4.0"
+rapidhash.workspace = true
+bon.workspace = true
 
 [dev-dependencies]
 criterion = "0.8.2"
@@ -40,7 +41,8 @@ resolver = "3"
 members = [
     "crates/*"
 ]
-exclude = ["crates/utils"]
+# `crates/.claude` is a sandbox mount point, not a crate.
+exclude = ["crates/utils", "crates/.claude"]
 
 [workspace.package]
 version = "0.0.1"
@@ -58,31 +60,24 @@ tree = { path = "crates/utils/crates/tree" }
 terminal = { path = "crates/terminal" }
 number = { path = "crates/utils/crates/number" }
 
-tagged = { path = "crates/utils/crates/tagged/core" }
 maybe = { path = "crates/utils/crates/maybe/core" }
 
 # Shared dependencies
-smallvec = { version = "2.0.0-alpha.12", features = ["specialization", "bytes", "extract_if"]  }
-arrayvec = "0.7.8"
+smallvec = { version = "2.0.0-alpha.12", features = ["specialization", "bytes", "extract_if"] }
 compact_str = "0.10.0"
 slotmap = "1.1.1"
-
 unicode-segmentation = "1.13.3"
-unicode-width = "0.2.2"
+unicode-width = "0.2.3"
 
-taffy = { version = "0.14.0", features = ["default", "parse_faster"] }
+taffy = { version = "0.15.1", features = ["default", "parse_faster"] }
 
 derive_more = { version = "2.1.1", features = ["full"] }
 paste = "1.0.15"
-thiserror = "2.0.19"
-synonym = "0.1.7"
-
-[workspace.lints.rust]
-unsafe_op_in_unsafe_fn = "allow"
-
-[workspace.lints.clippy]
-
-
+thiserror = "2.0.21"
+smol = "2.0.2"
+parking_lot = "0.13.0"
+rapidhash = "4.5.1"
+bon = "3.10.3"
 [[bench]]
 name = "sgr"
 harness = false
@@ -92,9 +87,62 @@ name = "decode"
 harness = false
 
 [[bench]]
+name = "graphemes"
+harness = false
+
+[[bench]]
+name = "render"
+harness = false
+
+[[bench]]
+name = "mono"
+harness = false
+
+[[bench]]
 name = "parameters"
 harness = false
 
 [[bench]]
 name = "parser"
 harness = false
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "allow"
+
+[workspace.lints.clippy]
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+pedantic = { level = "warn", priority = -1 }
+
+# we often split up a module into multiple files with the main type in a file named after the
+# module, so we want to allow this pattern
+module_inception = "allow"
+
+# nursery or restricted
+as_underscore = "warn"
+deref_by_slicing = "warn"
+else_if_without_else = "warn"
+empty_line_after_doc_comments = "warn"
+equatable_if_let = "warn"
+fn_to_numeric_cast_any = "warn"
+format_push_string = "warn"
+implicit_clone = "warn"
+map_err_ignore = "warn"
+missing_const_for_fn = "warn"
+mixed_read_write_in_expression = "warn"
+mod_module_files = "warn"
+needless_pass_by_ref_mut = "warn"
+needless_raw_strings = "warn"
+or_fun_call = "warn"
+redundant_type_annotations = "warn"
+rest_pat_in_fully_bound_structs = "warn"
+string_lit_chars_any = "warn"
+string_slice = "warn"
+unnecessary_self_imports = "warn"
+use_self = "warn"

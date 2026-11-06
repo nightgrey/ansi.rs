@@ -1,7 +1,7 @@
 //! Heap-allocated bitmap that grows on demand.
 //!
 //! [`BitmapVec`] is the growable flavour: setting a bit past the end extends
-//! the bitmap rather than panicking. See the [macros module](super::r#impl) for
+//! the bitmap rather than panicking. See the [`super::base`] module for
 //! the `len` / `capacity` / `blocks` vocabulary all the bitmaps share.
 //!
 //! # Examples
@@ -31,8 +31,8 @@ use super::base::calculate_capacity;
 /// - [`len`](Self::len) is the number of bits the bitmap logically holds. It
 ///   grows when you set a bit past the end.
 /// - [`capacity`](Self::capacity) is how many bits fit without reallocating,
-///   always `blocks() * usize::BITS`.
-/// - [`blocks`](Self::blocks) is the number of `usize` words allocated.
+///   always `count() * usize::BITS`.
+/// - [`count`](Self::count) is the number of `usize` words allocated.
 ///
 /// Every bit at or past `len` is guaranteed clear.
 ///
@@ -184,10 +184,10 @@ impl BitmapVec {
     ///
     /// assert_eq!(bitmap.len(), 0);
     /// assert!(bitmap.capacity() >= 100);
-    /// assert_eq!(bitmap.blocks(), 2); // 100 bits rounds up to 2 words
+    /// assert_eq!(bitmap.count(), 2); // 100 bits rounds up to 2 words
     ///
     /// // No bits requested, nothing allocated
-    /// assert_eq!(BitmapVec::with_capacity(0).blocks(), 0);
+    /// assert_eq!(BitmapVec::with_capacity(0).count(), 0);
     /// ```
     pub fn with_capacity(bits: usize) -> Self {
         Self {

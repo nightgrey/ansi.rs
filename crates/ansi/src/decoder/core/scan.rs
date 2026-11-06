@@ -30,6 +30,10 @@ pub fn sequence<P: ParameterizedMut>(
     let mut intermediate = Inter::None;
     let mut final_char = Final::None;
 
+    // Whether an invalid byte sent the sequence into an ignore state, in which
+    // case it can never dispatch.
+    let mut ignored = false;
+
     while i < bytes.len() {
         let byte = bytes[i];
         let (next, action) = state.transition(byte);
@@ -47,9 +51,9 @@ pub fn sequence<P: ParameterizedMut>(
                 _ => {}
             },
             Action::Param => match byte {
-                b'0'..=b'9' => params.digit(byte),
-                b':' => params.sub(),
-                b';' => params.next(),
+                b'0'..=b'9' => params.push_digit(byte).unwrap(),
+                b':' => params.push_sub().unwrap(),
+                b';' => params.push_main().unwrap(),
                 // 0x3C..=0x3F: private-parameter markers `<`, `=`, `>`, `?`.
                 0x3C..=0x3F => prefix = unsafe { Prefix::from_u8_unchecked(byte) },
                 _ => {}
@@ -57,15 +61,29 @@ pub fn sequence<P: ParameterizedMut>(
             _ => {}
         }
 
+        ignored |= matches!(next, State::CsiIgnore | State::DcsIgnore);
         state = next;
         i += 1;
+
+        if ignored && state == State::Ground {
+            // The sequence was ignored or aborted (an invalid byte inside it),
+            // so it has no final byte and nothing will ever be dispatched for
+            // it. Consume exactly its bytes — the rest of the buffer belongs to
+            // what follows.
+            params.flush();
+
+            return Incremental::None(i);
+        }
     }
     params.flush();
 
     if final_char.is_none() && more {
-        Incremental::Advance(i)
+        // The buffer ended inside the sequence: none of it can be decoded yet.
+        // Zero progress is what holds it back for the next chunk — reporting
+        // the scanned length here would drop the sequence.
+        Incremental::None(0)
     } else {
-        Incremental::Ok(
+        Incremental::Some(
             DecodedSequence {
                 prefix,
                 intermediate,

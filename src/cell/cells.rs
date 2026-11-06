@@ -1,4 +1,4 @@
-use crate::{Cell, Grapheme, Graphemes, Sources};
+use crate::{Cell, Grapheme, Graphemes, Source, Sources};
 use ansi::Style;
 use std::iter::FusedIterator;
 
@@ -21,48 +21,67 @@ pub trait CellsExt {
     ///
     /// Stops as soon as the row is exhausted, so text wider than the space is
     /// clipped; a grapheme straddling the edge is written with its continuation
-    /// cells truncated. Returns the column span actually written.
+    /// cells truncated. Returns the column span actually written, or `None`
+    /// for an empty row.
     fn write(&mut self, sources: impl Sources, style: Option<Style>) -> Option<usize>;
+
+    /// Write a single source at the start of the slice, filling its
+    /// continuation cells.
+    ///
+    /// Returns the column span it claimed, or `None` if the row is empty.
+    /// Clipping mid-grapheme writes as many continuation cells as fit.
+    fn write_one(&mut self, source: impl Source, style: Option<Style>) -> Option<usize>;
 }
 
 impl CellsExt for [Cell] {
     #[inline]
     fn write(&mut self, sources: impl Sources, style: Option<Style>) -> Option<usize> {
+        if self.is_empty() {
+            return None;
+        }
+
         let mut cells = &mut *self;
         let mut count = 0;
 
         for grapheme in sources.graphemes() {
-            if cells.is_empty() {
-                break;
-            }
-
-            let width = grapheme.column_width() as usize;
-
-            let n = match cells.split_first_mut() {
-                Some((cell, rest)) => {
-                    cell.set(grapheme);
-                    if let Some(s) = style {
-                        cell.style = s;
-                    }
-
-                    let mut i = 1;
-                    for continuation in rest.iter_mut().take(width.saturating_sub(1)) {
-                        *continuation = Cell::CONTINUATION;
-                        if let Some(s) = style {
-                            continuation.style = s;
-                        }
-                        i += 1;
-                    }
-                    i
+            match cells.write_one(grapheme, style) {
+                Some(n) => {
+                    cells = &mut cells[n..];
+                    count += n;
                 }
-                _ => 0,
-            };
-
-            cells = &mut cells[n..];
-            count += n;
+                None => {
+                    break;
+                }
+            }
         }
 
         Some(count)
+    }
+
+    fn write_one(&mut self, source: impl Source, style: Option<Style>) -> Option<usize> {
+        let width = source.column_width() as usize;
+
+        match self.split_first_mut() {
+            Some((cell, rest)) => {
+                cell.set(source.inline());
+                if let Some(s) = style {
+                    cell.style = s;
+                }
+
+                let mut i = 1;
+
+                for continuation in rest.iter_mut().take(width.saturating_sub(1)) {
+                    *continuation = Cell::CONTINUATION;
+                    if let Some(s) = style {
+                        continuation.style = s;
+                    }
+                    i += 1;
+                }
+
+                Some(i)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -146,7 +165,7 @@ mod tests {
         assert_eq!(cells[2], Cell::new('c'));
     }
 
-    /// Any source shape, not just text — the point of taking `IntoSources`.
+    /// Any source shape, not just text — the point of taking `Sources`.
     #[test]
     fn every_source_shape_writes() {
         let mut cells = row::<8>();

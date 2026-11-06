@@ -7,16 +7,27 @@ use maybe::Maybe;
 use std::io::Write;
 use utils::NestedInfallibleMut;
 
+/// An owned Device Control Sequence (`ESC P`, terminated by `ST`).
+///
+/// Carries a data string in addition to the usual CSI parts — used e.g. for
+/// Sixel graphics and DECRQSS. See [`SequenceLike`](crate::SequenceLike) for
+/// the shared read API.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DcsSequence {
+    /// The private prefix bytes (e.g. `>` or `?`), if any.
     pub prefix: Prefix,
+    /// The `;`/`:`-separated parameter string.
     pub params: Parameters,
+    /// The intermediate bytes, if any.
     pub intermediates: Intermediates,
+    /// The payload between the parameters and the `ST` terminator.
     pub data: DataString,
+    /// The string terminator (`ST`).
     pub final_char: St,
 }
 
 impl DcsSequence {
+    /// An empty `DCS` with no prefix, parameters or data.
     pub fn new() -> Self {
         Self {
             prefix: Prefix::None,
@@ -27,6 +38,7 @@ impl DcsSequence {
         }
     }
 
+    /// Sets the private prefix, dropping it if `prefix` doesn't convert.
     pub fn with_prefix<T>(mut self, prefix: T) -> Self
     where
         Prefix: TryFrom<T>,
@@ -35,6 +47,7 @@ impl DcsSequence {
         self
     }
 
+    /// Extends the intermediate bytes.
     pub fn with_intermediates<T>(mut self, intermediates: impl IntoIterator<Item = T>) -> Self
     where
         Intermediates: Extend<T>,
@@ -43,11 +56,13 @@ impl DcsSequence {
         self
     }
 
+    /// Appends a new main parameter (a single value or subparameter group).
     pub fn with_param<T: Into<Param>>(mut self, params: impl IntoIterator<Item = T>) -> Self {
         self.params.push_group(params);
         self
     }
 
+    /// Appends several main parameters, each a group of values.
     pub fn with_params<T: Into<Param>, Group: IntoIterator<Item = T>>(
         mut self,
         params: impl IntoIterator<Item = Group>,
@@ -58,11 +73,14 @@ impl DcsSequence {
         self
     }
 
+    /// Extends the payload data.
     pub fn with_data(mut self, data: &[u8]) -> Self {
         self.data.extend_from_slice(data);
         self
     }
 
+    /// Sets the string terminator, keeping the old one if `final_char`
+    /// doesn't convert.
     pub fn with_final_char<T>(mut self, final_char: T) -> Self
     where
         St: TryFrom<T>,
@@ -116,12 +134,18 @@ impl Escape for DcsSequence {
     }
 }
 
+/// A borrowed view of a [`DcsSequence`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dcs<'a> {
+    /// The private prefix bytes, if any.
     pub prefix: &'a Prefix,
+    /// The parameter string.
     pub params: Params<'a>,
+    /// The intermediate bytes, if any.
     pub intermediates: &'a [Inter],
+    /// The payload data.
     pub data: &'a [u8],
+    /// The string terminator.
     pub final_char: &'a St,
 }
 impl Default for Dcs<'_> {
@@ -131,6 +155,7 @@ impl Default for Dcs<'_> {
 }
 
 impl Dcs<'_> {
+    /// An empty `DCS` view (no prefix, parameters or data).
     pub fn new() -> Self {
         Self {
             prefix: &Prefix::None,
@@ -181,7 +206,7 @@ impl Escape for Dcs<'_> {
     fn escape(&self, mut w: &mut dyn std::io::Write) -> std::io::Result<()> {
         use crate::Write;
 
-        w.write_all(&[ESC, OSC])?;
+        w.write_all(&[ESC, DCS])?;
         w.write_escape(self.params)?;
         if !self.intermediates.is_empty() {
             w.write_all(self.intermediates.as_bytes())?;
@@ -193,5 +218,23 @@ impl Escape for Dcs<'_> {
             w.write_all(self.final_char.as_str().as_bytes())?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dcs_escapes_with_dcs_intro() {
+        // Regression: `Dcs::escape` used to open with `[ESC, OSC]`, emitting
+        // DCS payloads as OSC sequences.
+        let mut out = Vec::new();
+        DcsSequence::new()
+            .with_param([63])
+            .with_data(b"*|q")
+            .escape(&mut out)
+            .unwrap();
+        assert_eq!(out, [ESC, DCS, b'6', b'3', b'*', b'|', b'q']);
     }
 }

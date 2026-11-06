@@ -3,14 +3,14 @@
 //! [`BufferIndexExt`] extends the core [`BufferIndex`] trait with methods that
 //! depend on the buffer's grid dimensions — computing the `(x, y)` position,
 //! checking whether an index lies within bounds, and converting indices to
-//! alternative representations like [`Point`] or [`Range<usize>`].
+//! alternative representations like [`Point`] or [`ops::Range<usize>`].
 //!
 //! All `BufferIndex` types that also implement [`BufferIndexMany`] and
 //! [`BufferIndexIter`] receive a blanket implementation via this trait.
 //! Implementations for `usize`, `Point`, `PointLike`, `Row`, and all
 //! `Range` types are provided below.
 
-use crate::{Buffer, BufferIndex, BufferIndexIter, BufferIndexMany, Cell};
+use crate::{Buffer, BufferIndex, BufferIndexMany, Cell};
 use geometry::{Point, PointLike, Resolve, Row};
 use std::ops;
 
@@ -19,7 +19,7 @@ use std::ops;
 /// Provides methods that require knowledge of the buffer's width and height:
 /// grid-coordinate extraction, bounds queries, length computation, and
 /// conversions between index representations.
-pub trait BufferIndexExt: BufferIndex + BufferIndexMany + BufferIndexIter {
+pub trait BufferIndexExt: BufferIndex + BufferIndexMany {
     /// Returns the column (`x`) of the first cell covered by this index.
     fn x(&self, context: &Buffer) -> u16 {
         (self.to_index(context) % context.width() as usize) as u16
@@ -74,20 +74,17 @@ pub trait BufferIndexExt: BufferIndex + BufferIndexMany + BufferIndexIter {
         self.clone().into_point(context)
     }
 
-    /// Returns `self` as a [`Range<usize>`].
+    /// Returns `self` as a [`ops::Range<usize>`].
     fn into_range(self, context: &Buffer) -> ops::Range<usize> {
         self.start(context)..self.end(context)
     }
 
-    /// Returns `self` as a [`Range<usize>`].
+    /// Returns `self` as a [`ops::Range<usize>`].
     fn to_range(&self, context: &Buffer) -> ops::Range<usize> {
         self.clone().into_range(context)
     }
 }
-pub trait BufferSingleIndex: BufferIndexExt<Output = Cell> {}
-impl<B: BufferIndexExt<Output = Cell>> BufferSingleIndex for B {}
-pub trait BufferManyIndex: BufferIndexExt<Output = [Cell]> {}
-impl<B: BufferIndexExt<Output = [Cell]>> BufferManyIndex for B {}
+
 // --------------------------------------------------------------------------
 // usize, Point, PointLike, Row
 // --------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 //! [`BitmapArray`] holds a compile-time number of blocks and never grows: its
 //! [`len`](BitmapArray::len) *is* its [`capacity`](BitmapArray::capacity), so
 //! every bit it names exists from the moment it is created. See the
-//! [macros module](super::r#impl) for the vocabulary all the bitmaps share.
+//! [`super::base`] for the vocabulary all the bitmaps share.
 //!
 //! # Performance
 //!
@@ -20,7 +20,7 @@ use super::base::USIZE_BITS;
 ///
 /// Unlike the growable bitmaps, setting a bit out of range is a caller bug and
 /// panics — there is nowhere to grow into. Use [`try_set`](Self::try_set) and
-/// [`try_set`](Self::try_set) where that is a real possibility.
+/// [`try_unset`](Self::try_unset) where that is a real possibility.
 ///
 /// # Examples
 ///

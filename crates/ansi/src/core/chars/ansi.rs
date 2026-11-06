@@ -6,6 +6,8 @@ use std::fmt;
 use std::marker::Destruct;
 use thiserror::Error;
 
+/// Classifies a byte by its role in the ANSI sequence grammar (ground,
+/// string data, prefix, parameter, intermediate, final, terminator).
 pub const trait AnsiChar {
     /// Returns `true` if the value is in the ANSI ground range.
     ///
@@ -48,6 +50,7 @@ pub const trait AnsiChar {
     fn is_ansi_st(&self) -> bool;
 }
 
+/// A sequence of ANSI characters, viewable as raw bytes or a string.
 pub const trait AnsiChars {
     fn as_bytes(&self) -> &[u8];
     fn as_str(&self) -> &str;
@@ -98,7 +101,7 @@ impl AnsiChar for u8 {
 impl AnsiChar for char {
     #[inline]
     fn is_ansi_ground(&self) -> bool {
-        self.is_digit(16)
+        (0x21..=0xFF).contains(&(*self as u8))
     }
 
     #[inline]
@@ -588,28 +591,35 @@ ansi_char!(
         /// U+003F
         QuestionMark = 63,
     },
-    const |b| (0x3C..=0x7E).contains(&b),
+    const |b| (0x3C..=0x3F).contains(&b),
     0x3C..=0x3F
 );
 
 ansi_char!(
+    ///
+    /// The two bytes of a 7-bit string terminator (`ST` = `ESC \`),
+    /// per ECMA-48. OSC/DCS strings may also end in BEL, CAN or SUB;
+    /// those are single control bytes and are not `St`s.
+    ///
+    /// The match range is exactly these two bytes, not the span between
+    /// them — the enum is sparse, so a wider range would let
+    /// `from_u8_unchecked` mint invalid values.
     pub enum St {
         /// U+001B
         Escape = 27,
         /// U+005C
         ReverseSolidus = 92,
     },
-    const |b| (0x1B..=0x5C).contains(&b),
-    0x1B..=0x5C
+    const |b| b == 0x1B || b == 0x5C,
+    0x1B | 0x5C
 );
 
 ansi_char!(
     ///
-    /// The range of final characters differs between the different types of sequences:
-    ///
-    /// - ESC (`0x30..=0x7E`)
-    /// - CSI (`0x40..=0x7E`)
-    /// - OSC/DCS (`0x1B..=0x5C`)
+    /// The final byte terminates an ESC or CSI sequence; per ECMA-48 both
+    /// use the range `0x40..=0x7E`. OSC/DCS strings end in a string
+    /// terminator (BEL or ESC `\`) instead of a final byte; those are
+    /// covered here too via the `Escape`/`ReverseSolidus` variants.
     ///
     /// `Final` covers all.
     ///
@@ -766,46 +776,54 @@ ansi_char!(
         /// U+001B
         Escape = 27,
     },
-    const |b| (0x30..=0x7E).contains(&b),
-    0x30..=0x7E
+    const |b| (0x40..=0x7E).contains(&b),
+    0x40..=0x7E
 );
 
 const impl Final {
+    /// `true` if `b` is a valid ESC final byte (0x40–0x7E).
     #[inline]
     pub fn matches_esc(b: u8) -> bool {
-        (0x30..=0x7E).contains(&b)
+        (0x40..=0x7E).contains(&b)
     }
 
+    /// `true` if `b` is a valid CSI final byte (0x40–0x7E).
     #[inline]
     pub fn matches_csi(b: u8) -> bool {
         (0x40..=0x7E).contains(&b)
     }
 
+    /// `true` if `b` is in the OSC string-terminator range.
     #[inline]
     pub fn matches_osc(b: u8) -> bool {
         (0x1B..=0x5C).contains(&b)
     }
 
+    /// `true` if `b` is in the DCS string-terminator range.
     #[inline]
     pub fn matches_dcs(b: u8) -> bool {
         (0x1B..=0x5C).contains(&b)
     }
 
+    /// `true` if this final byte can terminate an ESC sequence.
     #[inline]
     pub fn is_esc(self) -> bool {
-        (0x30..=0x7E).contains(&self.to_u8())
+        (0x40..=0x7E).contains(&self.to_u8())
     }
 
+    /// `true` if this final byte can terminate a CSI sequence.
     #[inline]
     pub fn is_csi(self) -> bool {
         (0x40..=0x7E).contains(&self.to_u8())
     }
 
+    /// `true` if this byte can terminate an OSC string.
     #[inline]
     pub fn is_osc(self) -> bool {
         (0x1B..=0x5C).contains(&self.to_u8())
     }
 
+    /// `true` if this byte can terminate a DCS string.
     #[inline]
     pub fn is_dcs(self) -> bool {
         (0x1B..=0x5C).contains(&self.to_u8())
@@ -823,7 +841,8 @@ impl From<St> for Final {
     }
 }
 
-#[derive(Debug, Error)]
+/// An error when parsing or appending ANSI sequence characters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum ParseAnsiCharError {
     #[error("Adding this character would overflow")]
     Overflow,

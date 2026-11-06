@@ -26,11 +26,9 @@
 #![feature(macro_metavar_expr)]
 #![feature(macro_metavar_expr_concat)]
 #![feature(slice_index_methods)]
-#![feature(never_type)]
 #![feature(trusted_len)]
 #![feature(range_bounds_is_empty)]
 #![feature(slice_range)]
-#![feature(box_vec_non_null)]
 #![feature(str_as_str)]
 extern crate core;
 #[macro_use]
@@ -65,4 +63,7 @@ pub use counting_writer::*;
 
 pub use utils_derive::*;
 mod delta;
+mod timeout;
+
 pub use delta::*;
+pub use timeout::*;

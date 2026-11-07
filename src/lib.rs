@@ -37,9 +37,9 @@
 //! measure     compose       diff          bytes
 //! ```
 //!
-//! Every stage reads the same solved [`Viewport`] and keeps only its own belief
+//! Every stage reads the same solved [`ViewportState`] and keeps only its own belief
 //! about the terminal. [`ViewportMode`] is branched on in exactly two places:
-//! the layout solve ([`Viewport::spacing`]) and addressing ([`Anchor`]).
+//! the layout solve ([`ViewportState::spacing`]) and addressing ([`Anchor`]).
 //!
 //! # Vocabulary
 //!

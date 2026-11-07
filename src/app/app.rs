@@ -1,6 +1,6 @@
 //! The frame driver: one value holding the session, the geometry and the stages.
 
-use crate::{BufferSurface, Content, RenderError, Renderer, Viewport, ViewportMode};
+use crate::{BufferSurface, Content, RenderError, Renderer, ViewportState, ViewportMode};
 use ansi::{Capabilities, CursorPosition, Kitty, Mode, Write as _};
 use geometry::{Bounded, Size};
 use number::SaturatingAdd;
@@ -10,15 +10,15 @@ use terminal::{Session, SessionOptions, TtyOps};
 use thiserror::Error;
 use utils::Delta;
 
-/// The app: an exclusive terminal session, the solved [`Viewport`], the
+/// The app: an exclusive terminal session, the solved [`ViewportState`], the
 /// [`Renderer`] and the [`Content`] painted into it, in one value.
 ///
 /// # Frame
 ///
 /// [`render`](Self::render) is measure → solve → compose → present:
 ///
-/// 1. [`Content::measure`] under [`Viewport::spacing`];
-/// 2. [`Viewport::fit`] with the measured size;
+/// 1. [`Content::measure`] under [`ViewportState::spacing`];
+/// 2. [`ViewportState::fit`] with the measured size;
 /// 3. [`Renderer::reconcile`], so the buffers and the encoder describe it;
 /// 4. [`Content::paint`] into the back buffer;
 /// 5. [`Renderer::render`], which diffs the buffers and writes the frame.
@@ -34,12 +34,11 @@ use utils::Delta;
 /// it. On the alternate screen the terminal restores the cursor itself.
 #[derive(Debug)]
 pub struct App<T: Content, W: Write> {
-    /// The viewport geometry, tracked so consumers can see what changed
-    /// between committed frames.
-    pub viewport: Delta<Viewport>,
+    /// The viewport geometry.
+    pub viewport: Delta<ViewportState>,
     /// The renderer: back buffer, arena and encoder.
     pub renderer: Renderer<W>,
-    /// The exclusive terminal session the app owns.
+    /// The terminal session the app owns.
     pub session: Session,
     /// The content painted each frame.
     pub content: T,
@@ -76,7 +75,7 @@ impl<T: Content, W: Write> App<T, W> {
         let mut session = Session::try_new(session)?;
         let window = session.try_size()?;
 
-        let viewport = Viewport::new(viewport)
+        let viewport = ViewportState::new(viewport)
             .with_window(window)
             .with_origin(session.try_cursor_position()?);
 

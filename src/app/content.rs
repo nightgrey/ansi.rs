@@ -11,31 +11,24 @@ use number::Max;
 pub trait Content {
     /// The size this content wants under `space`, in cells.
     fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError>;
-    /// Paints this content onto `surface`.
-    fn paint(&mut self, surface: &mut BufferSurface) -> Result<(), RenderError>;
+    /// Paints this content.
+    fn paint(&mut self, painter: &mut Painter) -> Result<(), RenderError>;
 }
 
-/// Immediate-mode content: a closure that paints one frame through a
-/// [`Painter`], which carries the painter, and with it the clip, origin and style.
-///
-/// `measure` reports [`Size::MAX`] because an immediate paint has no intrinsic
-/// size to declare — the caller's viewport is the space, and the closure draws
-/// within it.
 pub struct Immediate<F>(pub F)
 where
-    F: FnMut(&mut Painter<BufferSurface>) -> Result<(), PainterError>;
+    F: FnMut(&mut Painter) -> Result<(), PainterError>;
 
 impl<F> Content for Immediate<F>
 where
-    F: FnMut(&mut Painter<BufferSurface>) -> Result<(), PainterError>,
+    F: FnMut(&mut Painter) -> Result<(), PainterError>,
 {
     fn measure(&mut self, _spacing: Spacing) -> Result<Size, RenderError> {
         Ok(Size::MAX)
     }
 
-    fn paint(&mut self, surface: &mut BufferSurface<'_>) -> Result<(), RenderError> {
-        (self.0)(&mut Painter::new(surface))?;
-
+    fn paint(&mut self, painter: &mut Painter) -> Result<(), RenderError> {
+        (self.0)(painter)?;
         Ok(())
     }
 }

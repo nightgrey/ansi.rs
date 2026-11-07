@@ -262,7 +262,7 @@ y += frame.height;
 }
 ```
 
-### 4.3 `Viewport` — `src/app/viewport.rs`
+### 4.3 `ViewportState` — `src/app/viewport.rs`
 
 Two changes:
 

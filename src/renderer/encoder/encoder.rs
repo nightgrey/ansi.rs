@@ -1,6 +1,6 @@
 use super::cursor_move::Movement;
 use super::pen::Pen;
-use crate::{Anchor, RenderCommand, RenderError, Scroll, Viewport, ViewportMode};
+use crate::{Anchor, RenderCommand, RenderError, Scroll, ViewportState, ViewportMode};
 use crate::{Arena, Source};
 use ansi::{
     Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition, CursorUp,
@@ -224,7 +224,7 @@ impl<W: Write> Encoder<W> {
     /// changed). An origin change only forgets the cursor: an inline band that
     /// scrolled moved *with* the terminal, so the cells are still correct and
     /// only the anchor is stale.
-    pub fn reconcile(&mut self, viewport: &Viewport) -> bool {
+    pub fn reconcile(&mut self, viewport: &ViewportState) -> bool {
         let mode_changed = self.mode != viewport.mode();
         let resized = self.size != viewport.size();
         let anchor = match viewport.mode() {
@@ -483,7 +483,7 @@ impl Encoder<Cursor<Vec<u8>>> {
 #[cfg(test)]
 mod tests {
     use crate::{Arena, ViewportMode};
-    use crate::{RenderCommand, Scroll, Viewport};
+    use crate::{RenderCommand, Scroll, ViewportState};
     use ansi::Capabilities;
     use geometry::{Bounded, Point, Size};
     use std::io::Cursor;
@@ -544,7 +544,7 @@ mod tests {
     #[test]
     fn a_move_is_absolute_and_row_major() {
         assert_encode!(
-            Viewport::Fullscreen().with_window(Size::new(80, 24)),
+            ViewportState::Fullscreen().with_window(Size::new(80, 24)),
             &[RenderCommand::Move(Point::new(4, 2))],
             "\x1b[3;5H"
         );
@@ -552,7 +552,7 @@ mod tests {
     #[test]
     fn an_inline_move_is_offset_by_the_region_origin() {
         assert_encode!(
-            Viewport::Inline(5)
+            ViewportState::Inline(5)
                 .with_window(Size::new(80, 24))
                 .with_origin(Point::new(0, 10)),
             &[RenderCommand::Move(Point::new(0, 1))],
@@ -565,7 +565,7 @@ mod tests {
     #[test]
     fn a_move_to_where_the_cursor_already_is_emits_nothing() {
         let mut encoder = Encoder::default();
-        let mut screen = Delta::from(Viewport::Fullscreen().with_window(Size::new(80, 24)));
+        let mut screen = Delta::from(ViewportState::Fullscreen().with_window(Size::new(80, 24)));
         encoder.reconcile(&screen);
         let mut arena = Arena::new();
         let commands = [RenderCommand::Move(Point::new(4, 2))];
@@ -590,7 +590,7 @@ mod tests {
     #[test]
     fn an_extent_change_forgets_the_cursor() {
         let mut encoder = Encoder::default();
-        let screen = Viewport::Fullscreen().with_window(Size::new(80, 24));
+        let screen = ViewportState::Fullscreen().with_window(Size::new(80, 24));
         encoder.reconcile(&screen);
         let arena = Arena::new();
 
@@ -615,7 +615,7 @@ mod tests {
         // The region is the whole point: without DECSTBM, IL/DL would move
         // every row below the cursor and `bottom` would mean nothing.
         assert_encode!(
-            Viewport::Fullscreen().with_window(Size::new(80, 24)),
+            ViewportState::Fullscreen().with_window(Size::new(80, 24)),
             &[RenderCommand::Scroll(Scroll {
                 top: 2,
                 bottom: 7,
@@ -628,7 +628,7 @@ mod tests {
     #[test]
     fn a_scroll_down_scrolls_down() {
         assert_encode!(
-            Viewport::Fullscreen().with_window(Size::new(80, 24)),
+            ViewportState::Fullscreen().with_window(Size::new(80, 24)),
             &[RenderCommand::Scroll(Scroll {
                 top: 0,
                 bottom: 3,
@@ -644,7 +644,7 @@ mod tests {
         // after a scroll must re-address rather than be elided against a pen
         // that was never updated.
         let bytes = encoder!(
-            Viewport::Fullscreen().with_window(Size::new(80, 24)),
+            ViewportState::Fullscreen().with_window(Size::new(80, 24)),
             &[
                 RenderCommand::Move(Point::new(0, 0)),
                 RenderCommand::Scroll(Scroll {
@@ -667,7 +667,7 @@ mod tests {
         // An inline region's rows are not screen rows, so both margins go
         // through the anchor like every other address.
         assert_encode!(
-            Viewport::Inline(5)
+            ViewportState::Inline(5)
                 .with_window(Size::new(80, 24))
                 .with_origin(Point::new(0, 10)),
             &[RenderCommand::Scroll(Scroll {
@@ -687,7 +687,7 @@ mod tests {
     fn moved(from: (u16, u16), to: (u16, u16)) -> String {
         let mut encoder = Encoder::default();
         encoder.capabilities = Capabilities::All;
-        let screen = Viewport::Fullscreen().with_window(Size::new(80, 24));
+        let screen = ViewportState::Fullscreen().with_window(Size::new(80, 24));
         encoder.reconcile(&screen);
         encoder.pen.move_to(Point::new(from.0, from.1));
         let arena = Arena::new();
@@ -764,7 +764,7 @@ mod tests {
         // delayed-wrap state; the next move CRs out of it and plans
         // relatively — the row survived, no CUP needed.
         let mut encoder = Encoder::default();
-        let screen = Viewport::Fullscreen().with_window(Size::new(80, 24));
+        let screen = ViewportState::Fullscreen().with_window(Size::new(80, 24));
         encoder.reconcile(&screen);
         encoder.pen.move_to(Point::new(79, 0));
         let arena = Arena::new();
@@ -788,7 +788,7 @@ mod tests {
         // TERM=dumb gets no absolute-only sequences.
         let mut encoder = Encoder::default();
         encoder.capabilities = Capabilities::empty();
-        let screen = Viewport::Fullscreen().with_window(Size::new(80, 24));
+        let screen = ViewportState::Fullscreen().with_window(Size::new(80, 24));
         encoder.reconcile(&screen);
         encoder.pen.move_to(Point::new(0, 1));
         let arena = Arena::new();

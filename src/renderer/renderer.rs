@@ -1,5 +1,5 @@
 use crate::{
-    Arena, BufferSurface, Cell, DoubleBuffer, Grapheme, PainterError, Viewport, ViewportMode,
+    Arena, BufferSurface, Cell, DoubleBuffer, Grapheme, PainterError, ViewportState, ViewportMode,
 };
 use crate::{Encoder, Presenter, Scroll};
 use ansi::{Capabilities, Style};
@@ -81,7 +81,7 @@ impl<W: Write> Renderer<W> {
     /// Call this after the viewport has been solved and before painting, so
     /// the surface the content paints into and the encoder's addressing model
     /// both describe the frame that is about to be composed.
-    pub fn reconcile(&mut self, viewport: &Viewport) -> Result<(), RenderError> {
+    pub fn reconcile(&mut self, viewport: &ViewportState) -> Result<(), RenderError> {
         // Updates mode, size and anchor first: `invalidate` addresses through
         // the anchor, so it has to be current before anything is written.
         let invalidated = self.encoder.reconcile(viewport);
@@ -101,7 +101,7 @@ impl<W: Write> Renderer<W> {
 
     /// Switches the encoder's addressing mode.
     ///
-    /// Prefer [`sync`](Self::reconcile) when a solved [`Viewport`] is available:
+    /// Prefer [`sync`](Self::reconcile) when a solved [`ViewportState`] is available:
     /// it also updates the size and anchor and invalidates the screen model.
     pub fn switch(&mut self, mode: ViewportMode) {
         self.encoder.switch(mode);
@@ -109,7 +109,7 @@ impl<W: Write> Renderer<W> {
 
     /// Resizes the buffers and the encoder's viewport size.
     ///
-    /// Prefer [`sync`](Self::reconcile) when a solved [`Viewport`] is available.
+    /// Prefer [`sync`](Self::reconcile) when a solved [`ViewportState`] is available.
     pub fn resize(&mut self, bounds: Size) {
         self.buffer.resize(bounds);
         self.encoder.resize(bounds);
@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn sync_resizes_and_anchors_to_an_inline_viewport() {
         let mut renderer = Renderer::new(Size::new(80, 24), Cursor::new(Vec::new()));
-        let viewport = Viewport::Inline(5)
+        let viewport = ViewportState::Inline(5)
             .with_window(Size::new(80, 24))
             .with_origin(Point::new(0, 10));
 

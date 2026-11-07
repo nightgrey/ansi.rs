@@ -10,7 +10,7 @@ code; ran `cargo check/test/doc`, `clippy`, `package`, and
 This is a strong codebase. The rest of the document is deliberately about what
 to change, so it is worth stating what is already working:
 
-- The **vocabulary** is unusually clean: `Viewport` → `Content` → `Renderer` →
+- The **vocabulary** is unusually clean: `ViewportState` → `Content` → `Renderer` →
   `Presenter` → `Encoder`, each with one belief about the terminal, each stage
   named in the crate docs. `notes/possible-architecture.md` is a real design
   record, not a TODO list.
@@ -326,7 +326,7 @@ primitives are concrete:
 - styled `insert_above` — `Presenter::insert_above` does not exist at all.
 - cell-run → ANSI string — `Buffer::to_string` is plain text only
   (`src/buffer/buffer.rs:742`).
-- user-controlled scroll offset — `Viewport` policy is always bottom-anchored.
+- user-controlled scroll offset — `ViewportState` policy is always bottom-anchored.
 - `FrameLog` — planned, not present.
 
 Do it as one milestone with §2.1, with a demo that streams an LLM-style log and

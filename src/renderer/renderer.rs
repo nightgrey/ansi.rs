@@ -1,5 +1,6 @@
 use crate::{
-    Arena, BufferSurface, Cell, DoubleBuffer, Grapheme, PainterError, ViewportMode, ViewportState,
+    Arena, Cell, DoubleBuffer, Grapheme, PainterError, ViewportMode,
+    ViewportState,
 };
 use crate::{Encoder, Presenter, Scroll};
 use ansi::{Capabilities, Style};

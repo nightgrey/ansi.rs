@@ -38,8 +38,6 @@ impl DoubleBuffer {
         self.back.resize(size);
     }
 
-    /// Forget what the terminal shows: the front buffer is cleared, so the
-    /// next present diffs against an empty screen and repaints everything.
     pub fn invalidate(&mut self) {
         self.front.clear();
     }

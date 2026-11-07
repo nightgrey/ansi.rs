@@ -1,6 +1,6 @@
 mod anchor;
-pub mod cursor_move;
 mod encoder;
+pub mod movement;
 pub mod pen;
 
 pub use anchor::*;

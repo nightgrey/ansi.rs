@@ -62,4 +62,9 @@ pub mod index;
 pub use index::*;
 
 mod debug;
+// Cells and their grid.
+pub mod cell;
+// Glyph storage: `Grapheme`, `Arena`, resolution.
+pub mod grapheme;
+
 pub use debug::*;

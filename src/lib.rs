@@ -40,13 +40,9 @@ pub use document::*;
 mod renderer;
 pub use renderer::*;
 
-// Cells and their grid.
-mod cell;
-pub use cell::*;
+pub use buffer::cell::*;
 
-// Glyph storage: `Grapheme`, `Arena`, resolution.
-mod grapheme;
-pub use grapheme::*;
+pub use buffer::grapheme::*;
 
 // The cell grid: `Buffer` and its slices.
 mod buffer;
@@ -55,5 +51,4 @@ pub use buffer::*;
 // Immediate-mode layout tree: `Mono` and the element wrappers.
 pub mod mono;
 
-// Line, block and shade symbols: borders, rules, gradients.
 pub mod symbols;

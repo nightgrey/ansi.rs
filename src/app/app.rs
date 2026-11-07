@@ -1,6 +1,6 @@
 //! The frame driver: one value holding the session, the geometry and the stages.
 
-use crate::{BufferSurface, Content, RenderError, Renderer, ViewportState, ViewportMode, Painter};
+use crate::{BufferSurface, Content, Painter, RenderError, Renderer, ViewportMode, ViewportState};
 use ansi::{Capabilities, CursorPosition, Kitty, Mode, Write as _};
 use geometry::{Bounded, Size};
 use number::SaturatingAdd;
@@ -120,14 +120,17 @@ impl<T: Content, W: Write> App<T, W> {
         // Resize/anchor before painting, so the surface the content draws into
         // and the encoder's addressing model already describe this frame.
         self.renderer.reconcile(&self.viewport)?;
-        self.content.paint(&mut Painter::new(&mut BufferSurface::new(&mut self.renderer.buffer.back, &mut self.renderer.arena)))?;
+        self.content
+            .paint(&mut Painter::new(&mut BufferSurface::new(
+                &mut self.renderer.buffer.back,
+                &mut self.renderer.arena,
+            )))?;
 
         self.renderer.render()?;
         self.viewport.commit();
 
         Ok(())
     }
-
 
     /// Forces the next render to repaint everything.
     ///

@@ -51,7 +51,7 @@ mod tests {
         });
 
         let mut surface = BufferSurface::new(&mut buffer, &mut arena);
-        content.paint(&mut surface).unwrap();
+        content.paint(&mut Painter::new(&mut surface)).unwrap();
 
         assert_eq!(buffer[Point::ZERO].style.background, Color::Red);
     }

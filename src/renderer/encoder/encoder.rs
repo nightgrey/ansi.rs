@@ -1,6 +1,8 @@
 use super::cursor_move::Movement;
 use super::pen::Pen;
-use crate::{Anchor, RenderCommand, RenderError, Scroll, ViewportState, ViewportMode, ViewportDiff};
+use crate::{
+    Anchor, RenderCommand, RenderError, Scroll, ViewportDiff, ViewportMode, ViewportState,
+};
 use crate::{Arena, Source};
 use ansi::{
     Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition, CursorUp,
@@ -489,7 +491,6 @@ mod tests {
             rendered
         }
     }
-
 
     macro_rules! assert_encode {
         // encoder, screen, commands, expected

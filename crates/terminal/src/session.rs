@@ -21,11 +21,12 @@
 //! # }
 //! ```
 
-use crate::{FdOps, TtyOps};
+use crate::{FdOps, TtyOps, tty};
 use crate::{TtyRaw, teardown};
 use ansi::{Kitty, Mode, Modes, ResetMode, SetMode, Setting, Write as _};
 use derive_more::Deref;
 use geometry::Size;
+use std::fmt::Arguments;
 use std::io::{self, BufWriter, Write};
 use std::io::{ErrorKind, IsTerminal};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, RawFd};
@@ -81,7 +82,7 @@ pub struct Session {
     options: SessionOptions,
     /// Buffered output. Frames are written through here, so call
     /// [`flush`](Write::flush) when the bytes have to be visible now.
-    tty: BufWriter<TtyRaw>,
+    fd: BufWriter<TtyRaw>,
     latch: Latch,
 }
 
@@ -159,7 +160,7 @@ impl Session {
 
         Ok(Self {
             options,
-            tty: BufWriter::new(fd),
+            fd: BufWriter::new(fd),
             latch,
         })
     }
@@ -271,29 +272,39 @@ impl Drop for Session {
 }
 impl AsFd for Session {
     fn as_fd(&self) -> BorrowedFd<'_> {
-        self.tty.get_ref().as_fd()
+        self.fd.get_ref().as_fd()
     }
 }
 
 impl AsRawFd for Session {
     fn as_raw_fd(&self) -> RawFd {
-        self.tty.get_ref().as_raw_fd()
+        self.fd.get_ref().as_raw_fd()
     }
 }
 
 impl Write for Session {
     #[inline]
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.tty.write(buf)
+        self.fd.write(buf)
+    }
+
+    #[inline]
+    fn write_fmt(&mut self, args: Arguments<'_>) -> io::Result<()> {
+        self.fd.write_fmt(args)
     }
 
     #[inline]
     fn write_vectored(&mut self, bufs: &[std::io::IoSlice<'_>]) -> io::Result<usize> {
-        self.tty.write_vectored(bufs)
+        self.fd.write_vectored(bufs)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.tty.flush()
+        self.fd.flush()
+    }
+
+    #[inline]
+    fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
+        self.fd.write_all(buf)
     }
 }
 

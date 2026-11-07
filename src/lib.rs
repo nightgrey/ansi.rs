@@ -27,42 +27,8 @@
 #![feature(once_cell_get_mut)]
 #![feature(const_closures)]
 #![feature(reentrant_lock)]
-//! A terminal UI toolkit built around a solved frame geometry and one paint
-//! path.
-//!
-//! # The pipeline
-//!
-//! ```text
-//! Content ──► Renderer ──► Presenter ──► Encoder ──► tty
-//! measure     compose       diff          bytes
-//! ```
-//!
-//! Every stage reads the same solved [`ViewportState`] and keeps only its own belief
-//! about the terminal. [`ViewportMode`] is branched on in exactly two places:
-//! the layout solve ([`ViewportState::spacing`]) and addressing ([`Anchor`]).
-//!
-//! # Vocabulary
-//!
-//! One concept, one name, one owner:
-//!
-//! | Concept | Type | Owns |
-//! |---|---|---|
-//! | cells | [`Buffer`] | the flat `Cell` grid |
-//! | glyph store | [`Arena`] | interned extended clusters |
-//! | paint target | [`BufferSurface`] | `&mut Buffer` + `&mut Arena` |
-//! | drawing state | [`Painter`] | clip, origin, style |
-//! | retained content | [`Document`] | the element tree |
-//! | frame driver | [`App`] | `Delta<Viewport>`, session, the stages |
-//! | compose | [`Renderer`] | arena + back buffer |
-//! | diff | [`Presenter`] | front buffer + span scratch |
-//! | bytes | [`Encoder`] | out, pen, anchor |
-//!
-//! [`Painter`] is the immediate-mode API over a `Surface`; [`Document`] is the
-//! retained-mode `Content`. Both paint through the same `Surface`, so clipping
-//! and damage have exactly one implementation.
 extern crate core;
 
-// Frame driver: `App`, `Viewport`, `Content`.
 mod app;
 pub use app::*;
 

@@ -26,7 +26,7 @@
 //!   unambiguous when parsed back (see `rand_style`).
 
 use crate::{Arena, Buffer, Cell, DoubleBuffer, Renderer};
-use crate::{Encoder, Presenter, ViewportState, ViewportMode};
+use crate::{Encoder, Presenter, ViewportMode, ViewportState};
 use ansi::{Attribute, Capabilities, Color, Style, Styled};
 use geometry::{Bounded, Size};
 use std::cell::RefCell;
@@ -446,7 +446,9 @@ impl Rig {
         Self {
             presenter: renderer.presenter,
             encoder: renderer.encoder,
-            geometry: Delta::from(ViewportState::Fullscreen().with_window(Size::new(width, height))),
+            geometry: Delta::from(
+                ViewportState::Fullscreen().with_window(Size::new(width, height)),
+            ),
             sink,
             term: Oracle::new(width, height),
             buffer: renderer.buffer,

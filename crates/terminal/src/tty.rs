@@ -437,6 +437,10 @@ impl TtyRaw {
         }))
     }
 
+    pub fn into_inner(self) -> OwnedFd {
+        self.0
+    }
+
     /// Duplicates the terminal fd into a new, independent handle.
     pub fn try_clone(&self) -> io::Result<Self> {
         Ok(Self(self.0.try_clone()?))

@@ -1,5 +1,8 @@
 set dotenv-load
 
+build:
+    cargo build
+
 # Run a binary
 run name:
 	cargo run --quiet --example {{ name }}
@@ -8,8 +11,10 @@ run name:
 dev name="inline":
     #!/usr/bin/fish
     set -l items $(cargo metadata --no-deps --format-version=1 | rg 'inline' | jq -r ' .packages[] | select(.name == "kosmos") | .targets[] | select(.kind[] == "example") | .name' | sort)
-    if contains {{name}} $items
-        just _dev {{name}}
+    set -l matches (string match -r -i ".*{{name}}.*" $items)
+
+    if test (count $matches) -eq 1
+        just _dev "$matches[1]"
     else
         just _dev (string split0 $items | fzy)
     end

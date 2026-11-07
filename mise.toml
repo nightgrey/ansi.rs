@@ -3,5 +3,5 @@ rust = "nightly"
 
 [env]
 ENABLE_LSP_TOOL = 1
-RUST_BACKTRACE = 1
-RUSTFLAGS = "-Awarnings"
+RUST_BACKTRACE="full"
+RUSTFLAGS="-Awarnings --cap-lints allow"

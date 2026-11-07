@@ -245,24 +245,24 @@ where
     Point<T>: [const] OrdBy,
 {
     fn min_x(&self) -> T {
-        self.start.min_component(self.end).x
+        self.start.component_min(self.end).x
     }
     fn min_y(&self) -> T {
-        self.start.min_component(self.end).y
+        self.start.component_min(self.end).y
     }
     fn max_x(&self) -> T {
-        self.start.max_component(self.end).x
+        self.start.component_max(self.end).x
     }
     fn max_y(&self) -> T {
-        self.start.max_component(self.end).y
+        self.start.component_max(self.end).y
     }
 
     fn min(&self) -> Point<T> {
-        self.start.min_component(self.end)
+        self.start.component_min(self.end)
     }
 
     fn max(&self) -> Point<T> {
-        self.start.max_component(self.end)
+        self.start.component_max(self.end)
     }
 }
 

@@ -99,8 +99,8 @@ const impl<T: Copy> Rect<T> {
         let min = min.into();
         let max = max.into();
         Self {
-            min: min.min_component(max),
-            max: min.max_component(max),
+            min: min.component_min(max),
+            max: min.component_max(max),
         }
     }
 }

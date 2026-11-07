@@ -104,8 +104,8 @@ where
         }
 
         let result = Rect {
-            min: self.min().max_component(rhs.min()),
-            max: self.max().min_component(rhs.max()),
+            min: self.min().component_max(rhs.min()),
+            max: self.max().component_min(rhs.max()),
         };
 
         if result.min_x() < result.max_x() && result.min_y() < result.max_y() {
@@ -138,8 +138,8 @@ where
         }
 
         Some(Rect {
-            min: self.min().min_component(rhs.min()),
-            max: self.max().max_component(rhs.max()),
+            min: self.min().component_min(rhs.min()),
+            max: self.max().component_max(rhs.max()),
         })
     }
 
@@ -153,8 +153,8 @@ where
         }
 
         Rect {
-            min: self.min().min_component(rhs.min()),
-            max: self.max().max_component(rhs.max()),
+            min: self.min().component_min(rhs.min()),
+            max: self.max().component_max(rhs.max()),
         }
     }
 }

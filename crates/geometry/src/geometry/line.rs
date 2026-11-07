@@ -44,8 +44,8 @@ const impl<T> Line<T> {
         T: Copy + [const] Ord + [const] Destruct,
     {
         Self {
-            start: self.start.min_component(self.end),
-            end: self.start.max_component(self.end),
+            start: self.start.component_min(self.end),
+            end: self.start.component_max(self.end),
         }
     }
 }

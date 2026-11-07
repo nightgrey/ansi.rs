@@ -71,7 +71,7 @@ impl From<String> for Text<'_> {
 }
 impl Mono for &str {
     fn measure(&self, space: Size) -> Size {
-        Text::measure(self).min_component(space)
+        Text::measure(self).component_min(space)
     }
 
     fn render(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
@@ -97,7 +97,7 @@ impl Mono for String {
 }
 impl Mono for Text<'_> {
     fn measure(&self, space: Size) -> Size {
-        self.size.min_component(space)
+        self.size.component_min(space)
     }
 
     fn render(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {

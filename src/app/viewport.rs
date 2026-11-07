@@ -350,7 +350,7 @@ impl ViewportState {
                         .saturating_add(1)
                         .min(state.window.height().saturating_sub(1)),
                 )
-                .min_component(Point::new(state.window.width, state.window.height));
+                .component_min(Point::new(state.window.width, state.window.height));
 
                 let size = Size {
                     width: state.window.width.saturating_sub(anchor.x),
@@ -372,9 +372,9 @@ impl ViewportState {
             ViewportMode::Fixed(rect) => {
                 let content = state.content.unwrap_or_else(|| state.window);
                 let screen = Point::new(state.window.width, state.window.height);
-                let min = state.origin.saturating_add(rect.min).min_component(screen);
-                let max = state.origin.saturating_add(rect.max).min_component(screen);
-                let max = max.max_component(min);
+                let min = state.origin.saturating_add(rect.min).component_min(screen);
+                let max = state.origin.saturating_add(rect.max).component_min(screen);
+                let max = max.component_max(min);
 
                 // Both the bounds *and* the constraint come from `min`/`max`.
                 // Reading them back from `self.bounds` would use the previous

@@ -1,13 +1,13 @@
 use super::cursor_move::Movement;
 use super::pen::Pen;
-use crate::{Anchor, RenderCommand, RenderError, Scroll, ViewportState, ViewportMode};
+use crate::{Anchor, RenderCommand, RenderError, Scroll, ViewportState, ViewportMode, ViewportDiff};
 use crate::{Arena, Source};
 use ansi::{
     Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition, CursorUp,
     EraseDisplayToEnd, Escape, Home, HorizontalPositionAbsolute, Style, Styled,
     VerticalPositionAbsolute, Write as _, control::CR,
 };
-use geometry::{Bounded, Outer, Point, Size};
+use geometry::{Bounded, Outer, Point, Size, Translate};
 use maybe::Maybe;
 use number::Zero;
 use std::io::{Cursor, Write};
@@ -26,7 +26,7 @@ pub struct Encoder<W> {
     /// The viewport size in local coordinates.
     size: Size,
     /// How a viewport-local point becomes a screen point.
-    anchor: Anchor,
+    origin: Point,
 }
 
 impl<W: Write> Encoder<W> {
@@ -37,7 +37,7 @@ impl<W: Write> Encoder<W> {
             pen: Default::default(),
             mode: ViewportMode::Fullscreen,
             size: Size::ZERO,
-            anchor: Anchor::Absolute,
+            origin: Point::ZERO,
         }
     }
 
@@ -48,6 +48,19 @@ impl<W: Write> Encoder<W> {
 
     pub fn set_capabilities(&mut self, capabilities: Capabilities) {
         self.capabilities = capabilities;
+    }
+
+    pub fn mode(&self) -> ViewportMode {
+        self.mode
+    }
+
+    pub fn size(&self) -> Size {
+        self.size
+    }
+
+    /// The screen position of the viewport's top-left corner.
+    pub fn origin(&self) -> Point {
+        self.origin
     }
 
     /// Gets a reference to the underlying writer.
@@ -219,36 +232,27 @@ impl<W: Write> Encoder<W> {
     }
 
     /// Reconciles the encoder with a solved viewport.
-    ///
-    /// Returns `true` when the screen model must be invalidated (mode or size
-    /// changed). An origin change only forgets the cursor: an inline band that
-    /// scrolled moved *with* the terminal, so the cells are still correct and
-    /// only the anchor is stale.
     pub fn reconcile(&mut self, viewport: &ViewportState) -> bool {
         let mode_changed = self.mode != viewport.mode();
-        let resized = self.size != viewport.size();
-        let anchor = match viewport.mode() {
-            ViewportMode::Fullscreen => Anchor::Absolute,
-            ViewportMode::Inline(_) | ViewportMode::Fixed(_) => Anchor::Relative(viewport.origin()),
-        };
-        let reanchored = self.anchor != anchor;
+        let size_changed = self.size != viewport.size();
+        let origin_changed = self.origin != viewport.origin();
 
         self.mode = viewport.mode();
         self.size = viewport.size();
-        self.anchor = anchor;
+        self.origin = viewport.origin();
 
-        if mode_changed || resized {
+        if mode_changed || size_changed {
             self.pen.clear();
-        } else if reanchored {
+        } else if origin_changed {
             self.pen.home();
         }
 
-        mode_changed || resized
+        mode_changed || size_changed
     }
 
-    pub fn resize(&mut self, bounds: Size) {
-        if self.size != bounds {
-            self.size = bounds;
+    pub fn resize(&mut self, size: Size) {
+        if self.size != size {
+            self.size = size;
             self.pen.home();
         }
     }
@@ -256,16 +260,15 @@ impl<W: Write> Encoder<W> {
     pub fn switch(&mut self, mode: ViewportMode) {
         if self.mode != mode {
             self.mode = mode;
-            self.pen.home();
+            self.pen.clear();
         }
     }
 
-    pub fn mode(&self) -> ViewportMode {
-        self.mode
-    }
-
-    pub fn size(&self) -> Size {
-        self.size
+    pub fn reanchor(&mut self, origin: Point) {
+        if self.origin != origin {
+            self.origin = origin;
+            self.pen.home();
+        }
     }
 
     pub fn invalidate(&mut self) -> Result<(), RenderError> {
@@ -284,14 +287,9 @@ impl<W: Write> Encoder<W> {
         Ok(())
     }
 
-    /// The screen position of the viewport's top-left corner.
-    pub fn origin(&self) -> Point {
-        self.anchor.to_screen(Point::ZERO)
-    }
-
     /// Lifts a viewport-local point into screen coordinates.
     pub fn to_screen(&self, point: Point) -> Point {
-        self.anchor.to_screen(point)
+        self.origin.translate(&point)
     }
 
     /// Ends the frame: resets the pen if it is dirty and pushes the bytes out.
@@ -466,20 +464,6 @@ impl<W: Write> Encoder<W> {
     }
 }
 
-impl Encoder<Cursor<Vec<u8>>> {
-    /// The bytes encoded so far, without consuming them.
-    pub fn as_bytes(&self) -> &[u8] {
-        self.inner.get_ref().as_ref()
-    }
-
-    /// Take the encoded bytes as a string and start a fresh buffer.
-    pub fn take_last(&mut self) -> String {
-        let rendered = unsafe { str::from_utf8_unchecked(self.inner.get_ref()) }.to_owned();
-
-        self.inner.get_mut().clear();
-        rendered
-    }
-}
 #[cfg(test)]
 mod tests {
     use crate::{Arena, ViewportMode};
@@ -491,30 +475,21 @@ mod tests {
 
     type Encoder = super::Encoder<Cursor<Vec<u8>>>;
 
-    macro_rules! encoder {
-        // No encoder supplied – mint a fresh one.
-        ($screen:expr, $commands:expr) => {{
-            let screen = $screen;
-            let commands = $commands;
-            let mut out = Cursor::new(Vec::new());
-            let mut encoder = Encoder::new(out);
-            encoder.reconcile(&screen);
-            let arena = Arena::new();
-            encoder.encode(commands, &arena).expect("encoding failed");
-            encoder.take_last()
-        }};
+    impl super::Encoder<Cursor<Vec<u8>>> {
+        /// The bytes encoded so far, without consuming them.
+        pub fn as_bytes(&self) -> &[u8] {
+            self.inner.get_ref().as_ref()
+        }
 
-        // Encoder supplied – caller passes `&mut enc`.
-        ($encoder:expr, $screen:expr, $commands:expr) => {{
-            let screen = $screen;
-            let commands = $commands;
+        /// Take the encoded bytes as a string and start a fresh buffer.
+        pub fn take_last(&mut self) -> String {
+            let rendered = unsafe { str::from_utf8_unchecked(self.inner.get_ref()) }.to_owned();
 
-            $encoder.sync(&screen);
-            let arena = Arena::new();
-            $encoder.encode(commands, &arena).expect("encoding failed");
-            $encoder.take_last()
-        }};
+            self.inner.get_mut().clear();
+            rendered
+        }
     }
+
 
     macro_rules! assert_encode {
         // encoder, screen, commands, expected
@@ -643,7 +618,7 @@ mod tests {
         // DECSTBM homes the cursor on some terminals and not others. A `Move`
         // after a scroll must re-address rather than be elided against a pen
         // that was never updated.
-        let bytes = encoder!(
+        let bytes = assert_encode!(
             ViewportState::Fullscreen().with_window(Size::new(80, 24)),
             &[
                 RenderCommand::Move(Point::new(0, 0)),
@@ -653,12 +628,8 @@ mod tests {
                     by: 1,
                 }),
                 RenderCommand::Move(Point::new(0, 0)),
-            ]
-        );
-
-        assert!(
-            bytes.ends_with("\x1b[1;1H"),
-            "the move after the scroll must be re-stated: {bytes:?}"
+            ],
+            "\x1b[1;1H"
         );
     }
 

@@ -8,13 +8,6 @@ use std::fmt::Debug;
 use std::io::{self, Write};
 use thiserror::Error;
 
-/// The full rendering pipeline: paint into a double-buffered screen,
-/// present the diff, and encode it to a writer.
-///
-/// Owns the three stages — the [`DoubleBuffer`] you paint into, the
-/// [`Presenter`] that diffs it, and the [`Encoder<W>`] that turns the
-/// diff into terminal bytes — plus the [`Arena`] that extended graphemes
-/// resolve against.
 pub struct Renderer<W> {
     /// Where extended graphemes live.
     pub arena: Arena,
@@ -85,13 +78,13 @@ impl<W: Write> Renderer<W> {
         // Updates mode, size and anchor first: `invalidate` addresses through
         // the anchor, so it has to be current before anything is written.
         let invalidated = self.encoder.reconcile(viewport);
-        let resized = self.buffer.back.size() != viewport.size();
+        let size_changed = self.buffer.size() != viewport.size();
 
-        if resized {
+        if size_changed {
             self.buffer.resize(viewport.size());
         }
 
-        if invalidated || resized {
+        if invalidated || size_changed {
             self.buffer.invalidate();
             self.encoder.invalidate()?;
         }

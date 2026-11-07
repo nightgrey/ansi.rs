@@ -508,8 +508,8 @@ impl Content for Document<'_> {
         Document::measure(self, ctx)
     }
 
-    fn paint(&mut self, surface: &mut BufferSurface<'_>) -> Result<(), RenderError> {
-        Document::paint_into(self, &mut Painter::new(surface))?;
+    fn paint(&mut self, painter: &mut Painter) -> Result<(), RenderError> {
+        Document::paint_into(self, painter)?;
 
         Ok(())
     }

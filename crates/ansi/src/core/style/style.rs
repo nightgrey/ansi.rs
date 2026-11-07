@@ -464,7 +464,39 @@ const impl BitAndAssign for Style {
     }
 }
 
-const impl Sub for Style {
+const impl BitOr<PartialStyle> for Style {
+    type Output = Self;
+    #[inline]
+    fn bitor(self, rhs: PartialStyle) -> Self::Output {
+        Self {
+            foreground: rhs.foreground.unwrap_or(self.foreground),
+            background: rhs.background.unwrap_or(self.background),
+            attributes: rhs.attributes.unwrap_or(self.attributes),
+        }
+    }
+}
+
+const impl BitOr<Option<Style>> for Style {
+    type Output = Self;
+    #[inline]
+    fn bitor(self, rhs: Option<Style>) -> Self::Output {
+        match rhs {
+            Some(rhs) => self.bitor(rhs),
+            None => self
+        }
+    }
+}
+
+const impl BitOrAssign<Option<Style>> for Style {
+    #[inline]
+    fn bitor_assign(&mut self, rhs: Option<Style>) {
+        *self = self.bitor(rhs)
+    }
+
+}
+
+
+    const impl Sub for Style {
     type Output = Self;
 
     #[inline]
@@ -476,18 +508,6 @@ const impl SubAssign for Style {
     #[inline]
     fn sub_assign(&mut self, rhs: Self) {
         *self = self.sub(rhs);
-    }
-}
-
-const impl BitOr<PartialStyle> for Style {
-    type Output = Self;
-    #[inline]
-    fn bitor(self, rhs: PartialStyle) -> Self::Output {
-        Self {
-            foreground: rhs.foreground.unwrap_or(self.foreground),
-            background: rhs.background.unwrap_or(self.background),
-            attributes: rhs.attributes.unwrap_or(self.attributes),
-        }
     }
 }
 

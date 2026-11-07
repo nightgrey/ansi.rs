@@ -447,7 +447,7 @@ impl Rig {
             presenter: renderer.presenter,
             encoder: renderer.encoder,
             geometry: Delta::from(
-                ViewportState::Fullscreen().with_window(Size::new(width, height)),
+                ViewportState::Fullscreen().with_size(Size::new(width, height)),
             ),
             sink,
             term: Oracle::new(width, height),

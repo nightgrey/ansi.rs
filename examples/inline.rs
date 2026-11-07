@@ -5,7 +5,6 @@
 //! The retained-mode counterpart is `document.rs`.
 
 use ansi::{Attribute, Color, Key, KeyEventKind, Meta, PartialStyled};
-use geometry::{Point, Rect};
 use kosmos::{App, AppOptions, Immediate, ViewportMode, mono::*};
 use std::io;
 use terminal::{find, tty};

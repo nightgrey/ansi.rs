@@ -30,7 +30,7 @@ pub trait CellsExt {
     ///
     /// Returns the column span it claimed, or `None` if the row is empty.
     /// Clipping mid-grapheme writes as many continuation cells as fit.
-    fn write_one(&mut self, source: impl Source, style: Option<Style>) -> Option<usize>;
+    fn put(&mut self, source: impl Source, style: Option<Style>) -> Option<usize>;
 }
 
 impl CellsExt for [Cell] {
@@ -44,7 +44,7 @@ impl CellsExt for [Cell] {
         let mut count = 0;
 
         for grapheme in sources.graphemes() {
-            match cells.write_one(grapheme, style) {
+            match cells.put(grapheme, style) {
                 Some(n) => {
                     cells = &mut cells[n..];
                     count += n;
@@ -58,22 +58,22 @@ impl CellsExt for [Cell] {
         Some(count)
     }
 
-    fn write_one(&mut self, source: impl Source, style: Option<Style>) -> Option<usize> {
+    fn put(&mut self, source: impl Source, style: Option<Style>) -> Option<usize> {
         let width = source.column_width() as usize;
 
         match self.split_first_mut() {
             Some((cell, rest)) => {
                 cell.set(source.inline());
-                if let Some(s) = style {
-                    cell.style = s;
+                if let Some(style) = style {
+                    cell.style = style;
                 }
 
                 let mut i = 1;
 
-                for continuation in rest.iter_mut().take(width.saturating_sub(1)) {
-                    *continuation = Cell::CONTINUATION;
-                    if let Some(s) = style {
-                        continuation.style = s;
+                for cell in rest.iter_mut().take(width.saturating_sub(1)) {
+                    cell.set_continuation();
+                    if let Some(style) = style {
+                        cell.style = style;
                     }
                     i += 1;
                 }
@@ -127,7 +127,7 @@ mod tests {
         let written = cells.write(Graphemes::extended(&text, &mut arena), None);
 
         assert_eq!(written, Some(4), "1 + 2 + 1 columns");
-        assert_eq!(arena.get(cells[1].grapheme()).unwrap(), FAMILY);
+        assert_eq!(arena.get(cells[1].grapheme).unwrap(), FAMILY);
         assert_eq!(cells[2], Cell::CONTINUATION);
         assert_eq!(cells[3], Cell::new('b'), "the tail survives the cluster");
     }

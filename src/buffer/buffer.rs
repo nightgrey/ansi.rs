@@ -381,7 +381,7 @@ impl Buffer {
     /// let grapheme = arena.insert("👴🏿");
     /// let written = buf.put((0, 0), grapheme, None);
     /// assert_eq!(written, Some(2));
-    /// assert_eq!(arena.get(buf[Point::ZERO].grapheme()).unwrap(), "👴🏿");
+    /// assert_eq!(arena.get(buf[Point::ZERO].grapheme).unwrap(), "👴🏿");
     /// assert_eq!(buf[(1u16, 0u16)], Cell::CONTINUATION);
     /// ```
     pub fn put(
@@ -413,7 +413,7 @@ impl Buffer {
     /// let grapheme = arena.insert("👴🏿");
     /// let written = buf.put_unchecked((0, 0), grapheme, None);
     /// assert_eq!(written, 2);
-    /// assert_eq!(arena.get(buf[Point::ZERO].grapheme()).unwrap(), "👴🏿");
+    /// assert_eq!(arena.get(buf[Point::ZERO].grapheme).unwrap(), "👴🏿");
     /// assert_eq!(buf[(1u16, 0u16)], Cell::CONTINUATION);
     /// ```
     pub fn put_unchecked(
@@ -423,7 +423,7 @@ impl Buffer {
         style: Option<Style>,
     ) -> usize {
         let index = self.index_of(&index);
-        self[index..].write_one(source, style).unwrap_or(0)
+        self[index..].put(source, style).unwrap_or(0)
     }
 
     /// Write sources from `index` to the end of the range it names.
@@ -446,7 +446,7 @@ impl Buffer {
     ///
     /// // A multi-scalar cluster needs a context; it rides in with the sources.
     /// buf.text(20.., Graphemes::extended("e\u{0301}", &mut arena), None);
-    /// assert_eq!(arena.get(buf[20usize].grapheme()).unwrap(), "e\u{0301}");
+    /// assert_eq!(arena.get(buf[20usize].grapheme).unwrap(), "e\u{0301}");
     /// ```
     pub fn text(
         &mut self,

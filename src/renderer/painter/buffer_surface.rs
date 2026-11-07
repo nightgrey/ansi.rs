@@ -1,6 +1,6 @@
 use crate::{Arena, Buffer, Cell, PainterError, Source, Sources, Surface};
 use ansi::Style;
-use geometry::{Bounded, Outer};
+use geometry::{Bounded, Outer, Size};
 use geometry::{Point, Rect};
 use std::ops::Range;
 
@@ -17,7 +17,7 @@ impl<'a> BufferSurface<'a> {
 }
 
 impl<'a> Surface for BufferSurface<'a> {
-    fn rect(&self) -> Rect {
+    fn bounds(&self) -> Rect {
         self.buffer.rect()
     }
     fn fill(

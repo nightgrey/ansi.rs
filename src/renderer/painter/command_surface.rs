@@ -2,7 +2,7 @@ use crate::{
     Arena, Flatten, Grapheme, Graphemes, PainterError, RenderCommand, Source, Sources, Surface,
 };
 use ansi::Style;
-use geometry::{Bounded, Outer, Point, Rect};
+use geometry::{Bounded, Outer, Point, Rect, Size};
 use number::Max;
 use std::ops::Range;
 
@@ -19,7 +19,7 @@ pub struct CommandSurface<'a> {
 }
 
 impl<'a> Surface for CommandSurface<'a> {
-    fn rect(&self) -> Rect {
+    fn bounds(&self) -> Rect {
         Rect::MAX
     }
     /// One [`RenderCommand::Fill`], not a command per cell — the encoder

@@ -1,5 +1,8 @@
 set dotenv-load
 
+export RUSTFLAGS := "-Awarnings --cap-lints allow"
+export RUST_BACKTRACE := "full"
+
 build:
     cargo build
 

@@ -34,12 +34,3 @@ impl Damage {
         }
     }
 }
-
-#[test]
-fn qwe() {
-    let mut d = Damage::new(5, 5);
-    d.set(15);
-    d.s(2);
-
-    dbg!(d.inner.iter().collect::<Vec<_>>());
-}

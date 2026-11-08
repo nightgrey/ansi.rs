@@ -78,6 +78,12 @@ const impl<T: [const] Min> Min for Space<T> {
 // this projection *is* `Space<T>`, so a fully generic `From` here is rejected
 // as overlapping (E0119). The payload is `u16` everywhere in this crate, so
 // the conversion is implemented for it only.
+const impl From<u16> for Space<u16> {
+    fn from(value: u16) -> Self {
+        Space::Value(value)
+    }
+}
+
 
 const impl<T> From<Space<T>> for Length<T>
 where

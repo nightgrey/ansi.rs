@@ -1,5 +1,5 @@
 use crate::{
-    Arena, BufferSurface, Cell, Content, DoubleBuffer, Grapheme, Painter, PainterError, Surface,
+    Arena, BufferSurface, Cell, Target, DoubleBuffer, Grapheme, Painter, PainterError, Surface,
     Viewport, ViewportMode,
 };
 use crate::{Encoder, Presenter, Scroll};
@@ -44,15 +44,17 @@ impl<W: Write> Renderer<W> {
         self.presenter.set_capabilities(capabilities);
         self.encoder.set_capabilities(capabilities);
     }
-    pub fn paint(&mut self, content: &mut impl Content) -> Result<(), RenderError> {
-        content.paint(&mut Painter::new(&mut BufferSurface::new(
+
+    pub fn paint(&mut self, target: &mut impl Target) -> Result<(), RenderError> {
+        self.buffer.back.clear();
+
+        target.paint(&mut Painter::new(&mut BufferSurface::new(
             &mut self.buffer.back,
             &mut self.arena,
         )))
     }
 
     pub fn frame(&mut self) -> Result<(), RenderError> {
-        self.buffer.back.clear();
         self.encoder.encode(
             self.presenter
                 .present(&mut self.buffer.front, &self.buffer.back),
@@ -79,9 +81,11 @@ impl<W: Write> Renderer<W> {
         self.encoder.resize(bounds);
     }
 
-    /// Resizes the buffers and the encoder's viewport size.
+    /// Moves the encoder's origin to the viewport's solved top-left corner.
     ///
-    /// Prefer [`sync`](Self::reconcile) when a solved [`Viewport`] is available.
+    /// For an inline band that is one row below the cursor, not the cursor
+    /// itself; pass [`Viewport::origin`], not the anchor the viewport was
+    /// built from.
     pub fn reanchor(&mut self, origin: Point) {
         self.encoder.reanchor(origin)
     }
@@ -175,13 +179,37 @@ mod tests {
             .with_size(Size::new(80, 24))
             .with_origin(Point::new(0, 10));
 
+        renderer.switch(viewport.mode());
         renderer.resize(viewport.size());
         renderer.reanchor(viewport.origin());
 
         assert_eq!(renderer.buffer.front.size(), Size::new(80, 5));
         assert_eq!(renderer.buffer.back.size(), Size::new(80, 5));
         assert_eq!(renderer.encoder.size(), Size::new(80, 5));
-        assert_eq!(renderer.encoder.origin(), Point::new(0, 10));
+        // `viewport.origin()` is the already-solved top-left of the band, one
+        // row below the cursor's `with_origin(0, 10)`.
+        assert_eq!(renderer.encoder.origin(), Point::new(0, 11));
         assert_eq!(renderer.encoder.mode(), ViewportMode::Inline(Some(5)));
+    }
+
+    #[test]
+    fn painted_cells_survive_into_the_encoded_frame() {
+        // Regression: `frame` used to clear `back` *after* `paint`, so every
+        // frame was encoded blank.
+        let mut renderer = Renderer::new(Size::new(4, 1), Cursor::new(Vec::new()));
+        renderer
+            .paint(&mut crate::Immediate(|ctx: &mut Painter| {
+                ctx.put(Point::ZERO, 'x')?;
+                Ok(())
+            }))
+            .unwrap();
+        renderer.frame().unwrap();
+
+        let bytes = renderer.encoder.get_ref().get_ref();
+        assert!(
+            bytes.windows(1).any(|window| window == b"x"),
+            "the painted cell must be encoded, got {:?}",
+            String::from_utf8_lossy(bytes)
+        );
     }
 }

@@ -8,7 +8,7 @@ use number::Max;
 /// size the content wants, then [`paint`](Self::paint) to draw it. There is no
 /// begin/end lifecycle — a content that needs a clean slate clears its surface
 /// at the head of `paint` (see [`Document`]).
-pub trait Content {
+pub trait Target {
     /// The size this content wants under `space`, in cells.
     fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError>;
     /// Paints this content.
@@ -19,7 +19,7 @@ pub struct Immediate<F>(pub F)
 where
     F: FnMut(&mut Painter) -> Result<(), PainterError>;
 
-impl<F> Content for Immediate<F>
+impl<F> Target for Immediate<F>
 where
     F: FnMut(&mut Painter) -> Result<(), PainterError>,
 {

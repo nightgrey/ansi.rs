@@ -1,6 +1,6 @@
 //! The frame driver: one value holding the session, the geometry and the stages.
 
-use crate::{Content, FrameCtx, RenderError, Renderer, Viewport, ViewportDiff, ViewportMode};
+use crate::{Target, FrameCtx, RenderError, Renderer, Viewport, ViewportDiff, ViewportMode};
 use ansi::{Capabilities, CursorPosition, Kitty, Mode, Write as _};
 use geometry::{Bounded, Size};
 use number::SaturatingAdd;
@@ -12,16 +12,16 @@ use thiserror::Error;
 use utils::Delta;
 
 /// The app: an exclusive terminal session, the solved [`Viewport`], the
-/// [`Renderer`] and the [`Content`] painted into it, in one value.
+/// [`Renderer`] and the [`Target`] painted into it, in one value.
 ///
 /// # Frame
 ///
 /// [`render`](Self::frame) is measure → solve → compose → present:
 ///
-/// 1. [`Content::measure`] under [`Viewport::available`];
+/// 1. [`Target::measure`] under [`Viewport::available`];
 /// 2. [`Viewport::fit`] with the measured size;
 /// 3. [`Renderer::reconcile`], so the buffers and the encoder describe it;
-/// 4. [`Content::paint`] into the back buffer;
+/// 4. [`Target::paint`] into the back buffer;
 /// 5. [`Renderer::frame`], which diffs the buffers and writes the frame.
 ///
 /// Everything that changes the geometry — [`switch`](Self::switch),
@@ -34,7 +34,7 @@ use utils::Delta;
 /// down, so the shell prompt lands after the band instead of in the middle of
 /// it. On the alternate screen the terminal restores the cursor itself.
 #[derive(Debug)]
-pub struct Runtime<T: Content, W: Write> {
+pub struct Runtime<T: Target, W: Write> {
     /// The viewport geometry.
     pub viewport: Delta<Viewport>,
     /// The renderer: back buffer, arena and encoder.
@@ -46,7 +46,7 @@ pub struct Runtime<T: Content, W: Write> {
     frame_id: u64,
     last_frame: Instant,
 }
-impl<T: Content, W: Write> Runtime<T, W> {
+impl<T: Target, W: Write> Runtime<T, W> {
     /// Creates the app: an exclusive terminal session, the geometry and the
     /// renderer — or the error that prevented it.
     ///
@@ -84,6 +84,10 @@ impl<T: Content, W: Write> Runtime<T, W> {
         // The renderer detects capabilities from the environment; an explicit
         // set (e.g. from a terminal query) overrides it.
         let mut renderer = Renderer::new(window, out).with_capabilities(capabilities);
+
+        renderer.switch(viewport.mode());
+        renderer.resize(viewport.size());
+        renderer.reanchor(viewport.origin());
 
         Ok(Self {
             viewport: Delta::new(viewport),
@@ -275,7 +279,7 @@ impl<T: Content, W: Write> Runtime<T, W> {
     }
 }
 
-impl<T: Content, W: Write> Drop for Runtime<T, W> {
+impl<T: Target, W: Write> Drop for Runtime<T, W> {
     fn drop(&mut self) {
         self.park_cursor();
     }

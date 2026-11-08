@@ -1,6 +1,6 @@
 use super::pen::Pen;
-use crate::{Arena, RenderCommand, RenderError, Source};
-use crate::{Scroll, Viewport, ViewportMode};
+use crate::{Arena, RenderCommand, RenderError, Source, Viewport};
+use crate::{Scroll, ViewportMode};
 use ansi::control::{BS, LF};
 use ansi::{
     Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition, CursorUp,
@@ -84,16 +84,16 @@ impl<W: Write> Encoder<W> {
                     if self.pen.point == Some(to) {
                         // Already here; this command is a no-op, but the rest
                         // of the run still has to be printed.
-                        return Ok(());
+                        continue;
                     }
 
-                    match (self.pen.point, self.viewport.mode()) {
+                    match (self.pen.point, self.mode()) {
                         // The planner can only win with a known start; an
                         // unknown pen recovers with CUP. Relative planning
                         // needs absolute addressing, so inline mode (parked
                         // in NEXT.md) keeps the plain anchored CUP.
                         (Some(from), ViewportMode::Fullscreen) => {
-                            self.move_absolute(from, to, self.viewport.size())?
+                            self.move_absolute(from, to, self.size())?
                         }
                         _ => {
                             self.write_escape(CursorPosition::from(self.to_screen(to)))?;
@@ -123,7 +123,7 @@ impl<W: Write> Encoder<W> {
                                 point.x = point
                                     .x
                                     .saturating_add(cluster.display_width() as u16)
-                                    .min(self.viewport.width());
+                                    .min(self.viewport.width())
                             }
                         }
                         None => return Err(RenderError::Encode),
@@ -215,7 +215,7 @@ impl<W: Write> Encoder<W> {
                                     point.x = point
                                         .x
                                         .saturating_add(cluster.display_width() as u16)
-                                        .min(self.viewport.width());
+                                        .min(self.viewport.width())
                                 }
                             }
                             None => return Err(RenderError::Encode),
@@ -602,12 +602,14 @@ mod tests {
     }
     #[test]
     fn an_inline_move_is_offset_by_the_region_origin() {
+        // The viewport's solved top-left is one row below the `with_origin`
+        // cursor (row 10), so local row 1 lands on screen row 12 (CUP 13).
         assert_encode!(
             Viewport::Inline(5)
                 .with_size(Size::new(80, 24))
                 .with_origin(Point::new(0, 10)),
             &[RenderCommand::Move(Point::new(0, 1))],
-            "\x1b[12;1H"
+            "\x1b[13;1H"
         );
     }
 
@@ -635,6 +637,35 @@ mod tests {
             after_first,
             "belief survives the frame: {:?}",
             encoder.as_bytes()
+        );
+    }
+
+    #[test]
+    fn a_redundant_move_keeps_the_rest_of_the_run() {
+        let mut encoder = Encoder::default();
+        encoder.resize(Size::new(80, 24));
+        let arena = Arena::new();
+
+        encoder
+            .encode(&[RenderCommand::Move(Point::new(4, 2))], &arena)
+            .unwrap();
+        encoder.flush().unwrap();
+        let before = encoder.get_ref().position();
+
+        encoder
+            .encode(
+                &[
+                    RenderCommand::Move(Point::new(4, 2)),
+                    RenderCommand::Move(Point::new(6, 3)),
+                ],
+                &arena,
+            )
+            .unwrap();
+        encoder.flush().unwrap();
+
+        assert!(
+            encoder.get_ref().position() > before,
+            "the move after a redundant one must still be emitted"
         );
     }
 

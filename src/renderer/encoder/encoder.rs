@@ -584,7 +584,9 @@ mod tests {
             let mut out = Cursor::new(Vec::new());
 
             let mut encoder = Encoder::new(out);
-            encoder.reconcile(&screen);
+            encoder.resize(screen.size());
+            encoder.reanchor(screen.origin());
+            encoder.switch(screen.mode());
             encoder.encode($commands, &arena).expect("encoding failed");
             assert_eq!(encoder.take_last(), $expected);
         }};

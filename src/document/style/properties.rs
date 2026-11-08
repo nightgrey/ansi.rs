@@ -72,11 +72,12 @@ const impl<T: [const] Min> Min for Space<T> {
     const MIN: Self = Self::Min;
 }
 
-const impl<T> From<T> for Space<T> {
-    fn from(value: T) -> Self {
-        Self::Value(value)
-    }
-}
+// Not `impl<T> From<T> for Space<T>`: `smallvec` 2 ships a blanket
+// `impl<Item, const INLINE: usize, Heap> From<SmallVec<Item, INLINE, Heap>>
+// for <Vec<Item, Global> as Like>::Type`, and coherence cannot rule out that
+// this projection *is* `Space<T>`, so a fully generic `From` here is rejected
+// as overlapping (E0119). The payload is `u16` everywhere in this crate, so
+// the conversion is implemented for it only.
 
 const impl<T> From<Space<T>> for Length<T>
 where
@@ -170,11 +171,16 @@ const impl<T: [const] Max> Max for Length<T> {
 const impl<T: [const] Min> Min for Length<T> {
     const MIN: Self = Self::Auto;
 }
-const impl<T> From<T> for Length<T> {
-    fn from(value: T) -> Self {
+// Same coherence limitation as `Space`'s `From` impl above: a blanket
+// `impl<T> From<T> for Length<T>` collides with `smallvec`'s
+// `From<SmallVec<..>>`. Only one integer impl may exist, or integer literals
+// passed to `impl Into<Length>` setters would become ambiguous.
+const impl From<u16> for Length {
+    fn from(value: u16) -> Self {
         Self::Value(value)
     }
 }
+
 const impl From<f32> for Length {
     fn from(value: f32) -> Self {
         Self::Percent(value)

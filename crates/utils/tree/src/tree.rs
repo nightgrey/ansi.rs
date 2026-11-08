@@ -854,7 +854,7 @@ mod tests {
 
         let previous = tree.replace(root, &[c]);
 
-        assert_eq!(previous.into_vec(), vec![a, b, c]);
+        assert_eq!(previous, vec![a, b, c]);
         assert_eq!(tree.children(root).collect::<Vec<_>>(), vec![c]);
 
         // detached, not removed — subtrees intact

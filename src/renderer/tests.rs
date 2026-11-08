@@ -26,7 +26,7 @@
 //!   unambiguous when parsed back (see `rand_style`).
 
 use crate::{Arena, Buffer, Cell, DoubleBuffer, Renderer};
-use crate::{Encoder, Presenter, ViewportMode, ViewportState};
+use crate::{Encoder, Presenter, Viewport};
 use ansi::{Attribute, Capabilities, Color, Style, Styled};
 use geometry::{Bounded, Size};
 use std::cell::RefCell;
@@ -427,7 +427,7 @@ impl Write for Sink {
 struct Rig {
     presenter: Presenter,
     encoder: Encoder<Sink>,
-    geometry: Delta<ViewportState>,
+    geometry: Delta<Viewport>,
     sink: Sink,
     term: Oracle,
     buffer: DoubleBuffer,
@@ -446,9 +446,7 @@ impl Rig {
         Self {
             presenter: renderer.presenter,
             encoder: renderer.encoder,
-            geometry: Delta::from(
-                ViewportState::Fullscreen().with_size(Size::new(width, height)),
-            ),
+            geometry: Delta::from(Viewport::Fullscreen().with_size(Size::new(width, height))),
             sink,
             term: Oracle::new(width, height),
             buffer: renderer.buffer,

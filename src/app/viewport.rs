@@ -1,89 +1,317 @@
-//! The solved frame geometry.
-//!
-//! A [`ViewportState`] is the one description of *where the frame goes*, shared by
-//! every stage: the content is measured against [`ViewportState::spacing`], painted
-//! into a buffer of [`ViewportState::size`], and addressed at
-//! [`ViewportState::origin`].
-//!
-//! ```text
-//! inputs                     solve                 outputs
-//! ───────────────────────    ──────────────────    ─────────────────────────
-//! ViewportMode               Viewport::solve       bounds   (screen coords)
-//! window: Size          ───►                       spacing  (measure constraint)
-//! content: Option<Size>                            │
-//! anchor: Point                                    ▼
-//!                                            Viewport::compute
-//! ```
-//!
-//! Every setter writes one input and re-solves; the solve is a handful of
-//! saturating `u16` operations, so there is no dirty flag to forget.
-//!
-//! # Modes
-//!
-//! | Mode | Owns | Height |
-//! |---|---|---|
-//! | [`ViewportMode::Fullscreen`] | the whole window | the window |
-//! | [`ViewportMode::Inline`] | a band at the anchor, on the main screen | shrink-wraps to the content, capped |
-//! | [`ViewportMode::Fixed`] | a rectangle at the anchor | the rectangle, clipped |
-//!
-//! [`ViewportMode`] is branched on in exactly two places, both named: the solve
-//! below and the encoder's addressing. Nothing else inspects the mode.
-
 use crate::{Space, Spacing};
 use geometry::{Bounded, Bounds, OrdBy, Point, Rect, Size};
 use number::{SaturatingAdd, Zero};
 use utils::Compare;
 
-/// How the app addresses the window.
-#[derive(Debug, Copy, PartialEq, Eq, Clone, Default)]
-pub enum ViewportMode {
-    /// Owns the whole window.
-    #[default]
-    Fullscreen,
-    /// An inline band with an optional maximum height.
-    Inline(Option<u16>),
-    /// A rectangle at the origin, in viewport-local coordinates.
-    Fixed(Rect),
+/// Viewport geometry
+///
+/// ```
+/// use geometry::{Bounded, Point, Size};
+/// use kosmos::{Viewport, ViewportMode};
+///
+/// // An 80x24 window, an inline band capped at 5 rows at row 10.
+/// let mut viewport = Viewport::inline(Size::new(80, 24), 5, Point::new(0, 10));
+///
+/// // Before the content is measured the band takes the maximum height.
+/// assert_eq!(viewport.size(), Size::new(80, 5));
+///
+/// viewport.fit(Size::new(80, 3));
+/// assert_eq!(viewport.size(), Size::new(80, 3));
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Viewport {
+    /// How the viewport addresses the window
+    mode: ViewportMode,
+    /// Measured window size
+    size: Size,
+    /// Measured top left origin
+    origin: Point,
+    /// Measured content size
+    content: Option<Size>,
+    /// Computed viewport bounds in screen coordinates
+    bounds: Bounds,
 }
 
-impl ViewportMode {
+impl Viewport {
+    pub fn new(mode: ViewportMode) -> Self {
+        Self {
+            mode,
+            ..Default::default()
+        }
+    }
+    pub fn Fullscreen() -> Self {
+        Self::new(ViewportMode::Fullscreen)
+    }
+
+    pub fn Inline(max: impl Into<Option<u16>>) -> Self {
+        Self::new(ViewportMode::Inline(max.into()))
+    }
+
+    pub fn Fixed(rect: Rect) -> Self {
+        Self::new(ViewportMode::Fixed(rect))
+    }
+
+    /// The mode the viewport is in.
+    pub fn mode(&self) -> ViewportMode {
+        self.mode
+    }
+
+    pub fn available(&self) -> Spacing {
+        match self.mode {
+            ViewportMode::Fullscreen => Spacing::new(
+                Space::Value(self.size.width),
+                Space::Value(self.size.height),
+            ),
+            ViewportMode::Inline(max) => Spacing::new(
+                Space::Value(self.width()),
+                max.map(|max| Space::Value(max)).unwrap_or(Space::Max),
+            ),
+            ViewportMode::Fixed(_) => {
+                Spacing::new(Space::Value(self.width()), Space::Value(self.height()))
+            }
+        }
+    }
+
+    pub fn content(&self) -> Option<Size> {
+        self.content
+    }
+
     pub fn is_fullscreen(&self) -> bool {
-        matches!(self, ViewportMode::Fullscreen)
+        self.mode.is_fullscreen()
     }
 
     pub fn is_inline(&self) -> bool {
-        matches!(self, ViewportMode::Inline(_))
+        self.mode.is_inline()
     }
 
     pub fn is_fixed(&self) -> bool {
-        matches!(self, ViewportMode::Fixed(_))
+        self.mode.is_fixed()
+    }
+
+    pub fn with_mode(mut self, mode: ViewportMode) -> Self {
+        self.set_mode(mode);
+        self
+    }
+
+    pub fn set_mode(&mut self, mode: ViewportMode) -> &mut Self {
+        if self.mode != mode {
+            self.mode = mode;
+            self.recompute();
+        }
+        self
+    }
+
+    pub fn with_size(mut self, window: Size) -> Self {
+        self.set_size(window);
+        self
+    }
+
+    pub fn set_size(&mut self, window: Size) -> &mut Self {
+        if self.size != window {
+            self.size = window;
+            self.recompute();
+        }
+        self
+    }
+
+    pub fn with_origin(mut self, origin: Point) -> Self {
+        self.set_origin(origin);
+        self
+    }
+
+    pub fn set_origin(&mut self, origin: Point) -> &mut Self {
+        if self.origin != origin {
+            self.origin = origin;
+            self.recompute();
+        }
+        self
+    }
+
+    pub fn with_content(mut self, content: impl Into<Option<Size>>) -> Self {
+        self.set_content(content);
+        self
+    }
+
+    pub fn set_content(&mut self, content: impl Into<Option<Size>>) -> &mut Self {
+        let content: Option<Size> = content.into();
+        if self.content != content {
+            self.content = content;
+            self.recompute();
+        }
+        self
+    }
+
+    pub fn with_max_height(mut self, height: impl Into<Option<u16>>) -> Self {
+        self.set_max_height(height);
+        self
+    }
+
+    pub fn set_max_height(&mut self, height: impl Into<Option<u16>>) -> &mut Self {
+        match self.mode {
+            ViewportMode::Inline(previous) => {
+                let height = height.into();
+                if previous != height {
+                    self.mode = ViewportMode::Inline(height);
+                    self.recompute();
+                }
+            }
+            _ => {}
+        }
+        self
+    }
+
+    pub fn with_rect(mut self, area: Rect) -> Self {
+        self.set_rect(area);
+        self
+    }
+
+    pub fn set_rect(&mut self, area: Rect) -> &mut Self {
+        match self.mode {
+            ViewportMode::Fixed(previous) => {
+                if previous != area {
+                    self.mode = ViewportMode::Fixed(area);
+                    self.recompute();
+                }
+            }
+            _ => {}
+        }
+        self
+    }
+
+    /// Switches the mode and re-solves.
+    pub fn switch(&mut self, mode: ViewportMode) {
+        self.switch_and_then(mode, || {});
+    }
+
+    pub fn switch_and_then(&mut self, mode: ViewportMode, f: impl FnOnce()) {
+        if self.mode != mode {
+            self.set_mode(mode);
+            self.recompute();
+            f()
+        }
+    }
+    /// Updates the window size and re-solves.
+    pub fn resize(&mut self, size: impl Bounded) {
+        self.resize_and_then(size, || {})
+    }
+
+    /// Switches the mode and re-solves.
+    pub fn resize_and_then(&mut self, size: impl Bounded, f: impl FnOnce()) {
+        let size = size.size();
+        if self.size != size {
+            self.set_size(size);
+            self.recompute();
+            f();
+        }
+    }
+
+    pub fn fit(&mut self, content: impl Into<Option<Size>>) {
+        let content = content.into();
+        if self.content != content {
+            self.set_content(content);
+            self.recompute();
+        }
+    }
+
+    /// Moves the requested top-left corner and re-solves.
+    pub fn reanchor(&mut self, anchor: Point) {
+        if self.origin != anchor {
+            self.set_origin(anchor);
+            self.recompute();
+        }
+    }
+
+    /// Moves the requested top-left corner and re-solves.
+    pub fn reanchor_and_then(&mut self, anchor: Point, f: impl FnOnce()) {
+        if self.origin != anchor {
+            self.set_origin(anchor);
+            self.recompute();
+            f()
+        }
+    }
+
+    /// Recomputes `bounds` and `spacing` from the inputs.
+    fn recompute(&mut self) {
+        match self.mode {
+            ViewportMode::Fullscreen => {
+                self.bounds = Bounds::new(Point::ZERO, self.size);
+            }
+            ViewportMode::Inline(max) => {
+                let anchor = Point::new(
+                    self.origin.x,
+                    self.origin
+                        .y
+                        .saturating_add(1)
+                        .min(self.size.height().saturating_sub(1)),
+                )
+                .component_min(Point::new(self.size.width, self.size.height));
+
+                let size = Size {
+                    width: self.size.width.saturating_sub(anchor.x),
+                    height: self
+                        .content
+                        .map(|c| c.height)
+                        .unwrap_or_else(|| self.size.height)
+                        .min(max.unwrap_or(u16::MAX))
+                        .min(self.size.height.saturating_sub(anchor.y)),
+                };
+
+                self.bounds = Bounds::new(anchor, size);
+            }
+            ViewportMode::Fixed(rect) => {
+                let content = self.content.unwrap_or_else(|| self.size);
+                let screen = Point::new(self.size.width, self.size.height);
+                let min = self.origin.saturating_add(rect.min).component_min(screen);
+                let max = self.origin.saturating_add(rect.max).component_min(screen);
+                let max = max.component_max(min);
+
+                // Both the bounds *and* the constraint come from `min`/`max`.
+                // Reading them back from `self.bounds` would use the previous
+                // solve's rectangle, i.e. the spacing would lag one change
+                // behind the geometry it describes.
+                let size = Size::new(max.x - min.x, max.y - min.y);
+
+                self.bounds = Bounds::new(min, size);
+            }
+        }
+    }
+
+    fn computed(mut self) -> Self {
+        self.recompute();
+        self
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ViewportStateInput {
-    /// The measured window size.
-    size: Size,
-    /// The requested top-left anchor.
-    origin: Point,
-    /// The measured content size.
-    content: Option<Size>,
-}
+impl Compare for Viewport {
+    type Output = ViewportDiff;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ViewportStateOutput {
-    /// Computed viewport bounds, in screen coordinates.
-    bounds: Bounds,
-    /// Computed constraint content is measured under.
-    spacing: Spacing,
-}
+    /// Compares the *solved* geometry, not the inputs: two viewports that solve
+    /// to the same bounds and spacing produce the same frame even if they got
+    /// there with a different mode or anchor.
+    fn compare(&self, other: &Self) -> Self::Output {
+        let mut change = ViewportDiff::empty();
 
-impl ViewportStateOutput {
-    pub fn spacing(&self) -> Spacing {
-        self.spacing
+        if self.mode != other.mode {
+            change.insert(ViewportDiff::Mode);
+        }
+
+        if self.size() != other.size() {
+            change.insert(ViewportDiff::Size);
+        }
+
+        if self.origin() != other.origin() {
+            change.insert(ViewportDiff::Origin);
+        }
+
+        if self.available() != other.available() {
+            change.insert(ViewportDiff::Spacing);
+        }
+
+        change
     }
 }
-impl Bounded<u16> for ViewportStateOutput {
+
+impl Bounded<u16> for Viewport {
     fn min_x(&self) -> u16 {
         Bounded::min_x(&self.bounds)
     }
@@ -128,374 +356,42 @@ impl Bounded<u16> for ViewportStateOutput {
     }
 }
 
-/// Viewport geometry
-///
-/// ```
-/// use geometry::{Bounded, Point, Size};
-/// use kosmos::{ViewportState, ViewportMode};
-///
-/// // An 80x24 window, an inline band capped at 5 rows at row 10.
-/// let mut viewport = ViewportState::inline(Size::new(80, 24), 5, Point::new(0, 10));
-///
-/// // Before the content is measured the band takes the maximum height.
-/// assert_eq!(viewport.size(), Size::new(80, 5));
-///
-/// viewport.fit(Size::new(80, 3));
-/// assert_eq!(viewport.size(), Size::new(80, 3));
-/// ```
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ViewportState {
-    /// How the viewport addresses the window.
-    mode: ViewportMode,
-    /// Current state and measurements
-    input: ViewportStateInput,
-    /// Computed outputs
-    output: ViewportStateOutput,
-}
-
-impl ViewportState {
-    pub fn new(mode: ViewportMode) -> Self {
-        Self {
-            mode,
-            ..Default::default()
+impl From<ViewportMode> for Viewport {
+    fn from(value: ViewportMode) -> Self {
+        match value {
+            ViewportMode::Inline(max_rows) => Viewport::Inline(max_rows),
+            ViewportMode::Fullscreen => Viewport::Fullscreen(),
+            ViewportMode::Fixed(rect) => Viewport::Fixed(rect),
         }
     }
-    pub fn Fullscreen() -> Self {
-        Self::new(ViewportMode::Fullscreen)
-    }
+}
 
-    pub fn Inline(max: impl Into<Option<u16>>) -> Self {
-        Self::new(ViewportMode::Inline(max.into()))
-    }
+/// How the app addresses the window.
+#[derive(Debug, Copy, PartialEq, Eq, Clone, Default)]
+pub enum ViewportMode {
+    /// Owns the whole window.
+    #[default]
+    Fullscreen,
+    /// An inline band with an optional maximum height.
+    Inline(Option<u16>),
+    /// A rectangle at the origin, in viewport-local coordinates.
+    Fixed(Rect),
+}
 
-    pub fn Fixed(rect: Rect) -> Self {
-        Self::new(ViewportMode::Fixed(rect))
-    }
-
-    /// The mode the viewport is in.
-    pub fn mode(&self) -> ViewportMode {
-        self.mode
-    }
-
-    pub fn state(&self) -> &ViewportStateInput {
-        &self.input
-    }
-
-    pub fn computation(&self) -> &ViewportStateOutput {
-        &self.output
-    }
-
-    pub fn spacing(&self) -> Spacing {
-        self.output.spacing
-    }
-
-    pub fn content(&self) -> Option<Size> {
-        self.input.content
-    }
-
+impl ViewportMode {
     pub fn is_fullscreen(&self) -> bool {
-        self.mode.is_fullscreen()
+        matches!(self, ViewportMode::Fullscreen)
     }
 
     pub fn is_inline(&self) -> bool {
-        self.mode.is_inline()
+        matches!(self, ViewportMode::Inline(_))
     }
 
     pub fn is_fixed(&self) -> bool {
-        self.mode.is_fixed()
-    }
-
-    pub fn with_mode(mut self, mode: ViewportMode) -> Self {
-        self.set_mode(mode);
-        self
-    }
-
-    pub fn set_mode(&mut self, mode: ViewportMode) -> &mut Self {
-        if self.mode != mode {
-            self.mode = mode;
-            self.compute();
-        }
-        self
-    }
-
-    pub fn with_size(mut self, window: Size) -> Self {
-        self.set_size(window);
-        self
-    }
-
-    pub fn set_size(&mut self, window: Size) -> &mut Self {
-        if self.input.size != window {
-            self.input.size = window;
-            self.compute();
-        }
-        self
-    }
-
-    pub fn with_origin(mut self, origin: Point) -> Self {
-        self.set_origin(origin);
-        self
-    }
-
-    pub fn set_origin(&mut self, origin: Point) -> &mut Self {
-        if self.input.origin != origin {
-            self.input.origin = origin;
-            self.compute();
-        }
-        self
-    }
-
-    pub fn with_content(mut self, content: impl Into<Option<Size>>) -> Self {
-        self.set_content(content);
-        self
-    }
-
-    pub fn set_content(&mut self, content: impl Into<Option<Size>>) -> &mut Self {
-        let content: Option<Size> = content.into();
-        if self.input.content != content {
-            self.input.content = content;
-            self.compute();
-        }
-        self
-    }
-
-    pub fn with_max_height(mut self, height: impl Into<Option<u16>>) -> Self {
-        self.set_max_height(height);
-        self
-    }
-
-    pub fn set_max_height(&mut self, height: impl Into<Option<u16>>) -> &mut Self {
-        match self.mode {
-            ViewportMode::Inline(previous) => {
-                let height = height.into();
-                if previous != height {
-                    self.mode = ViewportMode::Inline(height);
-                    self.compute();
-                }
-            }
-            _ => {}
-        }
-        self
-    }
-
-    pub fn with_rect(mut self, area: Rect) -> Self {
-        self.set_rect(area);
-        self
-    }
-
-    pub fn set_rect(&mut self, area: Rect) -> &mut Self {
-        match self.mode {
-            ViewportMode::Fixed(previous) => {
-                if previous != area {
-                    self.mode = ViewportMode::Fixed(area);
-                    self.compute();
-                }
-            }
-            _ => {}
-        }
-        self
-    }
-
-    /// Switches the mode and re-solves.
-    pub fn switch(&mut self, mode: ViewportMode) {
-        self.switch_and_then(mode, || {});
-    }
-
-    pub fn switch_and_then(&mut self, mode: ViewportMode, f: impl FnOnce()) {
-        if self.mode != mode {
-            self.set_mode(mode);
-            self.compute();
-            f()
-        }
-    }
-    /// Updates the window size and re-solves.
-    pub fn resize(&mut self, size: impl Bounded) {
-        self.resize_and_then(size, || {})
-    }
-
-    /// Switches the mode and re-solves.
-    pub fn resize_and_then(&mut self, size: impl Bounded, f: impl FnOnce()) {
-        let size = size.size();
-        if self.input.size != size {
-            self.set_size(size);
-            self.compute();
-            f();
-        }
-    }
-
-    /// Records the size the content measured and re-solves.
-    pub fn fit(&mut self, content: impl Into<Option<Size>>) {
-        let content = content.into();
-        if self.input.content != content {
-            self.set_content(content);
-            self.compute();
-        }
-    }
-
-    /// Moves the requested top-left corner and re-solves.
-    pub fn reanchor(&mut self, anchor: Point) {
-        if self.input.origin != anchor {
-            self.set_origin(anchor);
-            self.compute();
-        }
-    }
-
-    /// Moves the requested top-left corner and re-solves.
-    pub fn reanchor_and_then(&mut self, anchor: Point, f: impl FnOnce()) {
-        if self.input.origin != anchor {
-            self.set_origin(anchor);
-            self.compute();
-            f()
-        }
-    }
-
-    /// Recomputes `bounds` and `spacing` from the inputs.
-    fn compute(&mut self) {
-        let state = self.state();
-        let bounds = self.computation();
-        (self.output.bounds, self.output.spacing) = match self.mode {
-            ViewportMode::Fullscreen => (
-                Bounds::new(Point::ZERO, state.size),
-                Spacing::new(
-                    Space::Value(state.size.width),
-                    Space::Value(state.size.height),
-                ),
-            ),
-            ViewportMode::Inline(max) => {
-                let anchor = Point::new(
-                    self.input.origin.x,
-                    state
-                        .origin
-                        .y
-                        .saturating_add(1)
-                        .min(state.size.height().saturating_sub(1)),
-                )
-                .component_min(Point::new(state.size.width, state.size.height));
-
-                let size = Size {
-                    width: state.size.width.saturating_sub(anchor.x),
-                    height: state
-                        .content
-                        .map(|c| c.height)
-                        .unwrap_or_else(|| state.size.height)
-                        .min(max.unwrap_or(u16::MAX))
-                        .min(state.size.height.saturating_sub(anchor.y)),
-                };
-
-                (
-                    Bounds::new(anchor, size),
-                    // Measuring is how the band learns its height, so the vertical
-                    // axis stays indefinite here even though painting is capped.
-                    Spacing::new(Space::Value(size.width), Space::Max),
-                )
-            }
-            ViewportMode::Fixed(rect) => {
-                let content = state.content.unwrap_or_else(|| state.size);
-                let screen = Point::new(state.size.width, state.size.height);
-                let min = state.origin.saturating_add(rect.min).component_min(screen);
-                let max = state.origin.saturating_add(rect.max).component_min(screen);
-                let max = max.component_max(min);
-
-                // Both the bounds *and* the constraint come from `min`/`max`.
-                // Reading them back from `self.bounds` would use the previous
-                // solve's rectangle, i.e. the spacing would lag one change
-                // behind the geometry it describes.
-                let size = Size::new(max.x - min.x, max.y - min.y);
-
-                (
-                    Bounds::new(min, size),
-                    Spacing::new(Space::Value(size.width), Space::Value(size.height)),
-                )
-            }
-        }
-    }
-
-    fn computed(mut self) -> Self {
-        self.compute();
-        self
+        matches!(self, ViewportMode::Fixed(_))
     }
 }
 
-impl Compare for ViewportState {
-    type Output = ViewportDiff;
-
-    /// Compares the *solved* geometry, not the inputs: two viewports that solve
-    /// to the same bounds and spacing produce the same frame even if they got
-    /// there with a different mode or anchor.
-    fn compare(&self, other: &Self) -> Self::Output {
-        let mut change = ViewportDiff::empty();
-
-        if self.mode != other.mode {
-            change.insert(ViewportDiff::Mode);
-        }
-
-        if self.size() != other.size() {
-            change.insert(ViewportDiff::Size);
-        }
-
-        if self.origin() != other.origin() {
-            change.insert(ViewportDiff::Origin);
-        }
-
-        if self.spacing() != other.spacing() {
-            change.insert(ViewportDiff::Spacing);
-        }
-
-        change
-    }
-}
-impl Bounded<u16> for ViewportState {
-    fn min_x(&self) -> u16 {
-        Bounded::min_x(&self.output)
-    }
-    fn min_y(&self) -> u16 {
-        Bounded::min_y(&self.output)
-    }
-    fn max_x(&self) -> u16 {
-        Bounded::max_x(&self.output)
-    }
-    fn max_y(&self) -> u16 {
-        Bounded::max_y(&self.output)
-    }
-    fn min(&self) -> Point {
-        Bounded::min(&self.output)
-    }
-    fn max(&self) -> Point {
-        Bounded::max(&self.output)
-    }
-    fn width(&self) -> u16 {
-        Bounded::width(&self.output)
-    }
-    fn height(&self) -> u16 {
-        Bounded::height(&self.output)
-    }
-    fn area(&self) -> usize {
-        Bounded::area(&self.output)
-    }
-    fn is_degenerate(&self) -> bool {
-        Bounded::is_degenerate(&self.output)
-    }
-    fn rect(&self) -> Rect {
-        Bounded::rect(&self.output)
-    }
-    fn bounds(&self) -> Bounds {
-        Bounded::bounds(&self.output)
-    }
-    fn origin(&self) -> Point {
-        Bounded::origin(&self.output)
-    }
-    fn size(&self) -> Size {
-        Bounded::size(&self.output)
-    }
-}
-impl From<ViewportMode> for ViewportState {
-    fn from(value: ViewportMode) -> Self {
-        match value {
-            ViewportMode::Inline(max_rows) => ViewportState::Inline(max_rows),
-            ViewportMode::Fullscreen => ViewportState::Fullscreen(),
-            ViewportMode::Fixed(rect) => ViewportState::Fixed(rect),
-        }
-    }
-}
 utils::bitflags! {
     /// Which part of the viewport changed since the last committed frame.
     pub struct ViewportDiff: u8 {
@@ -509,7 +405,11 @@ utils::bitflags! {
         const Spacing = 3;
     }
 }
-
+impl Default for ViewportDiff {
+    fn default() -> Self {
+        ViewportDiff::None
+    }
+}
 /// Where an inline band lands once its rows are reserved.
 ///
 /// This is the whole of the inline window arithmetic: there is no separate
@@ -576,7 +476,7 @@ mod tests {
 
     #[test]
     fn fullscreen_viewport_is_the_window() {
-        let mut viewport = ViewportState::Fullscreen().with_size(Size::new(80, 24));
+        let mut viewport = Viewport::Fullscreen().with_size(Size::new(80, 24));
         assert_eq!(viewport.size(), Size::new(80, 24));
         assert_eq!(viewport.origin(), Point::ZERO);
 
@@ -597,7 +497,7 @@ mod tests {
 
     #[test]
     fn inline_height_follows_content_between_zero_and_the_caps() {
-        let mut viewport = ViewportState::Inline(5).with_size(Size::new(80, 24));
+        let mut viewport = Viewport::Inline(5).with_size(Size::new(80, 24));
         viewport.fit(Size::new(20, 0));
         assert_eq!(viewport.size(), Size::new(80, 0));
 
@@ -622,7 +522,7 @@ mod tests {
 
     #[test]
     fn inline_height_is_capped_by_the_rows_below_the_anchor() {
-        let mut viewport = ViewportState::Inline(None).with_size(Size::new(80, 24));
+        let mut viewport = Viewport::Inline(None).with_size(Size::new(80, 24));
         viewport.reanchor(Point::new(0, 20));
         viewport.fit(Size::new(80, 8));
 
@@ -635,12 +535,12 @@ mod tests {
     /// claim a whole screen at startup.
     #[test]
     fn an_unmeasured_inline_band_takes_the_cap_not_the_screen() {
-        let viewport = ViewportState::Inline(5)
+        let viewport = Viewport::Inline(5)
             .with_size(Size::new(80, 24))
             .with_origin(Point::new(0, 10));
         assert_eq!(viewport.size(), Size::new(80, 5));
 
-        let empty = ViewportState::Inline(0)
+        let empty = Viewport::Inline(0)
             .with_size(Size::new(80, 24))
             .with_origin(Point::new(0, 10));
         assert_eq!(empty.size(), Size::new(80, 0));
@@ -648,22 +548,22 @@ mod tests {
 
     #[test]
     fn budget_is_the_inline_cap_clamped_to_the_window() {
-        let inline = ViewportState::Inline(5).with_size(Size::new(80, 24));
+        let inline = Viewport::Inline(5).with_size(Size::new(80, 24));
         assert_eq!(inline.height(), 5);
 
-        let capped = ViewportState::Inline(5).with_size(Size::new(80, 3));
+        let capped = Viewport::Inline(5).with_size(Size::new(80, 3));
         assert_eq!(capped.bottom(), 3, "never more rows than the window has");
 
-        let fullscreen = ViewportState::Fullscreen().with_size(Size::new(80, 24));
+        let fullscreen = Viewport::Fullscreen().with_size(Size::new(80, 24));
         assert_eq!(fullscreen.height(), 24);
 
-        let fixed = ViewportState::Fixed(Rect::new(0, 0, 20, 10)).with_size(Size::new(80, 24));
+        let fixed = Viewport::Fixed(Rect::new(0, 0, 20, 10)).with_size(Size::new(80, 24));
         assert_eq!(fixed.height(), 10, "a fixed rect does not drive a log");
     }
 
     #[test]
     fn inline_band_spans_from_its_anchor() {
-        let mut viewport = ViewportState::Inline(5)
+        let mut viewport = Viewport::Inline(5)
             .with_size(Size::new(80, 24))
             .with_origin(Point::new(3, 10));
         dbg!(viewport.origin());
@@ -673,14 +573,14 @@ mod tests {
         assert_eq!(viewport.origin(), Point::new(3, 11));
         assert_eq!(viewport.size(), Size::new(77, 2));
         assert_eq!(
-            viewport.spacing(),
+            viewport.available(),
             Spacing::new(Space::Value(77), Space::Max)
         );
     }
 
     #[test]
     fn inline_origin_is_clamped_to_the_window() {
-        let viewport = ViewportState::Inline(5)
+        let viewport = Viewport::Inline(5)
             .with_size(Size::new(80, 24))
             .with_origin(Point::new(100, 30));
 
@@ -690,27 +590,27 @@ mod tests {
 
     #[test]
     fn fixed_rect_is_anchored_and_clipped() {
-        let viewport = ViewportState::Fixed(Rect::new(10, 5, 20, 10))
+        let viewport = Viewport::Fixed(Rect::new(10, 5, 20, 10))
             .with_size(Size::new(80, 24))
             .with_origin(Point::new(5, 4));
         assert_eq!(viewport.origin(), Point::new(15, 9));
         assert_eq!(viewport.size(), Size::new(20, 10));
         assert_eq!(
-            viewport.spacing(),
+            viewport.available(),
             Spacing::new(Space::Value(20), Space::Value(10))
         );
     }
 
     #[test]
     fn fixed_rect_clips_at_the_window_edge() {
-        let viewport = ViewportState::Fixed(Rect::new(10, 5, 20, 10))
+        let viewport = Viewport::Fixed(Rect::new(10, 5, 20, 10))
             .with_size(Size::new(80, 24))
             .with_origin(Point::new(70, 20));
 
         assert_eq!(viewport.origin(), Point::new(80, 24));
         assert_eq!(viewport.size(), Size::ZERO);
 
-        let viewport = ViewportState::Fixed(Rect::new(0, 0, 20, 10))
+        let viewport = Viewport::Fixed(Rect::new(0, 0, 20, 10))
             .with_size(Size::new(80, 24))
             .with_origin(Point::new(70, 20));
         assert_eq!(viewport.origin(), Point::new(70, 20));
@@ -719,7 +619,7 @@ mod tests {
 
     #[test]
     fn solve_is_idempotent() {
-        let mut viewport = ViewportState::Inline(5).with_size(Size::new(80, 24));
+        let mut viewport = Viewport::Inline(5).with_size(Size::new(80, 24));
 
         let before = viewport;
         viewport.fit(Size::new(20, 3));
@@ -728,7 +628,7 @@ mod tests {
         // measure → fit → re-read settles in one pass; a second solve with
         // the same inputs must be a no-op or the frame loop would oscillate.
         assert_ne!(before, after);
-        viewport.compute();
+        viewport.recompute();
         assert_eq!(
             after, viewport,
             "a second solve with the same inputs is a no-op"
@@ -742,14 +642,17 @@ mod tests {
 
     #[test]
     fn space_leaves_the_inline_axis_indefinite() {
-        let fullscreen = Delta::new(ViewportState::Fullscreen().with_size(Size::new(80, 24)));
+        let fullscreen = Delta::new(Viewport::Fullscreen().with_size(Size::new(80, 24)));
         assert_eq!(
-            fullscreen.spacing(),
+            fullscreen.available(),
             Spacing::new(Space::Value(80), Space::Value(24))
         );
 
-        let inline = Delta::new(ViewportState::Inline(5).with_size(Size::new(80, 24)));
-        assert_eq!(inline.spacing(), Spacing::new(Space::Value(80), Space::Max));
+        let inline = Delta::new(Viewport::Inline(5).with_size(Size::new(80, 24)));
+        assert_eq!(
+            inline.available(),
+            Spacing::new(Space::Value(80), Space::Max)
+        );
     }
 
     #[test]
@@ -843,23 +746,8 @@ mod tests {
     }
 
     #[test]
-    fn change_reports_spacing_independently_of_bounds() {
-        // Spacing used to be checked only when `bounds` differed, so a
-        // constraint change with the same rectangle was invisible.
-        let viewport = ViewportState::Fullscreen().with_size(Size::new(80, 24));
-        let mut other = viewport;
-        other.output.spacing = Spacing::new(Space::Value(80), Space::Max);
-
-        assert_eq!(
-            viewport.compare(&other),
-            ViewportDiff::Spacing,
-            "same bounds, different measurement constraint"
-        );
-    }
-
-    #[test]
     fn change_separates_inputs_from_solved_geometry() {
-        let viewport = ViewportState::Inline(5).with_size(Size::new(80, 24));
+        let viewport = Viewport::Inline(5).with_size(Size::new(80, 24));
 
         let mut other = viewport;
         other.fit(Size::new(20, 3));
@@ -880,7 +768,7 @@ mod tests {
             cursor.saturating_add(1).min(height.saturating_sub(1))
         }
         assert_eq!(
-            ViewportState::Inline(24)
+            Viewport::Inline(24)
                 .with_size(Size::new(10, 24))
                 .with_origin(Point::new(0, 5))
                 .origin()
@@ -892,7 +780,7 @@ mod tests {
 
     #[test]
     fn the_last_row_scrolls_the_band_into_place() {
-        let viewport = ViewportState::Inline(24)
+        let viewport = Viewport::Inline(24)
             .with_content(Size::new(10, 24))
             .with_origin(Point::new(0, 23));
         // `\r\n` on the last row scrolls by one, so the band starts on the
@@ -903,14 +791,14 @@ mod tests {
     #[test]
     fn a_tiny_window_clamps_to_row_zero() {
         assert_eq!(
-            ViewportState::Inline(24)
+            Viewport::Inline(24)
                 .with_content(Size::new(10, 0))
                 .origin()
                 .y,
             0
         );
         assert_eq!(
-            ViewportState::Inline(24)
+            Viewport::Inline(24)
                 .with_content(Size::new(10, 1))
                 .origin()
                 .y,

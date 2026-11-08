@@ -88,10 +88,10 @@ The `Program::runtime() → runtime.document_mut() → document.insert(...)`
 chain is three hops before an app touches its UI. Options considered:
 
 - `Program::document_mut()` passthrough (cheap, worth doing when it hurts).
-- Fold `Runtime` into `App` entirely — rejected for now: headless/test
+- Fold `Runtime` into `Runtime` entirely — rejected for now: headless/test
   callers use `Runtime` without a session, and the split (session+events vs
   frame pipeline) has pulled its weight in tests (`Rig`, PTY harnesses).
-- An Elm-ish `App` trait (`fn view(&self, doc: &mut Document)`) on top of
+- An Elm-ish `Runtime` trait (`fn view(&self, doc: &mut Document)`) on top of
   `Program::run` — the most promising: it would remove the retained-tree
   bookkeeping (`ElementId` juggling) from simple apps while keeping the
   retained document as the fast path. Needs a diffing/reconciliation story
@@ -105,7 +105,8 @@ wired (`Capabilities::from_term`). See the presenter roadmap in CLAUDE.md.
 
 ## Hard tabs (existing roadmap)
 
-TabStops model + literal `\t` forward / CBT back as extra `Transition` candidates
+TabStops model + literal `\t` forward / CBT back as extra `Transition`
+candidates
 in `relative_move`, gated on `Capabilities::CHT`/`CBT`. See the presenter
 roadmap in CLAUDE.md.
 

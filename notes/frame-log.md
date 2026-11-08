@@ -174,7 +174,8 @@ blank at the bottom (the next append fills them).
 ### 4.1 `FrameLog<T>` — `src/app/frames.rs` (new)
 
 The log is **not** a `Content`. A `Content` paints one frame; the log owns many
-and only the driver can move the terminal — so `App` owns the log and drives it,
+and only the driver can move the terminal — so `Runtime` owns the log and drives
+it,
 exactly as it owns the session and the viewport today. `Content` itself is
 unchanged, so `Document` and `Immediate` do not move.
 
@@ -262,7 +263,7 @@ y += frame.height;
 }
 ```
 
-### 4.3 `ViewportState` — `src/app/viewport.rs`
+### 4.3 `Viewport` — `src/app/viewport.rs`
 
 Two changes:
 
@@ -509,7 +510,7 @@ Enforce it in code review and in the test oracle:
 ## 9. Phases
 
 **Phase 0 — geometry truth (done).**
-`viewport.rs`: `solve` honours `max`; `budget()` added. `app.rs`: the cap is
+`viewport.rs`: `solve` honours `max`; `budget()` added. `runtime`: the cap is
 `Inline(max_rows)` in `new`; `reserve` is replaced by `anchor`, which writes at
 most one `\r\n` and lands the band on the row below the cursor (no
 `InsertLine`); `resize` keeps the band's top, clamps it into the new window, and
@@ -522,7 +523,7 @@ row 0. Tests: the cap contract
 
 **Phase 1 — the log.**
 New `src/app/frames.rs` (`Frame`, `FrameLog`, `AppendError`),
-`src/renderer/painter/buffer_view.rs`, `App`'s `content` field becomes
+`src/renderer/painter/buffer_view.rs`, `Runtime`'s `content` field becomes
 `frames: FrameLog<T>` (`new` = empty + `append`), `App::append`/`render` per §5,
 `deposit`, `Renderer::shift`, `Renderer::sync`, `Presenter::invalidate`.
 Result: streaming output with native scrollback, bounded live memory, no erase

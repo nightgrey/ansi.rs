@@ -4,15 +4,15 @@
 //!
 //! The retained-mode counterpart is `document.rs`.
 
-use ansi::{Attribute, Color, Key, KeyEventKind, Meta, PartialStyled};
-use kosmos::{App, AppOptions, Immediate, ViewportMode, mono::*};
+use ansi::{Color, Key, KeyEventKind, Meta, PartialStyled};
+use kosmos::{AppOptions, Immediate, Runtime, ViewportMode, mono::*};
 use std::io;
 use terminal::{find, tty};
 
 fn main() -> io::Result<()> {
     let stdout = tty();
 
-    let mut app = App::new(
+    let mut app = Runtime::new(
         Immediate(|ctx| {
             VStack::new([Styled::new(Padding::new("Hello").with(1))
                 .background(Color::Black)
@@ -23,7 +23,7 @@ fn main() -> io::Result<()> {
         stdout,
         AppOptions::new().viewport(ViewportMode::Inline(None)),
     )?;
-    app.render()?;
+    app.frame()?;
 
     wait_for_ctrl_c()
 }

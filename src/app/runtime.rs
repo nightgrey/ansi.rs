@@ -1,27 +1,28 @@
 //! The frame driver: one value holding the session, the geometry and the stages.
 
-use crate::{BufferSurface, Content, Painter, RenderError, Renderer, ViewportMode, ViewportState};
+use crate::{Content, FrameCtx, RenderError, Renderer, Viewport, ViewportDiff, ViewportMode};
 use ansi::{Capabilities, CursorPosition, Kitty, Mode, Write as _};
 use geometry::{Bounded, Size};
 use number::SaturatingAdd;
 use std::io;
 use std::io::Write;
+use std::time::Instant;
 use terminal::{Session, SessionOptions, TtyOps};
 use thiserror::Error;
 use utils::Delta;
 
-/// The app: an exclusive terminal session, the solved [`ViewportState`], the
+/// The app: an exclusive terminal session, the solved [`Viewport`], the
 /// [`Renderer`] and the [`Content`] painted into it, in one value.
 ///
 /// # Frame
 ///
-/// [`render`](Self::render) is measure → solve → compose → present:
+/// [`render`](Self::frame) is measure → solve → compose → present:
 ///
-/// 1. [`Content::measure`] under [`ViewportState::spacing`];
-/// 2. [`ViewportState::fit`] with the measured size;
+/// 1. [`Content::measure`] under [`Viewport::available`];
+/// 2. [`Viewport::fit`] with the measured size;
 /// 3. [`Renderer::reconcile`], so the buffers and the encoder describe it;
 /// 4. [`Content::paint`] into the back buffer;
-/// 5. [`Renderer::render`], which diffs the buffers and writes the frame.
+/// 5. [`Renderer::frame`], which diffs the buffers and writes the frame.
 ///
 /// Everything that changes the geometry — [`switch`](Self::switch),
 /// [`resize`](Self::resize), [`fit`](Self::fit) — belongs *between* frames, not
@@ -33,18 +34,19 @@ use utils::Delta;
 /// down, so the shell prompt lands after the band instead of in the middle of
 /// it. On the alternate screen the terminal restores the cursor itself.
 #[derive(Debug)]
-pub struct App<T: Content, W: Write> {
+pub struct Runtime<T: Content, W: Write> {
     /// The viewport geometry.
-    pub viewport: Delta<ViewportState>,
+    pub viewport: Delta<Viewport>,
     /// The renderer: back buffer, arena and encoder.
     pub renderer: Renderer<W>,
     /// The terminal session the app owns.
     pub session: Session,
     /// The content painted each frame.
     pub content: T,
+    frame_id: u64,
+    last_frame: Instant,
 }
-
-impl<T: Content, W: Write> App<T, W> {
+impl<T: Content, W: Write> Runtime<T, W> {
     /// Creates the app: an exclusive terminal session, the geometry and the
     /// renderer — or the error that prevented it.
     ///
@@ -75,7 +77,7 @@ impl<T: Content, W: Write> App<T, W> {
         let mut session = Session::try_new(session)?;
         let window = session.try_size()?;
 
-        let viewport = ViewportState::new(viewport)
+        let viewport = Viewport::new(viewport)
             .with_size(window)
             .with_origin(session.try_cursor_position()?);
 
@@ -88,6 +90,8 @@ impl<T: Content, W: Write> App<T, W> {
             renderer,
             session,
             content,
+            frame_id: 0,
+            last_frame: Instant::now(),
         })
     }
 
@@ -110,23 +114,32 @@ impl<T: Content, W: Write> App<T, W> {
     /// [`RenderError::Io`] when the frame cannot be written. A failed frame
     /// leaves the screen model describing what the terminal last received, so
     /// the next frame diffs against the truth.
-    pub fn render(&mut self) -> Result<(), RenderError> {
+    pub fn frame(&mut self) -> Result<(), RenderError> {
         // `measure` is the input to `fit`: an inline band shrink-wraps to the
         // height the content reports, capped by the mode (`Inline(max_rows)`)
         // and by the rows below the anchor. Fullscreen and fixed ignore it.
-        let measured = self.content.measure(self.viewport.spacing())?;
-        self.viewport.fit(measured);
+        let available_space = self.viewport.available();
+        self.viewport.fit(self.content.measure(available_space)?);
 
-        // Resize/anchor before painting, so the surface the content draws into
-        // and the encoder's addressing model already describe this frame.
-        self.renderer.reconcile(&self.viewport)?;
-        self.content
-            .paint(&mut Painter::new(&mut BufferSurface::new(
-                &mut self.renderer.buffer.back,
-                &mut self.renderer.arena,
-            )))?;
+        let diff = self.viewport.diff();
 
-        self.renderer.render()?;
+        if diff
+            .intersects(ViewportDiff::Mode | ViewportDiff::Size)
+        {
+            self.renderer.switch(self.viewport.mode());
+            self.renderer.resize(self.viewport.size());
+            self.renderer.invalidate()?;
+        } else if diff.contains(ViewportDiff::Size) {
+            self.renderer.resize(self.viewport.size());
+        }
+
+        if diff.contains(ViewportDiff::Origin) {
+            self.renderer.reanchor(self.viewport.origin())
+        }
+
+        self.renderer.paint(&mut self.content)?;
+        self.renderer.frame()?;
+
         self.viewport.commit();
 
         Ok(())
@@ -169,20 +182,14 @@ impl<T: Content, W: Write> App<T, W> {
                 // A band belongs on the main screen, beside the scrollback.
                 // The cursor is read *after* leaving, because that is where the
                 // shell left it and therefore where the band has to go.
-                let on_alternate = self.session.is_set(Mode::AlternateScreen);
                 self.session.exit_alternate_screen()?;
                 let cursor = self.session.try_cursor_position()?;
 
                 self.viewport.switch(mode);
                 self.viewport.reanchor(cursor);
 
-                // The anchor newline can scroll the screen by one, and the
-                // encoder still describes the *previous* mode's origin
-                // (usually (0, 0) on the alternate screen). Reconciling here
-                // re-anchors it first, so the invalidation erases from the new
-                // band origin down instead of wiping the main screen from the
-                // top.
-                self.renderer.reconcile(&self.viewport)?;
+                self.renderer.switch(mode);
+                self.renderer.reanchor(cursor);
             }
             ViewportMode::Fixed(_) => {
                 self.session.enter_alternate_screen()?;
@@ -200,7 +207,7 @@ impl<T: Content, W: Write> App<T, W> {
     /// Updates the terminal size the viewport solves against.
     ///
     /// Call this from the `Resize` event. An inline band keeps its top row and
-    /// is clamped into the new window; the next [`render`](Self::render)
+    /// is clamped into the new window; the next [`render`](Self::frame)
     /// re-measures at the new width and repaints the live area. Rows above the
     /// band belong to the scrollback and are never touched
     /// (`notes/frame-log.md`).
@@ -230,7 +237,7 @@ impl<T: Content, W: Write> App<T, W> {
 
     /// Updates the size the content measured to.
     ///
-    /// [`render`](Self::render) does this itself; the setter is for callers
+    /// [`render`](Self::frame) does this itself; the setter is for callers
     /// that need to inspect the solved viewport before painting.
     pub fn fit(&mut self, size: impl Into<Option<Size>>) {
         self.viewport.fit(size);
@@ -270,13 +277,13 @@ impl<T: Content, W: Write> App<T, W> {
     }
 }
 
-impl<T: Content, W: Write> Drop for App<T, W> {
+impl<T: Content, W: Write> Drop for Runtime<T, W> {
     fn drop(&mut self) {
         self.park_cursor();
     }
 }
 
-/// Construction options for [`App::new`].
+/// Construction options for [`Runtime::new`].
 ///
 /// Every field falls back to a default. [`AppOptions::new`] and
 /// [`AppOptions::default`] are the same: a [`ViewportMode::Fullscreen`] viewport
@@ -382,7 +389,7 @@ impl AppOptions {
     }
 }
 
-/// What can go wrong while constructing or driving an [`App`].
+/// What can go wrong while constructing or driving an [`Runtime`].
 #[derive(Debug, Error)]
 pub enum AppError {
     /// The frame failed to measure, paint or flush.

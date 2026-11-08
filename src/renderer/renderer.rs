@@ -1,4 +1,7 @@
-use crate::{Arena, Cell, DoubleBuffer, Grapheme, PainterError, Surface, ViewportDiff, ViewportMode, ViewportState};
+use crate::{
+    Arena, BufferSurface, Cell, Content, DoubleBuffer, Grapheme, Painter, PainterError, Surface,
+    Viewport, ViewportMode,
+};
 use crate::{Encoder, Presenter, Scroll};
 use ansi::{Capabilities, Style};
 use geometry::{Bounded, Point, Size};
@@ -41,63 +44,28 @@ impl<W: Write> Renderer<W> {
         self.presenter.set_capabilities(capabilities);
         self.encoder.set_capabilities(capabilities);
     }
-    pub fn draw(&mut self, surface: &impl Surface) -> Result<(), RenderError>
-    {
-        let Self {
-            buffer,
-            presenter,
-            encoder,
-            arena,
-        } = self;
-
-        encoder.encode(presenter.present(&mut buffer.front, &buffer.back), &arena)?;
-        encoder.flush()?;
-        // Only after the bytes are out: `front` now models the screen.
-        buffer.swap();
-
-        Ok(())
-    }
-    pub fn render(&mut self) -> Result<(), RenderError>
-    {
-        let Self {
-            buffer,
-            presenter,
-            encoder,
-            arena,
-        } = self;
-
-        encoder.encode(presenter.present(&mut buffer.front, &buffer.back), &arena)?;
-        encoder.flush()?;
-        // Only after the bytes are out: `front` now models the screen.
-        buffer.swap();
-
-        Ok(())
+    pub fn paint(&mut self, content: &mut impl Content) -> Result<(), RenderError> {
+        content.paint(&mut Painter::new(&mut BufferSurface::new(
+            &mut self.buffer.back,
+            &mut self.arena,
+        )))
     }
 
-    /// Reconciles the buffers and the encoder with a solved viewport.
-    ///
-    /// Call this after the viewport has been solved and before painting, so
-    /// the surface the content paints into and the encoder's addressing model
-    /// both describe the frame that is about to be composed.
-    pub fn reconcile(&mut self, viewport: &ViewportState) -> Result<(), RenderError> {
-        // Updates mode, size and anchor first: `invalidate` addresses through
-        // the anchor, so it has to be current before anything is written.
-        let diff = self.encoder.reconcile(viewport);
-        if diff.contains(ViewportDiff::Size) {
-            self.buffer.resize(viewport.size());
-        }
-
-        if  diff.intersects(ViewportDiff::Mode | ViewportDiff::Size) {
-            self.buffer.invalidate();
-            self.encoder.invalidate()?;
-        }
-
+    pub fn frame(&mut self) -> Result<(), RenderError> {
+        self.buffer.back.clear();
+        self.encoder.encode(
+            self.presenter
+                .present(&mut self.buffer.front, &self.buffer.back),
+            &self.arena,
+        )?;
+        self.encoder.flush()?;
+        self.buffer.swap();
         Ok(())
     }
 
     /// Switches the encoder's addressing mode.
     ///
-    /// Prefer [`sync`](Self::reconcile) when a solved [`ViewportState`] is available:
+    /// Prefer [`sync`](Self::reconcile) when a solved [`Viewport`] is available:
     /// it also updates the size and anchor and invalidates the screen model.
     pub fn switch(&mut self, mode: ViewportMode) {
         self.encoder.switch(mode);
@@ -105,12 +73,18 @@ impl<W: Write> Renderer<W> {
 
     /// Resizes the buffers and the encoder's viewport size.
     ///
-    /// Prefer [`sync`](Self::reconcile) when a solved [`ViewportState`] is available.
+    /// Prefer [`sync`](Self::reconcile) when a solved [`Viewport`] is available.
     pub fn resize(&mut self, bounds: Size) {
         self.buffer.resize(bounds);
         self.encoder.resize(bounds);
     }
 
+    /// Resizes the buffers and the encoder's viewport size.
+    ///
+    /// Prefer [`sync`](Self::reconcile) when a solved [`Viewport`] is available.
+    pub fn reanchor(&mut self, origin: Point) {
+        self.encoder.reanchor(origin)
+    }
     /// Force a full repaint on the next frame.
     ///
     /// The terminal may have changed underneath (terminal resize, mode
@@ -197,11 +171,12 @@ mod tests {
     #[test]
     fn sync_resizes_and_anchors_to_an_inline_viewport() {
         let mut renderer = Renderer::new(Size::new(80, 24), Cursor::new(Vec::new()));
-        let viewport = ViewportState::Inline(5)
+        let viewport = Viewport::Inline(5)
             .with_size(Size::new(80, 24))
             .with_origin(Point::new(0, 10));
 
-        renderer.reconcile(&viewport).unwrap();
+        renderer.resize(viewport.size());
+        renderer.reanchor(viewport.origin());
 
         assert_eq!(renderer.buffer.front.size(), Size::new(80, 5));
         assert_eq!(renderer.buffer.back.size(), Size::new(80, 5));

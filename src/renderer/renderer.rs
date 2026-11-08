@@ -82,10 +82,6 @@ impl<W: Write> Renderer<W> {
     }
 
     /// Moves the encoder's origin to the viewport's solved top-left corner.
-    ///
-    /// For an inline band that is one row below the cursor, not the cursor
-    /// itself; pass [`Viewport::origin`], not the anchor the viewport was
-    /// built from.
     pub fn reanchor(&mut self, origin: Point) {
         self.encoder.reanchor(origin)
     }

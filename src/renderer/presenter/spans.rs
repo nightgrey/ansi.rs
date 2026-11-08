@@ -1,5 +1,4 @@
-use crate::Buffer;
-use crate::renderer::encoder::pen::Span;
+use crate::{Buffer, Span};
 
 /// The dirty spans of two buffers: the minimal set of row ranges where
 /// `front` and `back` differ, sorted by (row, column) and never overlapping.

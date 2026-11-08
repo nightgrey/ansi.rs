@@ -2,7 +2,7 @@
 
 use crate::{Target, FrameCtx, RenderError, Renderer, Viewport, ViewportDiff, ViewportMode};
 use ansi::{Capabilities, CursorPosition, Kitty, Mode, Write as _};
-use geometry::{Bounded, Size};
+use geometry::{Bounded, Point, Size};
 use number::SaturatingAdd;
 use std::io;
 use std::io::Write;
@@ -62,10 +62,10 @@ impl<T: Target, W: Write> Runtime<T, W> {
     pub fn new(
         content: T,
         out: W,
-        options: impl Into<Option<AppOptions>>,
+        options: impl Into<Option<RuntimeOptions>>,
     ) -> Result<Self, AppError> {
-        let AppOptions {
-            viewport,
+        let RuntimeOptions {
+            mode: viewport,
             session,
             capabilities,
         } = options.into().unwrap_or_default();
@@ -75,23 +75,13 @@ impl<T: Target, W: Write> Runtime<T, W> {
         }
 
         let mut session = Session::try_new(session)?;
-        let window = session.try_size()?;
-
-        let viewport = Viewport::new(viewport)
-            .with_size(window)
-            .with_origin(session.try_cursor_position()?);
-
-        // The renderer detects capabilities from the environment; an explicit
-        // set (e.g. from a terminal query) overrides it.
-        let mut renderer = Renderer::new(window, out).with_capabilities(capabilities);
-
-        renderer.switch(viewport.mode());
-        renderer.resize(viewport.size());
-        renderer.reanchor(viewport.origin());
+        let size = session.try_size()?;
 
         Ok(Self {
-            viewport: Delta::new(viewport),
-            renderer,
+            viewport: Delta::new(Viewport::new(viewport)
+                .with_size(size)
+                .with_origin(session.try_cursor_position()?)),
+            renderer: Renderer::new(size, out).with_capabilities(capabilities),
             session,
             content,
             frame_id: 0,
@@ -179,27 +169,17 @@ impl<T: Target, W: Write> Runtime<T, W> {
             ViewportMode::Fullscreen => {
                 self.session.enter_alternate_screen()?;
                 self.viewport.switch(mode);
+                self.viewport.resize(self.session.try_size()?)
             }
             ViewportMode::Inline(_) => {
-                // A band belongs on the main screen, beside the scrollback.
-                // The cursor is read *after* leaving, because that is where the
-                // shell left it and therefore where the band has to go.
                 self.session.exit_alternate_screen()?;
-                let cursor = self.session.try_cursor_position()?;
-
                 self.viewport.switch(mode);
-                self.viewport.reanchor(cursor);
-
-                self.renderer.switch(mode);
-                self.renderer.reanchor(cursor);
+                self.viewport.reanchor(self.session.try_cursor_position()?);
             }
             ViewportMode::Fixed(_) => {
                 self.session.enter_alternate_screen()?;
-
-                let session = &mut self.session;
-                let cursor = session.try_cursor_position()?;
                 self.viewport.switch(mode);
-                self.viewport.reanchor(cursor);
+                self.viewport.reanchor(self.session.try_cursor_position()?);
             }
         }
 
@@ -218,23 +198,8 @@ impl<T: Target, W: Write> Runtime<T, W> {
     ///
     /// Nothing on the inline path can fail today; the signature is kept because
     /// re-anchoring the live window will query the cursor again.
-    pub fn resize(&mut self, terminal: Size) -> Result<(), AppError> {
-        if self.viewport.size() == terminal {
-            return Ok(());
-        }
-
-        match self.viewport.mode() {
-            ViewportMode::Fullscreen | ViewportMode::Fixed(_) => self.viewport.resize(terminal),
-            ViewportMode::Inline(_) => {
-                // No rows are reserved and the terminal is not written: the
-                // band keeps its top and grows (or shrinks) by painting, and
-                // the renderer's own reconcile repaints the live area at the
-                // new size.
-                self.viewport.resize(terminal);
-            }
-        }
-
-        Ok(())
+    pub fn resize(&mut self, size: Size) {
+        self.viewport.resize(size);
     }
 
     /// Updates the size the content measured to.
@@ -287,20 +252,20 @@ impl<T: Target, W: Write> Drop for Runtime<T, W> {
 
 /// Construction options for [`Runtime::new`].
 ///
-/// Every field falls back to a default. [`AppOptions::new`] and
-/// [`AppOptions::default`] are the same: a [`ViewportMode::Fullscreen`] viewport
+/// Every field falls back to a default. [`RuntimeOptions::new`] and
+/// [`RuntimeOptions::default`] are the same: a [`ViewportMode::Fullscreen`] viewport
 /// with the standard [`SessionOptions`].
 #[derive(Debug, Clone, Default)]
-pub struct AppOptions {
-    viewport: ViewportMode,
+pub struct RuntimeOptions {
+    mode: ViewportMode,
     session: SessionOptions,
     capabilities: Capabilities,
 }
 
-impl AppOptions {
+impl RuntimeOptions {
     pub fn empty() -> Self {
         Self {
-            viewport: ViewportMode::Fullscreen,
+            mode: ViewportMode::Fullscreen,
             session: SessionOptions::empty(),
             capabilities: Capabilities::None,
         }
@@ -319,7 +284,7 @@ impl AppOptions {
     /// scrollback rather than replace it.
     #[must_use]
     pub fn viewport(mut self, viewport: ViewportMode) -> Self {
-        self.viewport = viewport;
+        self.mode = viewport;
         self
     }
 

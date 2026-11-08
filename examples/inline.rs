@@ -5,7 +5,7 @@
 //! The retained-mode counterpart is `document.rs`.
 
 use ansi::{Color, Key, KeyEventKind, Meta, PartialStyled};
-use kosmos::{AppOptions, Immediate, Runtime, ViewportMode, mono::*};
+use kosmos::{RuntimeOptions, Immediate, Runtime, ViewportMode, mono::*};
 use std::io;
 use terminal::{find, tty};
 
@@ -21,7 +21,7 @@ fn main() -> io::Result<()> {
             .render(ctx)
         }),
         stdout,
-        AppOptions::new().viewport(ViewportMode::Inline(None)),
+        RuntimeOptions::new().viewport(ViewportMode::Inline(None)),
     )?;
     app.frame()?;
 

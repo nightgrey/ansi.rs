@@ -1,5 +1,5 @@
 mod encoder;
-pub mod pen;
+mod pen;
 
 pub use encoder::*;
 pub use pen::*;

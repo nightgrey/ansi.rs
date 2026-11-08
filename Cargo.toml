@@ -60,7 +60,7 @@ utils-derive = { path = "crates/utils/utils-derive" }
 maybe = { path = "crates/utils/maybe" }
 maybe-derive = { path = "crates/utils/maybe-derive" }
 number = { path = "crates/utils/number" }
-tagged = { path = "crates/utils/tagged" }
+#tagged = { path = "crates/utils/tagged" }
 tagged-derive = { path = "crates/utils/tagged-derive" }
 tree = { path = "crates/utils/tree" }
 

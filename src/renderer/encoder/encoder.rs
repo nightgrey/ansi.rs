@@ -2,14 +2,10 @@ use super::pen::Pen;
 use crate::{Arena, RenderCommand, RenderError, Source, Viewport};
 use crate::{Scroll, ViewportMode};
 use ansi::control::{BS, LF};
-use ansi::{
-    Capabilities, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition, CursorUp,
-    EraseDisplayToEnd, Escape, Home, HorizontalPositionAbsolute, ReverseIndex, Style, Styled,
-    VerticalPositionAbsolute, Write as _, control::CR,
-};
-use geometry::{Bounded, Outer, Point, Size, Translate};
+use ansi::{control::CR, Capabilities, Color, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition, CursorUp, EraseDisplayToEnd, Escape, Home, HorizontalPositionAbsolute, ReverseIndex, Style, Styled, VerticalPositionAbsolute, Write as _};
+use geometry::{Bounded, Bounds, Outer, Point, Size, Translate};
 use maybe::Maybe;
-use number::Zero;
+use number::{SaturatingSub, Zero};
 use similar::DiffableStr;
 use std::fmt::Arguments;
 use std::io::{IoSlice, Write};
@@ -22,11 +18,12 @@ use utils::Compare;
 /// and what the pen is set to, and it knows nothing about what changed.
 #[derive(Debug, Default)]
 pub struct Encoder<W> {
-    out: W,
-    buffer: Vec<u8>,
+    mode: ViewportMode,
+    bounds: Bounds,
     capabilities: Capabilities,
     pen: Pen,
-    viewport: Viewport,
+    buffer: Vec<u8>,
+    out: W,
 }
 
 impl<W: Write> Encoder<W> {
@@ -36,7 +33,8 @@ impl<W: Write> Encoder<W> {
             buffer: Vec::with_capacity(8096),
             capabilities: Capabilities::env(),
             pen: Default::default(),
-            viewport: Viewport::new(ViewportMode::Fullscreen),
+            mode: ViewportMode::default(),
+            bounds: Bounds::default()
         }
     }
 
@@ -48,18 +46,20 @@ impl<W: Write> Encoder<W> {
     pub fn set_capabilities(&mut self, capabilities: Capabilities) {
         self.capabilities = capabilities;
     }
-
-    pub fn mode(&self) -> ViewportMode {
-        self.viewport.mode()
+    pub fn origin(&self ) -> Point {
+        self.bounds.origin()
     }
 
-    pub fn size(&self) -> Size {
-        self.viewport.size()
+    pub fn size(&self ) -> Size {
+        self.bounds.size
+    }
+    
+    pub fn mode(&self ) -> ViewportMode {
+        self.mode
     }
 
-    /// The screen position of the viewport's top-left corner.
-    pub fn origin(&self) -> Point {
-        self.viewport.origin()
+    pub fn bounds(&self ) -> Bounds {
+        self.bounds
     }
 
     /// Gets a reference to the underlying writer.
@@ -87,13 +87,13 @@ impl<W: Write> Encoder<W> {
                         continue;
                     }
 
-                    match (self.pen.point, self.mode()) {
+                    match (self.pen.point, self.mode) {
                         // The planner can only win with a known start; an
                         // unknown pen recovers with CUP. Relative planning
                         // needs absolute addressing, so inline mode (parked
                         // in NEXT.md) keeps the plain anchored CUP.
                         (Some(from), ViewportMode::Fullscreen) => {
-                            self.move_absolute(from, to, self.size())?
+                            self.move_absolute(from, to, self.bounds.size)?
                         }
                         _ => {
                             self.write_escape(CursorPosition::from(self.to_screen(to)))?;
@@ -103,7 +103,7 @@ impl<W: Write> Encoder<W> {
                     self.pen.move_to(to);
                 }
                 RenderCommand::Style(style) => {
-                    if self.pen.style != style {
+                    if self.pen != style {
                         self.write_escape(ansi::SelectGraphicRendition::Diff(
                             self.pen.style,
                             style,
@@ -123,7 +123,7 @@ impl<W: Write> Encoder<W> {
                                 point.x = point
                                     .x
                                     .saturating_add(cluster.display_width() as u16)
-                                    .min(self.viewport.width())
+                                    .min(self.bounds.width())
                             }
                         }
                         None => return Err(RenderError::Encode),
@@ -201,7 +201,7 @@ impl<W: Write> Encoder<W> {
                     } else {
                         // Cell carries its own style; push it before printing.
                         let cell_style = cell.style();
-                        if self.pen.style != cell_style {
+                        if self.pen != cell_style {
                             self.write_escape(ansi::SelectGraphicRendition::Diff(
                                 self.pen.style,
                                 cell_style,
@@ -215,7 +215,7 @@ impl<W: Write> Encoder<W> {
                                     point.x = point
                                         .x
                                         .saturating_add(cluster.display_width() as u16)
-                                        .min(self.viewport.width())
+                                        .min(self.bounds.width())
                                 }
                             }
                             None => return Err(RenderError::Encode),
@@ -228,21 +228,24 @@ impl<W: Write> Encoder<W> {
     }
 
     pub fn resize(&mut self, size: Size) {
-        self.viewport.resize_and_then(size, || {
+        if self.bounds.size != size {
+            self.bounds.size = size;
             self.pen.home();
-        });
+        }
     }
 
     pub fn switch(&mut self, mode: ViewportMode) {
-        self.viewport.switch_and_then(mode, || {
+        if self.mode != mode {
+            self.mode = mode;
             self.pen.home();
-        });
+        }
     }
 
     pub fn reanchor(&mut self, origin: Point) {
-        self.viewport.reanchor_and_then(origin, || {
+        if self.bounds.origin != origin {
+            self.bounds.origin = origin;
             self.pen.home();
-        });
+        }
     }
 
     pub fn invalidate(&mut self) -> Result<(), RenderError> {
@@ -253,8 +256,7 @@ impl<W: Write> Encoder<W> {
         // everything below it; BCE needs the background default
         // first (ED fills with the current one), and the pen
         // ends known where the cursor is.
-        let at = self.origin();
-        self.write_escape(CursorPosition(at.x, at.y))?;
+        self.write_escape(CursorPosition::from(self.bounds.origin))?;
         self.reset_background()?;
         self.write_escape(EraseDisplayToEnd)?;
         self.pen.move_to(Point::ZERO);
@@ -263,7 +265,7 @@ impl<W: Write> Encoder<W> {
 
     /// Lifts a viewport-local point into screen coordinates.
     pub fn to_screen(&self, point: Point) -> Point {
-        self.viewport.origin().translate(&point)
+        self.bounds.origin().translate(&point)
     }
 
     /// Ends the frame: resets the pen if it is dirty and pushes the bytes out.
@@ -431,14 +433,11 @@ impl<W: Write> Encoder<W> {
     /// *current* background, but the presenter's model of those cells is a
     /// default blank. Reset the background so the two agree.
     fn reset_background(&mut self) -> Result<(), RenderError> {
-        if self.pen.style.background != ansi::Color::None {
-            let cleared = Style {
-                background: ansi::Color::None,
-                ..self.pen.style
-            };
-            self.out
-                .write_escape(ansi::SelectGraphicRendition::Diff(self.pen.style, cleared))?;
-            self.pen.style = cleared;
+        if self.pen.style.background.is_some()  {
+            let next = self.pen.style.background(Color::None);
+            self
+                .write_escape(ansi::SelectGraphicRendition::Diff(self.pen.style, next))?;
+            self.pen.style = next;
         }
         Ok(())
     }

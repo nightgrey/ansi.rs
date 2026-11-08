@@ -1,7 +1,6 @@
 use std::{cmp::Reverse, collections::HashMap, hash::Hasher, iter, ops::Range};
 
-use crate::renderer::encoder::pen::Span;
-use crate::{Buffer, Cell};
+use crate::{Buffer, Cell, Span};
 use ansi::{Capabilities, Styled};
 use smallvec::SmallVec;
 

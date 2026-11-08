@@ -5,7 +5,7 @@
 //! The immediate-mode counterpart is `canvas.rs`.
 
 use ansi::{Color, Key, KeyEventKind, Meta};
-use kosmos::{AppOptions, BorderStyle, Document, Element, Layer, Runtime, Stylize};
+use kosmos::{RuntimeOptions, BorderStyle, Document, Element, Layer, Runtime, Stylize};
 use std::io;
 use std::io::stdout;
 use terminal::find;
@@ -13,7 +13,7 @@ use tree::At;
 
 fn main() -> io::Result<()> {
     let mut stdout = stdout();
-    let mut app = Runtime::new(Document::new(), stdout.lock(), AppOptions::default())?;
+    let mut app = Runtime::new(Document::new(), stdout.lock(), RuntimeOptions::default())?;
 
     let mut document = &mut app.content;
 

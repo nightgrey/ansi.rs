@@ -38,6 +38,16 @@ const COMPOSING_LETTER_BLOCKS: [(u32, u32); 4] = [
 /// a trie lookup; it replaces one outright.
 const REGIONAL_INDICATORS: (u32, u32) = (0x1F1E6, 0x1F1FF);
 
+/// The two ranges every `Emoji_Presentation` code point lives in.
+///
+/// `Emoji_Presentation` is a block-local property: the emoji proper
+/// (`U+1F000..=U+1FAFF`) plus the older pictographs scattered through
+/// `U+2300..=U+2BFF`. Everything else that is East Asian Wide — CJK, Hangul,
+/// fullwidth forms — is ruled out without a set probe, which is what keeps the
+/// cost off the largest wide scripts. `the_prefilters_never_hide_a_property`
+/// walks the code space and fails if a Unicode update puts an emoji elsewhere.
+const EMOJI_RANGES: [(u32, u32); 2] = [(0x2300, 0x2BFF), (0x1F000, 0x1FAFF)];
+
 /// The single authority on a grapheme's display width and
 /// [`GraphemeCategory`].
 ///
@@ -129,7 +139,7 @@ impl GraphemeClassifier {
             ep: CodePointSetData::new::<EmojiPresentation>(),
         });
 
-        &*INSTANCE
+        &INSTANCE
     }
 
     /// The width and class of one ASCII byte, answered from the table.
@@ -176,7 +186,7 @@ impl GraphemeClassifier {
             // string holding one is a single Latin-1 scalar — table-answerable,
             // so `"é"` skips the Unicode data as surely as `'é'` does.
             [lead @ (0xC2 | 0xC3), tail] => {
-                let code = ((*lead as u32 & 0x1F) << 6) | (*tail as u32 & 0x3F);
+                let code = ((u32::from(*lead) & 0x1F) << 6) | (u32::from(*tail) & 0x3F);
                 return Self::LATIN1[code as usize];
             }
             _ => {}
@@ -272,11 +282,16 @@ impl GraphemeClassifier {
         );
         // `Emoji_Presentation` sits entirely inside East Asian Wide *plus* the
         // regional indicators, which are the one narrow exception (a lone one is
-        // half a flag, so it is not drawn wide). Everything outside that union
-        // is ruled out without a set probe — which is what keeps the cost off
-        // Greek, Cyrillic, Arabic, Hebrew, Thai and Devanagari, none of which
-        // contain an emoji but all of which used to pay to prove it.
-        let class = if (wide || is_regional_indicator(c)) && self.ep.contains(c) {
+        // half a flag, so it is not drawn wide). Within that union it lives only
+        // in [`EMOJI_RANGES`]. Both guards are supersets of the real property,
+        // so anything either one rules out is settled without a set probe —
+        // which is what keeps the cost off Greek, Cyrillic, Arabic, Hebrew, Thai,
+        // Devanagari and the wide CJK blocks, none of which contain an emoji but
+        // all of which used to pay to prove it.
+        let is_emoji = (wide || is_regional_indicator(c))
+            && may_have_emoji_presentation(code)
+            && self.ep.contains(c);
+        let class = if is_emoji {
             GraphemeCategory::Emoji
         } else {
             GraphemeCategory::Text
@@ -291,6 +306,10 @@ impl GraphemeClassifier {
     /// reason — see the note there.
     #[inline(never)]
     fn cluster_impl(&self, s: &str) -> (u8, GraphemeCategory) {
+        const ZWJ: char = '\u{200D}';
+        const VS16: char = '\u{FE0F}';
+        const VS15: char = '\u{FE0E}';
+
         let mut chars = s.chars();
         // An empty cluster is a caller bug, not a combining mark.
         let Some(base) = chars.next() else {
@@ -305,10 +324,6 @@ impl GraphemeClassifier {
         // Two regional indicators are a flag; a lone one is a letter.
         let mut regional_indicator = is_regional_indicator(base);
         let mut vs15 = false;
-
-        const ZWJ: char = '\u{200D}';
-        const VS16: char = '\u{FE0F}';
-        const VS15: char = '\u{FE0E}';
 
         for c in chars {
             match c {
@@ -374,6 +389,20 @@ const fn is_composing_letter_block(code: u32) -> bool {
     false
 }
 
+/// Can `code` be `Emoji_Presentation`? A superset in front of the set probe.
+#[inline]
+const fn may_have_emoji_presentation(code: u32) -> bool {
+    let mut i = 0;
+    while i < EMOJI_RANGES.len() {
+        let (first, last) = EMOJI_RANGES[i];
+        if first <= code && code <= last {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
 #[inline]
 const fn is_regional_indicator(c: char) -> bool {
     let (first, last) = REGIONAL_INDICATORS;
@@ -391,7 +420,7 @@ mod tests {
     /// them, and an unassigned one is exactly the case a hand-written range
     /// guard is most likely to get wrong.
     fn all_chars() -> impl Iterator<Item = char> {
-        (0u32..=0x10FFFF).filter_map(char::from_u32)
+        (0u32..=0x0010_FFFF).filter_map(char::from_u32)
     }
 
     /// The classifier as it stood before any prefilter existed: five
@@ -522,8 +551,9 @@ mod tests {
                 );
             }
 
-            // `Emoji_Presentation ⊆ Wide ∪ Regional_Indicator`, so anything
-            // outside that union is ruled out without a set probe.
+            // `Emoji_Presentation ⊆ Wide ∪ Regional_Indicator`, and inside that
+            // union it lives only in `EMOJI_RANGES` — so anything either guard
+            // rules out is settled without a set probe.
             if this.ep.contains(c) {
                 assert!(
                     matches!(
@@ -532,6 +562,10 @@ mod tests {
                     ) || is_regional_indicator(c),
                     "an Emoji_Presentation char that is neither wide nor a \
                      regional indicator at U+{code:04X}"
+                );
+                assert!(
+                    may_have_emoji_presentation(code),
+                    "an Emoji_Presentation char outside EMOJI_RANGES at U+{code:04X}"
                 );
             }
 
@@ -663,8 +697,8 @@ mod tests {
 
     #[test]
     fn ascii_agrees_with_classify_char() {
-        // `Grapheme::from_ascii` is const and cannot call the classifier;
-        // this is the pin that keeps the duplicated ASCII rules honest.
+        // `Grapheme::from_ascii` now reads this table directly, but it mints a
+        // handle rather than a pair — this pins the tag bits back to the answer.
         for b in 0u8..=127 {
             let c = b as char;
             let g = Grapheme::from_ascii(b);

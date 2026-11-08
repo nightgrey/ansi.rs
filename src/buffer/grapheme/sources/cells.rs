@@ -23,12 +23,12 @@ impl<I> Flatten<I>
 where
     I: Iterator<Item = Grapheme>,
 {
-    /// Create a `Cells` iterator from any source of `Grapheme`s.
+    /// Create a [`Flatten`] from any source of `Grapheme`s.
     pub fn new<S>(source: S) -> Self
     where
         S: IntoIterator<Item = Grapheme, IntoIter = I>,
     {
-        Flatten {
+        Self {
             source: source.into_iter(),
             state: State::Idle,
             pos: 0,
@@ -57,17 +57,18 @@ where
                     return Some((pos, grapheme));
                 }
                 State::Continuation { remaining } => {
-                    if remaining > 0 {
-                        let pos = self.pos;
-                        self.pos += 1;
-                        self.state = State::Continuation {
-                            remaining: remaining - 1,
-                        };
-                        return Some((pos, Grapheme::CONTINUATION));
-                    } else {
+                    if remaining == 0 {
                         // All continuations emitted; go back to Idle.
                         self.state = State::Idle;
+                        continue;
                     }
+
+                    let pos = self.pos;
+                    self.pos += 1;
+                    self.state = State::Continuation {
+                        remaining: remaining - 1,
+                    };
+                    return Some((pos, Grapheme::CONTINUATION));
                 }
             }
         }

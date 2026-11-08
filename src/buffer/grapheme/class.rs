@@ -46,14 +46,17 @@ pub enum GraphemeCategory {
 }
 
 const impl GraphemeCategory {
+    // `const impl` already makes this implicitly `const`; the lint cannot see
+    // that and reports it as a candidate.
+    #[allow(clippy::missing_const_for_fn)]
     fn from_bits(bits: u32) -> Self {
         match bits {
-            0 => Self::Text,
             1 => Self::Emoji,
             2 => Self::Whitespace,
             3 => Self::Control,
             4 => Self::Continuation,
             5 => Self::Combining,
+            // Everything else is text, including 0 (`Text`'s own tag).
             _ => Self::Text,
         }
     }

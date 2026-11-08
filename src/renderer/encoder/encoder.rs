@@ -1,4 +1,3 @@
-use super::movement::Movement;
 use super::pen::Pen;
 use crate::{
     RenderCommand, RenderError, Scroll, ViewportMode, ViewportState,

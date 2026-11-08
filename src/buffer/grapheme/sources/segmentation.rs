@@ -1,6 +1,4 @@
-use similar::DiffableStr;
 use std::iter;
-use unicode_segmentation::UnicodeSegmentation;
 
 pub trait GraphemeSegmentation {
     /// Returns an iterator over the [grapheme clusters][graphemes] of `self`.
@@ -17,7 +15,7 @@ impl GraphemeSegmentation for str {
 
 /// Fast iterator over a string's grapheme clusters.
 ///
-/// # Why this isn't just [`UnicodeSegmentation::graphemes`]
+/// # Why this isn't just [`UnicodeSegmentation::graphemes`](unicode_segmentation::UnicodeSegmentation::graphemes)
 ///
 /// UAX #29 segmentation costs about 10ns per byte, which made it **82% of the
 /// whole text→cells stage**: segmenting a 130-column ASCII row took 1.31µs
@@ -46,7 +44,7 @@ impl<'a> Segmentation<'a> {
     #[must_use]
     pub fn new(text: &'a str) -> Self {
         if is_ascii_without_cr(text.as_bytes()) {
-            return Self::Ascii(text, 0, text.len());
+            Self::Ascii(text, 0, text.len())
         } else {
             Self::Unicode(unicode_segmentation::UnicodeSegmentation::graphemes(
                 text, true,
@@ -188,6 +186,9 @@ fn is_ascii_without_cr_words(bytes: &[u8]) -> bool {
 /// `movemask` answers both questions.
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[inline]
+// `_mm_loadu_si128` *is* the unaligned load; the lint cannot see past the
+// pointer type.
+#[allow(clippy::cast_ptr_alignment)]
 fn is_ascii_without_cr_sse2(bytes: &[u8], chunk_size: usize) -> bool {
     use core::arch::x86_64::{
         __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128, _mm_set1_epi8,
@@ -202,10 +203,10 @@ fn is_ascii_without_cr_sse2(bytes: &[u8], chunk_size: usize) -> bool {
         // so four unaligned 16-byte loads stay inside it.
         let mask = unsafe {
             let cr = _mm_set1_epi8(b'\r' as i8);
-            let a1 = _mm_loadu_si128(ptr as *const __m128i);
-            let a2 = _mm_loadu_si128(ptr.add(16) as *const __m128i);
-            let b1 = _mm_loadu_si128(ptr.add(32) as *const __m128i);
-            let b2 = _mm_loadu_si128(ptr.add(48) as *const __m128i);
+            let a1 = _mm_loadu_si128(ptr.cast::<__m128i>());
+            let a2 = _mm_loadu_si128(ptr.add(16).cast::<__m128i>());
+            let b1 = _mm_loadu_si128(ptr.add(32).cast::<__m128i>());
+            let b2 = _mm_loadu_si128(ptr.add(48).cast::<__m128i>());
 
             // High bit set in any byte that is >= 0x80.
             let non_ascii = _mm_or_si128(_mm_or_si128(a1, a2), _mm_or_si128(b1, b2));
@@ -267,7 +268,11 @@ mod tests {
         assert_eq!(count(None::<char>), 0);
         assert_eq!(count(Sourced("ab".chars().rev())), 2);
         assert_eq!(count(vec![String::from("👍"), String::from("b")]), 2);
-        // ...including a Graphemes, which is just an iterator of handles.
+        // ...including a slice of non-`Copy` sources, which `&[S]` used to
+        // reject with a needless `S: Copy` bound.
+        let owned: Vec<String> = vec![String::from("ab"), String::from("cd")];
+        assert_eq!(count(owned.as_slice()), 2);
+        // ...and a Graphemes, which is just an iterator of handles.
         assert_eq!(count(Graphemes::inline("ab")), 2);
     }
 

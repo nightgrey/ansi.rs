@@ -1,9 +1,9 @@
 //! [`Cluster`] — resolved grapheme text, borrowed or materialised.
 //!
-//! A [`Grapheme`](Grapheme) is a `u32`. Resolving one to text has two
+//! A [`Grapheme`](super::Grapheme) is a `u32`. Resolving one to text has two
 //! shapes and only two:
 //!
-//! - **extended** — the cluster bytes live in the [`Arena`](Arena), so
+//! - **extended** — the cluster bytes live in the [`Arena`](super::Arena), so
 //!   the text can be *borrowed* from it;
 //! - **inline** — the payload is a Unicode scalar, so there are no bytes to
 //!   borrow anywhere and the UTF-8 must be *materialised* into a buffer.
@@ -14,10 +14,9 @@
 //!
 //! The representation is private on purpose: `as_str` resolves inline bytes
 //! with [`str::from_utf8_unchecked`], which is sound only because every
-//! constructor of `Repr::Inline` writes valid UTF-8 — [`char::encode_utf8`], or
-//! a byte that has been checked ASCII.
+//! constructor of `Repr::Inline` writes valid UTF-8 — the manual encoder in
+//! `from_char`, or a byte that has been checked ASCII.
 
-use crate::{Arena, Grapheme};
 use std::borrow::Borrow;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -55,15 +54,72 @@ impl<'a> Cluster<'a> {
         source.into()
     }
 
+    /// Borrow cluster bytes that are already valid UTF-8.
+    ///
+    /// `const` so [`Arena::get`](super::Arena::get) can be; the only caller is
+    /// the arena, whose spans are whole `str`s by construction.
+    #[inline]
+    pub(crate) const fn borrowed(text: &'a str) -> Self {
+        Self(Repr::Borrowed(text))
+    }
+
+    /// A single scalar, encoded inline.
+    ///
+    /// `const` and allocation-free so [`Grapheme::as_cluster`] can be `const`
+    /// too — `char::encode_utf8` is not. The four arms are the UTF-8 encoding
+    /// lengths; `the_manual_encoder_agrees_with_std` checks every scalar against
+    /// [`char::encode_utf8`].
+    ///
+    /// [`Grapheme::as_cluster`]: super::Grapheme::as_cluster
+    #[inline]
+    pub(crate) const fn from_char(value: char) -> Self {
+        let code = value as u32;
+        let (bytes, len) = if code < 0x80 {
+            ([code as u8, 0, 0, 0], 1)
+        } else if code < 0x800 {
+            (
+                [
+                    (0b1100_0000 | (code >> 6)) as u8,
+                    (0b1000_0000 | (code & 0b0011_1111)) as u8,
+                    0,
+                    0,
+                ],
+                2,
+            )
+        } else if code < 0x1_0000 {
+            (
+                [
+                    (0b1110_0000 | (code >> 12)) as u8,
+                    (0b1000_0000 | ((code >> 6) & 0b0011_1111)) as u8,
+                    (0b1000_0000 | (code & 0b0011_1111)) as u8,
+                    0,
+                ],
+                3,
+            )
+        } else {
+            (
+                [
+                    (0b1111_0000 | (code >> 18)) as u8,
+                    (0b1000_0000 | ((code >> 12) & 0b0011_1111)) as u8,
+                    (0b1000_0000 | ((code >> 6) & 0b0011_1111)) as u8,
+                    (0b1000_0000 | (code & 0b0011_1111)) as u8,
+                ],
+                4,
+            )
+        };
+
+        Self(Repr::Inline(bytes, len))
+    }
+
     /// The cluster's text.
     #[inline]
     #[must_use]
     pub const fn as_str(&self) -> &str {
         match &self.0 {
             // SAFETY: `Repr` is private, so `Inline` bytes can only have come
-            // from `char::encode_utf8` (in `from_char`, `SPACE` or `EMPTY`) or
-            // from `from_byte`, which asserts ASCII; `len` is that encoding's
-            // length in either case.
+            // from `from_char`, `SPACE` or `EMPTY`, or from the `u8` conversion,
+            // which asserts ASCII; `len` is that encoding's length in either
+            // case.
             Repr::Inline(buf, len) => unsafe {
                 std::str::from_utf8_unchecked(buf.split_at(*len as usize).0)
             },
@@ -111,23 +167,23 @@ impl<'a> From<&'a str> for Cluster<'a> {
 impl<'a> From<&'a String> for Cluster<'a> {
     #[inline]
     fn from(value: &'a String) -> Self {
-        Self::from(value)
+        // `value` derefs to `&str`, but writing `Self::from(value)` here selected
+        // *this impl* and recursed until the stack ran out.
+        Self::from(value.as_str())
     }
 }
 
 impl From<u8> for Cluster<'_> {
     #[inline]
     fn from(value: u8) -> Self {
-        assert!(value.is_ascii(), "Cluster::from_byte: byte is not ASCII");
+        assert!(value.is_ascii(), "Cluster::from: byte is not ASCII");
         Self(Repr::Inline([value, 0, 0, 0], 1))
     }
 }
 impl From<char> for Cluster<'_> {
     #[inline]
     fn from(value: char) -> Self {
-        let mut buf = [0u8; 4];
-        let len = value.encode_utf8(&mut buf).len() as u8;
-        Self(Repr::Inline(buf, len))
+        Self::from_char(value)
     }
 }
 
@@ -254,6 +310,33 @@ mod tests {
         assert_eq!(inline, borrowed);
         assert_eq!(inline.as_str(), "é");
         assert_eq!(inline.as_bytes(), "é".as_bytes());
+    }
+
+    /// `From<&String>` used to spell `Self::from(value)`, which selected *itself*
+    /// — deref coercion to `&str` never got a chance — and overflowed the stack.
+    #[test]
+    fn a_borrowed_string_borrows_its_str() {
+        let owned = String::from("é");
+        let borrowed = Cluster::new(&owned);
+
+        assert!(!borrowed.is_inline());
+        assert_eq!(borrowed, "é");
+        assert_eq!(borrowed.as_str(), "é");
+    }
+
+    /// `Cluster::from_char` is a hand-written UTF-8 encoder (the standard one is
+    /// not `const`), so every scalar is checked against it.
+    #[test]
+    fn the_manual_encoder_agrees_with_std() {
+        for code in 0u32..=0x0010_FFFF {
+            let Some(c) = char::from_u32(code) else {
+                continue;
+            };
+            let mut expected = [0u8; 4];
+            let expected = c.encode_utf8(&mut expected);
+
+            assert_eq!(Cluster::new(c).as_str(), expected, "U+{code:04X}");
+        }
     }
 
     #[test]

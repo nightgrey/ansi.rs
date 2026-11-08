@@ -26,7 +26,7 @@
 //! | [`GraphemeCategory`] | What a grapheme is — text, whitespace, control, … |
 //! | [`Arena`] | Append-only interner for extended clusters. |
 //! | [`Cluster`] | Resolved text: borrowed from an arena or materialised. |
-//! | [`Source`] / [`Source`] | Exactly one grapheme, and what converts into it. |
+//! | [`Source`] / [`Sources`] | Exactly one grapheme, and a run of them. |
 //! | [`Sources`] | A run of them: text, containers, iterators, one source. |
 //! | [`Graphemes`] | Sources in, handles out, carrying the context. |
 //! | [`GraphemeContext`] / [`GraphemeContextMut`] | `dyn`-safe read / write sides. |
@@ -92,6 +92,7 @@ mod sources;
 pub use arena::*;
 pub use class::*;
 pub use classifier::*;
+pub use cluster::*;
 pub use error::*;
 pub use grapheme::*;
 pub use inline::*;

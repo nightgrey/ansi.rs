@@ -8,18 +8,18 @@
 //!
 //! Each trait declares the smallest set of *primitives* an implementor must
 //! supply — [`get`](GraphemeContext::get) / [`len`](GraphemeContext::len) and
-//! [`intern`](GraphemeContextMut::try_intern) — and defines everything else on top
+//! [`try_intern`](GraphemeContextMut::try_intern) — and defines everything else on top
 //! of them. The inline-or-intern policy is deliberately **not** here: it lives
 //! on [`Source::try_extended`](crate::Source::try_extended), written once, and
-//! `intern` is the unconditional primitive underneath it. That split is also
-//! what keeps these traits object-safe — a `fn intern(&mut self, impl
-//! IntoSource)` is a generic method, and a trait carrying one is not
+//! `try_intern` is the unconditional primitive underneath it. That split is also
+//! what keeps these traits object-safe — a `fn try_intern(&mut self, impl
+//! Source)` is a generic method, and a trait carrying one is not
 //! `dyn`-compatible no matter what its docs claim.
 //!
 //! [`GraphemeContextExt`] adds the generic conveniences back on top, for
 //! callers that have a concrete context.
 
-use crate::{Arena, Cluster, Grapheme, GraphemeError, Source, Sources, TryGraphemes};
+use crate::{Cluster, Grapheme, GraphemeError, Source, Sources, TryGraphemes};
 
 /// Read side: resolve handles to text.
 pub trait GraphemeContext {
@@ -42,7 +42,7 @@ pub trait GraphemeContext {
     /// lifetime: the default `&'a str` is returned as-is when `get` yields
     /// nothing.
     fn get_or<'a>(&'a self, grapheme: Grapheme, default: &'a str) -> Cluster<'a> {
-        self.get(grapheme).unwrap_or(Cluster::new(default))
+        self.get(grapheme).unwrap_or_else(|| Cluster::new(default))
     }
 
     /// `true` when the handle resolves in this context.

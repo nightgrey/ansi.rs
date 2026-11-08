@@ -11,10 +11,7 @@
 //! equality, drift there silently broke cell diffing.
 
 use super::super::GraphemeClassifier;
-use crate::{
-    Cluster, Grapheme, GraphemeCategory, GraphemeContextExt, GraphemeContextMut, GraphemeError,
-};
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use crate::{Cluster, Grapheme, GraphemeCategory, GraphemeContextMut, GraphemeError};
 
 /// A source of exactly one grapheme: anything that can be turned into a
 /// single [`Grapheme`] handle — a `char`, an ASCII `u8`, a string holding one
@@ -105,6 +102,9 @@ pub trait Source {
         self.try_extended(ctx).unwrap_or(Grapheme::REPLACEMENT)
     }
 }
+// `char::is_control` and `char::len_utf8` are written with their type named, not
+// as `Self::`, so they cannot be confused with this trait's own methods.
+#[allow(clippy::use_self)]
 impl Source for char {
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
@@ -134,11 +134,17 @@ impl Source for char {
     #[inline]
     fn try_extended<C: GraphemeContextMut + ?Sized>(
         &self,
-        ctx: &mut C,
+        _ctx: &mut C,
     ) -> Result<Grapheme, GraphemeError> {
         self.try_inline()
     }
 }
+
+// A `u8` source is an ASCII byte. Anything above `0x7F` is rejected rather than
+// reinterpreted as Latin-1, matching `Cluster`'s `u8` conversion and
+// `Grapheme::from_ascii` — a lone byte is not valid UTF-8, and silently
+// promoting it to `char` would make one source classify two ways. Everything
+// that mints or classifies asserts; `is_control` and `len_utf8` stay total.
 impl Source for u8 {
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
@@ -147,28 +153,31 @@ impl Source for u8 {
 
     #[inline]
     fn classify(&self) -> (u8, GraphemeCategory) {
+        // `GraphemeClassifier::ascii` only debug-asserts ASCII; assert here so
+        // every value-producing method on a `u8` rejects the same inputs.
+        assert!(self.is_ascii(), "Source for u8: byte is not ASCII");
         GraphemeClassifier::ascii(*self)
     }
 
     #[inline]
     fn is_control(&self) -> bool {
-        char::is_control(*self as char)
+        self.is_ascii_control()
     }
 
     #[inline]
     fn len_utf8(&self) -> usize {
-        char::len_utf8(*self as char)
+        1
     }
 
     #[inline]
     fn try_inline(&self) -> Result<Grapheme, GraphemeError> {
-        Ok(Grapheme::from_char(*self as char))
+        Ok(Grapheme::from_ascii(*self))
     }
 
     #[inline]
     fn try_extended<C: GraphemeContextMut + ?Sized>(
         &self,
-        ctx: &mut C,
+        _ctx: &mut C,
     ) -> Result<Grapheme, GraphemeError> {
         self.try_inline()
     }
@@ -216,6 +225,9 @@ impl Source for str {
         })
     }
 }
+// `str::` rather than `Self::`: `Self` is `String`, whose `Source` impl *is*
+// this one, so the shorthand would recurse.
+#[allow(clippy::use_self)]
 impl Source for String {
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
@@ -250,6 +262,10 @@ impl Source for String {
         str::try_extended(self, ctx)
     }
 }
+// Every call below is spelled `Grapheme::…` rather than `Self::…` on purpose;
+// see `classify`'s note. `Self::` would be resolved against this trait's by-ref
+// methods, which is exactly the recursion the note describes.
+#[allow(clippy::use_self)]
 impl Source for Grapheme {
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
@@ -299,7 +315,7 @@ impl Source for Grapheme {
     #[inline]
     fn try_extended<C: GraphemeContextMut + ?Sized>(
         &self,
-        ctx: &mut C,
+        _ctx: &mut C,
     ) -> Result<Grapheme, GraphemeError> {
         Ok(*self)
     }
@@ -327,7 +343,7 @@ impl Source for Cluster<'_> {
 
     #[inline]
     fn try_inline(&self) -> Result<Grapheme, GraphemeError> {
-        Grapheme::try_from_str(self.as_str())
+        <str as Source>::try_inline(self.as_str())
     }
 
     #[inline]
@@ -335,10 +351,7 @@ impl Source for Cluster<'_> {
         &self,
         ctx: &mut C,
     ) -> Result<Grapheme, GraphemeError> {
-        self.try_inline().or_else(|error| match error {
-            GraphemeError::AllocationRequested { .. } => ctx.try_intern(self.as_str()),
-            _ => Err(error),
-        })
+        <str as Source>::try_extended(self.as_str(), ctx)
     }
 }
 impl<S: Source + ?Sized> Source for &S {
@@ -423,6 +436,27 @@ mod tests {
                 (0, GraphemeCategory::Control)
             );
         }
+    }
+
+    /// A `u8` source is an ASCII byte, and must agree with the same scalar
+    /// everywhere — it used to mint a Latin-1 `char` from the payload while
+    /// `as_cluster` rejected the very same byte.
+    #[test]
+    fn an_ascii_byte_is_the_same_source_as_its_scalar() {
+        for b in 0u8..=127 {
+            let c = b as char;
+
+            assert_eq!(b.classify(), c.classify(), "{b:?}");
+            assert_eq!(b.try_inline().unwrap(), Grapheme::from_char(c), "{b:?}");
+            assert_eq!(b.len_utf8(), 1, "{b:?}");
+            assert_eq!(b.is_control(), c.is_control(), "{b:?}");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "not ASCII")]
+    fn a_non_ascii_byte_is_rejected() {
+        let _ = 0x80u8.classify();
     }
 
     /// A handle already carries its width and class, so `classify` must read the

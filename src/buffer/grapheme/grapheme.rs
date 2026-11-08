@@ -1,4 +1,4 @@
-use super::{Cluster, GraphemeCategory, GraphemeError};
+use super::{Cluster, GraphemeCategory, GraphemeClassifier, GraphemeError};
 use crate::{GraphemeContextMut, Source};
 use std::fmt;
 
@@ -100,10 +100,11 @@ impl Grapheme {
 
     /// An ASCII byte, classified in `const`.
     ///
-    /// The classification duplicates the ASCII half of
-    /// [`GraphemeClassifier`](super::GraphemeClassifier)'s table, which is only
-    /// reachable at runtime; `ascii_agrees_with_classify_char` pins them
-    /// together.
+    /// The classification comes from the classifier's `const` Latin-1 table,
+    /// reached without its `LazyLock` — so there is exactly one copy of the ASCII
+    /// policy, and it is resolved at compile time. It agrees with
+    /// [`GraphemeClassifier::char`](super::GraphemeClassifier::char) by
+    /// construction; `ascii_agrees_with_classify_char` pins the whole range.
     ///
     /// # Panics
     ///
@@ -111,13 +112,8 @@ impl Grapheme {
     #[inline]
     pub const fn from_ascii(b: u8) -> Self {
         assert!(b.is_ascii(), "Grapheme::from_ascii: byte is not ASCII");
-        if b.is_ascii_control() {
-            Self::from_raw_parts(b as u32, 0, GraphemeCategory::Control)
-        } else if b == b' ' {
-            Self::from_raw_parts(b as u32, 1, GraphemeCategory::Whitespace)
-        } else {
-            Self::from_raw_parts(b as u32, 1, GraphemeCategory::Text)
-        }
+        let (width, class) = GraphemeClassifier::ascii(b);
+        Self::from_raw_parts(b as u32, width, class)
     }
 
     /// A single Unicode scalar. Always succeeds — every scalar is inline.
@@ -126,7 +122,7 @@ impl Grapheme {
         if c.is_ascii() {
             return Self::from_ascii(c as u8);
         }
-        let (width, class) = c.classify();
+        let (width, class) = GraphemeClassifier::char(c);
         Self::from_raw_parts(c as u32, width, class)
     }
 
@@ -162,10 +158,17 @@ impl Grapheme {
     ///
     /// If `s` holds more than one scalar.
     #[inline]
+    // Deliberately named after `str::parse`'s fallible method rather than
+    // implementing `FromStr`: this tier cannot fail, and `try_from_str` is the
+    // twin that returns the error. `FromStr` would be a third spelling of the
+    // same rule with a different failure mode.
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         match Self::try_from_str(s) {
             Ok(grapheme) => grapheme,
-            Err(_) => panic!("Grapheme::from_str: {s:?} needs an arena — use Arena::insert"),
+            Err(error) => {
+                panic!("Grapheme::from_str: {s:?} needs an arena ({error}) — use Arena::insert")
+            }
         }
     }
     /// Any [`Source`], if it needs no arena.
@@ -299,7 +302,7 @@ impl Grapheme {
     /// handle, which is what stops a resolved cluster from escaping a function
     /// that received its handle as a parameter.
     #[inline]
-    pub fn as_cluster(self) -> Option<Cluster<'static>> {
+    pub const fn as_cluster(self) -> Option<Cluster<'static>> {
         if self.is_inline() {
             let value = self.to_value();
 
@@ -307,7 +310,10 @@ impl Grapheme {
                 return Some(Cluster::EMPTY);
             }
 
-            char::from_u32(value).map(Cluster::new)
+            match char::from_u32(value) {
+                Some(c) => Some(Cluster::from_char(c)),
+                None => None,
+            }
         } else {
             None
         }
@@ -368,7 +374,7 @@ impl fmt::Debug for Grapheme {
             return f.write_str("Grapheme::Continuation");
         }
 
-        let mut debug = f.debug_tuple(match self.class() {
+        let mut debug = f.debug_tuple(match self.category() {
             GraphemeCategory::Continuation => "Grapheme::Continuation",
             GraphemeCategory::Whitespace => "Grapheme::Whitespace",
             GraphemeCategory::Control => "Grapheme::Control",
@@ -391,13 +397,13 @@ impl fmt::Debug for Grapheme {
 
 const impl From<u8> for Grapheme {
     fn from(value: u8) -> Self {
-        Grapheme::from_ascii(value)
+        Self::from_ascii(value)
     }
 }
 
 impl From<char> for Grapheme {
     fn from(value: char) -> Self {
-        Grapheme::from_char(value)
+        Self::from_char(value)
     }
 }
 
@@ -405,9 +411,22 @@ impl TryFrom<&str> for Grapheme {
     type Error = GraphemeError;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        Grapheme::try_from_str(value)
+        Self::try_from_str(value)
     }
 }
+
+/// The `s.parse()` spelling of [`try_from_str`](Grapheme::try_from_str).
+///
+/// The inherent [`from_str`](Grapheme::from_str) is the separate, panicking tier
+/// for literals; this impl is the fallible one `parse` reaches for.
+impl std::str::FromStr for Grapheme {
+    type Err = GraphemeError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::try_from_str(s)
+    }
+}
+
 impl PartialEq<&str> for Grapheme {
     fn eq(&self, other: &&str) -> bool {
         match self.as_cluster() {
@@ -427,10 +446,7 @@ impl PartialEq<Grapheme> for &str {
 }
 impl PartialEq<char> for Grapheme {
     fn eq(&self, other: &char) -> bool {
-        match &self.as_char() {
-            Some(c) => c == other,
-            None => false,
-        }
+        self.as_char() == Some(*other)
     }
 }
 

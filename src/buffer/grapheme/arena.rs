@@ -1,13 +1,8 @@
 use super::Grapheme;
 use crate::{Cluster, GraphemeContext, GraphemeContextMut, GraphemeError, Source};
-use derive_more::{Deref, DerefMut};
 use smallvec::SmallVec;
-use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
 use std::fmt;
-use std::io::{Read, Write};
-use std::ops::Deref;
-use std::sync::{OnceLock, ReentrantLock, ReentrantLockGuard};
 
 /// An append-only arena for extended grapheme clusters.
 ///
@@ -50,6 +45,13 @@ pub struct Arena {
 
     /// Cluster hash -> candidate slots. `SmallVec` absorbs collisions without a
     /// heap allocation in the overwhelmingly common case of none.
+    ///
+    /// A `HashMap` with an identity hasher was measured and rejected: real
+    /// sessions intern a *handful* of distinct clusters, where one `BTreeMap`
+    /// node is a single cache line, while the hash-table probe plus its
+    /// `BuildHasher` plumbing costs ~4–5ns more per dedup hit
+    /// (`arena/intern_dedup_hit` went 12.4ns → 17.0ns, and
+    /// `handles/interned_unicode` 1.56µs → 1.84µs, on the same machine).
     index: BTreeMap<u64, SmallVec<u32, 4>>,
 }
 
@@ -66,17 +68,21 @@ pub struct Arena {
 /// the byte-compare that confirms a hit and the handle it returns share a cache
 /// line, and there is no second length to keep in step.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Slot {
+struct Slot {
     /// Start offset into [`Arena::inner`].
-    pub(crate) start: u32,
+    start: u32,
     /// End offset into [`Arena::inner`]. Since `inner` is contiguous this is
     /// derivable from the next entry's start, which would save 4 bytes a slot —
     /// not worth the edge case at a few thousand clusters.
-    pub(crate) end: u32,
+    end: u32,
     /// The handle minted for this cluster.
-    pub(crate) handle: Grapheme,
+    handle: Grapheme,
 }
 
+// `is_empty` is deliberately *not* inherent: it is a provided method on
+// `GraphemeContext`, so there is exactly one implementation of the rule (see the
+// type docs). The lint cannot see that split.
+#[allow(clippy::len_without_is_empty)]
 impl Arena {
     /// Longest cluster the arena will store, in bytes.
     ///
@@ -87,8 +93,8 @@ impl Arena {
     pub const MAX_LEN: usize = 256;
 
     /// Maximum number of distinct clusters — the addressable range of the
-    /// 26-bit payload in an extended [`Grapheme`].
-    pub const MAX_SLOTS: usize = Grapheme::PAYLOAD_MASK as usize;
+    /// 26-bit payload in an extended [`Grapheme`], i.e. slots `0..MAX_SLOTS`.
+    pub const MAX_SLOTS: usize = Grapheme::PAYLOAD_MASK as usize + 1;
 
     /// An empty arena usable in const contexts.
     pub const EMPTY: Self = Self {
@@ -106,12 +112,11 @@ impl Arena {
     /// Create an arena with room for `capacity` bytes of cluster text.
     #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
-        Arena {
+        Self {
             inner: Vec::with_capacity(capacity),
             // Clusters average well over one byte, so sizing `slots` by byte
             // capacity would over-allocate badly. Let it grow.
-            slots: Vec::new(),
-            index: BTreeMap::new(),
+            ..Self::EMPTY
         }
     }
 
@@ -122,9 +127,12 @@ impl Arena {
     /// an extended slot this arena doesn't have.
     #[inline]
     #[must_use]
-    pub fn get(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
+    pub const fn get(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
         match grapheme.as_slot() {
-            Some(slot) => self.lookup(slot).map(Cluster::new),
+            Some(slot) => match self.lookup(slot) {
+                Some(text) => Some(Cluster::borrowed(text)),
+                None => None,
+            },
             None => grapheme.as_cluster(),
         }
     }
@@ -157,7 +165,7 @@ impl Arena {
     /// Number of distinct clusters stored.
     #[inline]
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub const fn len(&self) -> usize {
         self.slots.len()
     }
 
@@ -168,7 +176,7 @@ impl Arena {
     /// number unstable for the same content.
     #[inline]
     #[must_use]
-    pub fn count(&self) -> usize {
+    pub const fn count(&self) -> usize {
         self.inner.len() + self.slots.len() * size_of::<Slot>()
     }
 
@@ -191,15 +199,17 @@ impl Arena {
 
     /// Raw slot lookup — the one place a [`Slot`]'s span is decoded.
     #[inline]
-    pub(crate) fn lookup(&self, slot: u32) -> Option<&str> {
-        let &Slot { start, end, .. } = self.slots.get(slot as usize)?;
+    pub(crate) const fn lookup(&self, slot: u32) -> Option<&str> {
+        let Some(&Slot { start, end, .. }) = self.slots.get(slot as usize) else {
+            return None;
+        };
         // SAFETY: `inner` is only ever extended with `str` bytes, and `spans`
         // only ever records the boundaries of one such extension, so every span
         // is a whole valid UTF-8 string.
         Some(unsafe { std::str::from_utf8_unchecked(&self.inner[start as usize..end as usize]) })
     }
 
-    /// Inline FxHash. Deterministic across runs and builds, which `DefaultHasher`
+    /// Inline `FxHash`. Deterministic across runs and builds, which `DefaultHasher`
     /// only *happens* to be — std documents its output as unspecified, so relying
     /// on it for anything persisted is a latent break.
     ///
@@ -209,14 +219,12 @@ impl Arena {
         const SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
         let mut h: u64 = 0;
         let bytes = source.as_bytes();
-        let mut chunks = bytes.chunks_exact(8);
+        let (chunks, rem) = bytes.as_chunks::<8>();
 
-        for c in &mut chunks {
-            let w = u64::from_le_bytes(c.try_into().unwrap());
-            h = (h.rotate_left(5) ^ w).wrapping_mul(SEED);
+        for chunk in chunks {
+            h = (h.rotate_left(5) ^ u64::from_le_bytes(*chunk)).wrapping_mul(SEED);
         }
 
-        let rem = chunks.remainder();
         if !rem.is_empty() {
             let mut tail = [0u8; 8];
             tail[..rem.len()].copy_from_slice(rem);
@@ -241,12 +249,12 @@ impl fmt::Debug for Arena {
 impl GraphemeContext for Arena {
     #[inline]
     fn get(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
-        Arena::get(self, grapheme)
+        Self::get(self, grapheme)
     }
 
     #[inline]
     fn len(&self) -> usize {
-        Arena::len(self)
+        Self::len(self)
     }
 }
 
@@ -263,20 +271,23 @@ impl GraphemeContextMut for Arena {
     /// almost never takes.
     #[cold]
     fn try_intern(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError> {
-        // Single-scalar text must never consume a slot, whoever asked. The
-        // handle for "中" has to be the same `u32` whether it arrived here or
-        // was inlined upstream, because handle equality is how cell diffing
-        // decides two cells hold the same glyph.
-        if let Ok(inline) = Grapheme::try_from_str(cluster) {
-            return Ok(inline);
-        }
-
         let len = cluster.len();
         if len > Self::MAX_LEN {
             return Err(GraphemeError::AllocationTooLarge { len });
         }
 
-        let hash = Arena::hash(cluster);
+        // Single-scalar text must never consume a slot, whoever asked. The
+        // handle for "中" has to be the same `u32` whether it arrived here or
+        // was inlined upstream, because handle equality is how cell diffing
+        // decides two cells hold the same glyph. A scalar is at most four bytes,
+        // so a longer cluster cannot be one and skips the check entirely.
+        if len <= Grapheme::MAX_LEN
+            && let Ok(inline) = Grapheme::try_from_str(cluster)
+        {
+            return Ok(inline);
+        }
+
+        let hash = Self::hash(cluster);
 
         // Dedup first, and return the slot's *stored* handle: classification is
         // the expensive part (~29ns for a ZWJ family, against ~12ns for the
@@ -298,9 +309,8 @@ impl GraphemeContextMut for Arena {
             Ok(slot) if (slot as usize) < Self::MAX_SLOTS => slot,
             _ => return Err(GraphemeError::ArenaOverflow),
         };
-        let start = match u32::try_from(self.inner.len()) {
-            Ok(start) => start,
-            Err(_) => return Err(GraphemeError::ArenaOverflow),
+        let Ok(start) = u32::try_from(self.inner.len()) else {
+            return Err(GraphemeError::ArenaOverflow);
         };
 
         // Only a miss pays for classification.
@@ -308,7 +318,7 @@ impl GraphemeContextMut for Arena {
         let handle = Grapheme::from_extended_raw_parts(slot, width, class);
 
         self.inner.extend_from_slice(cluster.as_bytes());
-        self.slots.push(super::arena::Slot {
+        self.slots.push(Slot {
             start,
             end: self.inner.len() as u32,
             handle,

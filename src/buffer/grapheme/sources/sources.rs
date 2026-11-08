@@ -5,8 +5,8 @@
 //! vectors, options, and (via the [`Sourced`] adapter) arbitrary iterators.
 //!
 //! You rarely need to name this trait yourself. Functions that consume text,
-//! like [`Graphemes::new`] or a widget's `set_string`, take
-//! `impl IntoSources` and work uniformly across all of these:
+//! like [`Graphemes::inline`] or a widget's `set_string`, take `impl Sources`
+//! and work uniformly across all of these:
 //!
 //! ```
 //! # use kosmos::Sources;
@@ -63,7 +63,6 @@ use std::str::Chars;
 /// let it = vec!['h', 'é', 'l', 'l', 'o'].into_iter().filter(|c| *c != 'l');
 /// assert_eq!(Sourced(it).graphemes().count(), 3);
 /// ```
-
 pub struct Sourced<I>(pub I);
 
 impl<I: Iterator<Item: Source>> Sources for Sourced<I> {
@@ -77,7 +76,7 @@ impl<I: Iterator<Item: Source>> Sources for Sourced<I> {
 ///
 /// This trait is the crate's unified input type. Anything that implements it
 /// can be encoded into graphemes, and functions accepting grapheme input
-/// should take `impl IntoSources` rather than any one concrete type.
+/// should take `impl Sources` rather than any one concrete type.
 ///
 /// # Provided implementations
 ///
@@ -125,11 +124,10 @@ pub trait Sources {
 
     /// Converts `self` into an iterator of [`Source`]s.
     ///
-    /// This is a low-level building block. Usually you want [`encode`] or
-    /// [`try_encode`], which wrap the result in a grapheme iterator.
-    ///
-    /// [`encode`]: Sources::graphemes
-    /// [`try_encode`]: Sources::try_graphemes
+    /// This is a low-level building block. Usually you want
+    /// [`graphemes`](Sources::graphemes) or
+    /// [`try_graphemes`](Sources::try_graphemes), which wrap the result in a
+    /// grapheme iterator.
     fn into_sources(self) -> Self::Iter;
 
     /// Encodes `self` into an iterator of [`Grapheme`](crate::Grapheme)s,
@@ -162,9 +160,9 @@ pub trait Sources {
     ///
     /// If a source does not bring an arena, graphemes that would need one
     /// are returned as [`Err`] instead of being replaced — unlike
-    /// [`encode`], nothing is silently lost.
+    /// [`graphemes`], nothing is silently lost.
     ///
-    /// [`encode`]: Sources::graphemes
+    /// [`graphemes`]: Sources::graphemes
     ///
     /// # Examples
     ///
@@ -228,6 +226,7 @@ sources_for_one!(char, u8, crate::Grapheme, crate::Cluster<'a>);
 impl<S: Source> Sources for Vec<S> {
     type Iter = std::vec::IntoIter<S>;
 
+    #[inline]
     fn into_sources(self) -> Self::Iter {
         self.into_iter()
     }
@@ -235,13 +234,15 @@ impl<S: Source> Sources for Vec<S> {
 impl<'a, S: Source> Sources for &'a Vec<S> {
     type Iter = std::slice::Iter<'a, S>;
 
+    #[inline]
     fn into_sources(self) -> Self::Iter {
-        (self).into_iter()
+        self.iter()
     }
 }
 impl<S: Source, const N: usize> Sources for [S; N] {
     type Iter = std::array::IntoIter<S, N>;
 
+    #[inline]
     fn into_sources(self) -> Self::Iter {
         self.into_iter()
     }
@@ -249,26 +250,31 @@ impl<S: Source, const N: usize> Sources for [S; N] {
 impl<S: Source> Sources for Option<S> {
     type Iter = std::option::IntoIter<S>;
 
+    #[inline]
     fn into_sources(self) -> Self::Iter {
         self.into_iter()
     }
 }
-impl<'a, S: Source + Copy> Sources for &'a [S] {
+impl<'a, S: Source> Sources for &'a [S] {
     type Iter = std::slice::Iter<'a, S>;
+
+    #[inline]
     fn into_sources(self) -> Self::Iter {
-        (self).into_iter()
+        self.iter()
     }
 }
-impl<'a> Sources for Chars<'a> {
-    type Iter = Chars<'a>;
+impl Sources for Chars<'_> {
+    type Iter = Self;
 
+    #[inline]
     fn into_sources(self) -> Self::Iter {
         self
     }
 }
-impl<'a> Sources for Segmentation<'a> {
-    type Iter = Segmentation<'a>;
+impl Sources for Segmentation<'_> {
+    type Iter = Self;
 
+    #[inline]
     fn into_sources(self) -> Self::Iter {
         self
     }

@@ -5,7 +5,6 @@ mod segmentation;
 mod source;
 mod sources;
 
-pub use crate::buffer::grapheme::cluster::*;
 pub use cells::*;
 pub use context::*;
 pub use graphemes::*;

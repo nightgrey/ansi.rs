@@ -75,7 +75,7 @@ impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Graphemes<I, C> {
     /// Surface minting errors instead of substituting
     /// [`Grapheme::REPLACEMENT`].
     #[inline]
-    pub fn fallible(self) -> TryGraphemes<I, C> {
+    pub const fn fallible(self) -> TryGraphemes<I, C> {
         TryGraphemes(self)
     }
 
@@ -84,9 +84,7 @@ impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Graphemes<I, C> {
     pub fn into_inner(self) -> I {
         self.iter
     }
-}
 
-impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Graphemes<I, C> {
     /// Mint from anything [`Sources`], interning what needs an arena.
     ///
     /// `ctx` is taken by value, so `&mut arena` works (a `&mut C` is itself a
@@ -117,7 +115,7 @@ impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Graphemes<I, C> {
     /// [`Source::is_control`](crate::Source::is_control) would classify the
     /// cluster a second time — 424ns against 222ns on a 120-column ASCII row,
     /// i.e. the whole per-frame text cost, doubled. The source-level test is
-    /// the right one for [`IntoSources::sources`](crate::Sources::sources),
+    /// the right one for [`Sources::into_sources`](crate::Sources::into_sources),
     /// which mints nothing; this is the render path.
     #[inline]
     fn next_impl(&mut self) -> Option<Result<Grapheme, GraphemeError>> {
@@ -224,7 +222,7 @@ impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Sources for TryGraphemes<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, GraphemeContext};
+    use crate::Arena;
 
     const FAMILY: &str = "👨\u{200D}👩\u{200D}👧";
 

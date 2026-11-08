@@ -1,0 +1,15 @@
+[package]
+name = "utils"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+number = { workspace = true }
+smallvec = { workspace = true }
+tinyvec = { workspace = true }
+derive_more = { workspace = true }
+compact_bytes = "0.2.1"
+thiserror = "2.0.21"
+utils-derive = { workspace = true }
+paste = "1.0.15"
+itoaaa = "0.1.1"

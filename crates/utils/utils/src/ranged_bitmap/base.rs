@@ -108,7 +108,7 @@ macro_rules! bitmap_read {
         #[inline]
         pub const fn get(&self, bit: usize) -> bool {
             let (block, slot) = $crate::ranged_bitmap::base::block_and_slot(bit);
-            match self.$blocks.as_slice().get(block) {
+            match self.$blocks.as_ref().get(block) {
                 Some(block) => (*block & (1 << slot)) != 0,
                 None => false,
             }
@@ -117,7 +117,7 @@ macro_rules! bitmap_read {
         #[inline]
         pub const fn get_unchecked(&self, bit: usize) -> bool {
             let (block, slot) = crate::ranged_bitmap::base::block_and_slot(bit);
-            let block = unsafe { self.$blocks.as_slice().get_unchecked(block) };
+            let block = unsafe { self.$blocks.as_ref().get_unchecked(block) };
             (*block & (1 << slot)) != 0
         }
 
@@ -453,7 +453,6 @@ macro_rules! bitmap_read {
         }
     };
 }
-
 /// Mutating bitmap operations that never change `len`. See the [module docs](self).
 #[macro_export]
 #[doc(hidden)]
@@ -464,8 +463,8 @@ macro_rules! bitmap_write_common {
         /// Writing bits at or past [`len`](Self::len) through this breaks the
         /// container invariant; prefer the checked methods.
         #[inline]
-        pub const fn as_mut_slice(&mut self) -> &mut [usize] {
-            self.$blocks.as_mut_slice()
+        pub fn as_mut_slice(&mut self) -> &mut [usize] {
+            self.$blocks.as_mut()
         }
 
         /// Set a range of bits to false.

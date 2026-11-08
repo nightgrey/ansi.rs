@@ -17,11 +17,6 @@
 //! assert_eq!(bitmap.len(), 1001);
 //! ```
 
-extern crate alloc;
-
-use alloc::boxed::Box;
-use alloc::vec;
-
 use super::base::calculate_capacity;
 
 /// A bitmap backed by a boxed slice that grows as bits are set.
@@ -142,7 +137,7 @@ use super::base::calculate_capacity;
 /// ```
 #[derive(Clone, Debug)]
 pub struct BitmapVec {
-    pub(super) data: Box<[usize]>,
+    pub(super) data: Vec<usize>,
     /// Logical bit count. Invariant: every bit at or past this is zero.
     len: usize,
 }
@@ -166,7 +161,7 @@ impl BitmapVec {
     #[inline]
     pub fn new() -> Self {
         Self {
-            data: Vec::new().into_boxed_slice(),
+            data: Vec::new(),
             len: 0,
         }
     }
@@ -191,7 +186,7 @@ impl BitmapVec {
     /// ```
     pub fn with_capacity(bits: usize) -> Self {
         Self {
-            data: vec![0; calculate_capacity(bits)].into_boxed_slice(),
+            data: vec![0; calculate_capacity(bits)],
             len: 0,
         }
     }
@@ -226,7 +221,7 @@ impl BitmapVec {
 
         grown[..self.data.len()].copy_from_slice(&self.data);
 
-        self.data = grown.into_boxed_slice();
+        self.data = grown;
     }
 
     crate::bitmap_read!(data);
@@ -248,7 +243,7 @@ impl<T: AsRef<[usize]>> From<T> for BitmapVec {
     fn from(value: T) -> Self {
         let value = value.as_ref();
         Self {
-            data: Box::from(value),
+            data: Vec::from(value),
             len: value.len() * usize::BITS as usize,
         }
     }

@@ -39,10 +39,11 @@ workspace = true
 [workspace]
 resolver = "3"
 members = [
-    "crates/*"
+    "crates/ansi",
+    "crates/geometry",
+    "crates/terminal",
+    "crates/utils/*",
 ]
-exclude = ["crates/utils"]
-
 [workspace.package]
 version = "0.0.1"
 edition = "2024"
@@ -54,16 +55,17 @@ repository = "https://github.com/nightgrey/ansi.rs.git"
 ansi = { path = "crates/ansi" }
 geometry = { path = "crates/geometry" }
 terminal = { path = "crates/terminal" }
-utils = { path = "crates/utils" }
-utils-derive = { path = "crates/utils/crates/utils-derive" }
-maybe = { path = "crates/utils/crates/maybe/core" }
-maybe-derive = { path = "crates/utils/crates/maybe/derive" }
-number = { path = "crates/utils/crates/number" }
-tagged = { path = "crates/utils/crates/tagged/core" }
-tagged-derive = { path = "crates/utils/crates/tagged/derive" }
-tree = { path = "crates/utils/crates/tree" }
+utils = { path = "crates/utils/utils" }
+utils-derive = { path = "crates/utils/utils-derive" }
+maybe = { path = "crates/utils/maybe" }
+maybe-derive = { path = "crates/utils/maybe-derive" }
+number = { path = "crates/utils/number" }
+tagged = { path = "crates/utils/tagged" }
+tagged-derive = { path = "crates/utils/tagged-derive" }
+tree = { path = "crates/utils/tree" }
 
-smallvec = { version = "2.0.0-alpha.4" }
+smallvec = { version = "2.0.0-beta.4" }
+tinyvec = "1.13.3"
 compact_str = "0.10.0"
 slotmap = "1.1.1"
 unicode-segmentation = "1.13.3"

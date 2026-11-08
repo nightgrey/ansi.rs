@@ -1,6 +1,6 @@
 //! The frame driver: one value holding the session, the geometry and the stages.
 
-use crate::{Target, FrameCtx, RenderError, Renderer, Viewport, ViewportDiff, ViewportMode};
+use crate::{Target, RenderError, Renderer, Viewport, ViewportDiff, ViewportMode};
 use ansi::{Capabilities, CursorPosition, Kitty, Mode, Write as _};
 use geometry::{Bounded, Point, Size};
 use number::SaturatingAdd;

@@ -1,7 +1,6 @@
 use crate::{PainterError, Source, Sources};
 use ansi::Style;
-use geometry::Bounded;
-use geometry::{Point, Rect};
+use geometry::{Point, Bounded, Size, Rect};
 use std::ops::Range;
 
 /// A target to paint into: a region of cells (or a recorded command list)
@@ -13,7 +12,7 @@ use std::ops::Range;
 /// cell-backed [`Surface`](crate::BufferSurface) does not check.
 pub trait Surface {
     /// The bounded region of this surface.
-    fn rect(&self) -> Rect;
+    fn bounds(&self) -> Rect;
     /// Fill a rectangle with the given grapheme and style.
     fn fill(
         &mut self,
@@ -47,8 +46,8 @@ pub trait Surface {
 /// drawing: `Painter<&mut S>` satisfies the same bound as `Painter<S>`, so the
 /// same drawing methods are available no matter how deep the borrow nests.
 impl<T: Surface + ?Sized> Surface for &mut T {
-    fn rect(&self) -> Rect {
-        (**self).rect()
+    fn bounds(&self) -> Rect {
+        (**self).bounds()
     }
     fn fill(
         &mut self,

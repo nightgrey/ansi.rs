@@ -238,12 +238,12 @@ fn runs(row: &[Cell]) -> Vec<Run> {
             continue;
         }
         match runs.last_mut() {
-            Some(run) if run.grapheme == cell.grapheme() && run.style == cell.style() => {
+            Some(run) if run.grapheme == cell.grapheme && run.style == cell.style() => {
                 run.count += 1;
                 run.x.end = x + 1;
             }
             _ => runs.push(Run {
-                grapheme: cell.grapheme(),
+                grapheme: cell.grapheme,
                 style: cell.style(),
                 count: 1,
                 x: x..x + 1,

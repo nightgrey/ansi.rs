@@ -76,7 +76,7 @@ impl<T: Content, W: Write> App<T, W> {
         let window = session.try_size()?;
 
         let viewport = ViewportState::new(viewport)
-            .with_window(window)
+            .with_size(window)
             .with_origin(session.try_cursor_position()?);
 
         // The renderer detects capabilities from the environment; an explicit

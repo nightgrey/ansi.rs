@@ -1,7 +1,4 @@
-use crate::{
-    Arena, Cell, DoubleBuffer, Grapheme, PainterError, ViewportMode,
-    ViewportState,
-};
+use crate::{Arena, Cell, DoubleBuffer, Grapheme, PainterError, Surface, ViewportDiff, ViewportMode, ViewportState};
 use crate::{Encoder, Presenter, Scroll};
 use ansi::{Capabilities, Style};
 use geometry::{Bounded, Point, Size};
@@ -44,16 +41,23 @@ impl<W: Write> Renderer<W> {
         self.presenter.set_capabilities(capabilities);
         self.encoder.set_capabilities(capabilities);
     }
+    pub fn draw(&mut self, surface: &impl Surface) -> Result<(), RenderError>
+    {
+        let Self {
+            buffer,
+            presenter,
+            encoder,
+            arena,
+        } = self;
 
-    /// Present the back buffer and write the frame to the terminal.
-    ///
-    /// Diffs the back buffer against the front, encodes the result to
-    /// `out`, flushes, and only then swaps the buffers — so a write
-    /// failure leaves the screen model still describing what the
-    /// terminal actually shows.
+        encoder.encode(presenter.present(&mut buffer.front, &buffer.back), &arena)?;
+        encoder.flush()?;
+        // Only after the bytes are out: `front` now models the screen.
+        buffer.swap();
+
+        Ok(())
+    }
     pub fn render(&mut self) -> Result<(), RenderError>
-    where
-        W: Write,
     {
         let Self {
             buffer,
@@ -78,14 +82,12 @@ impl<W: Write> Renderer<W> {
     pub fn reconcile(&mut self, viewport: &ViewportState) -> Result<(), RenderError> {
         // Updates mode, size and anchor first: `invalidate` addresses through
         // the anchor, so it has to be current before anything is written.
-        let invalidated = self.encoder.reconcile(viewport);
-        let size_changed = self.buffer.size() != viewport.size();
-
-        if size_changed {
+        let diff = self.encoder.reconcile(viewport);
+        if diff.contains(ViewportDiff::Size) {
             self.buffer.resize(viewport.size());
         }
 
-        if invalidated || size_changed {
+        if  diff.intersects(ViewportDiff::Mode | ViewportDiff::Size) {
             self.buffer.invalidate();
             self.encoder.invalidate()?;
         }
@@ -196,7 +198,7 @@ mod tests {
     fn sync_resizes_and_anchors_to_an_inline_viewport() {
         let mut renderer = Renderer::new(Size::new(80, 24), Cursor::new(Vec::new()));
         let viewport = ViewportState::Inline(5)
-            .with_window(Size::new(80, 24))
+            .with_size(Size::new(80, 24))
             .with_origin(Point::new(0, 10));
 
         renderer.reconcile(&viewport).unwrap();

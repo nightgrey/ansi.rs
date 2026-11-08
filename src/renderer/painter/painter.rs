@@ -63,7 +63,7 @@ pub struct Painter<'a, S: Surface = BufferSurface<'a>, const N: usize = 4> {
 impl<'a, S: Surface> Painter<'a, S> {
     pub fn new(surface: &'a mut S) -> Self {
         Self {
-            state: PainterState::new(surface.rect()),
+            state: PainterState::new(surface.bounds()),
             stack: SmallVec::new(),
             surface,
         }
@@ -75,7 +75,7 @@ impl<'a, S: Surface, const N: usize> Painter<'a, S, N> {
     /// (empty) style and the origin at `(0, 0)`.
     pub fn with_capacity(surface: &'a mut S, capacity: usize) -> Painter<'a, S, N> {
         Self {
-            state: PainterState::new(surface.rect()),
+            state: PainterState::new(surface.bounds()),
             stack: SmallVec::with_capacity(capacity),
             surface,
         }

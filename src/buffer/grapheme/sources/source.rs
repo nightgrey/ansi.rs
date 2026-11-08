@@ -604,11 +604,11 @@ mod tests {
 
         // The same call, now able to render an extended cluster.
         buffer.line((0u16, 1u16), Graphemes::extended(FAMILY, &mut arena), None);
-        assert_eq!(arena.get(buffer[(0u16, 1u16)].grapheme()).unwrap(), FAMILY);
+        assert_eq!(arena.get(buffer[(0u16, 1u16)].grapheme).unwrap(), FAMILY);
 
         // Without one it degrades to the replacement rather than failing.
         buffer.line((0u16, 2u16), FAMILY, None);
-        assert_eq!(buffer[(0u16, 2u16)].grapheme(), Grapheme::REPLACEMENT);
+        assert_eq!(buffer[(0u16, 2u16)].grapheme, Grapheme::REPLACEMENT);
 
         // Sources that are not text at all.
         assert_eq!(buffer.line((0u16, 3u16), ['x', 'y'], None), Some(2));

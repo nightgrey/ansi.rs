@@ -18,8 +18,9 @@ impl Compositor {
             size: Size::new(width, height),
         }
     }
+
     /// Composite a surface at a position. Clips to viewport bounds.
-    pub fn draw(&mut self, _surface: &(impl Surface + ?Sized)) {}
+    pub fn render(&mut self, surface: &impl Surface) {}
 
     /// Resize both buffers to `size`.
     ///

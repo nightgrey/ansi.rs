@@ -78,19 +78,7 @@ impl Cell {
         }
     }
 
-    /// The cell's grapheme cluster handle.
-    ///
-    /// See [`Grapheme`] for the inline/extended encoding details; once
-    /// resolved from the arena, [`Cluster`] offers `as_str` for the text.
-    #[inline]
-    #[must_use]
-    pub const fn grapheme(&self) -> Grapheme {
-        self.grapheme
-    }
-
     /// The display width of this cell's grapheme.
-    ///
-    /// Note: For continuation cells, this returns `0`.
     #[inline]
     #[must_use]
     pub const fn width(&self) -> usize {
@@ -98,47 +86,39 @@ impl Cell {
     }
 
     /// The column width of this cell.
-    ///
-    /// Note: For continuation cells, this returns `1`.
     #[inline]
     #[must_use]
     pub const fn column_width(&self) -> usize {
         self.grapheme.column_width() as usize
     }
 
-    /// Returns `true` if this cell's grapheme lives in the arena rather than
-    /// inline in the cell itself.
+    /// Returns `true` if this cell's grapheme is extended.
     #[inline]
     pub const fn is_extended(&self) -> bool {
         self.grapheme.is_extended()
     }
 
-    /// Returns `true` if this cell's grapheme is stored inline.
+    /// Returns `true` if this cell's grapheme is inline.
     #[inline]
     pub const fn is_inline(&self) -> bool {
         self.grapheme.is_inline()
     }
 
-    /// Returns `true` if this is a continuation cell (width 0, empty grapheme).
-    ///
-    /// Continuation cells are the trailing positions of a wide character.
-    /// They should be skipped by iterators and never independently styled.
+    /// Returns `true` if this is a continuation cell
     #[inline]
     #[must_use]
     pub const fn is_continuation(&self) -> bool {
         self.grapheme.is_continuation() && self.column_width() == 1
     }
 
-    /// Returns `true` if this cell renders a space.
-    ///
-    /// It may still carry a style (e.g. a background) that must be painted.
+    /// Returns `true` if this cell contains a whitespace.
     #[inline]
     #[must_use]
     pub const fn is_whitespace(&self) -> bool {
         self.grapheme.is_whitespace()
     }
 
-    /// Returns `true` if this cell is blank, i.e. has no visible glyph.
+    /// Returns `true` if this cell has no visible content.
     #[inline]
     pub const fn is_blank(self) -> bool {
         match self.grapheme.category() {
@@ -149,11 +129,8 @@ impl Cell {
             _ => false,
         }
     }
+
     /// Returns `true` if this cell is completely empty — no glyph **and** no style.
-    ///
-    /// Use this to find the last drawable cell in a row (trim trailing blanks).
-    /// An empty cell that carries a style (e.g., a background) must still be
-    /// painted, so it is **not** empty by this definition.
     #[inline]
     #[must_use]
     pub const fn is_empty(&self) -> bool {
@@ -161,17 +138,26 @@ impl Cell {
     }
 
     /// Replace the cell's grapheme, keeping its style.
-    ///
-    /// Like [`new`](Self::new), the source must be inlineable — no context is
-    /// available here. Returns `&mut self` for chaining.
     pub fn set(&mut self, grapheme: impl Source) -> &mut Self {
         self.grapheme = grapheme.inline();
         self
     }
 
-    /// Consuming version of [`set`](Self::set).
+    /// Replace the cell's grapheme, keeping its style.
     pub fn with(mut self, grapheme: impl Source) -> Self {
         self.set(grapheme);
+        self
+    }
+
+    /// Make the cell a continuation cell.
+    pub fn set_continuation(&mut self) -> &mut Self {
+        *self = Cell::CONTINUATION;
+        self
+    }
+
+    /// Make the cell a continuation cell.
+    pub fn with_continuation(&mut self) -> &mut Self {
+        self.set_continuation();
         self
     }
 

@@ -482,7 +482,7 @@ const impl BitOr<Option<Style>> for Style {
     fn bitor(self, rhs: Option<Style>) -> Self::Output {
         match rhs {
             Some(rhs) => self.bitor(rhs),
-            None => self
+            None => self,
         }
     }
 }
@@ -492,11 +492,9 @@ const impl BitOrAssign<Option<Style>> for Style {
     fn bitor_assign(&mut self, rhs: Option<Style>) {
         *self = self.bitor(rhs)
     }
-
 }
 
-
-    const impl Sub for Style {
+const impl Sub for Style {
     type Output = Self;
 
     #[inline]

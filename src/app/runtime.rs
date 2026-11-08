@@ -123,9 +123,7 @@ impl<T: Content, W: Write> Runtime<T, W> {
 
         let diff = self.viewport.diff();
 
-        if diff
-            .intersects(ViewportDiff::Mode | ViewportDiff::Size)
-        {
+        if diff.intersects(ViewportDiff::Mode | ViewportDiff::Size) {
             self.renderer.switch(self.viewport.mode());
             self.renderer.resize(self.viewport.size());
             self.renderer.invalidate()?;

@@ -78,6 +78,9 @@ smol = "2.0.2"
 parking_lot = "0.13.0"
 rapidhash = "4.5.1"
 bon = "3.10.3"
+syn = { version = "3.0.9", features = ["full"] }
+quote = "1.0.47"
+proc-macro2 = "1.0.107"
 
 [[bench]]
 name = "sgr"

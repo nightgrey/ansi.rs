@@ -1,6 +1,6 @@
 use crate::{PainterError, Source, Sources};
 use ansi::Style;
-use geometry::{Point, Bounded, Size, Rect};
+use geometry::{Bounded, Point, Rect, Size};
 use std::ops::Range;
 
 /// A target to paint into: a region of cells (or a recorded command list)

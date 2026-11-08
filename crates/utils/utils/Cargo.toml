@@ -9,7 +9,7 @@ smallvec = { workspace = true }
 tinyvec = { workspace = true }
 derive_more = { workspace = true }
 compact_bytes = "0.2.1"
-thiserror = "2.0.21"
+thiserror.workspace = true
 utils-derive = { workspace = true }
-paste = "1.0.15"
+paste.workspace = true
 itoaaa = "0.1.1"

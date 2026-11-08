@@ -3,7 +3,7 @@
 //! | type | storage | grows? |
 //! |---|---|---|
 //! | [`BitmapArray<N>`] | inline `[usize; N]` | no |
-//! | [`BitmapVec`] | boxed slice | yes |
+//! | [`BitmapVec`] | `Vec<usize>` | yes |
 //! | [`SmallBitmapVec<N>`] | `N` blocks inline, then heap | yes |
 //! | [`Bits`] | borrowed `[usize]` | no |
 //!
@@ -11,8 +11,8 @@
 //!
 //! - `len()` — the number of **bits** the bitmap logically holds
 //! - `capacity()` — the number of **bits** addressable without reallocating,
-//!   always `blocks() * usize::BITS`
-//! - `blocks()` — the number of `usize` **words** allocated
+//!   always `count() * usize::BITS`
+//! - `count()` — the number of `usize` **words** allocated
 //!
 //! and one invariant: **every bit at or past `len` is zero**. For the fixed
 //! flavours `len == capacity`, so it holds trivially.
@@ -20,10 +20,8 @@
 //! [`base`] holds the free functions the containers are built from; they all
 //! take bit indices and bit lengths.
 
-#[macro_use]
-
-pub mod base;
 mod array;
+pub mod base;
 pub mod bits;
 pub mod index;
 mod smallvec;

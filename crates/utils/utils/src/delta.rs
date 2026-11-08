@@ -71,14 +71,12 @@ impl<T> AsMut<T> for Delta<T> {
     }
 }
 
-impl<T: Clone> From<T> for Delta<T> {
-    fn from(value: T) -> Self {
-        Self {
-            current: value.clone(),
-            draft: value,
-        }
-    }
-}
+// Deliberately no `impl<T: Clone> From<T> for Delta<T>`: a blanket `From` over
+// a bare type parameter collides with `smallvec`'s
+// `From<SmallVec<..>> for Vec<..>` under the current coherence rules (the
+// projection in that impl's self type is not normalized during the overlap
+// check), which fails the whole crate to compile. `Delta::new` is the exact
+// equivalent, and that is what callers use.
 
 impl<T> From<(T, T)> for Delta<T> {
     fn from(value: (T, T)) -> Self {

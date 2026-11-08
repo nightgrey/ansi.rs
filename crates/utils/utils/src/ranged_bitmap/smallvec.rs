@@ -100,10 +100,15 @@ impl<const N: usize> SmallBitmapVec<N> {
     /// assert!(bitmap.capacity() >= 100);
     /// ```
     pub fn with_capacity(bits: usize) -> Self {
-        Self {
-            data: SmallVec::with_capacity(calculate_capacity(bits)),
-            len: 0,
-        }
+        let blocks = calculate_capacity(bits);
+        // `SmallVec::with_capacity` only reserves; this container derives
+        // `count`/`capacity` from the block *length*, so the reserved blocks
+        // have to exist as zeroed elements too.
+        let mut data = SmallVec::with_capacity(blocks);
+
+        data.resize(blocks, 0);
+
+        Self { data, len: 0 }
     }
 
     /// Returns the number of bits in the bitmap.
@@ -148,14 +153,42 @@ impl<const N: usize> Default for SmallBitmapVec<N> {
         Self::new()
     }
 }
-impl<const N: usize, T: AsRef<[usize]>> From<T> for SmallBitmapVec<N> {
+/// Builds a bitmap from raw blocks, with `len` set to the blocks' full capacity.
+///
+/// The blocks are taken as-is: any bit inside them is preserved. See
+/// [`BitmapVec`](super::BitmapVec)'s impls for why these are concrete rather
+/// than one `impl<T: AsRef<[usize]>>`.
+impl<const N: usize> From<&[usize]> for SmallBitmapVec<N> {
     #[inline]
-    fn from(value: T) -> Self {
-        let value = value.as_ref();
+    fn from(value: &[usize]) -> Self {
         Self {
             data: SmallVec::from(value),
             len: value.len() * usize::BITS as usize,
         }
+    }
+}
+
+impl<const N: usize> From<Vec<usize>> for SmallBitmapVec<N> {
+    #[inline]
+    fn from(value: Vec<usize>) -> Self {
+        Self {
+            len: value.len() * usize::BITS as usize,
+            data: SmallVec::from(value),
+        }
+    }
+}
+
+impl<const N: usize, const M: usize> From<[usize; M]> for SmallBitmapVec<N> {
+    #[inline]
+    fn from(value: [usize; M]) -> Self {
+        Self::from(value.as_slice())
+    }
+}
+
+impl<const N: usize, const M: usize> From<&[usize; M]> for SmallBitmapVec<N> {
+    #[inline]
+    fn from(value: &[usize; M]) -> Self {
+        Self::from(value.as_slice())
     }
 }
 impl<const N: usize> FromIterator<bool> for SmallBitmapVec<N> {

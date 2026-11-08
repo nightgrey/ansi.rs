@@ -614,7 +614,7 @@ mod tests {
     #[test]
     fn a_move_to_where_the_cursor_already_is_emits_nothing() {
         let mut encoder = Encoder::default();
-        let mut screen = Delta::from(Viewport::Fullscreen().with_size(Size::new(80, 24)));
+        let mut screen = Delta::new(Viewport::Fullscreen().with_size(Size::new(80, 24)));
         encoder.resize(screen.size());
         let mut arena = Arena::new();
         let commands = [RenderCommand::Move(Point::new(4, 2))];

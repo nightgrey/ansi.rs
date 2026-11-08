@@ -11,8 +11,8 @@
 //!
 //! | method | unit | meaning |
 //! |---|---|---|
-//! | `blocks` | `usize` words | how much storage is allocated |
-//! | `capacity` | bits | `blocks() * BITS_IN_USIZE`, always derived, never stored |
+//! | `count` | `usize` words | how much storage is allocated |
+//! | `capacity` | bits | `count() * usize::BITS`, always derived, never stored |
 //! | `len` | bits | how many bits the container logically holds |
 //!
 //! Every bit-addressing method takes **bit** indices and **bit** lengths; the
@@ -33,9 +33,9 @@
 //!
 //! # Indexing
 //!
-//! Every bit-addressing method takes an `impl BitRange` — a single `usize` or
+//! Every bit-addressing method takes an `impl BitIndex` — a single `usize` or
 //! any range shape — so there are no `_range` variants. See
-//! [`BitRange`](super::BitIndex) for the resolution table.
+//! [`BitIndex`](super::BitIndex) for the resolution table.
 //!
 //! # The macros
 //!
@@ -83,7 +83,7 @@ macro_rules! bitmap_read {
 
         /// Returns the number of bits addressable without reallocating.
         ///
-        /// Always `blocks() * usize::BITS`; never stored.
+        /// Always `count() * usize::BITS`; never stored.
         #[inline]
         pub const fn capacity(&self) -> usize {
             self.$blocks.len() * usize::BITS as usize
@@ -106,19 +106,27 @@ macro_rules! bitmap_read {
         /// Bits at or past [`len`](Self::len) read as `false`. For ranges, use
         /// [`is_set`](Self::is_set).
         #[inline]
-        pub const fn get(&self, bit: usize) -> bool {
+        pub fn get(&self, bit: usize) -> bool {
             let (block, slot) = $crate::ranged_bitmap::base::block_and_slot(bit);
-            match self.$blocks.as_ref().get(block) {
+
+            match self.as_slice().get(block) {
                 Some(block) => (*block & (1 << slot)) != 0,
                 None => false,
             }
         }
 
+        /// Gets a single bit without bounds checking.
+        ///
+        /// The caller must ensure `bit` lies within [`capacity`](Self::capacity);
+        /// reading past the backing blocks is undefined behaviour. In-crate
+        /// callers check first and then mask.
+        #[doc(hidden)]
         #[inline]
-        pub const fn get_unchecked(&self, bit: usize) -> bool {
-            let (block, slot) = crate::ranged_bitmap::base::block_and_slot(bit);
-            let block = unsafe { self.$blocks.as_ref().get_unchecked(block) };
-            (*block & (1 << slot)) != 0
+        pub fn get_unchecked(&self, bit: usize) -> bool {
+            let (block, slot) = $crate::ranged_bitmap::base::block_and_slot(bit);
+            let word = unsafe { *self.as_slice().get_unchecked(block) };
+
+            (word & (1 << slot)) != 0
         }
 
         /// Counts the set bits.
@@ -303,7 +311,7 @@ macro_rules! bitmap_read {
                     [crate::ranged_bitmap::base::slot(range.start)];
 
             loop {
-                if (word != 0) {
+                if word != 0 {
                     let bit = word.trailing_zeros() as usize
                         + block_idx * crate::ranged_bitmap::base::USIZE_BITS;
 
@@ -311,7 +319,7 @@ macro_rules! bitmap_read {
                 }
 
                 block_idx += 1;
-                if (block_idx > last_idx) {
+                if block_idx > last_idx {
                     return None;
                 }
 
@@ -357,12 +365,12 @@ macro_rules! bitmap_read {
                 | $crate::ranged_bitmap::base::SET_BITS
                     [$crate::ranged_bitmap::base::slot(range.start)];
             loop {
-                if (word != usize::MAX) {
+                if word != usize::MAX {
                     let bit = word.trailing_ones() as usize + block_idx * usize::BITS as usize;
                     return if bit < end { Some(bit) } else { None };
                 }
                 block_idx += 1;
-                if (block_idx > last_idx) {
+                if block_idx > last_idx {
                     return None;
                 }
                 word = self.$blocks[block_idx];
@@ -764,19 +772,13 @@ macro_rules! bitmap_write_variable {
             self.first_unset(..).unwrap_or(self.len)
         }
 
+        /// Appends a bit, reporting failure that cannot happen.
+        ///
+        /// Growing storage always has room, so this is [`push`](Self::push)
+        /// returning a `Result` for symmetry with the fallible setters.
+        #[inline]
         pub fn try_push(&mut self, value: bool) -> Result<(), $crate::ranged_bitmap::BitError> {
-            let bit = self.len;
-
-            self.grow_to_fit(bit + 1);
-
-            if value {
-                // Inline `set` for a single bit
-                let (block, slot) = $crate::ranged_bitmap::base::block_and_slot(bit);
-                if block >= self.$property.len() {
-                    return Err($crate::ranged_bitmap::BitError::OutOfBounds);
-                }
-                self.$property[block] |= 1 << slot;
-            }
+            self.push(value);
 
             Ok(())
         }
@@ -1104,7 +1106,7 @@ impl<'a> Iter<'a> {
 
     /// Read one bit, treating everything past the physical blocks as clear.
     #[inline]
-    const fn bit(&self, pos: usize) -> bool {
+    fn bit(&self, pos: usize) -> bool {
         pos < self.inner.capacity() && self.inner.get_unchecked(pos)
     }
 }
@@ -1168,7 +1170,7 @@ impl<'a> Ranges<'a> {
     }
 
     #[inline]
-    const fn bit(&self, pos: usize) -> bool {
+    fn bit(&self, pos: usize) -> bool {
         pos < self.inner.capacity() && self.inner.get_unchecked(pos)
     }
 }
@@ -1444,17 +1446,18 @@ pub(super) const SET_BITS: [usize; USIZE_BITS + 1] = {
     res
 };
 
-/// Precomputed lookup table for setting bits of a given length.
+/// Precomputed lookup table for the bits at or past a given position.
 ///
+/// `UNSET_BITS[n]` has bits `n..` set and bits `0..n` clear — the mask a forward
+/// scan needs to ignore everything before its start position.
 ///
 /// # Example
 ///
 /// ```text
 /// // On a 64-bit system:
-/// assert_eq!(UNSET_BITS[0], usize::MAX);           // All bits are set
-/// assert_eq!(UNSET_BITS[1][0], 1);                 // Only the first bit is unset
-/// assert_eq!(UNSET_BITS[1][1], 0);                 // Only the first bit is unset
-/// assert_eq!(UNSET_BITS[64], 0);                   // No bits are set
+/// assert_eq!(UNSET_BITS[0], usize::MAX);  // No bits masked off
+/// assert_eq!(UNSET_BITS[1], !1);          // Only bit 0 is clear
+/// assert_eq!(UNSET_BITS[64], 0);          // Everything masked off
 /// ```
 pub(super) const UNSET_BITS: [usize; USIZE_BITS + 1] = {
     let mut res = [0; USIZE_BITS + 1];
@@ -1485,7 +1488,9 @@ pub(super) const fn check_range(
     table: &[usize; USIZE_BITS + 1],
     is_set_check: bool,
 ) -> bool {
-    let mut ones = 0;
+    // `usize`, not `u32`: the count can exceed `u32::MAX` on bitmaps past ~512
+    // MiB, and `count_ones` returns `u32`.
+    let mut ones = 0usize;
 
     // Three cases are possible:
     // 1. We need to check only one block;
@@ -1502,7 +1507,7 @@ pub(super) const fn check_range(
             // one block
             let mask = table.get_unchecked(len) << start_bit;
 
-            ones += (*blocks.get_unchecked(block) & mask).count_ones();
+            ones += (*blocks.get_unchecked(block) & mask).count_ones() as usize;
         } else if end <= USIZE_BITS * 2 {
             // two blocks
             let first_block_len = USIZE_BITS - start_bit;
@@ -1510,8 +1515,8 @@ pub(super) const fn check_range(
             let first_mask = *table.get_unchecked(first_block_len) << start_bit;
             let second_mask = *table.get_unchecked(second_block_len);
 
-            ones += (*blocks.get_unchecked(block) & first_mask).count_ones();
-            ones += (*blocks.get_unchecked(block + 1) & second_mask).count_ones();
+            ones += (*blocks.get_unchecked(block) & first_mask).count_ones() as usize;
+            ones += (*blocks.get_unchecked(block + 1) & second_mask).count_ones() as usize;
         } else {
             // many blocks
             let first_block_len = USIZE_BITS - start_bit;
@@ -1520,32 +1525,33 @@ pub(super) const fn check_range(
             let last_block_len = remaining % USIZE_BITS;
             let first_mask = *table.get_unchecked(first_block_len) << start_bit;
 
-            ones += (*blocks.get_unchecked(block) & first_mask).count_ones();
+            ones += (*blocks.get_unchecked(block) & first_mask).count_ones() as usize;
 
             if last_block_len > 0 {
                 let second_mask = *table.get_unchecked(last_block_len);
 
                 ones += (*blocks.get_unchecked(block + number_of_full_blocks + 1) & second_mask)
-                    .count_ones();
+                    .count_ones() as usize;
             }
 
             let mut i = 1;
-            let end = 1 + number_of_full_blocks;
+            let full_blocks_end = 1 + number_of_full_blocks;
 
             if len <= 4096 {
-                while i < end {
-                    ones += blocks.get_unchecked(block + i).count_ones();
+                while i < full_blocks_end {
+                    ones += blocks.get_unchecked(block + i).count_ones() as usize;
 
                     i += 1;
                 }
             } else {
-                while i < end {
+                while i < full_blocks_end {
                     let ones_here = blocks.get_unchecked(block + i).count_ones();
+
                     if is_set_check && ones_here < usize::BITS || !is_set_check && ones_here > 0 {
                         return false;
                     }
 
-                    ones += ones_here;
+                    ones += ones_here as usize;
 
                     i += 1;
                 }
@@ -1553,5 +1559,5 @@ pub(super) const fn check_range(
         }
     }
 
-    (is_set_check && ones as usize == len) || (!is_set_check && ones == 0)
+    if is_set_check { ones == len } else { ones == 0 }
 }

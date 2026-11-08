@@ -19,7 +19,7 @@
 
 use super::base::calculate_capacity;
 
-/// A bitmap backed by a boxed slice that grows as bits are set.
+/// A bitmap backed by a `Vec<usize>` that grows as bits are set.
 ///
 /// # Sizing
 ///
@@ -238,14 +238,46 @@ impl Default for BitmapVec {
     }
 }
 
-impl<T: AsRef<[usize]>> From<T> for BitmapVec {
+/// Builds a bitmap from raw blocks, with `len` set to the blocks' full capacity.
+///
+/// The blocks are taken as-is: any bit inside them is preserved.
+///
+/// These are deliberately concrete impls rather than one
+/// `impl<T: AsRef<[usize]>> From<T>`. A blanket impl over a bare type parameter
+/// collides with `smallvec`'s `From<SmallVec<..>> for Vec<..>` under the current
+/// coherence rules, and it would also rule out every other `From` impl a caller
+/// might want.
+impl From<&[usize]> for BitmapVec {
     #[inline]
-    fn from(value: T) -> Self {
-        let value = value.as_ref();
+    fn from(value: &[usize]) -> Self {
         Self {
             data: Vec::from(value),
             len: value.len() * usize::BITS as usize,
         }
+    }
+}
+
+impl From<Vec<usize>> for BitmapVec {
+    #[inline]
+    fn from(value: Vec<usize>) -> Self {
+        Self {
+            len: value.len() * usize::BITS as usize,
+            data: value,
+        }
+    }
+}
+
+impl<const N: usize> From<[usize; N]> for BitmapVec {
+    #[inline]
+    fn from(value: [usize; N]) -> Self {
+        Self::from(value.as_slice())
+    }
+}
+
+impl<const N: usize> From<&[usize; N]> for BitmapVec {
+    #[inline]
+    fn from(value: &[usize; N]) -> Self {
+        Self::from(value.as_slice())
     }
 }
 

@@ -14,7 +14,8 @@ use std::ops::{Deref, DerefMut};
 /// type Incremental = utils::Incremental<Value, usize>;
 /// let ok = Incremental::Some(Value, 10);
 ///
-/// assert_eq!(ok.progress(), Incremental::None(10).progress());///
+/// assert_eq!(ok.progress(), Incremental::None(10).progress());
+/// ````
 #[derive(Copy, Debug, Hash)]
 #[derive_const(PartialEq, PartialOrd, Eq, Ord)]
 pub enum Incremental<T, U = usize> {

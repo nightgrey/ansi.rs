@@ -4,17 +4,15 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-smallvec = { workspace = true, features = ["extract_if", "bytes", "specialization", "may_dangle", "malloc_size_of"] }
+number = { workspace = true }
+smallvec = { workspace = true }
+tinyvec = { workspace = true }
 derive_more = { workspace = true }
 compact_bytes = "0.2.1"
-thiserror = { workspace = true }
-number = { workspace = true }
-orengine-utils = "*"
+thiserror = "2.0.21"
 utils-derive = { workspace = true }
 paste = "1.0.15"
 itoaaa = "0.1.1"
-tinyvec = { version = "*", features = ["alloc", "default", "nightly_slice_partition_dedup"] }
-
 [lints]
 workspace = true
 
@@ -32,15 +30,15 @@ members = [
 
 [workspace.dependencies]
 # Workspace
-number = { path = "crates/number" }
 utils-derive = { path = "crates/utils-derive" }
 tagged-derive = { path = "crates/tagged/derive" }
 maybe-derive = { path = "crates/maybe/derive" }
+number = { path = "crates/number" }
 
-# Shared dependencies
-smallvec = { version = "2.0.0-alpha.12", features = ["specialization", "bytes", "extract_if"] }
+smallvec = { version = "2.0.0-alpha.4" }
+tinyvec = { version = "1.13.3" }
 derive_more = { version = "2.1.1", features = ["full"] }
-thiserror = "2.0.19"
+thiserror = { version = "2.0.21" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "allow"

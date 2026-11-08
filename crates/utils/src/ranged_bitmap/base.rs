@@ -303,7 +303,7 @@ macro_rules! bitmap_read {
                     [crate::ranged_bitmap::base::slot(range.start)];
 
             loop {
-                if ::orengine_utils::hints::likely(word != 0) {
+                if (word != 0) {
                     let bit = word.trailing_zeros() as usize
                         + block_idx * crate::ranged_bitmap::base::USIZE_BITS;
 
@@ -311,7 +311,7 @@ macro_rules! bitmap_read {
                 }
 
                 block_idx += 1;
-                if ::orengine_utils::hints::unlikely(block_idx > last_idx) {
+                if (block_idx > last_idx) {
                     return None;
                 }
 
@@ -357,12 +357,12 @@ macro_rules! bitmap_read {
                 | $crate::ranged_bitmap::base::SET_BITS
                     [$crate::ranged_bitmap::base::slot(range.start)];
             loop {
-                if ::orengine_utils::hints::likely(word != usize::MAX) {
+                if (word != usize::MAX) {
                     let bit = word.trailing_ones() as usize + block_idx * usize::BITS as usize;
                     return if bit < end { Some(bit) } else { None };
                 }
                 block_idx += 1;
-                if ::orengine_utils::hints::unlikely(block_idx > last_idx) {
+                if (block_idx > last_idx) {
                     return None;
                 }
                 word = self.$blocks[block_idx];

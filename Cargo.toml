@@ -25,10 +25,10 @@ smallvec = { workspace = true }
 paste = { workspace = true }
 slotmap = { workspace = true }
 compact_str = { workspace = true }
+
 similar = "3.2.1"
 icu_properties = "2.4.0"
 rapidhash.workspace = true
-bon.workspace = true
 
 [dev-dependencies]
 criterion = "0.8.2"
@@ -41,8 +41,7 @@ resolver = "3"
 members = [
     "crates/*"
 ]
-# `crates/.claude` is a sandbox mount point, not a crate.
-exclude = ["crates/utils", "crates/.claude"]
+exclude = ["crates/utils"]
 
 [workspace.package]
 version = "0.0.1"
@@ -52,25 +51,24 @@ license = "MIT"
 repository = "https://github.com/nightgrey/ansi.rs.git"
 
 [workspace.dependencies]
-# Workspace
 ansi = { path = "crates/ansi" }
 geometry = { path = "crates/geometry" }
-utils = { path = "crates/utils" }
-tree = { path = "crates/utils/crates/tree" }
 terminal = { path = "crates/terminal" }
-number = { path = "crates/utils/crates/number" }
-
+utils = { path = "crates/utils" }
+utils-derive = { path = "crates/utils/crates/utils-derive" }
 maybe = { path = "crates/utils/crates/maybe/core" }
+maybe-derive = { path = "crates/utils/crates/maybe/derive" }
+number = { path = "crates/utils/crates/number" }
+tagged = { path = "crates/utils/crates/tagged/core" }
+tagged-derive = { path = "crates/utils/crates/tagged/derive" }
+tree = { path = "crates/utils/crates/tree" }
 
-# Shared dependencies
-smallvec = { version = "2.0.0-alpha.12", features = ["specialization", "bytes", "extract_if"] }
+smallvec = { version = "2.0.0-alpha.4" }
 compact_str = "0.10.0"
 slotmap = "1.1.1"
 unicode-segmentation = "1.13.3"
 unicode-width = "0.2.3"
-
 taffy = { version = "0.15.1", features = ["default", "parse_faster"] }
-
 derive_more = { version = "2.1.1", features = ["full"] }
 paste = "1.0.15"
 thiserror = "2.0.21"
@@ -78,6 +76,7 @@ smol = "2.0.2"
 parking_lot = "0.13.0"
 rapidhash = "4.5.1"
 bon = "3.10.3"
+
 [[bench]]
 name = "sgr"
 harness = false

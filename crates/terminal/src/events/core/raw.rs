@@ -30,49 +30,6 @@ pub enum RawEvent<'a> {
     Notify,
 }
 
-impl PartialEq<[u8]> for RawEvent<'_> {
-    fn eq(&self, other: &[u8]) -> bool {
-        match self {
-            RawEvent::Bytes(bytes) => bytes.eq(&other),
-            _ => false,
-        }
-    }
-}
-
-impl PartialEq<RawEvent<'_>> for &[u8] {
-    fn eq(&self, other: &RawEvent<'_>) -> bool {
-        match other {
-            RawEvent::Bytes(bytes) => bytes.eq(self),
-            _ => false,
-        }
-    }
-}
-impl<const N: usize> PartialEq<[u8; N]> for RawEvent<'_> {
-    fn eq(&self, other: &[u8; N]) -> bool {
-        match self {
-            RawEvent::Bytes(bytes) => bytes.eq(other),
-            _ => false,
-        }
-    }
-}
-
-impl<const N: usize> PartialEq<RawEvent<'_>> for [u8; N] {
-    fn eq(&self, other: &RawEvent<'_>) -> bool {
-        match other {
-            RawEvent::Bytes(bytes) => other.eq(self),
-            _ => false,
-        }
-    }
-}
-
-impl PartialEq<Size> for RawEvent<'_> {
-    fn eq(&self, other: &Size) -> bool {
-        match self {
-            RawEvent::Resize(rect) => rect.eq(other),
-            _ => false,
-        }
-    }
-}
 #[derive(Debug)]
 pub struct RawEventSource {
     pub(crate) fd: FileDescriptor,

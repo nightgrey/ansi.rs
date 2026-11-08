@@ -6,7 +6,6 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-
 /// A reader of events from the terminal's input handle.
 ///
 /// Cloning is cheap: every clone shares one source behind one lock, so at most

@@ -615,7 +615,7 @@ mod tests {
     fn a_move_to_where_the_cursor_already_is_emits_nothing() {
         let mut encoder = Encoder::default();
         let mut screen = Delta::from(Viewport::Fullscreen().with_size(Size::new(80, 24)));
-        encoder.reconcile(&screen);
+        encoder.resize(screen.size());
         let mut arena = Arena::new();
         let commands = [RenderCommand::Move(Point::new(4, 2))];
 
@@ -640,7 +640,7 @@ mod tests {
     fn an_extent_change_forgets_the_cursor() {
         let mut encoder = Encoder::default();
         let screen = Viewport::Fullscreen().with_size(Size::new(80, 24));
-        encoder.reconcile(&screen);
+        encoder.resize(screen.size());
         let arena = Arena::new();
 
         encoder
@@ -733,7 +733,8 @@ mod tests {
         let mut encoder = Encoder::default();
         encoder.capabilities = Capabilities::All;
         let screen = Viewport::Fullscreen().with_size(Size::new(80, 24));
-        encoder.reconcile(&screen);
+        encoder.resize(screen.size());
+
         encoder.pen.move_to(Point::new(from.0, from.1));
         let arena = Arena::new();
         encoder
@@ -810,7 +811,8 @@ mod tests {
         // relatively — the row survived, no CUP needed.
         let mut encoder = Encoder::default();
         let screen = Viewport::Fullscreen().with_size(Size::new(80, 24));
-        encoder.reconcile(&screen);
+        encoder.resize(screen.size());
+
         encoder.pen.move_to(Point::new(79, 0));
         let arena = Arena::new();
         let g = crate::Cell::new('a').grapheme;
@@ -834,7 +836,8 @@ mod tests {
         let mut encoder = Encoder::default();
         encoder.capabilities = Capabilities::empty();
         let screen = Viewport::Fullscreen().with_size(Size::new(80, 24));
-        encoder.reconcile(&screen);
+        encoder.resize(screen.size());
+
         encoder.pen.move_to(Point::new(0, 1));
         let arena = Arena::new();
         encoder

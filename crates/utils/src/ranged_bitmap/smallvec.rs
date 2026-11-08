@@ -101,7 +101,7 @@ impl<const N: usize> SmallBitmapVec<N> {
     /// ```
     pub fn with_capacity(bits: usize) -> Self {
         Self {
-            data: smallvec::smallvec![0; calculate_capacity(bits)],
+            data: SmallVec::with_capacity(calculate_capacity(bits)),
             len: 0,
         }
     }
@@ -153,7 +153,7 @@ impl<const N: usize, T: AsRef<[usize]>> From<T> for SmallBitmapVec<N> {
     fn from(value: T) -> Self {
         let value = value.as_ref();
         Self {
-            data: SmallVec::from_slice_copy(value),
+            data: SmallVec::from(value),
             len: value.len() * usize::BITS as usize,
         }
     }

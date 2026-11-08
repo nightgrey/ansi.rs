@@ -12,7 +12,6 @@ use std::io::Read;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, RawFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
 
 /// A reader must never block inside `read` after the poller reported the fd
 /// readable, so the descriptor it owns is switched to non-blocking. `O_CLOEXEC`

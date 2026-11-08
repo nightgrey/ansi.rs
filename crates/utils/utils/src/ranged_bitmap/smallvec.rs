@@ -162,7 +162,7 @@ impl<const N: usize> From<&[usize]> for SmallBitmapVec<N> {
     #[inline]
     fn from(value: &[usize]) -> Self {
         Self {
-            data: SmallVec::from(value),
+            data: SmallVec::from_iter(value.iter().copied()),
             len: value.len() * usize::BITS as usize,
         }
     }
@@ -173,7 +173,7 @@ impl<const N: usize> From<Vec<usize>> for SmallBitmapVec<N> {
     fn from(value: Vec<usize>) -> Self {
         Self {
             len: value.len() * usize::BITS as usize,
-            data: SmallVec::from(value),
+            data: SmallVec::from_iter(value.iter().copied()),
         }
     }
 }

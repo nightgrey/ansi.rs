@@ -2,7 +2,7 @@ use crate::{
     Arena, Flatten, Grapheme, Graphemes, RenderCommand, Source, Sources,
 };
 use ansi::Style;
-use geometry::{Bounded, Outer, Point, Rect, Size};
+use geometry::{Bounded, Outer, Point, Rect};
 use number::Max;
 use std::ops::Range;
 use crate::PainterError;

@@ -417,39 +417,3 @@ pub trait PaintContext {
         self.fill(self.state().clip)
     }
 }
-
-impl<P: PaintContext> PaintContext for &mut P {
-    fn bounds(&self) -> Rect {
-        PaintContext::bounds(self)
-    }
-
-    fn state(&self) -> &PainterState {
-        PaintContext::state(self)
-    }
-
-    fn state_mut(&mut self) -> &mut PainterState {
-        PaintContext::state_mut(self)
-    }
-
-    fn stack(&self) -> &SmallVec<PainterState, 4> {
-        PaintContext::stack(self)
-    }
-
-    fn stack_mut(&mut self) -> &mut SmallVec<PainterState, 4> {
-        PaintContext::stack_mut(self)
-    }
-
-    fn fill_with(&mut self, rect: impl Bounded, char: impl Source) -> Result<&mut Self, PainterError> {
-        PaintContext::fill_with(self, rect, char)
-    }
-
-    fn text(&mut self, position: impl Into<Point>, text: impl Sources) -> Result<&mut Self, PainterError> {
-        PaintContext::text(self, position, text)
-    }
-
-    fn put(&mut self, position: impl Into<Point>, char: impl Source) -> Result<&mut Self, PainterError> {
-        PaintContext::put(self, position, char)
-    }
-}
-
-

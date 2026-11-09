@@ -16,10 +16,10 @@ pub trait Target {
 }
 impl<T: Target + ?Sized> Target for &mut T {
     fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError> {
-        Target::measure(self, spacing)
+        Target::measure(*self, spacing)
     }
     fn paint(&mut self, painter: &mut Painter<BufferSurface>) -> Result<(), RenderError> {
-        Target::paint(self, painter)
+        Target::paint(*self, painter)
     }
 }
 pub struct Immediate<F: FnMut(&mut Painter<BufferSurface>) -> Result<(), PainterError>>(pub F);

@@ -41,7 +41,7 @@ pub trait PaintSurface {
     ) -> Result<(), PainterError>;
 }
 
-impl<T: PaintSurface> PaintSurface for &mut T {
+impl<T: PaintSurface + ?Sized> PaintSurface for &mut T {
     fn bounds(&self) -> Rect {
         (**self).bounds()
     }

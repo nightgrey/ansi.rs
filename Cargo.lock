@@ -958,6 +958,7 @@ dependencies = [
  "taffy",
  "terminal",
  "thiserror 2.0.21",
+ "tinyvec",
  "tree",
  "unicode-segmentation",
  "unicode-width",

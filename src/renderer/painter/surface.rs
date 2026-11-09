@@ -1,7 +1,8 @@
-use crate::{PainterError, Source, Sources};
-use ansi::Style;
-use geometry::{Bounded, Point, Rect, Size};
 use std::ops::Range;
+use ansi::Style;
+use geometry::{Point, Rect};
+use crate::PainterError;
+use crate::{Source, Sources};
 
 /// A target to paint into: a region of cells (or a recorded command list)
 /// that can be filled, stamped with a single grapheme, or written with a
@@ -10,7 +11,7 @@ use std::ops::Range;
 /// Callers must pass only positions and rectangles that fit inside
 /// [`bounds`](Self::rect) — surfaces clip or trust accordingly, and the
 /// cell-backed [`Surface`](crate::BufferSurface) does not check.
-pub trait Surface {
+pub trait PaintSurface {
     /// The bounded region of this surface.
     fn bounds(&self) -> Rect;
     /// Fill a rectangle with the given grapheme and style.
@@ -40,12 +41,7 @@ pub trait Surface {
     ) -> Result<(), PainterError>;
 }
 
-/// A mutable reference to a surface is itself a surface.
-///
-/// This is what lets a [`Painter`](super::Painter) be reborrowed for nested
-/// drawing: `Painter<&mut S>` satisfies the same bound as `Painter<S>`, so the
-/// same drawing methods are available no matter how deep the borrow nests.
-impl<T: Surface + ?Sized> Surface for &mut T {
+impl<T: PaintSurface> PaintSurface for &mut T {
     fn bounds(&self) -> Rect {
         (**self).bounds()
     }

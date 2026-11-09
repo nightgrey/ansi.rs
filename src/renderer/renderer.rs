@@ -1,5 +1,5 @@
 use crate::{
-    Arena, BufferSurface, Cell, Target, DoubleBuffer, Grapheme, Painter, PainterError, Surface,
+    Arena, BufferSurface, Cell, Target, DoubleBuffer, Grapheme, Painter, PainterError, PaintSurface,
     Viewport, ViewportMode,
 };
 use crate::{Encoder, Presenter, Scroll};
@@ -45,10 +45,10 @@ impl<W: Write> Renderer<W> {
         self.encoder.set_capabilities(capabilities);
     }
 
-    pub fn paint(&mut self, target: &mut impl Target) -> Result<(), RenderError> {
+    pub fn paint(&mut self, mut target: impl Target) -> Result<(), RenderError> {
         self.buffer.back.clear();
 
-        target.paint(&mut Painter::new(&mut BufferSurface::new(
+        target.paint(&mut Painter::new(BufferSurface::new(
             &mut self.buffer.back,
             &mut self.arena,
         )))
@@ -165,7 +165,8 @@ pub enum RenderCommand {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::{Immediate, PaintContext};
+use super::*;
     use std::io::Cursor;
 
     #[test]
@@ -194,7 +195,7 @@ mod tests {
         // frame was encoded blank.
         let mut renderer = Renderer::new(Size::new(4, 1), Cursor::new(Vec::new()));
         renderer
-            .paint(&mut crate::Immediate(|ctx: &mut Painter| {
+            .paint(Immediate(|mut ctx| {
                 ctx.put(Point::ZERO, 'x')?;
                 Ok(())
             }))

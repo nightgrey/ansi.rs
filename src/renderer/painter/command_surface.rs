@@ -1,12 +1,13 @@
 use crate::{
-    Arena, Flatten, Grapheme, Graphemes, PainterError, RenderCommand, Source, Sources, Surface,
+    Arena, Flatten, Grapheme, Graphemes, RenderCommand, Source, Sources,
 };
 use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect, Size};
 use number::Max;
 use std::ops::Range;
-
-/// A [`Surface`] that records drawing operations as [`RenderCommand`]s.
+use crate::PainterError;
+use super::*;
+/// A [`PaintSurface`] that records drawing operations as [`RenderCommand`]s.
 ///
 /// Text segmentation happens immediately, with one [`RenderCommand::Grapheme`]
 /// per cluster. The display list feeds the encoder, never the wire, so
@@ -18,7 +19,7 @@ pub struct CommandSurface<'a> {
     pub arena: &'a mut Arena,
 }
 
-impl<'a> Surface for CommandSurface<'a> {
+impl<'a> PaintSurface for CommandSurface<'a> {
     fn bounds(&self) -> Rect {
         Rect::MAX
     }

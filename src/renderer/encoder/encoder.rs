@@ -265,7 +265,7 @@ impl<W: Write> Encoder<W> {
 
     /// Lifts a viewport-local point into screen coordinates.
     pub fn to_screen(&self, point: Point) -> Point {
-        self.bounds.origin().translate(&point)
+        self.bounds.origin().translate(point)
     }
 
     /// Ends the frame: resets the pen if it is dirty and pushes the bytes out.

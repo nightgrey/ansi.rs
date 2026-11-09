@@ -1,6 +1,6 @@
 use crate::{
     BorderStyle, Element, ElementId, ElementKind, Layer, LayerId, Layers, Layout, LayoutContext,
-    Length, Painter, PainterError, Space, Spacing, Style, Stylize, Surface,
+    Length, Painter, PainterError, Space, Spacing, Style, Stylize, PaintSurface,
 };
 use crate::{BufferSurface, Target, RenderError};
 use geometry::{Bounded, Point, Rect, Size, Union};
@@ -11,6 +11,7 @@ use tree::{
     Ancestors, At, Children, Descendants, FollowingSiblings, Id, NodeEdge, PrecedingSiblings,
     Predecessors, ReverseTraverse, Secondary, Traverse, Tree,
 };
+use crate::PaintContext;
 
 /// A tree of styled elements with resolved geometry and a z-ordered layer table.
 ///
@@ -393,7 +394,7 @@ impl<'a> Document<'a> {
     /// that draws only the elements resolved into that layer, so translation,
     /// clipping and style inheritance accumulate naturally. A document with
     /// no extra layers takes a single walk with no per-element check.
-    pub fn paint_into(&self, ctx: &mut Painter<impl Surface>) -> Result<(), PainterError> {
+    pub fn paint_into(&self, ctx: &mut impl PaintContext) -> Result<(), PainterError> {
         // A document owns the whole frame it paints into: clear before laying
         // down this frame so cells the new frame no longer covers don't survive
         // from the one before.
@@ -422,7 +423,7 @@ impl<'a> Document<'a> {
     /// every node, or `Some(l)` to draw only nodes resolved into `l`.
     fn paint_node(
         &self,
-        ctx: &mut Painter<impl Surface>,
+        ctx: &mut impl PaintContext,
         id: ElementId,
         parent_style: Style,
         layer: Option<LayerId>,
@@ -508,7 +509,7 @@ impl Target for Document<'_> {
         Document::measure(self, ctx)
     }
 
-    fn paint(&mut self, painter: &mut Painter) -> Result<(), RenderError> {
+    fn paint(&mut self, painter: &mut Painter<BufferSurface>) -> Result<(), RenderError> {
         Document::paint_into(self, painter)?;
 
         Ok(())

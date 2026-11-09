@@ -25,7 +25,7 @@ smallvec = { workspace = true }
 paste = { workspace = true }
 slotmap = { workspace = true }
 compact_str = { workspace = true }
-
+tinyvec = { workspace = true}
 similar = "3.2.1"
 icu_properties = "2.4.0"
 rapidhash.workspace = true

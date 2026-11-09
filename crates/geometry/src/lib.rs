@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn bounds_translate_preserves_size_at_the_edge() {
         let bounds = Bounds::new(Point::new(u16::MAX - 4, 0), Size::new(8u16, 3u16));
-        let translated = bounds.saturating_translate_signed(&Delta::new(10, 0));
+        let translated = bounds.saturating_translate_signed(Delta::new(10, 0));
         assert_eq!(
             translated.size,
             Size::new(8u16, 3u16),
@@ -128,7 +128,7 @@ mod tests {
         // The same move expressed as min/max silently shrinks to nothing —
         // this is why Rect is not the storage type.
         let rect = Rect::from(bounds);
-        let naive = rect.saturating_translate_signed(&Delta::new(10, 0));
+        let naive = rect.saturating_translate_signed(Delta::new(10, 0));
         assert_eq!(naive.size(), Size::new(0u16, 3u16));
     }
 
@@ -160,14 +160,14 @@ mod tests {
         let layer = Bounds::<u16>::new(Point::new(10, 5), Size::new(20u16, 8u16));
         let local_damage = Rect::min_max(Point::new(0, 0), Point::new(4u16, 2u16));
 
-        let global = local_damage.saturating_translate(&layer.origin);
+        let global = local_damage.saturating_translate(layer.origin);
         assert_eq!(global, Rect::min_max(Point::new(10, 5), Point::new(14, 7)));
 
         // Clipped against the layer, then folded into the back buffer.
         let visible = global.try_intersect(&layer.rect()).unwrap();
         assert_eq!(visible, Rect::min_max(Point::new(10, 5), Point::new(14, 7)));
         assert_eq!(
-            visible.saturating_translate_signed(&Delta::new(-10, -5)),
+            visible.saturating_translate_signed(Delta::new(-10, -5)),
             local_damage
         );
     }

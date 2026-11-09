@@ -129,6 +129,7 @@ impl<T: Target, W: Write> Runtime<T, W> {
             self.renderer.reanchor(self.viewport.origin())
         }
 
+
         self.renderer.paint(&mut self.content)?;
         self.renderer.frame()?;
 

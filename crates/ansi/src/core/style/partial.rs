@@ -449,6 +449,23 @@ const impl From<Style> for PartialStyle {
         }
     }
 }
+const impl From<Option<Style>> for PartialStyle {
+    fn from(value: Option<Style>) -> Self {
+        match value {
+            Some(style) => PartialStyle::from(style),
+            None => PartialStyle::None
+        }
+    }
+}
+const impl From<PartialStyle> for Option<Style> {
+    fn from(value: PartialStyle) -> Self {
+        if value.is_some() {
+            Some(Style::from(value))
+        } else {
+            None
+        }
+    }
+}
 const impl From<PartialStyle> for Style {
     fn from(value: PartialStyle) -> Self {
         if value.is_none() {

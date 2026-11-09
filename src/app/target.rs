@@ -1,4 +1,4 @@
-use crate::{BufferSurface, Document, Painter, PainterError, RenderError, Spacing};
+use crate::{BufferSurface, Document, PaintContext, PaintSurface, Painter, PainterError, RenderError, Spacing};
 use geometry::Size;
 use number::Max;
 
@@ -12,22 +12,26 @@ pub trait Target {
     /// The size this content wants under `space`, in cells.
     fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError>;
     /// Paints this content.
-    fn paint(&mut self, painter: &mut Painter) -> Result<(), RenderError>;
+    fn paint(&mut self, painter: &mut Painter<BufferSurface>) -> Result<(), RenderError>;
 }
-
-pub struct Immediate<F>(pub F)
-where
-    F: FnMut(&mut Painter) -> Result<(), PainterError>;
+impl<T: Target + ?Sized> Target for &mut T {
+    fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError> {
+        Target::measure(self, spacing)
+    }
+    fn paint(&mut self, painter: &mut Painter<BufferSurface>) -> Result<(), RenderError> {
+        Target::paint(self, painter)
+    }
+}
+pub struct Immediate<F: FnMut(&mut Painter<BufferSurface>) -> Result<(), PainterError>>(pub F);
 
 impl<F> Target for Immediate<F>
-where
-    F: FnMut(&mut Painter) -> Result<(), PainterError>,
+    where F: FnMut(&mut Painter<BufferSurface>) -> Result<(), PainterError>
 {
     fn measure(&mut self, _spacing: Spacing) -> Result<Size, RenderError> {
         Ok(Size::MAX)
     }
 
-    fn paint(&mut self, painter: &mut Painter) -> Result<(), RenderError> {
+    fn paint(&mut self, painter: &mut Painter<BufferSurface>) -> Result<(), RenderError> {
         (self.0)(painter)?;
         Ok(())
     }
@@ -50,8 +54,7 @@ mod tests {
             Ok(())
         });
 
-        let mut surface = BufferSurface::new(&mut buffer, &mut arena);
-        content.paint(&mut Painter::new(&mut surface)).unwrap();
+        content.paint(&mut Painter::new(BufferSurface::new(&mut buffer, &mut arena))).unwrap();
 
         assert_eq!(buffer[Point::ZERO].style.background, Color::Red);
     }

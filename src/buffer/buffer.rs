@@ -853,7 +853,7 @@ impl Bounded<u16> for Buffer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, BufferSurface, Painter};
+    use crate::{Arena, BufferSurface, PaintContext, Painter};
 
     fn buf(rows: [&str; 4]) -> Buffer {
         Buffer::from_lines(rows)

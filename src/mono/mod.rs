@@ -9,7 +9,7 @@ pub use mono::*;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Align, Arena, Buffer, BufferSurface, Cell, Painter};
+    use crate::{Align, Arena, Buffer, BufferSurface, Cell, PaintContext, Painter};
     use ansi::{Color, PartialStyled, St, Styled as _};
     use geometry::{Bounded, Size};
 
@@ -20,8 +20,7 @@ mod tests {
             let mut buffer = Buffer::new($width, $height);
             let mut arena = Arena::new();
             {
-                let mut surface = BufferSurface::new(&mut buffer, &mut arena);
-                let mut painter = Painter::new(&mut surface);
+                let mut painter = Painter::new(BufferSurface::new(&mut buffer, &mut arena));
                 $element.render(&mut painter);
             }
 
@@ -33,8 +32,7 @@ mod tests {
             let mut buffer = Buffer::new($width, $height);
             let mut arena = Arena::new();
             {
-                let mut surface = BufferSurface::new(&mut buffer, &mut arena);
-                let mut painter = Painter::new(&mut surface);
+                let mut painter = Painter::new(BufferSurface::new(&mut buffer, &mut arena));
                 $element.render(&mut painter);
             }
 
@@ -48,7 +46,7 @@ mod tests {
             let mut arena = Arena::new();
             {
                 let mut surface = BufferSurface::new(&mut buffer, &mut arena);
-                let mut painter = Painter::new(&mut surface);
+                let mut painter = Painter::new(surface);
                 let size = $element.measure(painter.size());
                 painter.clip(size);
                 $element.render(&mut painter).expect("rendering failed");
@@ -80,7 +78,7 @@ mod tests {
             let mut arena = Arena::new();
             {
                 let mut surface = BufferSurface::new(&mut buffer, &mut arena);
-                let mut painter = Painter::new(&mut surface);
+                let mut painter = Painter::new(surface);
                 let size = "ab".measure(painter.size());
                 painter.clip(size);
                 "ab".render(&mut painter).expect("rendering failed");

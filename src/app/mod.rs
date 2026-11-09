@@ -15,12 +15,10 @@
 //! See `README.md` for the design record, and the crate root for the
 //! vocabulary every stage shares.
 
-mod content;
-mod context;
+mod target;
 mod runtime;
 mod viewport;
 
-pub use content::*;
-pub use context::*;
+pub use target::*;
 pub use runtime::*;
 pub use viewport::*;

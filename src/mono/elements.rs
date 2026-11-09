@@ -8,6 +8,7 @@ use geometry::{Bounded, Edges, Inset, OrdBy, Point, Size};
 use number::{SaturatingAdd, SaturatingSub, Zero};
 use std::borrow::Cow;
 use unicode_width::UnicodeWidthStr;
+use crate::PaintContext;
 
 impl Mono for () {
     fn measure(&self, space: Size) -> Size {

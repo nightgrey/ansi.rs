@@ -1,5 +1,5 @@
 use super::Damage;
-use crate::{DoubleBuffer, Surface};
+use crate::{DoubleBuffer, PaintSurface};
 use geometry::Size;
 
 pub struct Compositor {
@@ -20,7 +20,7 @@ impl Compositor {
     }
 
     /// Composite a surface at a position. Clips to viewport bounds.
-    pub fn render(&mut self, surface: &impl Surface) {}
+    pub fn render(&mut self, surface: &impl PaintSurface) {}
 
     /// Resize both buffers to `size`.
     ///

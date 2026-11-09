@@ -249,7 +249,7 @@ impl Viewport {
                     height: self
                         .content
                         .map(|c| c.height)
-                        .unwrap_or_else(|| self.size.height)
+                        .unwrap_or(self.size.height)
                         .min(max.unwrap_or(u16::MAX))
                         .min(self.size.height.saturating_sub(origin.y)),
                 });

@@ -161,24 +161,21 @@ fn bench_render(c: &mut Criterion) {
     g.bench_function("text_row_120", |b| {
         let text = Text::new(ROW);
         b.iter(|| {
-            let mut surface = BufferSurface::new(&mut buffer, &mut arena);
-            let mut painter = Painter::new(&mut surface);
+            let mut painter = Painter::new(BufferSurface::new(&mut buffer, &mut arena));
             text.render(&mut painter).unwrap();
         })
     });
     g.bench_function("hstack_16", |b| {
         let stack = hstack_of(16);
         b.iter(|| {
-            let mut surface = BufferSurface::new(&mut buffer, &mut arena);
-            let mut painter = Painter::new(&mut surface);
+            let mut painter = Painter::new(BufferSurface::new(&mut buffer, &mut arena));
             stack.render(&mut painter).unwrap();
         })
     });
     g.bench_function("frame_tree", |b| {
         let tree = Border::new(Padding::new(frame_tree()).with(1));
         b.iter(|| {
-            let mut surface = BufferSurface::new(&mut buffer, &mut arena);
-            let mut painter = Painter::new(&mut surface);
+            let mut painter = Painter::new(BufferSurface::new(&mut buffer, &mut arena));
             tree.render(&mut painter).unwrap();
         })
     });
@@ -189,8 +186,7 @@ fn bench_render(c: &mut Criterion) {
         let space = Size::new(COLS, ROWS);
         b.iter(|| {
             let size = tree.measure(black_box(space));
-            let mut surface = BufferSurface::new(&mut buffer, &mut arena);
-            let mut painter = Painter::new(&mut surface);
+            let mut painter = Painter::new(BufferSurface::new(&mut buffer, &mut arena));
             tree.render(&mut painter).unwrap();
             size
         })

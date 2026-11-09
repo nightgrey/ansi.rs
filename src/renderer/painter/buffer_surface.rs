@@ -1,8 +1,9 @@
-use crate::{Arena, Buffer, Cell, PainterError, Source, Sources, Surface};
+use crate::{Arena, Buffer, Cell, Source, Sources, PaintSurface};
 use ansi::Style;
-use geometry::{Bounded, Outer, Size};
+use geometry::{Bounded, Outer};
 use geometry::{Point, Rect};
 use std::ops::Range;
+use crate::PainterError;
 
 #[derive(Debug)]
 pub struct BufferSurface<'a> {
@@ -16,7 +17,7 @@ impl<'a> BufferSurface<'a> {
     }
 }
 
-impl<'a> Surface for BufferSurface<'a> {
+impl<'a> PaintSurface for BufferSurface<'a> {
     fn bounds(&self) -> Rect {
         self.buffer.rect()
     }
@@ -53,10 +54,7 @@ impl<'a> Surface for BufferSurface<'a> {
         grapheme: impl Source,
         style: Option<Style>,
     ) -> Result<(), PainterError> {
-        let grapheme = self.arena.insert(grapheme);
-
-        self.buffer.put_unchecked(position, grapheme, style);
-
+        self.buffer.put_unchecked(position, self.arena.insert(grapheme), style);
         Ok(())
     }
 
@@ -67,7 +65,6 @@ impl<'a> Surface for BufferSurface<'a> {
         style: Option<Style>,
     ) -> Result<(), PainterError> {
         self.buffer.text_unchecked(position, text, style);
-
         Ok(())
     }
 }

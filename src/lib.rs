@@ -40,9 +40,6 @@ pub use document::*;
 mod renderer;
 pub use renderer::*;
 
-pub use buffer::cell::*;
-
-pub use buffer::grapheme::*;
 
 // The cell grid: `Buffer` and its slices.
 mod buffer;

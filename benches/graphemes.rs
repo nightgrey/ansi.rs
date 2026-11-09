@@ -8,7 +8,7 @@
 //! table indirection in `classify` is worth naming.
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use kosmos::GraphemeClassifier;
+use kosmos::{GraphemeClassifier, GraphemeContextMutExt};
 use kosmos::{Arena, Grapheme, Graphemes, Source, Sources};
 use std::hint::black_box;
 use std::time::Duration;

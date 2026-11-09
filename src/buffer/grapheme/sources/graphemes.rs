@@ -21,7 +21,7 @@
 //! itself — the context rides along with it, and re-wrapping one costs
 //! nothing (a handle passes through minting unchanged).
 
-use crate::{Grapheme, GraphemeContextMut, GraphemeError, Inline, Source, Sources};
+use crate::{Grapheme, GraphemeContextMut, GraphemeError, Null, Source, Sources};
 use std::iter::FusedIterator;
 
 /// A handle per source, with controls dropped and a context to intern into.
@@ -30,18 +30,18 @@ use std::iter::FusedIterator;
 /// aligned — see [`Source::extended`](crate::Source::extended). Use
 /// [`fallible`](Self::fallible) to see them instead.
 #[derive(Debug, Clone, Copy)]
-pub struct Graphemes<I, C = Inline> {
+pub struct Graphemes<I, C = Null> {
     pub(crate) iter: I,
     pub(crate) ctx: C,
 }
 
-impl<I: Iterator<Item: Source>> Graphemes<I, Inline> {
+impl<I: Iterator<Item: Source>> Graphemes<I, Null> {
     /// Mint from anything [`Sources`], without an arena.
     #[inline]
     pub fn inline<S: Sources<Iter = I>>(sources: S) -> Self {
         Self {
             iter: sources.into_sources(),
-            ctx: Inline,
+            ctx: Null,
         }
     }
 
@@ -151,7 +151,7 @@ impl<I: FusedIterator<Item: Source>, C: GraphemeContextMut> FusedIterator for Gr
 
 /// [`Graphemes`] with the errors surfaced instead of substituted.
 #[derive(Debug, Clone, Copy)]
-pub struct TryGraphemes<I, C = Inline>(pub(crate) Graphemes<I, C>);
+pub struct TryGraphemes<I, C = Null>(pub(crate) Graphemes<I, C>);
 
 impl<I: Iterator<Item: Source>, C: GraphemeContextMut> TryGraphemes<I, C> {
     /// Substitute [`Grapheme::REPLACEMENT`] for errors after all.
@@ -167,7 +167,7 @@ impl<I: Iterator<Item: Source>, C: GraphemeContextMut> TryGraphemes<I, C> {
     }
 }
 
-impl<I: Iterator<Item: Source>> TryGraphemes<I, Inline> {
+impl<I: Iterator<Item: Source>> TryGraphemes<I, Null> {
     /// Mint from anything [`Sources`], without an arena.
     #[inline]
     pub fn inline<S: Sources<Iter = I>>(sources: S) -> Self {
@@ -218,6 +218,85 @@ impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Sources for TryGraphemes<
         self.0
     }
 }
+
+
+/// Iterator that flattens graphemes into individual cells.
+///
+/// Each input `Grapheme` occupies `column_width()` cells. The first cell is the
+/// grapheme itself, the remaining cells are `Grapheme::CONTINUATION`.
+pub struct Flatten<I> {
+    /// The graphemes being flattened.
+    source: I,
+    /// Whether continuation cells are still being emitted.
+    state: State,
+    /// Column index of the next cell to yield.
+    pos: usize,
+}
+
+enum State {
+    Idle,
+    Continuation { remaining: u8 },
+}
+
+impl<I> Flatten<I>
+where
+    I: Iterator<Item = Grapheme>,
+{
+    /// Create a [`Flatten`] from any source of `Grapheme`s.
+    pub fn new<S>(source: S) -> Self
+    where
+        S: IntoIterator<Item = Grapheme, IntoIter = I>,
+    {
+        Self {
+            source: source.into_iter(),
+            state: State::Idle,
+            pos: 0,
+        }
+    }
+}
+
+impl<I> Iterator for Flatten<I>
+where
+    I: Iterator<Item = Grapheme>,
+{
+    type Item = (usize, Grapheme);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            match self.state {
+                State::Idle => {
+                    // Get the next grapheme from the underlying source.
+                    let grapheme = self.source.next()?;
+                    let width = grapheme.column_width();
+                    // Continuation cells needed after the first one.
+                    let remaining = width.saturating_sub(1);
+                    let pos = self.pos;
+                    self.pos += 1;
+                    self.state = State::Continuation { remaining };
+                    return Some((pos, grapheme));
+                }
+                State::Continuation { remaining } => {
+                    if remaining == 0 {
+                        // All continuations emitted; go back to Idle.
+                        self.state = State::Idle;
+                        continue;
+                    }
+
+                    let pos = self.pos;
+                    self.pos += 1;
+                    self.state = State::Continuation {
+                        remaining: remaining - 1,
+                    };
+                    return Some((pos, Grapheme::CONTINUATION));
+                }
+            }
+        }
+    }
+}
+
+// If the underlying iterator is fused, we can also be fused.
+impl<I> FusedIterator for Flatten<I> where I: Iterator<Item = Grapheme> + FusedIterator {}
+
 
 #[cfg(test)]
 mod tests {

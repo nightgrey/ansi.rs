@@ -1,22 +1,3 @@
-//! [`Cluster`] — resolved grapheme text, borrowed or materialised.
-//!
-//! A [`Grapheme`](super::Grapheme) is a `u32`. Resolving one to text has two
-//! shapes and only two:
-//!
-//! - **extended** — the cluster bytes live in the [`Arena`](super::Arena), so
-//!   the text can be *borrowed* from it;
-//! - **inline** — the payload is a Unicode scalar, so there are no bytes to
-//!   borrow anywhere and the UTF-8 must be *materialised* into a buffer.
-//!
-//! Nothing can return `&str` for both — hence this type. It is the single
-//! return shape of [`GraphemeContext::get`](super::GraphemeContext::get), and
-//! it derefs to `str`, so call sites read as if it were one.
-//!
-//! The representation is private on purpose: `as_str` resolves inline bytes
-//! with [`str::from_utf8_unchecked`], which is sound only because every
-//! constructor of `Repr::Inline` writes valid UTF-8 — the manual encoder in
-//! `from_char`, or a byte that has been checked ASCII.
-
 use std::borrow::Borrow;
 use std::fmt;
 use std::hash::{Hash, Hasher};

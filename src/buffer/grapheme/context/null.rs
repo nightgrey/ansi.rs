@@ -6,9 +6,9 @@ use crate::{Cluster, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeErro
 /// resolves every scalar and only refuses what would genuinely have to be
 /// allocated.
 #[derive(Default, Debug, Clone, Copy)]
-pub struct Inline;
+pub struct Null;
 
-impl GraphemeContext for Inline {
+impl GraphemeContext for Null {
     #[inline]
     fn get(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
         grapheme.as_cluster()
@@ -20,7 +20,7 @@ impl GraphemeContext for Inline {
     }
 }
 
-impl GraphemeContextMut for Inline {
+impl GraphemeContextMut for Null {
     #[inline]
     fn try_intern(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError> {
         Err(GraphemeError::AllocationRequested { len: cluster.len() })

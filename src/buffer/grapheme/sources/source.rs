@@ -94,7 +94,7 @@ pub trait Source {
     /// Lossy rather than panicking, and deliberately asymmetric with
     /// [`inline`](Self::inline): a full context is the normal case, so a
     /// refusal here is a capacity condition (an oversized cluster, a
-    /// [`Null`](crate::Inline) context) rather than a call-site mistake — and
+    /// [`Null`](crate::Null) context) rather than a call-site mistake — and
     /// `REPLACEMENT` is one cell wide, so the row's columns stay aligned where
     /// dropping the cluster would shift every later one left.
     #[inline]
@@ -102,6 +102,7 @@ pub trait Source {
         self.try_extended(ctx).unwrap_or(Grapheme::REPLACEMENT)
     }
 }
+
 // `char::is_control` and `char::len_utf8` are written with their type named, not
 // as `Self::`, so they cannot be confused with this trait's own methods.
 #[allow(clippy::use_self)]
@@ -505,7 +506,7 @@ mod tests {
     #[test]
     fn extended_substitutes_rather_than_panicking() {
         // `Null` never interns, so this is the "no arena" answer.
-        let g = FAMILY.extended(&mut Inline);
+        let g = FAMILY.extended(&mut Null);
         assert_eq!(g, Grapheme::REPLACEMENT);
         assert_eq!(g.display_width(), 1, "the row's columns stay aligned");
     }

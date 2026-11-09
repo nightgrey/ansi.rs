@@ -1,4 +1,4 @@
-use crate::{Arena, Buffer, Cell, Source, Sources, PaintSurface};
+use crate::{Arena, Buffer, Cell, Source, Sources, PaintSurface, GraphemeContextMutExt};
 use ansi::Style;
 use geometry::{Bounded, Outer};
 use geometry::{Point, Rect};

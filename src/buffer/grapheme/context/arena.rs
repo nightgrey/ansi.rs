@@ -1,5 +1,4 @@
-use super::Grapheme;
-use crate::{Cluster, GraphemeContext, GraphemeContextMut, GraphemeError, Source};
+use crate::{Cluster, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeError, Source};
 use smallvec::SmallVec;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -147,7 +146,7 @@ impl Arena {
     /// is usable without the trait in scope. There is no second copy of the
     /// policy: both spell [`Source::try_extended`].
     ///
-    /// [`GraphemeContextExt::try_insert`]: crate::GraphemeContextExt::try_insert
+    /// [`GraphemeContextExt::try_insert`]: crate::GraphemeContextMutExt::try_insert
     /// [`Source::try_extended`]: crate::Source::try_extended
     #[inline]
     pub fn try_insert(&mut self, source: impl Source) -> Result<Grapheme, GraphemeError> {

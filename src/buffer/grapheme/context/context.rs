@@ -1,23 +1,3 @@
-//! The two sides of grapheme storage, as `dyn`-compatible traits.
-//!
-//! Splitting read from write means a paint pass can take `&dyn
-//! GraphemeContext` and provably not grow the arena, while the recording pass
-//! takes `&mut dyn GraphemeContextMut`.
-//!
-//! # Where the logic lives
-//!
-//! Each trait declares the smallest set of *primitives* an implementor must
-//! supply — [`get`](GraphemeContext::get) / [`len`](GraphemeContext::len) and
-//! [`try_intern`](GraphemeContextMut::try_intern) — and defines everything else on top
-//! of them. The inline-or-intern policy is deliberately **not** here: it lives
-//! on [`Source::try_extended`](crate::Source::try_extended), written once, and
-//! `try_intern` is the unconditional primitive underneath it. That split is also
-//! what keeps these traits object-safe — a `fn try_intern(&mut self, impl
-//! Source)` is a generic method, and a trait carrying one is not
-//! `dyn`-compatible no matter what its docs claim.
-//!
-//! [`GraphemeContextExt`] adds the generic conveniences back on top, for
-//! callers that have a concrete context.
 
 use crate::{Cluster, Grapheme, GraphemeError, Source, Sources, TryGraphemes};
 
@@ -66,7 +46,7 @@ pub trait GraphemeContextMut: GraphemeContext {
     ///
     /// This is the **unconditional** primitive: it is what a source falls back
     /// to when it cannot be inlined. Prefer
-    /// [`try_insert`](GraphemeContextExt::try_insert) or
+    /// [`try_insert`](GraphemeContextMutExt::try_insert) or
     /// [`Source::try_extended`](crate::Source::try_extended), which inline a
     /// single scalar instead of spending a slot on it. Implementors must return
     /// an *inline* handle for single-scalar text anyway — equal text has to mint
@@ -80,7 +60,7 @@ pub trait GraphemeContextMut: GraphemeContext {
 /// Separate from [`GraphemeContextMut`] because these take `impl IntoSource`:
 /// a generic method would cost `dyn` compatibility, and a `&mut dyn
 /// GraphemeContextMut` is exactly what a paint pass wants to hold.
-pub trait GraphemeContextExt: GraphemeContextMut {
+pub trait GraphemeContextMutExt: GraphemeContextMut {
     /// Turn a source into a handle, using the context only if it must.
     ///
     /// Single-scalar sources come back **inline** — untouched arena, no
@@ -108,13 +88,9 @@ pub trait GraphemeContextExt: GraphemeContextMut {
         sources.graphemes().with_context(self).fallible()
     }
 }
+impl<C: GraphemeContextMut + ?Sized> GraphemeContextMutExt for C {}
 
-impl<C: GraphemeContextMut + ?Sized> GraphemeContextExt for C {}
 
-/// A borrowed context is a context — which is what lets [`Graphemes`] hold its
-/// context *by value* and still be handed `&mut arena`.
-///
-/// [`Graphemes`]: crate::Graphemes
 impl<C: GraphemeContext + ?Sized> GraphemeContext for &C {
     #[inline]
     fn get(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
@@ -145,6 +121,7 @@ impl<C: GraphemeContextMut + ?Sized> GraphemeContextMut for &mut C {
         (**self).try_intern(cluster)
     }
 }
+
 
 #[cfg(test)]
 mod tests {
@@ -196,7 +173,7 @@ mod tests {
 
     #[test]
     fn the_inline_context_refuses_only_what_needs_allocating() {
-        let mut ctx = Inline;
+        let mut ctx = Null;
         assert_eq!(ctx.try_insert('中').unwrap(), Grapheme::from_char('中'));
         assert!(matches!(
             ctx.try_insert(FAMILY),

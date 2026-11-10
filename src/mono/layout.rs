@@ -46,7 +46,7 @@ pub fn render(
         let child = &children[i];
         ctx.with(|ctx| {
             ctx.clip(rect);
-            child.render(ctx)
+            child.paint(ctx)
         })
     })
 }

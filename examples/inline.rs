@@ -18,7 +18,7 @@ fn main() -> io::Result<()> {
                 .background(Color::Black)
                 .foreground(Color::White)])
             .with([Styled::new(()).background(Color::White)])
-            .render(ctx)
+            .paint(ctx)
         }),
         stdout,
         RuntimeOptions::new().viewport(ViewportMode::Inline(None)),

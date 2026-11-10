@@ -83,34 +83,6 @@ syn = { version = "3.0.9", features = ["full"] }
 quote = "1.0.47"
 proc-macro2 = "1.0.107"
 
-[[bench]]
-name = "sgr"
-harness = false
-
-[[bench]]
-name = "decode"
-harness = false
-
-[[bench]]
-name = "graphemes"
-harness = false
-
-[[bench]]
-name = "render"
-harness = false
-
-[[bench]]
-name = "mono"
-harness = false
-
-[[bench]]
-name = "parameters"
-harness = false
-
-[[bench]]
-name = "parser"
-harness = false
-
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "allow"
 
@@ -152,3 +124,38 @@ string_slice = "warn"
 unnecessary_self_imports = "warn"
 use_self = "warn"
 unused_workspace_dependencies = "allow"
+
+
+[[bench]]
+name = "sgr"
+harness = false
+
+[[bench]]
+name = "decode"
+harness = false
+
+[[bench]]
+name = "graphemes"
+harness = false
+
+[[bench]]
+name = "render"
+harness = false
+
+[[bench]]
+name = "mono"
+harness = false
+
+[[bench]]
+name = "parameters"
+harness = false
+
+[[bench]]
+name = "parser"
+harness = false
+
+[[bench]]
+name = "paint"
+harness = false
+
+

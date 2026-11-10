@@ -15,7 +15,7 @@ impl Mono for () {
         space
     }
 
-    fn render(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
         Ok(())
     }
 }
@@ -75,7 +75,7 @@ impl Mono for &str {
         Text::measure(self).component_min(space)
     }
 
-    fn render(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
         for (i, line) in self.split('\n').enumerate() {
             let y = ctx.min_y().saturating_add(i as u16);
             if y >= ctx.max_y() {
@@ -92,8 +92,8 @@ impl Mono for String {
         self.as_str().measure(space)
     }
 
-    fn render(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
-        self.as_str().render(ctx)
+    fn paint(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
+        self.as_str().paint(ctx)
     }
 }
 impl Mono for Text<'_> {
@@ -101,8 +101,8 @@ impl Mono for Text<'_> {
         self.size.component_min(space)
     }
 
-    fn render(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
-        self.text.as_ref().render(ctx)
+    fn paint(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
+        self.text.as_ref().paint(ctx)
     }
 }
 
@@ -159,7 +159,7 @@ impl<'a> Mono for HStack<'a> {
         measure(&self.children, self.spacing, Axis::Horizontal, space)
     }
 
-    fn render(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
         render(
             ctx,
             &self.children,
@@ -225,7 +225,7 @@ impl<'a> Mono for VStack<'a> {
         measure(&self.children, self.spacing, Axis::Vertical, space)
     }
 
-    fn render(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
         render(
             ctx,
             &self.children,
@@ -284,9 +284,9 @@ impl Mono for ZStack<'_> {
         size
     }
 
-    fn render(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
         for child in &self.children {
-            child.render(ctx)?;
+            child.paint(ctx)?;
         }
         Ok(())
     }
@@ -362,14 +362,14 @@ impl<E: Mono> Mono for Padding<E> {
         inner.saturating_add(self.edges)
     }
 
-    fn render(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
         let area = ctx.rect().saturating_sub(self.edges);
         if area.is_degenerate() {
             return Ok(());
         }
         ctx.with(|ctx| {
             ctx.clip(area);
-            self.inner.render(ctx)
+            self.inner.paint(ctx)
         })
     }
 }
@@ -428,8 +428,8 @@ impl<E: Mono> Mono for Frame<E> {
         }
     }
 
-    fn render(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
-        self.inner.render(ctx)
+    fn paint(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
+        self.inner.paint(ctx)
     }
 }
 
@@ -473,7 +473,7 @@ impl<E: Mono> Mono for Border<E> {
         }
     }
 
-    fn render(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
         let area = ctx.rect();
         if area.width() < 2 || area.height() < 2 {
             return Ok(());
@@ -481,7 +481,7 @@ impl<E: Mono> Mono for Border<E> {
         let _ = ctx.border(area, self.style);
         ctx.with(|ctx| {
             ctx.clip(area.saturating_sub(Edges::all(1)));
-            self.inner.render(ctx)
+            self.inner.paint(ctx)
         })
     }
 }
@@ -521,12 +521,12 @@ impl<E: Mono> Mono for Styled<E> {
         self.inner.measure(space)
     }
 
-    fn render(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
         ctx.with(|ctx| {
             ctx.style(self.style);
             let area = ctx.rect();
             let _ = ctx.fill(area);
-            self.inner.render(ctx)
+            self.inner.paint(ctx)
         })
     }
 }
@@ -556,8 +556,8 @@ impl<E: Mono> Mono for Flex<E> {
         self.inner.measure(space)
     }
 
-    fn render(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
-        self.inner.render(ctx)
+    fn paint(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
+        self.inner.paint(ctx)
     }
 
     fn weight(&self) -> u16 {

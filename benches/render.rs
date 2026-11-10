@@ -91,8 +91,7 @@ fn bench_drawing(c: &mut Criterion) {
 
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
-    let mut surface = BufferSurface::new(&mut buf, &mut arena);
-    let mut ctx = Painter::new(&mut surface);
+    let mut ctx = Painter::new(BufferSurface::new(&mut buf, &mut arena));
     g.bench_function("text_ascii_row_120", |b| {
         b.iter(|| {
             ctx.text(Point::new(0, 0), black_box(row.as_str()));
@@ -124,7 +123,7 @@ fn bench_drawing(c: &mut Criterion) {
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
     let mut surface = BufferSurface::new(&mut buf, &mut arena);
-    let mut ctx = Painter::new(&mut surface);
+    let mut ctx = Painter::new(surface);
     g.bench_function("rect_fill_120x40", |b| {
         b.iter(|| {
             ctx.fill(black_box(Rect::new(0, 0, 120, 40)));
@@ -220,55 +219,10 @@ fn bench_document(c: &mut Criterion) {
     g.finish();
 }
 
-fn bench_paint(c: &mut Criterion) {
-    let mut g = c.benchmark_group("paint");
-    g.warm_up_time(Duration::from_millis(300));
-    g.measurement_time(Duration::from_secs(2));
-
-    let space = Spacing::new(Space::Value(120), Space::Value(40));
-    let mut document = Document::new();
-    build_document(&mut document, 5, 4);
-    document.measure(space).unwrap();
-
-    let mut buf = Buffer::new(120, 40);
-    let mut arena = Arena::new();
-    g.bench_function("paint_5x4_120x40", |b| {
-        b.iter(|| {
-            buf.clear();
-            document
-                .paint_into(&mut Painter::new(&mut BufferSurface::new(
-                    &mut buf, &mut arena,
-                )))
-                .unwrap();
-        })
-    });
-
-    // Bigger screen and tree, for scaling.
-    let space = Spacing::new(Space::Value(240), Space::Value(80));
-    let mut document = Document::new();
-    build_document(&mut document, 10, 8);
-    document.measure(space).unwrap();
-    let mut buf = Buffer::new(240, 80);
-    let mut arena = Arena::new();
-    g.bench_function("paint_10x8_240x80", |b| {
-        b.iter(|| {
-            buf.clear();
-            document
-                .paint_into(&mut Painter::new(&mut BufferSurface::new(
-                    &mut buf, &mut arena,
-                )))
-                .unwrap();
-        })
-    });
-
-    g.finish();
-}
-
 criterion_group!(
     benches,
     bench_buffer,
     bench_drawing,
     bench_document,
-    bench_paint,
 );
 criterion_main!(benches);

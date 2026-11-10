@@ -50,7 +50,7 @@ impl Segmentation for str {
 /// variant would be constructible with an unchecked range, and the fast path
 /// indexes with `get_unchecked` — so a public variant would be UB from safe
 /// code. Build one with [`new`](Self::new) and there is nothing to get wrong.
-#[derive(Clone, Debug)]
+#[derive(Clone,  Debug)]
 pub struct Segment<'a>(Repr<'a>);
 
 #[derive(Clone, Debug)]

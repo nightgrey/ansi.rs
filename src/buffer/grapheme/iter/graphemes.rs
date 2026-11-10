@@ -28,6 +28,7 @@
 //! - **Errors become [`Grapheme::REPLACEMENT`]**, which keeps a row's columns aligned.
 //!   [`fallible`](Graphemes::fallible) surfaces them instead.
 
+use std::collections::binary_heap::IntoIter;
 use std::iter::FusedIterator;
 use crate::{Columns, Grapheme, GraphemeContext, GraphemeContextMut, InternError, Null, Source, Sources};
 
@@ -51,12 +52,14 @@ impl<I,C> Graphemes<I, C>
     pub(crate) fn from_raw_parts(iter: I, ctx: C) -> Self {
         Self { iter, ctx }
     }
-
-    pub fn new<S>(graphemes: S) -> Graphemes<S::IntoIter, Null>
-    where
-        S: Sources,
+}
+impl<I: Iterator<Item: Source>> Graphemes<I> {
+    pub fn new(graphemes: impl Sources<IntoIter = I >) -> Graphemes<I>
     {
-        graphemes.graphemes()
+        Graphemes {
+            iter: graphemes.into_sources(),
+            ctx: Null
+        }
     }
 }
 

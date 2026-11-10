@@ -27,6 +27,8 @@
 #![feature(once_cell_get_mut)]
 #![feature(const_closures)]
 #![feature(reentrant_lock)]
+#![feature(str_as_str)]
+#![feature(control_flow_into_value)]
 extern crate core;
 
 mod app;

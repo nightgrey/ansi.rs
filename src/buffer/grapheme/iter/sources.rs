@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::iter;
 use std::str::Chars;
 
 use crate::{Segment, Graphemes, GraphemeContextMut, Null, Source, TryGraphemes, Columns};
@@ -133,9 +134,9 @@ pub trait Sources {
         self.graphemes().fallible()
     }
 
-    /// Returns an iterator
+    /// Returns an iterator over the columns.
     fn columns(self) -> Columns<Graphemes<Self::IntoIter>> where Self: Sized {
-            Columns::new(self.graphemes())
+        Columns::new(self.graphemes())
     }
 
     /// Encode `self` into glyphs, interning what needs an arena.
@@ -198,6 +199,13 @@ macro_rules! sources_for_one {
 }
 
 sources_for_one!(char, u8, crate::Grapheme);
+
+impl<S: Source> Sources for iter::Once<S> {
+    type IntoIter = Self;
+    fn into_sources(self) -> Self::IntoIter {
+        self
+    }
+}
 
 impl<S: Source> Sources for Vec<S> {
     type IntoIter = std::vec::IntoIter<S>;

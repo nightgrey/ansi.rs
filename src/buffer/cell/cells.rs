@@ -1,6 +1,7 @@
 use crate::{Cell, Columns, Grapheme, Graphemes, Source, Sources};
 use ansi::Style;
 use std::iter::FusedIterator;
+use std::ops::ControlFlow;
 
 /// Extension trait on `[Cell]` replacing the static `Cells` namespace.
 pub trait CellsExt {
@@ -47,10 +48,14 @@ impl CellsExt for [Cell] {
             if pos >= self.len() {
                 break;
             }
-            self[pos].set(grapheme);
+            let cell: &mut Cell = (&mut self[pos]);
+
+            cell.set(grapheme);
+
             if let Some(style) = style {
-                self[pos].style = style;
+                cell.style = style;
             }
+
             count = pos + 1;
         }
         Some(count)
@@ -62,14 +67,16 @@ impl CellsExt for [Cell] {
         }
 
         let mut count = 0;
-        for (pos, grapheme) in Columns::new(std::iter::once(Grapheme::new(source))).enumerate() {
+        for (pos, grapheme) in source.columns().enumerate() {
             let idx = pos as usize;
             if idx >= self.len() {
                 break; // clip mid-grapheme, same as today
             }
-            self[idx].set(grapheme);            // must agree with set_continuation()
+
+            let cell: &mut Cell = (&mut self[idx]);
+            cell.set(grapheme);            // must agree with set_continuation()
             if let Some(style) = style {
-                self[idx].style = style;
+                cell.style = style;
             }
             count = idx + 1;
         }
@@ -120,7 +127,7 @@ mod tests {
         let mut cells = row::<8>();
 
         let text = format!("a{FAMILY}b");
-        let written = cells.write((&text).with_arena(&mut arena), None);
+        let written = cells.write(text.with_arena(&mut arena), None);
 
         assert_eq!(written, Some(4), "1 + 2 + 1 columns");
         assert_eq!(arena.get(cells[1].grapheme).unwrap(), FAMILY);

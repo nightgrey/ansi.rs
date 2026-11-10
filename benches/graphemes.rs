@@ -8,9 +8,12 @@
 //! table indirection in `classify` is worth naming.
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use kosmos::{Arena, Grapheme, GraphemeContextMut, GraphemeContext, Source, Sources, Classify};
+use kosmos::{Arena, Grapheme, GraphemeContextMut, GraphemeContext, Source, Sources, Classify, Buffer, CellsExt};
 use std::hint::black_box;
+use std::thread::sleep;
 use std::time::Duration;
+use similar::DiffableStr;
+use ansi::{Attribute, Color, Style};
 
 /// A row of plain ASCII — the overwhelmingly common case, and the one whose
 /// cost the whole encoding exists to keep flat.
@@ -30,8 +33,50 @@ const EXTENDED: [&str; 6] = [
     "☺\u{FE0F}",
     "a\u{0300}\u{0301}",
 ];
+fn bench_write(c: &mut Criterion) {
+    let mut g = c.benchmark_group("classify");
+    g.warm_up_time(Duration::from_millis(200));
+    g.measurement_time(Duration::from_millis(800));
 
-// ------------------------------------------------------------- classify --
+
+    // A whole row, which is the unit an actual frame pays in.
+    g.bench_function("ascii", |b| {
+        let mut arena = Arena::new();
+        let mut buffer = Buffer::new(1000, 1000);
+
+        b.iter(|| {
+            &mut buffer[..].write(black_box(ASCII_ROW.with_arena(&mut arena)), None);
+        })
+    });
+
+    g.bench_function("unicode", |b| {
+        let mut arena = Arena::new();
+        let mut buffer = Buffer::new(1000, 1000);
+
+        b.iter(|| {
+            &mut buffer[..].write(black_box(UNICODE_ROW.with_arena(&mut arena)), None);
+        })
+    });
+
+    g.bench_function("aunicode_styled", |b| {
+        let mut arena = Arena::new();
+        let mut buffer = Buffer::new(1000, 1000);
+
+        b.iter(|| {
+            &mut buffer[..].write(black_box(UNICODE_ROW.with_arena(&mut arena)), Some(Style::new().background(Color::Blue).with(Attribute::Bold | Attribute::Underline)));
+        })
+    });
+
+    g.bench_function("ascii_styled", |b| {
+        let mut arena = Arena::new();
+        let mut buffer = Buffer::new(1000, 1000);
+
+        b.iter(|| {
+            &mut buffer[..].write(black_box(ASCII_ROW.with_arena(&mut arena)), Some(Style::new().background(Color::Blue).with(Attribute::Bold | Attribute::Underline)));
+        })
+    });
+    g.finish();
+}
 
 /// [`Source::class`] per shape. The ASCII arm is the hot one: it decides a
 /// byte's width and class, and everything else in the pipeline is downstream of
@@ -209,10 +254,11 @@ fn bench_arena(c: &mut Criterion) {
 
 criterion_group!(
     benches,
-    bench_classify,
-    bench_mint,
-    bench_segment,
-    bench_handles,
-    bench_arena,
+    bench_write,
+    // bench_classify,
+    // bench_mint,
+    // bench_segment,
+    // bench_handles,
+    // bench_arena,
 );
 criterion_main!(benches);

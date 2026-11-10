@@ -91,40 +91,10 @@ pub trait BufferIndex: Clone + Debug {
     /// This method does not perform any bounds checking.
     fn into_slice_index(self, context: &Buffer) -> Self::SliceIndex;
 
-    /// Returns `self` as a [`SliceIndex`][`Self::SliceIndex`].
-    ///
-    /// This method does not perform any bounds checking.
-    fn as_slice_index(&self, context: &Buffer) -> Self::SliceIndex {
-        self.clone().into_slice_index(context)
-    }
-
-    /// Grid-level validity of this index — the pre-check run by [`get`],
-    /// [`get_mut`], [`index`], and [`index_mut`] *before* the flat slice
-    /// lookup (which still enforces flat bounds afterwards).
-    ///
-    /// Point-like indices override this to require `x < width && y < height`,
-    /// so a point past the row edge is rejected rather than aliased into the
-    /// next row. Inclusive ranges check both named endpoints. The default
-    /// accepts everything, deferring entirely to the flat bounds check —
-    /// right for flat `usize` indices and half-open ranges, whose endpoints
-    /// are linear positions (see the module docs).
-    ///
-    /// [`get`]: Self::get
-    /// [`get_mut`]: Self::get_mut
-    /// [`index`]: Self::index
-    /// [`index_mut`]: Self::index_mut
-    #[inline]
-    fn is_valid(&self, _context: &Buffer) -> bool {
-        true
-    }
-
     /// Returns a shared reference to the output at this location, if in
     /// bounds.
     #[inline]
     fn get(self, context: &Buffer) -> Option<&Self::Output> {
-        if !self.is_valid(context) {
-            return None;
-        }
         SliceIndex::get(self.into_slice_index(context), context)
     }
 
@@ -132,9 +102,6 @@ pub trait BufferIndex: Clone + Debug {
     /// bounds.
     #[inline]
     fn get_mut(self, context: &mut Buffer) -> Option<&mut Self::Output> {
-        if !self.is_valid(context) {
-            return None;
-        }
         SliceIndex::get_mut(self.into_slice_index(context), context)
     }
 
@@ -147,7 +114,7 @@ pub trait BufferIndex: Clone + Debug {
     /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
     #[inline]
     unsafe fn get_unchecked(self, context: &Buffer) -> *const Self::Output {
-        unsafe { SliceIndex::get_unchecked(self.into_slice_index(context), context.as_ref()) }
+        SliceIndex::get_unchecked(self.into_slice_index(context), context.as_ref())
     }
     /// Returns a mutable pointer to the output at this location, without
     /// performing any bounds checking.
@@ -158,7 +125,7 @@ pub trait BufferIndex: Clone + Debug {
     /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
     #[inline]
     unsafe fn get_unchecked_mut(self, context: &mut Buffer) -> *mut Self::Output {
-        unsafe { SliceIndex::get_unchecked_mut(self.into_slice_index(context), context.as_mut()) }
+        SliceIndex::get_unchecked_mut(self.into_slice_index(context), context.as_mut())
     }
 
     /// Returns a shared reference to the output at this location, panicking
@@ -166,17 +133,7 @@ pub trait BufferIndex: Clone + Debug {
     #[track_caller]
     #[inline]
     fn index(self, context: &Buffer) -> &Self::Output {
-        assert!(
-            self.is_valid(context),
-            "index out of bounds: the buffer is {:?}x{:?} but the index is {:?}",
-            context.width(),
-            context.height(),
-            self
-        );
-        unsafe {
-            SliceIndex::get_unchecked(self.into_slice_index(context), context.as_ref())
-                .as_ref_unchecked()
-        }
+        SliceIndex::index(self.into_slice_index(context), context.as_ref())
     }
 
     /// Returns a mutable reference to the output at this location, panicking
@@ -184,17 +141,7 @@ pub trait BufferIndex: Clone + Debug {
     #[track_caller]
     #[inline]
     fn index_mut(self, context: &mut Buffer) -> &mut Self::Output {
-        assert!(
-            self.is_valid(context),
-            "index out of bounds: the buffer is {:?}x{:?} but the index is {:?}",
-            context.width(),
-            context.height(),
-            self
-        );
-        unsafe {
-            SliceIndex::get_unchecked_mut(self.into_slice_index(context), context.as_mut())
-                .as_mut_unchecked()
-        }
+        SliceIndex::index_mut(self.into_slice_index(context), context.as_mut())
     }
 }
 
@@ -207,10 +154,6 @@ impl BufferIndex for usize {
         self
     }
 
-    #[inline]
-    fn as_slice_index(&self, context: &Buffer) -> usize {
-        BufferIndex::into_slice_index(*self, context)
-    }
 }
 
 impl BufferIndex for u16 {
@@ -220,25 +163,6 @@ impl BufferIndex for u16 {
     #[inline]
     fn into_slice_index(self, context: &Buffer) -> usize {
         BufferIndex::into_slice_index(self as usize, context)
-    }
-
-    #[inline]
-    fn as_slice_index(&self, context: &Buffer) -> usize {
-        BufferIndex::as_slice_index(&(*self as usize), context)
-    }
-}
-impl BufferIndex for i32 {
-    type Output = Cell;
-    type SliceIndex = usize;
-
-    #[inline]
-    fn into_slice_index(self, context: &Buffer) -> usize {
-        BufferIndex::into_slice_index(self as usize, context)
-    }
-
-    #[inline]
-    fn as_slice_index(&self, context: &Buffer) -> usize {
-        BufferIndex::as_slice_index(&(*self as usize), context)
     }
 }
 
@@ -251,18 +175,9 @@ impl BufferIndex for Point {
         context.resolve(self)
     }
 
-    #[inline]
-    fn as_slice_index(&self, context: &Buffer) -> usize {
-        BufferIndex::into_slice_index(*self, context)
-    }
-
-    #[inline]
-    fn is_valid(&self, context: &Buffer) -> bool {
-        self.x < context.width() && self.y < context.height()
-    }
 }
 
-impl BufferIndex for PointLike<u16> {
+impl BufferIndex for PointLike {
     type Output = Cell;
     type SliceIndex = usize;
 
@@ -271,75 +186,6 @@ impl BufferIndex for PointLike<u16> {
         context.resolve(self)
     }
 
-    #[inline]
-    fn as_slice_index(&self, context: &Buffer) -> usize {
-        BufferIndex::into_slice_index(*self, context)
-    }
-
-    #[inline]
-    fn is_valid(&self, context: &Buffer) -> bool {
-        self.0 < context.width() && self.1 < context.height()
-    }
-}
-
-impl BufferIndex for PointLike<i32> {
-    type Output = Cell;
-    type SliceIndex = usize;
-
-    #[inline]
-    fn into_slice_index(self, context: &Buffer) -> usize {
-        BufferIndex::into_slice_index(
-            (
-                self.0.try_into().unwrap_or(u16::MAX),
-                self.1.try_into().unwrap_or(u16::MAX),
-            ),
-            context,
-        )
-    }
-
-    #[inline]
-    fn as_slice_index(&self, context: &Buffer) -> usize {
-        BufferIndex::into_slice_index(*self, context)
-    }
-
-    #[inline]
-    fn is_valid(&self, context: &Buffer) -> bool {
-        (
-            self.0.try_into().unwrap_or(u16::MAX),
-            self.1.try_into().unwrap_or(u16::MAX),
-        )
-            .is_valid(context)
-    }
-}
-
-impl BufferIndex for PointLike<usize> {
-    type Output = Cell;
-    type SliceIndex = usize;
-
-    #[inline]
-    fn into_slice_index(self, context: &Buffer) -> usize {
-        BufferIndex::into_slice_index(
-            (
-                self.0.try_into().unwrap_or(u16::MAX),
-                self.1.try_into().unwrap_or(u16::MAX),
-            ),
-            context,
-        )
-    }
-
-    #[inline]
-    fn as_slice_index(&self, context: &Buffer) -> usize {
-        BufferIndex::into_slice_index(*self, context)
-    }
-
-    #[inline]
-    fn is_valid(&self, context: &Buffer) -> bool {
-        (
-            self.0.try_into().unwrap_or(u16::MAX),
-            self.1.try_into().unwrap_or(u16::MAX),
-        )
-            .is_valid(context)
-    }
 }
 
 impl BufferIndex for Row {
@@ -349,19 +195,6 @@ impl BufferIndex for Row {
     #[inline]
     fn into_slice_index(self, context: &Buffer) -> ops::Range<usize> {
         context.resolve(self)
-    }
-
-    #[inline]
-    fn as_slice_index(&self, context: &Buffer) -> ops::Range<usize> {
-        BufferIndex::into_slice_index(*self, context)
-    }
-
-    #[inline]
-    fn is_valid(&self, context: &Buffer) -> bool {
-        // The flat range mostly catches this on its own, but not on a
-        // zero-width buffer, where every row resolves to the empty (and
-        // always-valid) range `0..0`.
-        self.into_inner() < context.height()
     }
 }
 
@@ -389,15 +222,11 @@ impl<T: BufferIndex<SliceIndex = usize>> BufferIndex for ops::RangeInclusive<T> 
 
     #[inline]
     fn into_slice_index(self, context: &Buffer) -> ops::RangeInclusive<usize> {
-        let start = self.start().as_slice_index(context);
-        let end = self.end().as_slice_index(context);
+        let start = self.start().clone().into_slice_index(context);
+        let end = self.end().clone().into_slice_index(context);
         start..=end
     }
 
-    #[inline]
-    fn is_valid(&self, context: &Buffer) -> bool {
-        self.start().is_valid(context) && self.end().is_valid(context)
-    }
 }
 
 impl<T: BufferIndex<SliceIndex = usize>> BufferIndex for ops::RangeTo<T> {
@@ -422,11 +251,6 @@ impl<T: BufferIndex<SliceIndex = usize>> BufferIndex for ops::RangeToInclusive<T
         let end = self.end.into_slice_index(context);
         ..=end
     }
-
-    #[inline]
-    fn is_valid(&self, context: &Buffer) -> bool {
-        self.end.is_valid(context)
-    }
 }
 impl<T: BufferIndex<SliceIndex = usize>> BufferIndex for ops::RangeFrom<T> {
     type Output = [Cell];
@@ -446,11 +270,6 @@ impl BufferIndex for ops::RangeFull {
     #[inline]
     fn into_slice_index(self, _: &Buffer) -> ops::RangeFull {
         ..
-    }
-
-    #[inline]
-    fn as_slice_index(&self, context: &Buffer) -> ops::RangeFull {
-        BufferIndex::into_slice_index(*self, context)
     }
 }
 
@@ -495,8 +314,6 @@ mod tests {
         assert!(buf.get(Point::new(0, 0)).is_some());
         assert!(buf.get(Point::new(199, 99)).is_some());
         assert!(buf.get((199u16, 99u16)).is_some());
-        assert!(buf.get((199usize, 99usize)).is_some());
-        assert!(buf.get((199i32, 99i32)).is_some());
     }
 
     #[test]
@@ -522,13 +339,7 @@ mod tests {
     #[test]
     fn negative_and_oversized_coordinates_are_rejected() {
         let buf = buffer();
-        assert!(buf.get((-1i32, 0i32)).is_none());
-        assert!(buf.get((0i32, -1i32)).is_none());
         // 65 536 used to truncate (`as u16`) to 0 and read cell (0, 0).
-        assert!(buf.get((65_536usize, 0usize)).is_none());
-        assert!(buf.get((0usize, 65_536usize)).is_none());
-        assert!(buf.get((i32::MIN, i32::MIN)).is_none());
-        assert!(buf.get((usize::MAX, usize::MAX)).is_none());
     }
 
     #[test]

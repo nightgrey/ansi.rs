@@ -33,7 +33,7 @@ use crate::{
     Source, Sources,
 };
 use ansi::{Style, Styled};
-use derive_more::{Deref, DerefMut, IntoIterator};
+use derive_more::{AsMut, AsRef, Deref, DerefMut, IntoIterator};
 use geometry::{Bounded, Contains, Outer, Point, Row, Size};
 use std::borrow::{Borrow, BorrowMut, Cow};
 use std::fmt::{Debug, Display, Formatter, Write};
@@ -41,7 +41,7 @@ use std::{iter, ops};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-#[derive(Deref, DerefMut, IntoIterator, Clone, PartialEq)]
+#[derive(Deref, DerefMut, IntoIterator,  AsRef, AsMut, Clone, PartialEq)]
 /// A styled 2D grid of terminal cells — the framebuffer.
 ///
 /// Stored as a flat, row-major `Vec<Cell>` with explicit `width` and `height`.
@@ -61,6 +61,8 @@ pub struct Buffer {
     #[deref(forward)]
     #[deref_mut(forward)]
     #[into_iterator(owned, ref, ref_mut)]
+    #[as_ref]
+    #[as_mut]
     inner: Vec<Cell>,
     width: u16,
     height: u16,
@@ -422,7 +424,7 @@ impl Buffer {
         source: impl Source,
         style: Option<Style>,
     ) -> usize {
-        let index = self.index_of(&index);
+        let index = self.index_of(index);
         self[index..].put(source, style).unwrap_or(0)
     }
 
@@ -501,7 +503,7 @@ impl Buffer {
         sources: impl Sources,
         style: Option<Style>,
     ) -> Option<usize> {
-        let start = self.point_of(&index);
+        let start = self.point_of(index);
         let end = Point::new(self.width, start.y);
 
         unsafe { self.get_unchecked_mut(start..end) }.write(sources, style)
@@ -592,64 +594,6 @@ impl Buffer {
         (0..width).map(move |col| self[col..].iter().step_by(width))
     }
 
-    /// Convert `index` to a flat `usize` offset into the backing `Vec<Cell>`.
-    ///
-    /// This is the `y * width + x` calculation for point-like indices and the
-    /// start offset for range-like indices. Does **not** perform bounds
-    /// checking — use [`contains`](Self::contains) or
-    /// [`within`](BufferIndexExt::within) first if needed.
-    #[inline]
-    pub fn index_of(&self, index: &impl BufferIndexExt) -> usize {
-        index.to_index(self)
-    }
-
-    /// Convert `index` to a [`Point`] representing the first cell covered.
-    ///
-    /// For range indices this returns the `(x, y)` of the range's start.
-    #[inline]
-    pub fn point_of(&self, index: &impl BufferIndexExt) -> Point {
-        index.to_point(self)
-    }
-
-    /// The column (`x`) of the first cell covered by `index`.
-    #[inline]
-    pub fn x_of(&self, index: &impl BufferIndexExt) -> u16 {
-        index.x(self)
-    }
-
-    /// The row (`y`) of the first cell covered by `index`.
-    #[inline]
-    pub fn y_of(&self, index: &impl BufferIndexExt) -> u16 {
-        index.y(self)
-    }
-
-    /// Convert `index` to a `Range<usize>` in flat storage.
-    #[inline]
-    pub fn range_of(&self, index: &impl BufferIndexExt) -> ops::Range<usize> {
-        index.to_range(self)
-    }
-
-    /// The number of cells covered by `index`.
-    ///
-    /// Returns `1` for point-like indices and the slice length for range
-    /// indices.
-    #[inline]
-    pub fn len_of(&self, index: &impl BufferIndexExt) -> usize {
-        index.len(self)
-    }
-
-    /// The flat offset of the first cell covered by `index`.
-    #[inline]
-    pub fn start_of(&self, index: &impl BufferIndexExt) -> usize {
-        index.start(self)
-    }
-
-    /// The flat offset just past the last cell covered by `index`.
-    #[inline]
-    pub fn end_of(&self, index: &impl BufferIndexExt) -> usize {
-        index.end(self)
-    }
-
     /// Scroll the whole buffer up by `n` rows: rows `n..` move to the top
     /// and the bottom `n` rows become blank — what SU does to a
     /// full-screen scroll region. `n >= height` clears the buffer.
@@ -703,19 +647,6 @@ impl Buffer {
         }
     }
 
-    /// The buffer's cells as a flat, row-major slice.
-    #[inline]
-    #[must_use]
-    pub fn as_slice(&self) -> &[Cell] {
-        &self.inner
-    }
-
-    /// The buffer's cells as a flat, row-major mutable slice.
-    #[inline]
-    pub fn as_mut_slice(&mut self) -> &mut [Cell] {
-        &mut self.inner
-    }
-
     /// Returns `true` if every cell is [`Cell::EMPTY`] — i.e. the buffer has
     /// no visible content. A zero-sized buffer counts as empty.
     #[inline]
@@ -758,30 +689,91 @@ impl Buffer {
 
         Cow::Owned(out)
     }
+
+
+    /// Convert `index` to a flat `usize` offset into the backing `Vec<Cell>`.
+    ///
+    /// This is the `y * width + x` calculation for point-like indices and the
+    /// start offset for range-like indices. Does **not** perform bounds
+    /// checking — use [`contains`](Self::contains) or
+    /// [`within`](BufferIndexExt::within) first if needed.
+    #[inline]
+    pub fn index_of(&self, index: impl BufferIndexExt) -> usize {
+        index.to_index(self)
+    }
+
+    /// Convert `index` to a [`Point`] representing the first cell covered.
+    ///
+    /// For range indices this returns the `(x, y)` of the range's start.
+    #[inline]
+    pub fn point_of(&self, index: impl BufferIndexExt) -> Point {
+        index.to_point(self)
+    }
+
+    /// The column (`x`) of the first cell covered by `index`.
+    #[inline]
+    pub fn x_of(&self, index: &impl BufferIndexExt) -> u16 {
+        index.x(self)
+    }
+
+    /// The row (`y`) of the first cell covered by `index`.
+    #[inline]
+    pub fn y_of(&self, index: &impl BufferIndexExt) -> u16 {
+        index.y(self)
+    }
+
+    /// Convert `index` to a `Range<usize>` in flat storage.
+    #[inline]
+    pub fn range_of(&self, index: impl BufferIndexExt) -> ops::Range<usize> {
+        index.to_range(self)
+    }
+
+    /// The number of cells covered by `index`.
+    ///
+    /// Returns `1` for point-like indices and the slice length for range
+    /// indices.
+    #[inline]
+    pub fn len_of(&self, index: &impl BufferIndexExt) -> usize {
+        index.len(self)
+    }
+
+    /// The flat offset of the first cell covered by `index`.
+    #[inline]
+    pub fn start_of(&self, index: &impl BufferIndexExt) -> usize {
+        index.start(self)
+    }
+
+    /// The flat offset just past the last cell covered by `index`.
+    #[inline]
+    pub fn end_of(&self, index: &impl BufferIndexExt) -> usize {
+        index.end(self)
+    }
+
 }
+
+
 const impl Default for Buffer {
     fn default() -> Self {
         Self::EMPTY
     }
 }
-const impl AsRef<[Cell]> for Buffer {
+impl AsRef<[Cell]> for Buffer {
     fn as_ref(&self) -> &[Cell] {
-        &self.inner
+        self.inner.as_ref()
     }
 }
-const impl AsMut<[Cell]> for Buffer {
+impl AsMut<[Cell]> for Buffer {
     fn as_mut(&mut self) -> &mut [Cell] {
-        &mut self.inner
+        self.inner.as_mut()
     }
 }
-const impl Borrow<[Cell]> for Buffer {
+impl Borrow<[Cell]> for Buffer {
     fn borrow(&self) -> &[Cell] {
-        self.as_ref()
-    }
+        self.inner.borrow()    }
 }
-const impl BorrowMut<[Cell]> for Buffer {
+impl BorrowMut<[Cell]> for Buffer {
     fn borrow_mut(&mut self) -> &mut [Cell] {
-        self.as_mut()
+        self.inner.borrow_mut()
     }
 }
 impl Debug for Buffer {

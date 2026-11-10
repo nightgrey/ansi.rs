@@ -28,13 +28,6 @@ pub trait BufferIndexMany: BufferIndex {
     ///
     fn into_slice_index_many(self, context: &Buffer) -> Self::SliceIndexMany;
 
-    /// Returns the [`SliceIndex`][`Self::SliceIndexMany`] for this location.
-    ///
-    /// This method does not perform any bounds checking.
-    fn as_slice_index_many(&self, context: &Buffer) -> Self::SliceIndexMany {
-        self.clone().into_slice_index_many(context)
-    }
-
     /// Returns a shared reference to the output at this location, if in
     /// bounds.
     ///
@@ -42,9 +35,6 @@ pub trait BufferIndexMany: BufferIndex {
     /// pre-check as [`BufferIndex::get`].
     #[inline]
     fn get_many(self, context: &Buffer) -> Option<&[Cell]> {
-        if !self.is_valid(context) {
-            return None;
-        }
         SliceIndex::get(self.into_slice_index_many(context), context)
     }
 
@@ -55,11 +45,7 @@ pub trait BufferIndexMany: BufferIndex {
     /// pre-check as [`BufferIndex::get_mut`].
     #[inline]
     fn get_many_mut(self, context: &mut Buffer) -> Option<&mut [Cell]> {
-        if !self.is_valid(context) {
-            return None;
-        }
-        let index = self.into_slice_index_many(context);
-        SliceIndex::get_mut(index, context)
+        SliceIndex::get_mut(self.into_slice_index_many(context), context)
     }
 
     /// Returns a pointer to the output at this location, without
@@ -71,7 +57,7 @@ pub trait BufferIndexMany: BufferIndex {
     /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
     #[inline]
     unsafe fn get_many_unchecked(self, context: &Buffer) -> *const [Cell] {
-        unsafe { SliceIndex::get_unchecked(self.into_slice_index_many(context), context.as_ref()) }
+        SliceIndex::get_unchecked(self.into_slice_index_many(context), context.as_ref())
     }
     /// Returns a mutable pointer to the output at this location, without
     /// performing any bounds checking.
@@ -82,9 +68,7 @@ pub trait BufferIndexMany: BufferIndex {
     /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
     #[inline]
     unsafe fn get_many_unchecked_mut(self, context: &mut Buffer) -> *mut [Cell] {
-        unsafe {
-            SliceIndex::get_unchecked_mut(self.into_slice_index_many(context), context.as_mut())
-        }
+        SliceIndex::get_unchecked_mut(self.into_slice_index_many(context), context.as_mut())
     }
 
     /// Returns a shared reference to the output at this location, panicking
@@ -92,13 +76,6 @@ pub trait BufferIndexMany: BufferIndex {
     #[track_caller]
     #[inline]
     fn index_many(self, context: &Buffer) -> &[Cell] {
-        assert!(
-            self.is_valid(context),
-            "index {:?} out of bounds for a {}×{} buffer",
-            self,
-            context.width(),
-            context.height(),
-        );
         SliceIndex::index(self.into_slice_index_many(context), context)
     }
 
@@ -107,13 +84,6 @@ pub trait BufferIndexMany: BufferIndex {
     #[track_caller]
     #[inline]
     fn index_many_mut(self, context: &mut Buffer) -> &mut [Cell] {
-        assert!(
-            self.is_valid(context),
-            "index {:?} out of bounds for a {}×{} buffer",
-            self,
-            context.width(),
-            context.height(),
-        );
         SliceIndex::index_mut(self.into_slice_index_many(context), context)
     }
 }
@@ -124,11 +94,6 @@ impl BufferIndexMany for usize {
     fn into_slice_index_many(self, _: &Buffer) -> Self::SliceIndexMany {
         self..self + 1
     }
-
-    #[inline]
-    fn as_slice_index_many(&self, context: &Buffer) -> Self::SliceIndexMany {
-        BufferIndexMany::into_slice_index_many(*self, context)
-    }
 }
 
 impl BufferIndexMany for u16 {
@@ -138,23 +103,6 @@ impl BufferIndexMany for u16 {
         BufferIndexMany::into_slice_index_many(self as usize, context)
     }
 
-    #[inline]
-    fn as_slice_index_many(&self, context: &Buffer) -> Self::SliceIndexMany {
-        BufferIndexMany::as_slice_index_many(&(*self as usize), context)
-    }
-}
-
-impl BufferIndexMany for i32 {
-    type SliceIndexMany = ops::Range<usize>;
-    #[inline]
-    fn into_slice_index_many(self, context: &Buffer) -> Self::SliceIndexMany {
-        BufferIndexMany::into_slice_index_many(self as usize, context)
-    }
-
-    #[inline]
-    fn as_slice_index_many(&self, context: &Buffer) -> Self::SliceIndexMany {
-        BufferIndexMany::as_slice_index_many(&(*self as usize), context)
-    }
 }
 
 impl BufferIndexMany for Point {
@@ -163,11 +111,6 @@ impl BufferIndexMany for Point {
     fn into_slice_index_many(self, context: &Buffer) -> Self::SliceIndexMany {
         let index = self.into_slice_index(context);
         index..index + 1
-    }
-
-    #[inline]
-    fn as_slice_index_many(&self, context: &Buffer) -> Self::SliceIndexMany {
-        BufferIndexMany::into_slice_index_many(*self, context)
     }
 }
 
@@ -178,41 +121,6 @@ impl BufferIndexMany for PointLike {
     fn into_slice_index_many(self, context: &Buffer) -> Self::SliceIndexMany {
         let index = self.into_slice_index(context);
         index..index + 1
-    }
-
-    #[inline]
-    fn as_slice_index_many(&self, context: &Buffer) -> Self::SliceIndexMany {
-        BufferIndexMany::into_slice_index_many(*self, context)
-    }
-}
-
-impl BufferIndexMany for PointLike<usize> {
-    type SliceIndexMany = ops::Range<usize>;
-
-    #[inline]
-    fn into_slice_index_many(self, context: &Buffer) -> ops::Range<usize> {
-        let index = self.into_slice_index(context);
-        index..index + 1
-    }
-
-    #[inline]
-    fn as_slice_index_many(&self, context: &Buffer) -> Self::SliceIndexMany {
-        BufferIndexMany::into_slice_index_many(*self, context)
-    }
-}
-
-impl BufferIndexMany for PointLike<i32> {
-    type SliceIndexMany = ops::Range<usize>;
-
-    #[inline]
-    fn into_slice_index_many(self, context: &Buffer) -> ops::Range<usize> {
-        let index = self.into_slice_index(context);
-        index..index + 1
-    }
-
-    #[inline]
-    fn as_slice_index_many(&self, context: &Buffer) -> Self::SliceIndexMany {
-        BufferIndexMany::into_slice_index_many(*self, context)
     }
 }
 

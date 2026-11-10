@@ -22,12 +22,12 @@ use std::ops;
 pub trait BufferIndexExt: BufferIndex + BufferIndexMany {
     /// Returns the column (`x`) of the first cell covered by this index.
     fn x(&self, context: &Buffer) -> u16 {
-        (self.to_index(context) % context.width() as usize) as u16
+        (self.clone().to_index(context) % context.width() as usize) as u16
     }
 
     /// Returns the row (`y`) of the first cell covered by this index.
     fn y(&self, context: &Buffer) -> u16 {
-        (self.to_index(context) / context.width() as usize) as u16
+        (self.clone().to_index(context) / context.width() as usize) as u16
     }
 
     /// Returns the number of elements covered by this index.
@@ -48,18 +48,13 @@ pub trait BufferIndexExt: BufferIndex + BufferIndexMany {
     fn within(&self, context: &Buffer) -> bool;
 
     /// Converts `self` into a `usize` index.
-    fn into_index(self, context: &Buffer) -> usize {
+    fn to_index(&self, context: &Buffer) -> usize {
         self.start(context)
     }
 
-    /// Returns `self` as a `usize` index.
-    fn to_index(&self, context: &Buffer) -> usize {
-        self.clone().into_index(context)
-    }
-
     /// Converts `self` into a [`Point`].
-    fn into_point(self, context: &Buffer) -> Point {
-        let index = self.into_index(context);
+    fn to_point(&self, context: &Buffer) -> Point {
+        let index = self.to_index(context);
         let width = context.width();
         if width == 0 {
             return Point::ZERO;
@@ -69,19 +64,9 @@ pub trait BufferIndexExt: BufferIndex + BufferIndexMany {
         Point::new((index % width) as u16, (index / width) as u16)
     }
 
-    /// Returns `self` as a [`Point`].
-    fn to_point(&self, context: &Buffer) -> Point {
-        self.clone().into_point(context)
-    }
-
-    /// Returns `self` as a [`ops::Range<usize>`].
-    fn into_range(self, context: &Buffer) -> ops::Range<usize> {
-        self.start(context)..self.end(context)
-    }
-
     /// Returns `self` as a [`ops::Range<usize>`].
     fn to_range(&self, context: &Buffer) -> ops::Range<usize> {
-        self.clone().into_range(context)
+        self.start(context)..self.end(context)
     }
 }
 
@@ -121,6 +106,7 @@ impl BufferIndexExt for usize {
     fn within(&self, context: &Buffer) -> bool {
         *self < context.len()
     }
+
 }
 
 impl BufferIndexExt for u16 {
@@ -153,39 +139,10 @@ impl BufferIndexExt for u16 {
     fn within(&self, context: &Buffer) -> bool {
         BufferIndexExt::within(&(*self as usize), context)
     }
+
+
 }
 
-impl BufferIndexExt for i32 {
-    #[inline]
-    fn x(&self, context: &Buffer) -> u16 {
-        BufferIndexExt::x(&(*self as usize), context)
-    }
-
-    #[inline]
-    fn y(&self, context: &Buffer) -> u16 {
-        BufferIndexExt::y(&(*self as usize), context)
-    }
-
-    #[inline]
-    fn len(&self, context: &Buffer) -> usize {
-        BufferIndexExt::len(&(*self as usize), context)
-    }
-
-    #[inline]
-    fn start(&self, context: &Buffer) -> usize {
-        BufferIndexExt::start(&(*self as usize), context)
-    }
-
-    #[inline]
-    fn end(&self, context: &Buffer) -> usize {
-        BufferIndexExt::end(&(*self as usize), context)
-    }
-
-    #[inline]
-    fn within(&self, context: &Buffer) -> bool {
-        BufferIndexExt::within(&(*self as usize), context)
-    }
-}
 
 impl BufferIndexExt for Point {
     #[inline]
@@ -215,9 +172,10 @@ impl BufferIndexExt for Point {
         self.x < context.width() && self.y < context.height()
     }
     #[inline]
-    fn into_point(self, _context: &Buffer) -> Point {
-        self
+    fn to_point(&self, _context: &Buffer) -> Point {
+        *self
     }
+
 }
 
 impl BufferIndexExt for PointLike {
@@ -248,117 +206,8 @@ impl BufferIndexExt for PointLike {
         self.0 < context.width() && self.1 < context.height()
     }
     #[inline]
-    fn into_point(self, _context: &Buffer) -> Point {
-        self.into()
-    }
-}
-
-impl BufferIndexExt for PointLike<usize> {
-    #[inline]
-    fn x(&self, _context: &Buffer) -> u16 {
-        self.0.try_into().unwrap_or(u16::MAX)
-    }
-
-    #[inline]
-    fn y(&self, _context: &Buffer) -> u16 {
-        self.1.try_into().unwrap_or(u16::MAX)
-    }
-    #[inline]
-    fn len(&self, _context: &Buffer) -> usize {
-        1
-    }
-    #[inline]
-    fn start(&self, context: &Buffer) -> usize {
-        BufferIndexExt::start(
-            &(
-                self.0.try_into().unwrap_or(u16::MAX),
-                self.1.try_into().unwrap_or(u16::MAX),
-            ),
-            context,
-        )
-    }
-
-    #[inline]
-    fn end(&self, context: &Buffer) -> usize {
-        BufferIndexExt::end(
-            &(
-                self.0.try_into().unwrap_or(u16::MAX),
-                self.1.try_into().unwrap_or(u16::MAX),
-            ),
-            context,
-        )
-    }
-
-    #[inline]
-    fn within(&self, context: &Buffer) -> bool {
-        BufferIndexExt::within(
-            &(
-                self.0.try_into().unwrap_or(u16::MAX),
-                self.1.try_into().unwrap_or(u16::MAX),
-            ),
-            context,
-        )
-    }
-
-    #[inline]
-    fn into_point(self, _context: &Buffer) -> Point {
-        Point {
-            x: self.0.try_into().unwrap_or(u16::MAX),
-            y: self.1.try_into().unwrap_or(u16::MAX),
-        }
-    }
-}
-
-impl BufferIndexExt for PointLike<i32> {
-    #[inline]
-    fn x(&self, _context: &Buffer) -> u16 {
-        self.0.try_into().unwrap_or(u16::MAX)
-    }
-
-    #[inline]
-    fn y(&self, _context: &Buffer) -> u16 {
-        self.1.try_into().unwrap_or(u16::MAX)
-    }
-    #[inline]
-    fn len(&self, _context: &Buffer) -> usize {
-        1
-    }
-    #[inline]
-    fn start(&self, context: &Buffer) -> usize {
-        BufferIndexExt::start(
-            &(
-                self.0.try_into().unwrap_or(u16::MAX),
-                self.1.try_into().unwrap_or(u16::MAX),
-            ),
-            context,
-        )
-    }
-    #[inline]
-    fn end(&self, context: &Buffer) -> usize {
-        BufferIndexExt::end(
-            &(
-                self.0.try_into().unwrap_or(u16::MAX),
-                self.1.try_into().unwrap_or(u16::MAX),
-            ),
-            context,
-        )
-    }
-    #[inline]
-    fn within(&self, context: &Buffer) -> bool {
-        BufferIndexExt::within(
-            &(
-                self.0.try_into().unwrap_or(u16::MAX),
-                self.1.try_into().unwrap_or(u16::MAX),
-            ),
-            context,
-        )
-    }
-    #[inline]
-    fn into_point(self, _context: &Buffer) -> Point {
-        Point {
-            x: self.0.try_into().unwrap_or(u16::MAX),
-            y: self.1.try_into().unwrap_or(u16::MAX),
-        }
+    fn to_point(&self, _context: &Buffer) -> Point {
+        Point::from(*self)
     }
 }
 
@@ -390,7 +239,7 @@ impl BufferIndexExt for Row {
         self.into_inner() < context.height()
     }
     #[inline]
-    fn into_point(self, _context: &Buffer) -> Point {
+    fn to_point(&self, _context: &Buffer) -> Point {
         Point::new(0, self.into_inner())
     }
 }
@@ -398,12 +247,12 @@ impl BufferIndexExt for Row {
 impl<T: BufferIndex<SliceIndex = usize> + Copy> BufferIndexExt for ops::Range<T> {
     #[inline]
     fn x(&self, context: &Buffer) -> u16 {
-        (self.start.as_slice_index(context) % context.width() as usize) as u16
+        (self.start.into_slice_index(context) % context.width() as usize) as u16
     }
 
     #[inline]
     fn y(&self, context: &Buffer) -> u16 {
-        (self.start.as_slice_index(context) / context.width() as usize) as u16
+        (self.start.into_slice_index(context) / context.width() as usize) as u16
     }
 
     #[inline]
@@ -412,11 +261,11 @@ impl<T: BufferIndex<SliceIndex = usize> + Copy> BufferIndexExt for ops::Range<T>
     }
     #[inline]
     fn start(&self, context: &Buffer) -> usize {
-        self.start.as_slice_index(context)
+        self.start.into_slice_index(context)
     }
     #[inline]
     fn end(&self, context: &Buffer) -> usize {
-        self.end.as_slice_index(context)
+        self.end.into_slice_index(context)
     }
     #[inline]
     fn within(&self, context: &Buffer) -> bool {
@@ -425,17 +274,19 @@ impl<T: BufferIndex<SliceIndex = usize> + Copy> BufferIndexExt for ops::Range<T>
         // start ≤ end  AND  start ≤ context.len()  AND  end ≤ context.len()
         s <= e && s <= context.len() && e <= context.len()
     }
+
+
 }
 
 impl<T: BufferIndex<SliceIndex = usize> + Copy> BufferIndexExt for ops::RangeInclusive<T> {
     #[inline]
     fn x(&self, context: &Buffer) -> u16 {
-        (self.start().as_slice_index(context) % context.width() as usize) as u16
+        (self.start().into_slice_index(context) % context.width() as usize) as u16
     }
 
     #[inline]
     fn y(&self, context: &Buffer) -> u16 {
-        (self.start().as_slice_index(context) / context.width() as usize) as u16
+        (self.start().into_slice_index(context) / context.width() as usize) as u16
     }
 
     #[inline]
@@ -444,11 +295,11 @@ impl<T: BufferIndex<SliceIndex = usize> + Copy> BufferIndexExt for ops::RangeInc
     }
     #[inline]
     fn start(&self, context: &Buffer) -> usize {
-        ops::RangeInclusive::start(self).as_slice_index(context)
+        ops::RangeInclusive::start(self).into_slice_index(context)
     }
     #[inline]
     fn end(&self, context: &Buffer) -> usize {
-        let end_inclusive = ops::RangeInclusive::end(self).as_slice_index(context);
+        let end_inclusive = ops::RangeInclusive::end(self).into_slice_index(context);
         debug_assert!(
             end_inclusive < usize::MAX,
             "inclusive end must not be usize::MAX"
@@ -458,10 +309,12 @@ impl<T: BufferIndex<SliceIndex = usize> + Copy> BufferIndexExt for ops::RangeInc
     #[inline]
     fn within(&self, context: &Buffer) -> bool {
         let start = BufferIndexExt::start(self, context);
-        let end = ops::RangeInclusive::end(self).as_slice_index(context);
+        let end = ops::RangeInclusive::end(self).into_slice_index(context);
         // start ≤ end_inclusive  AND  start < context.len()  AND  e_inclusive < context.len()
         start <= end && start < context.len() && end < context.len()
     }
+
+
 }
 
 impl<T: BufferIndex<SliceIndex = usize> + Copy> BufferIndexExt for ops::RangeTo<T> {
@@ -485,16 +338,18 @@ impl<T: BufferIndex<SliceIndex = usize> + Copy> BufferIndexExt for ops::RangeTo<
     }
     #[inline]
     fn end(&self, context: &Buffer) -> usize {
-        self.end.as_slice_index(context)
+        self.end.into_slice_index(context)
     }
     #[inline]
     fn within(&self, context: &Buffer) -> bool {
         self.end(context) <= context.len()
     }
     #[inline]
-    fn into_point(self, _: &Buffer) -> Point {
+    fn to_point(&self, _: &Buffer) -> Point {
         Point::ZERO
     }
+
+
 }
 
 impl<T: BufferIndex<SliceIndex = usize> + Copy> BufferIndexExt for ops::RangeToInclusive<T> {
@@ -517,7 +372,7 @@ impl<T: BufferIndex<SliceIndex = usize> + Copy> BufferIndexExt for ops::RangeToI
     }
     #[inline]
     fn end(&self, context: &Buffer) -> usize {
-        let end_inclusive = self.end.as_slice_index(context);
+        let end_inclusive = self.end.into_slice_index(context);
         debug_assert!(
             end_inclusive < usize::MAX,
             "inclusive end must not be usize::MAX"
@@ -529,18 +384,20 @@ impl<T: BufferIndex<SliceIndex = usize> + Copy> BufferIndexExt for ops::RangeToI
         self.end(context) <= context.len()
     }
     #[inline]
-    fn into_point(self, _: &Buffer) -> Point {
+    fn to_point(&self, _: &Buffer) -> Point {
         Point::ZERO
     }
+
+
 }
 impl<T: BufferIndex<SliceIndex = usize> + Copy> BufferIndexExt for ops::RangeFrom<T> {
     #[inline]
     fn x(&self, context: &Buffer) -> u16 {
-        (self.start.as_slice_index(context) % context.width() as usize) as u16
+        (self.start.into_slice_index(context) % context.width() as usize) as u16
     }
     #[inline]
     fn y(&self, context: &Buffer) -> u16 {
-        (self.start.as_slice_index(context) / context.width() as usize) as u16
+        (self.start.into_slice_index(context) / context.width() as usize) as u16
     }
     #[inline]
     fn len(&self, context: &Buffer) -> usize {
@@ -548,7 +405,7 @@ impl<T: BufferIndex<SliceIndex = usize> + Copy> BufferIndexExt for ops::RangeFro
     }
     #[inline]
     fn start(&self, context: &Buffer) -> usize {
-        self.start.as_slice_index(context)
+        self.start.into_slice_index(context)
     }
     #[inline]
     fn end(&self, context: &Buffer) -> usize {
@@ -559,6 +416,8 @@ impl<T: BufferIndex<SliceIndex = usize> + Copy> BufferIndexExt for ops::RangeFro
         // start ≤ context.len()  (end is context.len(), so always valid if start is ok)
         self.start(context) <= context.len()
     }
+
+
 }
 
 impl BufferIndexExt for ops::RangeFull {
@@ -588,7 +447,7 @@ impl BufferIndexExt for ops::RangeFull {
         true
     }
     #[inline]
-    fn into_point(self, _: &Buffer) -> Point {
+    fn to_point(&self, _: &Buffer) -> Point {
         Point::ZERO
     }
 }

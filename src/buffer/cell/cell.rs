@@ -128,7 +128,7 @@ impl Cell {
         self.set(glyph);
         self
     }
-
+    
     /// Replace the cell's glyph from a grapheme, keeping its style.
     ///
     /// # Panics

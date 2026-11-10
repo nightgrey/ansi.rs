@@ -21,6 +21,7 @@ pub struct Style {
     /// The background color.
     pub background: Color,
 }
+
 #[allow(non_upper_case_globals)]
 const impl Style {
     /// An empty style: no attributes, no colors.

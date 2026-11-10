@@ -45,7 +45,7 @@ pub struct Columns<I> {
 #[derive(Debug, Clone, Copy)]
 enum State {
     Idle,
-    Continuation { remaining: u8 },
+    Continuation(u8)
 }
 
 impl<I> Columns<I>
@@ -73,18 +73,16 @@ where
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            match self.state {
+            return match self.state {
                 State::Idle => {
                     let glyph = self.source.next()?;
                     let column_width = glyph.column_width();
                     self.pos = self.pos.saturating_add(column_width as usize);
                     // Continuation cells needed after this one.
-                    self.state = State::Continuation {
-                        remaining: column_width.saturating_sub(1),
-                    };
-                    return Some(glyph);
+                    self.state = State::Continuation(column_width.saturating_sub(1));
+                    Some(glyph)
                 }
-                State::Continuation { remaining } => {
+                State::Continuation(remaining) => {
                     if remaining == 0 {
                         // All continuations emitted; go back to Idle.
                         self.state = State::Idle;
@@ -92,10 +90,8 @@ where
                     }
 
                     self.pos = self.pos.saturating_add(1);
-                    self.state = State::Continuation {
-                        remaining: remaining - 1,
-                    };
-                    return Some(Grapheme::CONTINUATION);
+                    self.state = State::Continuation(remaining.saturating_sub(1));
+                    Some(Grapheme::CONTINUATION)
                 }
             }
         }

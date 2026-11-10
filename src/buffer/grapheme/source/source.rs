@@ -10,7 +10,9 @@
 //! `'\n'` was whitespace or a control), and since handle equality *is* text
 //! equality, drift there silently broke cell diffs.
 
-use crate::{Class, Classify};
+use std::iter;
+use std::iter::{Once};
+use crate::{Class, Classify, Columns, GraphemeContextMut, Graphemes};
 use super::super::{Grapheme, Glyph, category};
 use crate::InternError;
 
@@ -99,6 +101,11 @@ pub trait Source {
     #[inline]
     fn cells(&self) -> u8 {
         if self.width() == 0 { 1 } else { self.width() }
+    }
+
+    /// Returns an iterator over the columns.
+    fn columns(self) -> Columns<Graphemes<Once<Self>>> where Self: Sized {
+        Columns::new( Graphemes::new(iter::once(self)))
     }
 }
 

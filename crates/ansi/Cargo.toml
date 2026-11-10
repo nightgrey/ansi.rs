@@ -7,10 +7,11 @@ edition = "2024"
 number = { workspace = true }
 thiserror = { workspace = true }
 utils = { workspace = true }
-geometry = { workspace = true }
 maybe = { workspace = true }
 derive_more = { workspace = true }
 unicode-segmentation = { workspace = true }
+unicode-width = { workspace = true}
+geometry = { workspace = true }
 compact_str = { workspace = true }
 paste = { workspace = true }
 itertools = "0.15.0"

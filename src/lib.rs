@@ -32,18 +32,11 @@ extern crate core;
 mod app;
 pub use app::*;
 
-// Retained content: `Document`, `Element`, layout and style.
 mod document;
 pub use document::*;
 
-// The frame pipeline: `Renderer`, `Presenter`, `Encoder`, `Surface`, `Painter`.
 mod renderer;
 pub use renderer::*;
-
-
-// The text layer: grapheme handles, their text, and the interning arena.
-pub mod grapheme;
-pub use grapheme::*;
 
 // The cell grid: `Buffer` and its slices.
 mod buffer;
@@ -51,5 +44,5 @@ pub use buffer::*;
 
 // Immediate-mode layout tree: `Mono` and the element wrappers.
 pub mod mono;
-
-pub mod symbols;
+mod style;
+pub use style::*;

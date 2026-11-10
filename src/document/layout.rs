@@ -1,8 +1,166 @@
-use super::measure_block;
-use crate::{Display, Element, ElementId, ElementKind, Layout, Position, Space, Spacing, Style};
 use compact_str::CompactString;
-use taffy::{DetailedLayoutInfo, NodeId};
+use smallvec::SmallVec;
+use taffy::{DetailedLayoutInfo, TraversePartialTree};
+use geometry::{Bounded, Edges, Point, Rect};
 use tree::{Id, Secondary, Tree};
+use crate::{Display, Element, ElementId, ElementKind, Position, Space, Spacing, Style};
+
+/// The resolved geometry of one element: taffy's layout, in parent-relative
+/// and absolute frames, plus the taffy cache the next measure reuses.
+#[derive(Debug, Clone)]
+pub struct Layout {
+    pub(crate) cache: taffy::Cache,
+    pub(crate) unrounded: taffy::Layout,
+    pub(crate) finalized: taffy::Layout,
+    /// The border box's top-left corner in **absolute** (viewport) cells.
+    ///
+    /// taffy reports a location relative to the parent, which is the right
+    /// frame for the layout algorithms and the wrong one for everybody else —
+    /// hit-testing, layer clips and input routing all have to answer "where on
+    /// screen is this?". `Document::place` accumulates it down the tree once
+    /// per layout pass so nothing downstream re-walks to find out.
+    pub(crate) origin: Point,
+}
+
+impl Layout {
+    /// The resolved border widths, in cells.
+    #[must_use]
+    pub fn border(&self) -> Edges {
+        Edges::new(
+            self.finalized.border.left.max(0.0) as u16,
+            self.finalized.border.top.max(0.0) as u16,
+            self.finalized.border.right.max(0.0) as u16,
+            self.finalized.border.bottom.max(0.0) as u16,
+        )
+    }
+
+    /// The resolved padding widths, in cells.
+    #[must_use]
+    pub fn padding(&self) -> Edges {
+        Edges::new(
+            self.finalized.padding.left.max(0.0) as u16,
+            self.finalized.padding.top.max(0.0) as u16,
+            self.finalized.padding.right.max(0.0) as u16,
+            self.finalized.padding.bottom.max(0.0) as u16,
+        )
+    }
+
+    /// The resolved margin widths, in cells.
+    #[must_use]
+    pub fn margin(&self) -> Edges {
+        Edges::new(
+            self.finalized.margin.left.max(0.0) as u16,
+            self.finalized.margin.top.max(0.0) as u16,
+            self.finalized.margin.right.max(0.0) as u16,
+            self.finalized.margin.bottom.max(0.0) as u16,
+        )
+    }
+
+    /// The node's own top-left corner *within its parent's border box* —
+    /// taffy's frame of reference, and the one the recursive paint walk
+    /// translates by. Everyone else wants [`origin`](Self::origin).
+    #[must_use]
+    pub fn local_origin(&self) -> Point {
+        Point::new(
+            self.finalized.location.x.max(0.0) as u16,
+            self.finalized.location.y.max(0.0) as u16,
+        )
+    }
+
+    /// Returns the outer bounds of the node, the "border box", in **absolute**
+    /// coordinates.
+    #[must_use]
+    pub fn border_bounds(&self) -> Rect {
+        self.border_box(self.origin)
+    }
+
+    /// Returns the inner bounds of the node, the "content box", in
+    /// **absolute** coordinates.
+    #[must_use]
+    pub fn content_bounds(&self) -> Rect {
+        self.content_box(self.origin)
+    }
+
+    /// [`border_bounds`](Self::border_bounds) relative to the parent's border
+    /// box.
+    #[must_use]
+    pub fn local_border_bounds(&self) -> Rect {
+        self.border_box(self.local_origin())
+    }
+
+    /// [`content_bounds`](Self::content_bounds) relative to the parent's
+    /// border box.
+    #[must_use]
+    pub fn local_content_bounds(&self) -> Rect {
+        self.content_box(self.local_origin())
+    }
+
+    /// Both frames of reference differ only in where the box starts, so both
+    /// are one function of an origin — the absolute and local forms cannot
+    /// drift apart into disagreeing about a size or an edge.
+    fn border_box(&self, origin: Point) -> Rect {
+        Rect::new(
+            origin.x,
+            origin.y,
+            self.finalized.size.width.max(0.0) as u16,
+            self.finalized.size.height.max(0.0) as u16,
+        )
+    }
+
+    fn content_box(&self, origin: Point) -> Rect {
+        // taffy's own definition: the content box starts one border plus one
+        // padding in from the border box. Spelled with the rounded `u16`
+        // edges rather than `content_box_x()` so it lands on the same cell the
+        // border and padding were drawn at.
+        let (border, padding) = (self.border(), self.padding());
+
+        Rect::new(
+            origin.x + border.left + padding.left,
+            origin.y + border.top + padding.top,
+            self.finalized.content_box_width().max(0.0) as u16,
+            self.finalized.content_box_height().max(0.0) as u16,
+        )
+    }
+
+    pub(crate) fn invalidate(&mut self) {
+        self.cache.clear();
+    }
+}
+
+/// **Absolute**, deliberately: this is the trait generic geometry code reaches
+/// for, and a `contains(point)` or an `intersect(clip)` against a
+/// parent-relative box is silently wrong for every node but the root. The
+/// relative frame is available, but only under a name that says so
+/// ([`Layout::local_border_bounds`]).
+impl Bounded<u16> for Layout {
+    fn min_x(&self) -> u16 {
+        self.origin.x
+    }
+
+    fn min_y(&self) -> u16 {
+        self.origin.y
+    }
+
+    fn max_x(&self) -> u16 {
+        self.origin.x + self.finalized.size.width.max(0.0) as u16
+    }
+
+    fn max_y(&self) -> u16 {
+        self.origin.y + self.finalized.size.height.max(0.0) as u16
+    }
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self {
+            cache: taffy::Cache::default(),
+            unrounded: taffy::Layout::default(),
+            finalized: taffy::Layout::default(),
+            origin: Point::ZERO,
+        }
+    }
+}
+
 
 /// Style context that holds the tree itself along with a reference to the context.
 /// It implements taffy's layout traits and allows for layout computation.
@@ -87,15 +245,58 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
             return taffy::compute_hidden_layout(self, node_id);
         }
 
-        let output = taffy::compute_cached_layout(self, node_id, inputs, |ctx, node_id, inputs| {
-            measure_block(ctx, block_ctx, node_id, inputs)
-        });
-
         // Absolute origins are *not* accumulated here. `compute` is re-entered
         // recursively by taffy and has no subtree-exit hook to unwind a stack
         // at, so accumulation belongs in a traversal after layout — see
         // `Document::place`.
-        output
+        taffy::compute_cached_layout(self, node_id, inputs, |ctx, id, layout_input| {
+            let node_key = from_taffy(id);
+            let has_children = ctx.child_count(id) > 0;
+
+            // A paragraph is an inline formatting context: its span children
+            // are text runs of one leaf measurement, not boxes. They get a
+            // hidden (zeroed) layout so nothing downstream sees stale bounds.
+            if matches!(ctx.nodes[node_key].kind, ElementKind::Paragraph) {
+                for child in ctx.child_ids(id).collect::<SmallVec<taffy::NodeId, 8>>() {
+                    taffy::compute_hidden_layout(ctx, child);
+                }
+
+                return taffy::compute_leaf_layout(
+                    layout_input,
+                    &ctx.nodes[node_key].style,
+                    |_, _| 0.0,
+                    |known_dimensions, available_space| taffy::Size::<f32> {
+                        width: 0.0,
+                        height: 0.0,
+                    },
+                );
+            }
+
+            let node = &ctx.nodes[node_key];
+            let style = &node.style;
+
+            // Dispatch to a layout algorithm based on the node's display style and whether the node has children or not.
+            match (style.display, has_children) {
+                (Display::None, _) => taffy::compute_hidden_layout(ctx, id),
+                (Display::Block, true) => {
+                    taffy::compute_block_layout(ctx, id, layout_input, block_ctx)
+                }
+                (Display::Flex, true) => taffy::compute_flexbox_layout(ctx, id, layout_input),
+                (_, false) | (Display::Inline, _) => taffy::compute_leaf_layout(
+                    layout_input,
+                    style,
+                    |_, _| 0.0,
+                    |known_dimensions, available_space| {
+                        (ctx.measure_function)(
+                            known_dimensions,
+                            available_space,
+                            node_key,
+                            node,
+                        )
+                    },
+                ),
+            }
+        })
     }
 
     /// Prints taffy's tree of `root` for debugging.
@@ -134,7 +335,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
 
 impl<'n, M: MeasureFunction<'n>> taffy::TraversePartialTree for LayoutContext<'_, 'n, M> {
     type ChildIter<'a>
-        = LayoutChildren<'a>
+    = LayoutChildren<'a>
     where
         Self: 'a;
 
@@ -160,7 +361,7 @@ impl<'n, M: MeasureFunction<'n>> taffy::TraverseTree for LayoutContext<'_, 'n, M
 
 impl<'n, M: MeasureFunction<'n>> taffy::LayoutPartialTree for LayoutContext<'_, 'n, M> {
     type CoreContainerStyle<'a>
-        = &'a Style
+    = &'a Style
     where
         Self: 'a;
     type CustomIdent = CompactString;
@@ -216,11 +417,11 @@ impl<'n, M: MeasureFunction<'n>> taffy::CacheTree for LayoutContext<'_, 'n, M> {
 
 impl<'n, M: MeasureFunction<'n>> taffy::LayoutFlexboxContainer for LayoutContext<'_, 'n, M> {
     type FlexboxContainerStyle<'a>
-        = &'a Style
+    = &'a Style
     where
         Self: 'a;
     type FlexboxItemStyle<'a>
-        = &'a Style
+    = &'a Style
     where
         Self: 'a;
 
@@ -238,11 +439,11 @@ impl<'n, M: MeasureFunction<'n>> taffy::LayoutFlexboxContainer for LayoutContext
 
 impl<'n, M: MeasureFunction<'n>> taffy::LayoutBlockContainer for LayoutContext<'_, 'n, M> {
     type BlockContainerStyle<'a>
-        = &'a Style
+    = &'a Style
     where
         Self: 'a;
     type BlockItemStyle<'a>
-        = &'a Style
+    = &'a Style
     where
         Self: 'a;
 
@@ -278,18 +479,18 @@ impl<'n, M: MeasureFunction<'n>> taffy::RoundTree for LayoutContext<'_, 'n, M> {
     }
 
     #[inline(always)]
-    fn is_out_of_flow(&self, node_id: NodeId) -> bool {
+    fn is_out_of_flow(&self, node_id: taffy::NodeId) -> bool {
         let node = self.node(node_id);
         node.style.position == Position::Absolute && node.style.display != Display::None
     }
 
     #[inline(always)]
-    fn hoisted_child_count(&self, node_id: NodeId) -> usize {
+    fn hoisted_child_count(&self, node_id: taffy::NodeId) -> usize {
         self.nodes.children(from_taffy(node_id)).count()
     }
 
     #[inline(always)]
-    fn get_hoisted_child_id(&self, node_id: NodeId, index: usize) -> NodeId {
+    fn get_hoisted_child_id(&self, node_id: taffy::NodeId, index: usize) -> taffy::NodeId {
         self.nodes
             .children(from_taffy(node_id))
             .nth(index)
@@ -300,29 +501,29 @@ impl<'n, M: MeasureFunction<'n>> taffy::RoundTree for LayoutContext<'_, 'n, M> {
 
 impl<'n, M: MeasureFunction<'n>> taffy::LayoutContainingBlock for LayoutContext<'_, 'n, M> {
     type OofItemStyle<'a>
-        = &'a Style
+    = &'a Style
     where
         Self: 'a;
 
     #[inline(always)]
-    fn get_oof_item_style(&self, node_id: NodeId) -> Self::OofItemStyle<'_> {
+    fn get_oof_item_style(&self, node_id: taffy::NodeId) -> Self::OofItemStyle<'_> {
         self.style(node_id)
     }
 
     #[inline(always)]
-    fn clear_hoisted_children(&mut self, node_id: NodeId) {
+    fn clear_hoisted_children(&mut self, node_id: taffy::NodeId) {
         todo!()
         // self.node(node_id).hoisted_children.clear();
     }
 
     #[inline(always)]
-    fn add_hoisted_children(&mut self, node_id: NodeId, hoisted: &[NodeId]) {
+    fn add_hoisted_children(&mut self, node_id: taffy::NodeId, hoisted: &[taffy::NodeId]) {
         todo!()
         // self.node(node_id).hoisted_children.extend_from_slice(hoisted);
     }
 
     #[inline(always)]
-    fn get_detailed_layout_info(&self, node_id: NodeId) -> &DetailedLayoutInfo<Self::CustomIdent> {
+    fn get_detailed_layout_info(&self, node_id: taffy::NodeId) -> &DetailedLayoutInfo<Self::CustomIdent> {
         &DetailedLayoutInfo::None
         // &self.taffy.nodes[node_id.into()].detailed_layout_info
     }
@@ -378,7 +579,7 @@ impl Iterator for LayoutChildren<'_> {
 /// exists solely to collapse an otherwise 7-fold-repeated where-clause on
 /// [`LayoutContext`] and its taffy trait impls.
 pub trait MeasureFunction<'n>:
-    FnMut(
+FnMut(
     taffy::Size<Option<f32>>,
     taffy::Size<taffy::AvailableSpace>,
     ElementId,

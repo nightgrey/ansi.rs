@@ -1,8 +1,8 @@
+use super::super::{Category, Class, Glyph, InternError};
+use crate::{Classify, Source};
 use std::fmt;
 use std::str::FromStr;
 use unicode_width::UnicodeWidthStr;
-use super::super::{Category, Glyph, InternError, Class};
-use crate::{Classify, Source};
 
 /// A four-byte handle standing in for one grapheme cluster.
 ///

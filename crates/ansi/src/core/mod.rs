@@ -6,6 +6,7 @@ pub mod intermediates;
 pub mod parameters;
 pub mod sequence;
 pub mod style;
+pub mod symbols;
 
 pub use chars::*;
 pub use color::*;

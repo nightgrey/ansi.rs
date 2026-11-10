@@ -1,4 +1,3 @@
-use crate::symbols::BorderSymbols;
 use ansi::Attribute;
 use maybe::Maybe;
 use number::{Max, Min, Number, One, TryFromAny, Zero};
@@ -328,8 +327,8 @@ pub enum Position {
     Absolute,
 }
 
-pub type BorderStyle = crate::symbols::BorderStyle;
-pub type LineStyle = crate::symbols::LineStyle;
+pub type BorderStyle = ansi::symbols::BorderStyle;
+pub type LineStyle = ansi::symbols::LineStyle;
 
 pub type FlexDirection = taffy::FlexDirection;
 pub type FlexWrap = taffy::FlexWrap;

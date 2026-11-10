@@ -1,5 +1,5 @@
 use crate::Stylize;
-use crate::document::style::{Display, Style};
+use crate::style::{Display, Style};
 use derive_more::{Deref, DerefMut};
 use std::borrow::Cow;
 use tree::id;

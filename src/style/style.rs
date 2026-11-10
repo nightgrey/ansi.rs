@@ -7,6 +7,7 @@ use super::{
 use crate::{Sizing, Space};
 use ansi::{Attribute, Color};
 use compact_str::CompactString;
+use taffy::LengthPercentage;
 use number::Zero;
 use taffy::prelude::TaffyZero;
 
@@ -418,13 +419,12 @@ impl taffy::CoreStyle for Style {
     }
     #[inline(always)]
     fn border(&self) -> taffy::Rect<taffy::LengthPercentage> {
-        let insets = self.border.into_insets();
-
+        let symbols = self.border.into_symbols();
         taffy::Rect {
-            left: insets.left.into(),
-            right: insets.right.into(),
-            top: insets.top.into(),
-            bottom: insets.bottom.into(),
+            left: LengthPercentage::length(symbols.left_width() as f32),
+            right: LengthPercentage::length(symbols.right_width() as f32),
+            top: LengthPercentage::length(symbols.top_width() as f32),
+            bottom: LengthPercentage::length(symbols.bottom_width() as f32),
         }
     }
 }

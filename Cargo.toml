@@ -66,7 +66,6 @@ number = { path = "crates/utils/number" }
 #tagged = { path = "crates/utils/tagged" }
 tagged-derive = { path = "crates/utils/tagged-derive" }
 tree = { path = "crates/utils/tree" }
-
 smallvec = { version = "2.0.0-beta.4", features = ["allocator-api2", "specialization"] }
 tinyvec = "1.13.3"
 compact_str = "0.10.0"

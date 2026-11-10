@@ -1,6 +1,5 @@
 use super::{Block, LineSymbols};
-use crate::{Insets, Length};
-use geometry::Edges;
+use geometry::{Edges};
 use maybe::Maybe;
 use unicode_width::UnicodeWidthChar;
 
@@ -139,17 +138,6 @@ impl BorderSymbols {
             self.right_width() as u16,
             self.bottom_width() as u16,
             self.left_width() as u16,
-        )
-    }
-
-    /// The border's footprint as an [`Insets`], for padding content inward.
-    #[must_use]
-    pub fn insets(self) -> Insets {
-        Insets::new(
-            Length::Value(self.top_width() as u16),
-            Length::Value(self.right_width() as u16),
-            Length::Value(self.bottom_width() as u16),
-            Length::Value(self.left_width() as u16),
         )
     }
 
@@ -866,12 +854,12 @@ impl BorderStyle {
     }
     /// The insets this border imposes on its content; zero for `None`.
     #[must_use]
-    pub fn into_insets(self) -> Insets {
+    pub fn into_edges(self) -> Edges {
         if !self.is_some() {
-            return Insets::ZERO;
+            return Edges::ZERO;
         }
 
-        self.into_symbols().insets()
+        self.into_symbols().edges()
     }
 
     /// Convert a border style into a [`BorderSymbols`].

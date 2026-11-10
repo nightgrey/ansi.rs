@@ -17,7 +17,7 @@
 //!
 //! [`set_string`](Buffer::text) and [`set_line`](Buffer::line) accept
 //! any index type and any [`Sources`] — text, containers, iterators, or a
-//! [`Graphemes`](crate::Graphemes) carrying an arena — delegate the writing to
+//! [`Glyphs`](crate::Graphemes) carrying an arena — delegate the writing to
 //! [`CellsExt::write`], and clip gracefully at the end of the row.
 //!
 //! # Resize
@@ -29,7 +29,7 @@
 
 use super::{BufferIndex, BufferIndexExt, BufferIndexMany};
 use crate::{
-    Arena, Cell, CellsExt, Cluster, Grapheme, GraphemeCategory, GraphemeContext, GraphemeError,
+    Arena, Cell, CellsExt, Glyph, Grapheme, Category, GraphemeContext, InternError,
     Source, Sources,
 };
 use ansi::{Style, Styled};
@@ -54,7 +54,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 /// use kosmos::{Buffer, Cell};
 ///
 /// let mut buf = Buffer::new(10, 3);
-/// buf[(0u16, 0u16)] = Cell::new('>').foreground(Color::Green);
+/// buf[(0u16, 0u16)] = Cell::from('>').foreground(Color::Green);
 /// buf.text(1.., "Hello!", None);
 /// ```
 pub struct Buffer {
@@ -109,7 +109,7 @@ impl Buffer {
     pub fn from_elements<I: BufferIndexExt<Output = Cell>, const N: usize>(
         width: u16,
         height: u16,
-        elements: [(I, impl TryInto<Grapheme, Error = GraphemeError>, Style); N],
+        elements: [(I, impl TryInto<Grapheme, Error = InternError>, Style); N],
     ) -> Self {
         let mut buffer = Self::new(width, height);
         for (index, source, style) in elements {
@@ -171,8 +171,8 @@ impl Buffer {
     /// ```
     /// use kosmos::{Buffer, Cell};
     ///
-    /// let buf = Buffer::from_fn(10, 5, |row, col| Cell::new((b'A' + (row * 10 + col) as u8 % 26) as char));
-    /// assert_eq!(buf[(0u16, 0u16)], Cell::new('A'));
+    /// let buf = Buffer::from_fn(10, 5, |row, col| Cell::from((b'A' + (row * 10 + col) as u8 % 26) as char));
+    /// assert_eq!(buf[(0u16, 0u16)], Cell::from('A'));
     /// ```
     pub fn from_fn(width: u16, height: u16, f: impl Fn(u16, u16) -> Cell) -> Self {
         let mut inner = Vec::with_capacity(width as usize * height as usize);
@@ -390,7 +390,7 @@ impl Buffer {
         grapheme: impl Source,
         style: Option<Style>,
     ) -> Option<usize> {
-        if self.x_of(&index) + grapheme.column_width() as u16 > self.width {
+        if self.x_of(&index) + grapheme.cells() as u16 > self.width {
             return None;
         }
 
@@ -430,22 +430,22 @@ impl Buffer {
     ///
     /// Returns the number of cells written, or `None` when `index` is out of
     /// bounds. Anything [`Sources`] works — text, a container of sources,
-    /// an iterator, or a [`Graphemes`](crate::Graphemes) carrying an arena for
+    /// an iterator, or a [`Glyphs`](crate::Graphemes) carrying an arena for
     /// clusters that need one.
     ///
     /// # Example
     ///
     /// ```
-    /// # use kosmos::{Arena, Buffer, Cell, Graphemes};
+    /// # use kosmos::{Arena, Buffer, Cell, Sources};
     ///
     /// let mut buf = Buffer::new(20, 2);
     /// let mut arena = Arena::new();
     ///
     /// assert_eq!(buf.text(0.., "Hello World", None), Some(11));
-    /// assert_eq!(buf[0], Cell::new("H"));
+    /// assert_eq!(buf[0], Cell::from("H"));
     ///
     /// // A multi-scalar cluster needs a context; it rides in with the sources.
-    /// buf.text(20.., Graphemes::extended("e\u{0301}", &mut arena), None);
+    /// buf.text(20.., "e\u{0301}".with_arena(&mut arena), None);
     /// assert_eq!(arena.get(buf[20usize].grapheme).unwrap(), "e\u{0301}");
     /// ```
     pub fn text(
@@ -896,9 +896,9 @@ mod tests {
         let mut arena = Arena::new();
         // Writes in the region beyond cell index 65,535 must land correctly.
         buffer.line((0u16, 199u16), "bottom row", None);
-        buffer.put((490u16, 150u16), Grapheme::inline('中'), None);
-        assert_eq!(buffer[(0u16, 199u16)].as_cluster_or(" "), ("b"));
-        assert_eq!(buffer[(490u16, 150u16)].as_cluster_or(" "), ("中"));
+        buffer.put((490u16, 150u16), Grapheme::new('中'), None);
+        assert_eq!(buffer[(0u16, 199u16)].text_or(" "), ("b"));
+        assert_eq!(buffer[(490u16, 150u16)].text_or(" "), ("中"));
         // The drawing context takes the same index path.
         let mut surface = BufferSurface {
             buffer: &mut buffer,
@@ -906,11 +906,11 @@ mod tests {
         };
         let mut ctx = Painter::new(&mut surface);
         (ctx).text(Point::new(3, 180), "deep write").unwrap();
-        assert_eq!(buffer[(3u16, 180u16)].as_cluster_or(" "), ("d"));
+        assert_eq!(buffer[(3u16, 180u16)].text_or(" "), ("d"));
 
         // Content-preserving resize across the u16 boundary.
         buffer.resize(Size::new(400, 180));
         assert_eq!(buffer.area(), 72_000);
-        assert_eq!(buffer[(3u16, 179u16)].as_cluster_or(" "), (" "));
+        assert_eq!(buffer[(3u16, 179u16)].text_or(" "), (" "));
     }
 }

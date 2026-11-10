@@ -258,7 +258,7 @@ impl ScrollDetection {
         let mut hasher = rapidhash::fast::RapidHasher::default();
         for c in cells {
             let style = c.style();
-            let glyph = u64::from(c.grapheme.to_bits())
+            let glyph = u64::from(c.grapheme.to_u32())
                 | (c.width() as u64) << 32
                 | u64::from(style.attributes.into_inner()) << 40;
             let colors = u64::from(Self::color(style.foreground))
@@ -437,7 +437,7 @@ mod tests {
         let mut buffer = Buffer::new(width, rows.len() as u16);
         for (y, text) in rows.iter().enumerate() {
             for (x, ch) in text.chars().enumerate() {
-                buffer[(x as u16, y as u16)] = Cell::new(ch);
+                buffer[(x as u16, y as u16)] = Cell::from(ch);
             }
         }
         buffer

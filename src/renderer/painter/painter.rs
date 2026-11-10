@@ -78,7 +78,7 @@ impl<S: PaintSurface> PaintContext for Painter<S> {
     fn put(&mut self, position: impl Into<Point>, char: impl Source) -> Result<&mut Self, PainterError> {
         let value = position.into();
         let position: Point = value.translate(self.state.translate);
-        let width = char.display_width();
+        let width = char.width();
         if width == 0 {
             return Ok(self);
         }

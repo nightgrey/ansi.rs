@@ -119,7 +119,7 @@ impl Oracle {
             !self.phantom,
             "print in the delayed-wrap state — the encoder must CUP after a full-width row"
         );
-        let cell = Cell::new(grapheme).cloned_from(self.style);
+        let cell = Cell::from(grapheme).cloned_from(self.style);
         let w = cell.width();
         assert!(w >= 1, "printing a zero-width cluster");
         assert!(
@@ -546,7 +546,7 @@ fn rand_single(rng: &mut Rng) -> Cell {
         // styled blank — goes through the space-printing path
         35..45 => Cell::EMPTY.cloned_from(rand_style(rng)),
         _ => {
-            let cell = Cell::new(CHARS[rng.below(8)]);
+            let cell = Cell::from(CHARS[rng.below(8)]);
             if rng.below(2) == 0 {
                 cell.cloned_from(rand_style(rng))
             } else {
@@ -558,7 +558,7 @@ fn rand_single(rng: &mut Rng) -> Cell {
 
 fn rand_wide(rng: &mut Rng) -> Cell {
     const WIDE: [char; 3] = ['世', '界', '語'];
-    let cell = Cell::new(WIDE[rng.below(3)]);
+    let cell = Cell::from(WIDE[rng.below(3)]);
     if rng.below(2) == 0 {
         cell.cloned_from(rand_style(rng))
     } else {
@@ -758,8 +758,8 @@ fn sim_prints_and_wraps_state() {
     assert!(term.phantom, "printing the last column arms delayed wrap");
     term.feed(b"\x1b[2;1Hx");
     let expected = Buffer::from_cells([
-        vec![Cell::new('a'), Cell::new('b'), Cell::new('c')],
-        vec![Cell::new('x'), Cell::EMPTY, Cell::EMPTY],
+        vec![Cell::from('a'), Cell::from('b'), Cell::from('c')],
+        vec![Cell::from('x'), Cell::EMPTY, Cell::EMPTY],
     ]);
     assert_eq!(term.buffer(), expected);
 }
@@ -771,10 +771,10 @@ fn sim_scrolls_within_margins() {
     // Scroll rows 2-3 (1-based) up by one: cd/ef → ef/blank.
     term.feed(b"\x1b[2;3r\x1b[1S\x1b[r");
     let expected = Buffer::from_cells([
-        vec![Cell::new('a'), Cell::new('b')],
-        vec![Cell::new('e'), Cell::new('f')],
+        vec![Cell::from('a'), Cell::from('b')],
+        vec![Cell::from('e'), Cell::from('f')],
         vec![Cell::EMPTY, Cell::EMPTY],
-        vec![Cell::new('g'), Cell::new('h')],
+        vec![Cell::from('g'), Cell::from('h')],
     ]);
     assert_eq!(term.buffer(), expected);
     assert_eq!((term.x, term.y), (0, 0), "DECSTBM homes the cursor");
@@ -786,10 +786,10 @@ fn sim_wide_overwrite_blanks_the_orphan() {
     term.feed("\x1b[1;1H世ab".as_bytes());
     term.feed(b"\x1b[1;1Hx"); // overwrite the head → continuation orphaned
     let expected = Buffer::from_cells([vec![
-        Cell::new('x'),
+        Cell::from('x'),
         Cell::EMPTY,
-        Cell::new('a'),
-        Cell::new('b'),
+        Cell::from('a'),
+        Cell::from('b'),
     ]]);
     assert_eq!(term.buffer(), expected);
 }

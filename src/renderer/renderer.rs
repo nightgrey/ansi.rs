@@ -149,7 +149,7 @@ pub enum RenderCommand {
     /// Change the active style for subsequent output.
     Style(Style),
     /// Print one grapheme at the cursor position.
-    Grapheme(Grapheme),
+    Glyph(Grapheme),
     /// Print one cell (grapheme + style) at the cursor position.
     Cell(Cell),
     /// Fill a rectangle with the given grapheme, row by row.

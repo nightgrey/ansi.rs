@@ -23,8 +23,11 @@ derive_more = { workspace = true }
 thiserror = { workspace = true }
 smallvec = { workspace = true }
 paste = { workspace = true }
+bilge = "0.5.0"
 slotmap = { workspace = true }
 compact_str = { workspace = true }
+utils-derive = { workspace = true }
+
 tinyvec = { workspace = true}
 similar = "3.2.1"
 icu_properties = "2.4.0"

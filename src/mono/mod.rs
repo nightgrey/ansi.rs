@@ -9,7 +9,7 @@ pub use mono::*;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Align, Arena, Buffer, BufferSurface, Cell, PaintContext, Painter};
+    use crate::{Align, Arena, Buffer, BufferSurface, Cell, Grapheme, PaintContext, Painter};
     use ansi::{Color, PartialStyled, St, Styled as _};
     use geometry::{Bounded, Size};
 
@@ -212,8 +212,8 @@ mod tests {
                 bg,
                 // Row
                 bg,
-                bg.with('a').foreground(Color::White),
-                bg.with('b').foreground(Color::White),
+                bg.with(Grapheme::from('a')).foreground(Color::White),
+                bg.with(Grapheme::from('b')).foreground(Color::White),
                 bg,
                 // Row
                 bg,
@@ -248,8 +248,8 @@ mod tests {
                 bg,
                 // Row
                 Cell::EMPTY.background(Color::Red),
-                Cell::new('a').foreground(Color::Yellow),
-                Cell::new('b').foreground(Color::Yellow),
+                Cell::from('a').foreground(Color::Yellow),
+                Cell::from('b').foreground(Color::Yellow),
                 Cell::EMPTY.background(Color::Red),
                 // // Row
                 bg,

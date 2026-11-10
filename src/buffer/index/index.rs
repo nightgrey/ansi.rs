@@ -611,9 +611,9 @@ mod tests {
     #[test]
     fn checked_mutation_writes_the_addressed_cell() {
         let mut buf = buffer();
-        *buf.get_mut(Point::new(199, 99)).unwrap() = Cell::new('x');
-        assert_eq!(buf[19_999usize], Cell::new('x'));
-        buf[(0u16, 1u16)] = Cell::new('y');
-        assert_eq!(buf[200usize], Cell::new('y'));
+        *buf.get_mut(Point::new(199, 99)).unwrap() = Cell::from('x');
+        assert_eq!(buf[19_999usize], Cell::from('x'));
+        buf[(0u16, 1u16)] = Cell::from('y');
+        assert_eq!(buf[200usize], Cell::from('y'));
     }
 }

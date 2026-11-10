@@ -26,7 +26,7 @@
 //! asserting on the text in tests, and [`arena`](BufferDebug::with_arena) to
 //! resolve extended graphemes.
 
-use crate::{Arena, Buffer, Cell, Cluster, Grapheme, GraphemeContext};
+use crate::{Arena, Buffer, Cell, Glyph, Grapheme, GraphemeContext};
 use ansi::{Fmt, SelectGraphicRendition, Style, Styled};
 use maybe::Maybe;
 use similar::DiffableStr;
@@ -85,10 +85,10 @@ impl<'a> BufferDebug<'a> {
         let mut text = String::from("│");
         for run in runs(row) {
             let grapheme = match self.arena {
-                Some(arena) => arena.get_or(run.grapheme, "�"),
+                Some(arena) => arena.get_or(run.glyph, "�"),
                 // Without an arena only inline handles resolve; an extended
                 // one has no text to show here.
-                None => run.grapheme.as_cluster().unwrap_or(Cluster::new("�")),
+                None => run.glyph.glyph().unwrap_or(Glyph::from_str("�")),
             };
             let styled = !run.style.is_none();
             if styled {
@@ -221,7 +221,7 @@ struct Line {
 /// graphemes absorb their continuation cells, so `x` spans head +
 /// continuations while `count` counts clusters.
 struct Run {
-    grapheme: Grapheme,
+    glyph: Grapheme,
     style: Style,
     count: u16,
     x: Range<u16>,
@@ -238,12 +238,12 @@ fn runs(row: &[Cell]) -> Vec<Run> {
             continue;
         }
         match runs.last_mut() {
-            Some(run) if run.grapheme == cell.grapheme && run.style == cell.style() => {
+            Some(run) if run.glyph == cell.grapheme && run.style == cell.style() => {
                 run.count += 1;
                 run.x.end = x + 1;
             }
             _ => runs.push(Run {
-                grapheme: cell.grapheme,
+                glyph: cell.grapheme,
                 style: cell.style(),
                 count: 1,
                 x: x..x + 1,
@@ -340,13 +340,13 @@ mod tests {
     use ansi::{Attribute, Color};
 
     fn row(s: &str) -> Vec<Cell> {
-        s.chars().map(|c| Cell::new(c)).collect()
+        s.chars().map(|c| Cell::from(c)).collect()
     }
 
     #[test]
     fn rle_blank_row_compaction_and_gutter() {
         let mut tail = vec![Cell::EMPTY; 5];
-        tail[0] = Cell::new('x');
+        tail[0] = Cell::from('x');
         let buf = Buffer::from_cells([
             row("Hello"),
             vec![Cell::EMPTY; 5],
@@ -373,12 +373,12 @@ Buffer 5×4
         };
         let buf = Buffer::from_cells([
             vec![
-                Cell::new('a').cloned_from(styled),
-                Cell::new('b').cloned_from(styled),
+                Cell::from('a').cloned_from(styled),
+                Cell::from('b').cloned_from(styled),
             ],
             vec![
-                Cell::new('c').cloned_from(styled),
-                Cell::new('d').cloned_from(styled),
+                Cell::from('c').cloned_from(styled),
+                Cell::from('d').cloned_from(styled),
             ],
             row("ef"),
         ]);
@@ -393,7 +393,7 @@ Buffer 5×4
 
     #[test]
     fn colored_view_styles_the_cells() {
-        let buf = Buffer::from_cells([vec![Cell::new('a').foreground(Color::Red), Cell::new('b')]]);
+        let buf = Buffer::from_cells([vec![Cell::from('a').foreground(Color::Red), Cell::from('b')]]);
         let out = buf.debug().to_string();
         assert!(out.contains("\x1b["), "cells must carry real SGR:\n{out:?}");
         assert!(out.contains(RESET), "styles must be reset:\n{out:?}");
@@ -402,10 +402,10 @@ Buffer 5×4
     #[test]
     fn wide_graphemes_absorb_continuations() {
         let buf = Buffer::from_cells([vec![
-            Cell::new('a'),
-            Cell::new('世'),
+            Cell::from('a'),
+            Cell::from('世'),
             Cell::CONTINUATION,
-            Cell::new('b'),
+            Cell::from('b'),
         ]]);
         let out = buf.debug().plain().to_string();
         assert!(out.contains("│ a │ 世    │ b │"), "{out}");
@@ -421,7 +421,7 @@ Buffer 5×4
             background: Color::Red,
         };
         let mut cells = vec![Cell::EMPTY.cloned_from(bg); 4];
-        cells.push(Cell::new('x'));
+        cells.push(Cell::from('x'));
         let buf = Buffer::from_cells([cells]);
         let out = buf.debug().plain().to_string();
         // the styled blank run is open space; borders resume at the style

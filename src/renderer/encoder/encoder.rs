@@ -111,18 +111,22 @@ impl<W: Write> Encoder<W> {
                         self.pen.style = style;
                     }
                 }
-                RenderCommand::Grapheme(grapheme) => {
-                    match arena.get(grapheme) {
-                        Some(cluster) => {
-                            self.write_all(cluster.as_bytes())?;
+                RenderCommand::Glyph(grapheme_handle) => {
+                    match arena.get(grapheme_handle) {
+                        Some(grapheme) => {
+                            self.write_all(grapheme.as_bytes())?;
                             if let Some(point) = self.pen.as_mut() {
+                                // The handle's tag bits are the canonical width —
+                                // re-classifying the resolved text here would be a
+                                // second authority, and a slower one.
+                                //
                                 // `x == width` is the delayed-wrap (phantom) state,
                                 // kept in the coordinate rather than a separate flag:
                                 // the row stays exact, and the next `Move` compares
                                 // unequal and re-addresses.
                                 point.x = point
                                     .x
-                                    .saturating_add(cluster.display_width() as u16)
+                                    .saturating_add(grapheme_handle.width() as u16)
                                     .min(self.bounds.width())
                             }
                         }
@@ -132,8 +136,8 @@ impl<W: Write> Encoder<W> {
                 RenderCommand::Fill(size, grapheme) => {
                     // The handle's tag bits are the canonical width policy —
                     // the same value a fresh classification of `str` would give.
-                    let width = grapheme.display_width() as u16;
-                    if let Some(grapheme) = grapheme.as_cluster() {
+                    let width = grapheme.width() as u16;
+                    if let Some(grapheme) = grapheme.glyph() {
                         for y in size.range_y() {
                             let mut x = size.left();
                             // A wide grapheme that would straddle the right edge is not
@@ -209,12 +213,12 @@ impl<W: Write> Encoder<W> {
                             self.pen.style = cell_style;
                         }
                         match arena.get(cell.grapheme) {
-                            Some(cluster) => {
-                                self.write_all(cluster.as_bytes())?;
+                            Some(grapheme) => {
+                                self.write_all(grapheme.as_bytes())?;
                                 if let Some(point) = self.pen.as_mut() {
                                     point.x = point
                                         .x
-                                        .saturating_add(cluster.display_width() as u16)
+                                        .saturating_add(cell.grapheme.width() as u16)
                                         .min(self.bounds.width())
                                 }
                             }
@@ -847,11 +851,11 @@ mod tests {
 
         encoder.pen.move_to(Point::new(79, 0));
         let arena = Arena::new();
-        let g = crate::Cell::new('a').grapheme;
+        let g = crate::Cell::from('a').grapheme;
         encoder
             .encode(
                 &[
-                    RenderCommand::Grapheme(g),
+                    RenderCommand::Glyph(g),
                     RenderCommand::Move(Point::new(0, 1)),
                 ],
                 &arena,

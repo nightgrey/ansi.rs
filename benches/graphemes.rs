@@ -8,8 +8,7 @@
 //! table indirection in `classify` is worth naming.
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use kosmos::{GraphemeClassifier, GraphemeContextMutExt};
-use kosmos::{Arena, Grapheme, Graphemes, Source, Sources};
+use kosmos::{Arena, Grapheme, GraphemeContextMut, GraphemeContext, Source, Sources, Classify};
 use std::hint::black_box;
 use std::time::Duration;
 
@@ -34,7 +33,7 @@ const EXTENDED: [&str; 6] = [
 
 // ------------------------------------------------------------- classify --
 
-/// [`Source::classify`] per shape. The ASCII arm is the hot one: it decides a
+/// [`Source::class`] per shape. The ASCII arm is the hot one: it decides a
 /// byte's width and class, and everything else in the pipeline is downstream of
 /// its answer.
 fn bench_classify(c: &mut Criterion) {
@@ -42,34 +41,34 @@ fn bench_classify(c: &mut Criterion) {
     g.warm_up_time(Duration::from_millis(200));
     g.measurement_time(Duration::from_millis(800));
 
-    g.bench_function("ascii_byte", |b| b.iter(|| black_box(b'x').classify()));
-    g.bench_function("ascii_char", |b| b.iter(|| black_box('x').classify()));
-    g.bench_function("latin1_char", |b| b.iter(|| black_box('é').classify()));
-    g.bench_function("cjk_char", |b| b.iter(|| black_box('中').classify()));
-    g.bench_function("emoji_char", |b| b.iter(|| black_box('🎉').classify()));
+    g.bench_function("ascii_byte", |b| b.iter(|| black_box(b'x').class()));
+    g.bench_function("ascii_char", |b| b.iter(|| black_box('x').class()));
+    g.bench_function("latin1_char", |b| b.iter(|| black_box('é').class()));
+    g.bench_function("cjk_char", |b| b.iter(|| black_box('中').class()));
+    g.bench_function("emoji_char", |b| b.iter(|| black_box('🎉').class()));
     g.bench_function("combining_char", |b| {
-        b.iter(|| black_box('\u{0301}').classify())
+        b.iter(|| black_box('\u{0301}').class())
     });
 
-    // Cluster classification: the single-scalar fast path vs. the real walk.
+    // Grapheme classification: the single-scalar fast path vs. the real walk.
     g.bench_function("cluster_single_scalar", |b| {
-        b.iter(|| black_box("a").classify())
+        b.iter(|| black_box("a").class())
     });
     g.bench_function("cluster_combining", |b| {
-        b.iter(|| black_box("e\u{0301}").classify())
+        b.iter(|| black_box("e\u{0301}").class())
     });
     g.bench_function("cluster_zwj_family", |b| {
-        b.iter(|| black_box("👨\u{200D}👩\u{200D}👧").classify())
+        b.iter(|| black_box("👨\u{200D}👩\u{200D}👧").class())
     });
-    g.bench_function("cluster_flag", |b| b.iter(|| black_box("🇩🇪").classify()));
+    g.bench_function("cluster_flag", |b| b.iter(|| black_box("🇩🇪").class()));
 
     // Straight at the classifier, bypassing the `Source` dispatch, so the
     // enum's overhead is visible as the difference.
     g.bench_function("classifier_direct_ascii", |b| {
-        b.iter(|| GraphemeClassifier::ascii(black_box(b'x')))
+        b.iter(|| (black_box(b'x')).classify())
     });
     g.bench_function("classifier_direct_char", |b| {
-        b.iter(|| GraphemeClassifier::char(black_box('中')))
+        b.iter(|| (black_box('中')).classify())
     });
 
     // A whole row, which is the unit an actual frame pays in.
@@ -77,7 +76,7 @@ fn bench_classify(c: &mut Criterion) {
         b.iter(|| {
             let mut total = 0u32;
             for ch in black_box(ASCII_ROW).chars() {
-                total += ch.classify().0 as u32;
+                total += ch.class().width() as u32;
             }
             total
         })
@@ -105,10 +104,10 @@ fn bench_mint(c: &mut Criterion) {
         b.iter(|| Grapheme::from_char(black_box('中')))
     });
     g.bench_function("try_from_str_single", |b| {
-        b.iter(|| Grapheme::try_from_str(black_box("a")))
+        b.iter(|| Grapheme::try_from(black_box("a")))
     });
     g.bench_function("try_from_str_multi", |b| {
-        b.iter(|| Grapheme::try_from_str(black_box("e\u{0301}")))
+        b.iter(|| Grapheme::try_from(black_box("e\u{0301}")))
     });
 
     g.finish();
@@ -135,7 +134,7 @@ fn bench_segment(c: &mut Criterion) {
 
 // ------------------------------------------------------------- handles --
 
-/// Segmentation *and* minting — what a row of text costs on its way to cells.
+/// Clusters *and* minting — what a row of text costs on its way to cells.
 fn bench_handles(c: &mut Criterion) {
     let mut g = c.benchmark_group("handles");
     g.warm_up_time(Duration::from_millis(200));
@@ -147,12 +146,12 @@ fn bench_handles(c: &mut Criterion) {
 
     let mut arena = Arena::new();
     g.bench_function("interned_ascii_120", |b| {
-        b.iter(|| Graphemes::extended(black_box(ASCII_ROW), &mut arena).count())
+        b.iter(|| black_box(ASCII_ROW).with_arena(&mut arena).count())
     });
 
     let mut arena = Arena::new();
     g.bench_function("interned_unicode", |b| {
-        b.iter(|| Graphemes::extended(black_box(UNICODE_ROW), &mut arena).count())
+        b.iter(|| black_box(UNICODE_ROW).with_arena(&mut arena).count())
     });
 
     g.finish();

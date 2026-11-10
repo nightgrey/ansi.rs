@@ -1,4 +1,4 @@
-use crate::{Cell, Grapheme, Graphemes, Source, Sources};
+use crate::{Cell, Columns, Grapheme, Graphemes, Source, Sources};
 use ansi::Style;
 use std::iter::FusedIterator;
 
@@ -8,15 +8,15 @@ pub trait CellsExt {
     ///
     /// Takes sources rather than handles so the ordinary call site is
     /// `row.write("text", None)`. To render clusters that need an arena, hand it
-    /// a [`Graphemes`](crate::Graphemes) with a context attached — the context
+    /// a [`Glyphs`](crate::Graphemes) with a context attached — the context
     /// rides along with the sources, which is why there is no `ctx` parameter
     /// here:
     ///
     /// ```
-    /// # use kosmos::{Arena, Cell, CellsExt, Graphemes};
+    /// # use kosmos::{Arena, Cell, CellsExt, Sources};
     /// # let mut arena = Arena::new();
     /// let mut row = [Cell::EMPTY; 8];
-    /// row.write(Graphemes::extended("e\u{0301}!", &mut arena), None);
+    /// row.write("e\u{0301}!".with_arena(&mut arena), None);
     /// ```
     ///
     /// Stops as soon as the row is exhausted, so text wider than the space is
@@ -31,6 +31,8 @@ pub trait CellsExt {
     /// Returns the column span it claimed, or `None` if the row is empty.
     /// Clipping mid-grapheme writes as many continuation cells as fit.
     fn put(&mut self, source: impl Source, style: Option<Style>) -> Option<usize>;
+
+    fn columns(&self) -> Columns<impl Iterator<Item = Grapheme>>;
 }
 
 impl CellsExt for [Cell] {
@@ -40,48 +42,42 @@ impl CellsExt for [Cell] {
             return None;
         }
 
-        let mut cells = &mut *self;
         let mut count = 0;
-
-        for grapheme in sources.graphemes() {
-            match cells.put(grapheme, style) {
-                Some(n) => {
-                    cells = &mut cells[n..];
-                    count += n;
-                }
-                None => {
-                    break;
-                }
+        for (pos, grapheme) in sources.columns().enumerate() {
+            if pos >= self.len() {
+                break;
             }
+            self[pos].set(grapheme);
+            if let Some(style) = style {
+                self[pos].style = style;
+            }
+            count = pos + 1;
         }
-
         Some(count)
     }
 
     fn put(&mut self, source: impl Source, style: Option<Style>) -> Option<usize> {
-        let width = source.column_width() as usize;
-
-        match self.split_first_mut() {
-            Some((cell, rest)) => {
-                cell.set(source.inline());
-                if let Some(style) = style {
-                    cell.style = style;
-                }
-
-                let mut i = 1;
-
-                for cell in rest.iter_mut().take(width.saturating_sub(1)) {
-                    cell.set_continuation();
-                    if let Some(style) = style {
-                        cell.style = style;
-                    }
-                    i += 1;
-                }
-
-                Some(i)
-            }
-            _ => None,
+        if self.is_empty() {
+            return None;
         }
+
+        let mut count = 0;
+        for (pos, grapheme) in Columns::new(std::iter::once(Grapheme::new(source))).enumerate() {
+            let idx = pos as usize;
+            if idx >= self.len() {
+                break; // clip mid-grapheme, same as today
+            }
+            self[idx].set(grapheme);            // must agree with set_continuation()
+            if let Some(style) = style {
+                self[idx].style = style;
+            }
+            count = idx + 1;
+        }
+        Some(count)
+    }
+
+    fn columns(&self) -> Columns<impl Iterator<Item = Grapheme>> {
+        Columns::new(self.iter().map(|cell| cell.grapheme))
     }
 }
 
@@ -101,8 +97,8 @@ mod tests {
     fn text_writes_one_cell_per_cluster() {
         let mut cells = row::<8>();
         assert_eq!(cells.write("abc", None), Some(3));
-        assert_eq!(cells[0], Cell::new('a'));
-        assert_eq!(cells[2], Cell::new('c'));
+        assert_eq!(cells[0], Cell::from('a'));
+        assert_eq!(cells[2], Cell::from('c'));
         assert_eq!(cells[3], Cell::EMPTY, "nothing beyond the text is touched");
     }
 
@@ -110,9 +106,9 @@ mod tests {
     fn a_wide_grapheme_takes_a_continuation_cell() {
         let mut cells = row::<8>();
         assert_eq!(cells.write("中a", None), Some(3));
-        assert_eq!(cells[0], Cell::new('中'));
+        assert_eq!(cells[0], Cell::from('中'));
         assert_eq!(cells[1], Cell::CONTINUATION);
-        assert_eq!(cells[2], Cell::new('a'));
+        assert_eq!(cells[2], Cell::from('a'));
     }
 
     /// The row used to end at the first cluster needing an arena: `write`
@@ -124,12 +120,12 @@ mod tests {
         let mut cells = row::<8>();
 
         let text = format!("a{FAMILY}b");
-        let written = cells.write(Graphemes::extended(&text, &mut arena), None);
+        let written = cells.write((&text).with_arena(&mut arena), None);
 
         assert_eq!(written, Some(4), "1 + 2 + 1 columns");
         assert_eq!(arena.get(cells[1].grapheme).unwrap(), FAMILY);
         assert_eq!(cells[2], Cell::CONTINUATION);
-        assert_eq!(cells[3], Cell::new('b'), "the tail survives the cluster");
+        assert_eq!(cells[3], Cell::from('b'), "the tail survives the cluster");
     }
 
     /// Without a context the cluster is *replaced*, not dropped: one cell in,
@@ -142,11 +138,11 @@ mod tests {
         let text = format!("a{FAMILY}b");
 
         assert_eq!(cells.write(&text, None), Some(3));
-        assert_eq!(cells[0], Cell::new('a'));
+        assert_eq!(cells[0], Cell::from('a'));
         assert_eq!(cells[1], Cell::new(Grapheme::REPLACEMENT));
         assert_eq!(
             cells[2],
-            Cell::new('b'),
+            Cell::from('b'),
             "the tail is neither lost nor shifted away"
         );
     }
@@ -155,14 +151,14 @@ mod tests {
     fn controls_never_occupy_a_cell() {
         let mut cells = row::<8>();
         assert_eq!(cells.write("a\x1b\nb", None), Some(2));
-        assert_eq!(cells[1], Cell::new('b'));
+        assert_eq!(cells[1], Cell::from('b'));
     }
 
     #[test]
     fn writing_stops_at_the_end_of_the_row() {
         let mut cells = row::<3>();
         assert_eq!(cells.write("abcdef", None), Some(3));
-        assert_eq!(cells[2], Cell::new('c'));
+        assert_eq!(cells[2], Cell::from('c'));
     }
 
     /// Any source shape, not just text — the point of taking `Sources`.
@@ -173,7 +169,7 @@ mod tests {
         assert_eq!(cells.write(Grapheme::SPACE, None), Some(1));
         assert_eq!(cells.write(vec![String::from("x")], None), Some(1));
         assert_eq!(cells.write(Sourced("cd".chars().rev()), None), Some(2));
-        assert_eq!(cells[0], Cell::new('d'), "the last write starts at 0");
+        assert_eq!(cells[0], Cell::from('d'), "the last write starts at 0");
     }
 
     #[test]

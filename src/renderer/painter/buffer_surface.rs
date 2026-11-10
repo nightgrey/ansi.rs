@@ -1,4 +1,4 @@
-use crate::{Arena, Buffer, Cell, Source, Sources, PaintSurface, GraphemeContextMutExt};
+use crate::{Arena, Buffer, Cell, PaintSurface, Source, Sources};
 use ansi::Style;
 use geometry::{Bounded, Outer};
 use geometry::{Point, Rect};
@@ -36,7 +36,7 @@ impl<'a> PaintSurface for BufferSurface<'a> {
             let row = &mut self.buffer[start..start + (right - left)];
 
             match style {
-                Some(style) => row.fill(Cell { grapheme, style }),
+                Some(style) => row.fill(Cell { grapheme: grapheme, style }),
                 None => {
                     for cell in row {
                         cell.grapheme = grapheme;

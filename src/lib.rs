@@ -41,6 +41,10 @@ mod renderer;
 pub use renderer::*;
 
 
+// The text layer: grapheme handles, their text, and the interning arena.
+pub mod grapheme;
+pub use grapheme::*;
+
 // The cell grid: `Buffer` and its slices.
 mod buffer;
 pub use buffer::*;

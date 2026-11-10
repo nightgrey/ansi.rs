@@ -112,7 +112,7 @@ impl Presenter {
                         style = Some(cell.style());
                         self.commands.push(RenderCommand::Style(cell.style()));
                     }
-                    self.commands.push(RenderCommand::Grapheme(cell.grapheme));
+                    self.commands.push(RenderCommand::Glyph(cell.grapheme));
                 }
             }
         }
@@ -141,7 +141,7 @@ mod tests {
         let mut buffer = Buffer::new(width, height);
         for &(x, y, text) in rows {
             for (offset, ch) in text.chars().enumerate() {
-                buffer[(x + offset as u16, y)] = Cell::new(ch);
+                buffer[(x + offset as u16, y)] = Cell::from(ch);
             }
         }
         buffer
@@ -199,7 +199,7 @@ mod tests {
         let graphemes: Vec<_> = commands
             .iter()
             .filter_map(|c| match c {
-                RenderCommand::Grapheme(grapheme, ..) => Some(*grapheme),
+                RenderCommand::Glyph(grapheme, ..) => Some(*grapheme),
                 _ => None,
             })
             .collect();
@@ -210,10 +210,10 @@ mod tests {
     fn a_style_is_emitted_once_per_run_that_uses_it() {
         let mut front = Buffer::new(4, 1);
         let mut back = Buffer::new(4, 1);
-        let mut styled = Cell::new('x').cloned_from(Style::Bold);
+        let mut styled = Cell::from('x').cloned_from(Style::Bold);
         back[(0u16, 0u16)] = styled;
         back[(1u16, 0u16)] = styled;
-        back[(2u16, 0u16)] = Cell::new('y');
+        back[(2u16, 0u16)] = Cell::from('y');
 
         let mut presenter = Presenter::new();
         let styles = presenter
@@ -231,10 +231,10 @@ mod tests {
         // prints both cells, so a run beginning on the continuation would
         // emit nothing for that column pair.
         let mut back = Buffer::new(4, 1);
-        back[(1u16, 0u16)] = Cell::new('世');
+        back[(1u16, 0u16)] = Cell::from('世');
         back[(2u16, 0u16)] = Cell::CONTINUATION;
         let mut front = back.clone();
-        front[(2u16, 0u16)] = Cell::new('x');
+        front[(2u16, 0u16)] = Cell::from('x');
 
         let mut presenter = Presenter::new();
         let commands = presenter.present(&mut front, &back);
@@ -244,7 +244,7 @@ mod tests {
             "nudged left off the continuation onto the head"
         );
         assert!(
-            matches!(commands.last(), Some(RenderCommand::Grapheme(_))),
+            matches!(commands.last(), Some(RenderCommand::Glyph(_))),
             "{commands:?}"
         );
     }
@@ -252,9 +252,9 @@ mod tests {
     #[test]
     fn a_taller_back_buffer_draws_the_rows_the_front_never_had() {
         let mut back = Buffer::new(4, 3);
-        back[(0, 2)] = Cell::new('a');
-        back[(1, 2)] = Cell::new('b');
-        back[(2, 2)] = Cell::new('c');
+        back[(0, 2)] = Cell::from('a');
+        back[(1, 2)] = Cell::from('b');
+        back[(2, 2)] = Cell::from('c');
         let mut front = back.clone();
         front.clear();
 

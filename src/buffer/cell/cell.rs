@@ -1,5 +1,4 @@
-use crate::{Cluster, Source};
-use crate::{Grapheme, GraphemeCategory};
+use crate::{Category, Grapheme, Glyph, Source};
 use ansi::{Style, Styled};
 use maybe::Maybe;
 use std::fmt::{Debug, Write, from_fn};
@@ -12,12 +11,11 @@ const _: () = assert!(size_of::<Cell>() == 16);
 /// Cell
 ///
 /// The fundamental frame buffer unit. It holds a grapheme cluster, its width, and a visual style.
-#[derive(Copy, Hash)]
-#[derive_const(Clone, Eq, PartialEq)]
+#[derive(Copy, Clone, Eq, PartialEq, Hash)]
 pub struct Cell {
-    /// The grapheme cluster displayed in this cell.
+    /// The glyph displayed in this cell.
     ///
-    /// 4 bytes: either inline UTF-8 or an arena offset (see [`Grapheme`]).
+    /// 4 bytes: either a scalar or an arena slot (see [`Grapheme`]).
     pub grapheme: Grapheme,
 
     /// Visual style: text attributes, foreground and background colors.
@@ -46,69 +44,51 @@ impl Cell {
         Self::EMPTY
     }
 
-    /// A cell holding one grapheme, unstyled.
-    ///
-    /// Context-free, so the source must be inlineable — a scalar, or an
-    /// already-minted handle. For a cluster that needs an arena, mint the
-    /// handle first (`Cell::new(arena.insert("e\u{0301}"))`).
-    ///
-    /// # Panics
-    ///
-    /// If the source holds more than one scalar. The condition is obvious at
-    /// the call sites this exists for, where the source is a literal.
+    /// A cell holding one glyph, unstyled.
     #[inline]
-    pub fn new(source: impl Source) -> Self {
+    pub const fn new(glyph: Grapheme) -> Self {
         Self {
-            grapheme: Grapheme::inline(source),
+            grapheme: glyph,
             style: Style::None,
         }
     }
 
-    /// An ASCII byte, in `const` — the const-capable half of
-    /// [`new`](Self::new), since only ASCII classifies at compile time.
+    /// A cell holding one grapheme, unstyled.
+    ///
+    /// Context-free, so the source must need no arena — a scalar, or an
+    /// already-minted handle. For a cluster that needs interning, mint the
+    /// handle first (`Cell::from(arena.insert("e\u{0301}"))`).
     ///
     /// # Panics
     ///
-    /// If `b` is not ASCII — at compile time in a const context.
+    /// If the source holds more than one scalar and no arena minted it. Prefer
+    /// [`From`](Self::from) at call sites where the source is a literal; reach
+    /// for [`Cell::new`] when you already hold a handle.
     #[inline]
-    pub const fn from_ascii(b: u8) -> Self {
-        Self {
-            grapheme: Grapheme::from_ascii(b),
-            style: Style::None,
-        }
+    #[track_caller]
+    pub fn from_grapheme(source: impl Source) -> Self {
+        Self::new(Grapheme::new(source))
     }
 
     /// The display width of this cell's grapheme.
     #[inline]
     #[must_use]
     pub const fn width(&self) -> usize {
-        self.grapheme.display_width() as usize
+        self.grapheme.width() as usize
     }
 
     /// The column width of this cell.
     #[inline]
     #[must_use]
-    pub const fn column_width(&self) -> usize {
+    pub const fn cells(&self) -> usize {
         self.grapheme.column_width() as usize
-    }
-
-    /// Returns `true` if this cell's grapheme is extended.
-    #[inline]
-    pub const fn is_extended(&self) -> bool {
-        self.grapheme.is_extended()
-    }
-
-    /// Returns `true` if this cell's grapheme is inline.
-    #[inline]
-    pub const fn is_inline(&self) -> bool {
-        self.grapheme.is_inline()
     }
 
     /// Returns `true` if this is a continuation cell
     #[inline]
     #[must_use]
     pub const fn is_continuation(&self) -> bool {
-        self.grapheme.is_continuation() && self.column_width() == 1
+        self.grapheme.is_continuation() && self.cells() == 1
     }
 
     /// Returns `true` if this cell contains a whitespace.
@@ -118,16 +98,16 @@ impl Cell {
         self.grapheme.is_whitespace()
     }
 
-    /// Returns `true` if this cell has no visible content.
+    /// `true` when the cell paints nothing.
+    ///
+    /// Whitespace, control, continuation and combining glyphs all occupy a cell
+    /// without drawing anything. Says nothing about the style — a styled blank
+    /// still paints its background. (For "the *handle* carries no text", see
+    /// [`Glyph::is_blank`](crate::Grapheme::is_blank).)
     #[inline]
-    pub const fn is_blank(self) -> bool {
-        match self.grapheme.category() {
-            GraphemeCategory::Whitespace
-            | GraphemeCategory::Control
-            | GraphemeCategory::Continuation
-            | GraphemeCategory::Combining => true,
-            _ => false,
-        }
+    #[must_use]
+    pub const fn is_vacant(self) -> bool {
+        self.grapheme.category().is_blank()
     }
 
     /// Returns `true` if this cell is completely empty — no glyph **and** no style.
@@ -137,16 +117,26 @@ impl Cell {
         self.grapheme.is_whitespace() && self.style.is_empty()
     }
 
-    /// Replace the cell's grapheme, keeping its style.
-    pub fn set(&mut self, grapheme: impl Source) -> &mut Self {
-        self.grapheme = grapheme.inline();
+    /// Replace the cell's glyph, keeping its style.
+    pub fn set(&mut self, glyph: Grapheme) -> &mut Self {
+        self.grapheme = glyph;
         self
     }
 
-    /// Replace the cell's grapheme, keeping its style.
-    pub fn with(mut self, grapheme: impl Source) -> Self {
-        self.set(grapheme);
+    /// Replace the cell's glyph, keeping its style.
+    pub fn with(mut self, glyph: Grapheme) -> Self {
+        self.set(glyph);
         self
+    }
+
+    /// Replace the cell's glyph from a grapheme, keeping its style.
+    ///
+    /// # Panics
+    ///
+    /// If the source needs an arena; see [`from_grapheme`](Self::from_grapheme).
+    #[track_caller]
+    pub fn set_grapheme(&mut self, source: impl Source) -> &mut Self {
+        self.set(Grapheme::new(source))
     }
 
     /// Make the cell a continuation cell.
@@ -161,29 +151,32 @@ impl Cell {
         self
     }
 
-    /// Resolve the cell's grapheme to text **without** an arena.
+    /// Resolve the cell's glyph to text **without** an arena.
     ///
-    /// `None` for a cell holding an extended cluster — those need
-    /// [`GraphemeContext::get`](crate::GraphemeContext::get). Use
-    /// [`as_cluster_or`](Self::as_cluster_or) when a fallback will do.
+    /// `None` for a cell holding an interned cluster — those need
+    /// [`Lookup::text`](crate::GraphemeContext::get). Use [`text_or`](Self::text_or)
+    /// when a fallback will do.
     #[must_use]
-    pub fn as_cluster<'a>(&self) -> Option<Cluster<'a>> {
-        self.grapheme.as_cluster()
+    pub fn text(&self) -> Option<Glyph<'_>> {
+        self.grapheme.glyph()
     }
 
-    /// [`as_cluster`](Self::as_cluster), falling back to a space.
+    /// [`text`](Self::text), falling back to `default`.
     #[must_use]
-    pub fn as_cluster_or<'a>(&self, default: &'a str) -> Cluster<'a> {
-        self.as_cluster().unwrap_or(Cluster::new(default))
+    pub fn text_or<'a>(&self, default: &'a str) -> Glyph<'a> {
+        match self.grapheme.glyph() {
+            Some(text) => text,
+            None => Glyph::from_str(default),
+        }
     }
 
-    /// The cell's scalar, if it holds exactly one and no extended cluster.
+    /// The cell's scalar, if it holds exactly one and no interned cluster.
     ///
     /// `None` for wide cells, clusters, continuations, and anything that
     /// needs an arena to resolve.
     #[must_use]
-    pub fn as_char(&self) -> Option<char> {
-        self.grapheme.as_char()
+    pub fn char(&self) -> Option<char> {
+        self.grapheme.char()
     }
 
     /// Reset this cell to default (empty space).
@@ -208,7 +201,7 @@ const impl From<Cell> for Grapheme {
 
 impl<I: Source> From<I> for Cell {
     fn from(value: I) -> Self {
-        Cell::new(value)
+        Cell::from_grapheme(value)
     }
 }
 impl Debug for Cell {
@@ -221,8 +214,8 @@ impl Debug for Cell {
         let fg = self.style.foreground.maybe();
         let attr = self.style.attributes.maybe();
 
-        let g = from_fn(|f| match self.grapheme.as_cluster() {
-            Some(cluster) => f.write_str(&cluster),
+        let g = from_fn(|f| match self.grapheme.glyph() {
+            Some(grapheme) => f.write_str(&grapheme),
             // No arena here — show the slot rather than nothing.
             None => write!(f, "{:?}", self.grapheme),
         });
@@ -231,8 +224,8 @@ impl Debug for Cell {
             (Some(bg), Some(fg), attr) => {
                 let mut debug = f.debug_struct("Cell");
 
-                if !self.is_blank() {
-                    debug.field("grapheme", &g);
+                if !self.is_vacant() {
+                    debug.field("glyph", &g);
                 }
                 debug.field("background", &bg);
                 debug.field("foreground", &fg);
@@ -254,7 +247,7 @@ impl Debug for Cell {
                     "Cell"
                 });
 
-                if !self.is_blank() {
+                if !self.is_vacant() {
                     debug.field(&g);
                 }
 
@@ -307,24 +300,24 @@ mod tests {
 
     #[test]
     fn cell_from_char() {
-        let cell = Cell::new('A').bold().foreground(Color::Rgb(255, 0, 0));
+        let cell = Cell::from('A').bold().foreground(Color::Rgb(255, 0, 0));
         assert!(!cell.is_whitespace());
         assert_eq!(cell.width(), 1);
         assert_eq!(cell.style().foreground, Color::Rgb(255, 0, 0));
         assert!(cell.style().attributes.contains(Attribute::Bold));
 
-        assert_eq!(cell.as_char(), Some('A'));
+        assert_eq!(cell.char(), Some('A'));
     }
 
     #[test]
     fn cell_with_wide_char() {
-        let cell = Cell::new('中');
+        let cell = Cell::from('中');
         assert_eq!(cell.width(), 2);
     }
 
     #[test]
     fn cell_clear() {
-        let cell_before = Cell::new('Z').foreground(Color::Index(1));
+        let cell_before = Cell::from('Z').foreground(Color::Index(1));
         let mut cell = cell_before;
         Cell::clear(&mut cell);
         assert!(cell.is_whitespace());

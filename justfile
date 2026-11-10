@@ -6,14 +6,30 @@ export RUST_BACKTRACE := "full"
 build:
     cargo build
 
+
 # Run a binary
-run name:
+bench name="":
+    #!/usr/bin/fish
+
+    set -l items $(cargo metadata --no-deps --format-version=1 | jq -r ' .packages[] | select(.name == "kosmos") | .targets[] | select(.kind[] == "bench") | .name' | sort)
+    set -l matches (string match -r -i ".*{{name}}.*" $items)
+        if test (count $matches) -eq 1
+            just _bench "$matches[1]"
+        else
+            just _bench (string split0 $items | fzy)
+        end
+
+_bench name:
+    cargo bench --bench {{ name }}
+
+# Run a binary
+run name="inline":
 	cargo run --quiet --example {{ name }}
 
 # Run a binary and watch for changes
 dev name="inline":
     #!/usr/bin/fish
-    set -l items $(cargo metadata --no-deps --format-version=1 | rg 'inline' | jq -r ' .packages[] | select(.name == "kosmos") | .targets[] | select(.kind[] == "example") | .name' | sort)
+    set -l items $(cargo metadata --no-deps --format-version=1 | jq -r ' .packages[] | select(.name == "kosmos") | .targets[] | select(.kind[] == "example") | .name' | sort)
     set -l matches (string match -r -i ".*{{name}}.*" $items)
 
     if test (count $matches) -eq 1

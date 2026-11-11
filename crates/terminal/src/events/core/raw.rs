@@ -16,6 +16,8 @@ use std::os::unix::io::AsRawFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+use rustix::io::{read, Errno};
+use utils::Timeout;
 
 const BYTES_EVENT_KEY: usize = 0;
 const RESIZE_EVENT_KEY: usize = 1;
@@ -102,10 +104,8 @@ impl RawEventSource {
             flag: self.woken.clone(),
         }
     }
-
     pub fn poll(&mut self, timeout: Option<Duration>) -> io::Result<Option<RawEvent<'_>>> {
-        let deadline = timeout.map(|timeout| Instant::now() + timeout);
-        self.poll_until(deadline)
+        self.poll_until(timeout.map(|timeout| Instant::now() + timeout))
     }
 
     /// [`poll`](Self::poll) with an absolute deadline; `None` blocks forever.
@@ -159,7 +159,7 @@ impl RawEventSource {
             self.pending_resize = true;
         }
         if bytes {
-            if let Some(n) = read_complete(&self.fd, &mut self.buf)? {
+            if let Some(n) = self.read_complete()? {
                 return Ok(Step::Bytes(n));
             }
         }
@@ -178,6 +178,26 @@ impl RawEventSource {
             return Ok(Some(Step::Resize(ws)));
         }
         Ok(None)
+    }
+
+    /// One read from the tty.
+    ///
+    /// - `Ok(Some(n))`: `n > 0` bytes read.
+    /// - `Ok(None)`: would block (nothing to read right now).
+    /// - `Err(UnexpectedEof)`: the terminal went away. Linux reports a hung-up
+    ///   pty as `EIO`, macOS as a 0-byte read; both are normalised to this.
+    ///
+    /// `EINTR` is retried internally.
+    fn read_complete(&mut self) -> io::Result<Option<usize>> {
+        loop {
+            match read(&self.fd, &mut *self.buf) {
+                Ok(0) | Err(Errno::IO) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(n) => return Ok(Some(n)),
+                Err(Errno::INTR) => continue,
+                Err(Errno::AGAIN) => return Ok(None),
+                Err(e) => return Err(e.into()),
+            }
+        }
     }
 }
 

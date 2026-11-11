@@ -16,14 +16,14 @@ pub(crate) const DEFAULT_GRACE: Duration = Duration::from_millis(100);
 
 #[derive(Debug)]
 pub(crate) struct Core {
-    decoder: Decoder,
-    queue: VecDeque<Event>,
+    pub decoder: Decoder,
+    pub queue: VecDeque<Event>,
     /// When the decoder last received bytes and is still holding an
     /// ambiguous prefix (lone ESC, partial CSI, ...).
-    pending: Option<Instant>,
+    pub pending: Option<Instant>,
     /// How long the decoder may sit on that prefix with *no further input*
     /// before it is decoded as-is.
-    grace: Duration,
+    pub grace: Duration,
 }
 
 impl Core {

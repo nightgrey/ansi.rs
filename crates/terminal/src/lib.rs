@@ -42,6 +42,7 @@
 #![feature(can_vector)]
 #![feature(once_cell_try)]
 #![feature(deque_extend_front)]
+extern crate core;
 
 mod capabilities;
 mod events;

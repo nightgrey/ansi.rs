@@ -3,6 +3,7 @@ use ansi::Event;
 use std::io;
 use std::os::fd::OwnedFd;
 use std::time::{Duration, Instant};
+use utils::Timeout;
 
 /// A reader of decoded [events](Event) from one terminal input source.
 ///

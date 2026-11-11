@@ -56,7 +56,33 @@ impl Decoder {
     pub fn feed(&mut self, bytes: &[u8]) {
         self.buffer.extend_from_slice(bytes)
     }
+    pub fn feed_with(&mut self, bytes: &[u8], f: impl FnMut(Event)) {
+        self.run(bytes, true, f);
+    }
+    fn run(&mut self, bytes: &[u8], more: bool, mut f: impl FnMut(Event)) {
+        let mut buffer = std::mem::take(&mut self.buffer);
+        let had_carry = !buffer.is_empty();
+        if had_carry { buffer.extend_from_slice(bytes); }
+        let data: &[u8] = if had_carry { &buffer } else { bytes };
 
+        let mut i = 0;
+        while i < data.len() {
+            match decode(&data[i..], self.encoding, more) {               // your stateless parser
+                Incremental::Some(event, n) => { f(event); i += n;}
+                Incremental::None(0) if more => break,
+                Incremental::None(0) => i = data.len(),
+                Incremental::None(n) => i += n,
+            }
+        }
+
+        if more {
+            if had_carry { buffer.drain(..i); }
+            else { buffer.clear(); buffer.extend_from_slice(&bytes[i..]); }
+        } else {
+            buffer.clear();      // final: nothing is carried over
+        }
+        self.buffer = buffer;
+    }
     /// Returns the next event.
     pub fn next(&mut self) -> Option<Event> {
         self.drain().next()
@@ -84,7 +110,10 @@ impl Decoder {
     pub fn flush(&mut self) -> Flush {
         Flush::new(self)
     }
-
+    
+    pub fn flush_with(&mut self, f: impl FnMut(Event)) {
+        self.run(&[], false, f);
+    }
     pub fn flush_into<'a, E: Extend<Event>>(&'a mut self, collection: &'a mut E) -> &'a mut E
     where
         Self: Sized,

@@ -23,14 +23,6 @@ pub(crate) fn set_nonblocking_and_cloexec(fd: impl AsFd) -> io::Result<()> {
     Ok(())
 }
 
-/// One read from the tty.
-///
-/// - `Ok(Some(n))`: `n > 0` bytes read.
-/// - `Ok(None)`: would block (nothing to read right now).
-/// - `Err(UnexpectedEof)`: the terminal went away. Linux reports a hung-up
-///   pty as `EIO`, macOS as a 0-byte read; both are normalised to this.
-///
-/// `EINTR` is retried internally.
 pub(crate) fn read_complete(fd: impl AsFd, buf: &mut [u8]) -> io::Result<Option<usize>> {
     let fd = fd.as_fd();
     loop {

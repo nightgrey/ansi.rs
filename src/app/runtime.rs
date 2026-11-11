@@ -1,11 +1,12 @@
 //! The frame driver: one value holding the session, the geometry and the stages.
 
 use crate::{Target, RenderError, Renderer, Viewport, ViewportDiff, ViewportMode};
-use ansi::{Capabilities, CursorPosition, Kitty, Mode, Write as _};
+use ansi::{Capabilities, CursorPosition, Event, Kitty, Mode, Write as _};
 use geometry::{Bounded, Point, Size};
 use number::SaturatingAdd;
 use std::io;
 use std::io::Write;
+use std::ops::ControlFlow;
 use std::time::Instant;
 use terminal::{Session, SessionOptions, TtyOps};
 use thiserror::Error;
@@ -98,7 +99,94 @@ impl<T: Target, W: Write> Runtime<T, W> {
     pub fn size(&self) -> Size {
         self.viewport.size()
     }
+    pub fn run<F>(&mut self, mut handler: F) -> Result<(), AppError>
+    where
+        F: FnMut(&mut T, &Event) -> ControlFlow<()>,
+    {
+        // First frame is unconditional: don't make startup wait 16 ms.
+        self.draw()?;
 
+        // Set when a batch fills MAX_BATCH; next iteration uses zero timeout.
+        let mut events_pending = false;
+
+        loop {
+            // --- draw if requested and budget permits ---
+            if self.redraw_requested.load(Ordering::Relaxed)
+                && self.last_frame.elapsed() >= FRAME_BUDGET
+            {
+                self.draw()?;
+            }
+
+            // --- how long to wait for input ---
+            //  * events_pending: drain buffered events without blocking
+            //  * redraw pending: wake at the frame deadline
+            //  * otherwise: block until an event arrives
+            let timeout = if events_pending {
+                Some(Duration::ZERO)
+            } else if self.redraw_requested.load(Ordering::Relaxed) {
+                Some(FRAME_BUDGET.saturating_sub(self.last_frame.elapsed()))
+            } else {
+                None
+            };
+
+            let first = crate::events::read(timeout)?;
+
+            // --- batch ---
+            let mut batch: Vec<Event> = Vec::with_capacity(8);
+            if let Some(event) = first {
+                batch.push(event);
+                while batch.len() < MAX_BATCH {
+                    match crate::events::try_read()? {
+                        Some(event) => batch.push(event),
+                        None => break,
+                    }
+                }
+            }
+            events_pending = batch.len() == MAX_BATCH;
+
+            // --- coalesce resize to the last one in the batch ---
+            let mut coalesced_resize: Option<Size> = None;
+            let mut break_loop = false;
+
+            for event in &batch {
+                if let Event::Resize(size) = event {
+                    coalesced_resize = Some(*size);
+                } else {
+                    match handler(&mut self.content, event) {
+                        ControlFlow::Continue => {}
+                        ControlFlow::Redraw => {
+                            self.redraw_requested.store(true, Ordering::Relaxed);
+                        }
+                        ControlFlow::Break => {
+                            break_loop = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // Applied once, after the batch, so a multi-resize burst
+            // costs one viewport update and one repaint.
+            if let Some(size) = coalesced_resize {
+                self.resize(size);
+                self.request_redraw();
+            }
+
+            if break_loop {
+                break;
+            }
+        }
+
+        Ok(())
+    }
+
+    fn draw(&mut self) -> Result<(), AppError> {
+        self.frame()?;                                    // RenderError -> AppError
+        self.redraw_requested.store(false, Ordering::Relaxed);
+        self.last_frame = Instant::now();
+        self.frame_id = self.frame_id.wrapping_add(1);
+        Ok(())
+    }
     /// Paints one frame: measure the content, solve the viewport, reconcile
     /// the renderer with it, paint the back buffer and flush the diff.
     ///
@@ -211,44 +299,6 @@ impl<T: Target, W: Write> Runtime<T, W> {
         self.viewport.fit(size);
     }
 
-    /// Leaves the cursor after an inline band instead of in the middle of it.
-    ///
-    /// On the alternate screen the terminal restores the cursor on teardown;
-    /// an inline band owns space on the main screen, so the prompt has to
-    /// start below the band.
-    fn park_cursor(&mut self) {
-        if !self.viewport.mode().is_inline() {
-            return;
-        }
-
-        let terminal = self.viewport.size();
-        // An unmeasured band painted nothing, so it has no rows to skip.
-        let height = self
-            .viewport
-            .content()
-            .map_or(0, |_| self.viewport.height());
-        let below = self
-            .viewport
-            .origin()
-            .y
-            .saturating_add(height)
-            .min(terminal.height);
-
-        let _ = if below < terminal.height {
-            self.session.write_escape(CursorPosition(0, below))
-        } else {
-            // The band already reaches the bottom: a newline scrolls one row
-            // and leaves the prompt at the new last row.
-            self.session.write_all(b"\r\n")
-        };
-        let _ = self.session.flush();
-    }
-}
-
-impl<T: Target, W: Write> Drop for Runtime<T, W> {
-    fn drop(&mut self) {
-        self.park_cursor();
-    }
 }
 
 /// Construction options for [`Runtime::new`].

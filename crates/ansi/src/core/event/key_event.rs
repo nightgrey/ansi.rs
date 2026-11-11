@@ -1,4 +1,4 @@
-use crate::{EventLike, Meta, WithButton, WithMeta};
+use crate::{Event, EventLike, Meta, WithButton, WithMeta};
 use compact_str::CompactString;
 use std::borrow::Cow;
 use std::fmt;
@@ -359,6 +359,12 @@ const impl From<NumpadKey> for Key {
     }
 }
 
+impl From<Key> for Event {
+    #[inline]
+    fn from(value: Key) -> Self {
+        Event::Key(KeyEvent::Down(value))
+    }
+}
 /// A media control key (play/pause, volume, track control, ...).
 #[derive(Debug, Copy)]
 #[derive_const(Clone, PartialEq, Eq, Default)]

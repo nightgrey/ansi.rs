@@ -7,7 +7,9 @@ use geometry::Point;
 use utils::Timeout;
 
 use crate::find;
-use crate::ops::fd_ops::CURSOR_POSITION_TIMEOUT;
+
+/// How long [`TtyOps::try_cursor_position`] waits for the terminal to answer.
+pub const CURSOR_POSITION_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// Whether `event` is the terminal's answer to a cursor position request.
 ///

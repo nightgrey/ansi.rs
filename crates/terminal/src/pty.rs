@@ -355,7 +355,6 @@ impl PtyRaw {
     /// Open a fresh PTY and returns a handle to it.
     pub fn try_open() -> io::Result<Self> {
         let OpenPty { user, controller } = openpty(None, None)?;
-        user.make_raw()?;
         Ok(Self { controller, user })
     }
 

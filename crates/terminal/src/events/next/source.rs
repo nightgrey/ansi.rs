@@ -11,12 +11,9 @@ use std::io::Read;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, RawFd};
 use std::os::unix::net::UnixStream;
 use derive_more::{Deref, DerefMut};
-use filedescriptor::{FileDescriptor, Pipe};
-use rustix::io::{fcntl_getfd, fcntl_setfd, FdFlags};
 use geometry::Size;
 use utils::bit;
-use crate::{FdOps, TtyRaw};
-use crate::events::set_nonblocking_and_cloexec;
+use crate::{Flags, FdOps, };
 use crate::pty::PtyRaw;
 
 #[bit(3)]
@@ -34,23 +31,25 @@ pub struct Source {
 
 impl Source {
     pub fn try_new() -> io::Result<Self> {
+        // Prefer a *private* description of the controlling terminal: it is
+        // switched to non-blocking, which must not be visible to `stdin` or
+        // `stdout`, and it should be the only handle draining the input
+        // queue the poller watches.
         #[cfg(not(test))]
         let fd = {
-            // Prefer a *private* description of the controlling terminal: it is
-            // switched to non-blocking, which must not be visible to `stdin` or
-            // `stdout`, and it should be the only handle draining the input
-            // queue the poller watches.
-            open("/dev/tty", OFlags::RDWR | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty())?
+            open("/dev/tty", Flags::RDWR | Flags::NONBLOCK | Flags::CLOEXEC, Mode::empty())?
         };
         #[cfg(test)]
-        let fd = PtyRaw::try_new()?.try_clone_to_owned()?;
+        let fd = {
+            let pty = PtyRaw::try_open()?.try_clone_to_owned()?;
+            pty.set_flags(Flags::RDWR | Flags::NONBLOCK | Flags::CLOEXEC)?;
+            pty
+        };
 
         Self::try_with(fd)
     }
-    
-    pub fn try_with(fd: OwnedFd) -> io::Result<Self> {
-        // Own open file description: O_NONBLOCK stays invisible to stdin/stdout.
 
+    pub fn try_with(fd: OwnedFd) -> io::Result<Self> {
         let signals = Signals::new()?;
         let wake = eventfd(0, EventfdFlags::NONBLOCK | EventfdFlags::CLOEXEC)?;
 
@@ -59,8 +58,6 @@ impl Source {
 
     pub fn waker(&self) -> Waker { Waker(self.wake.clone()) }
 
-    /// One `poll(2)` over three fds. Past deadline => zero timeout.
-    /// EINTR => empty `Ready` (the caller's loop re-checks everything).
     pub(crate) fn wait(&self, until: Option<Instant>) -> io::Result<Ready> {
         let mut fds = [
             PollFd::new(&self.fd, PollFlags::IN),
@@ -68,15 +65,11 @@ impl Source {
             PollFd::new(&*self.wake, PollFlags::IN),
         ];
 
-        match poll(&mut fds, until.map(|u| {
-            let d = u.saturating_duration_since(Instant::now());
-            Timespec { tv_sec: d.as_secs() as _, tv_nsec: d.subsec_nanos() as _ }
-        }).as_ref()) {
+        match poll(&mut fds, until.map(|u| Timespec::try_from(u.saturating_duration_since(Instant::now())).unwrap_or_default()).as_ref()) {
             Ok(_) => {}
             Err(Errno::INTR) => return Ok(Ready::default()),
             Err(e) => return Err(e.into()),
         }
-        // HUP/ERR count as readable so `read` surfaces the EIO / 0-byte EOF.
         Ok(Ready::new(
             fds[0].revents().intersects(PollFlags::IN | PollFlags::HUP | PollFlags::ERR),
             fds[1].revents().intersects(PollFlags::IN),
@@ -87,17 +80,17 @@ impl Source {
     pub fn fill(&self, buf: &mut [u8]) -> io::Result<Option<usize>> {
         loop {
             return match read(&self.fd, &mut *buf) {
-                Ok(0) | Err(Errno::IO) => return Err(io::ErrorKind::UnexpectedEof.into()),
-                Ok(n) => return Ok(Some(n)),
+                Ok(0) | Err(Errno::IO) => Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(n) => Ok(Some(n)),
                 Err(Errno::INTR) => continue,
-                Err(Errno::AGAIN) => return Ok(None),
-                Err(e) => return Err(e.into()),
+                Err(Errno::AGAIN) => Ok(None),
+                Err(e) => Err(e.into()),
             };
         }
     }
 
     /// True if at least one SIGWINCH was pending; a burst collapses to one.
-    pub(crate) fn drain_sig(&self) -> io::Result<bool> {
+    pub(crate) fn drain_sigwinch(&self) -> io::Result<bool> {
         let mut b = [0u8; 64];
         let mut any = false;
         loop {
@@ -119,8 +112,7 @@ impl Source {
     }
 
     pub(crate) fn size(&self) -> io::Result<Size> {
-        let ws = tcgetwinsize(&self.fd)?;
-        Ok(Size::new(ws.ws_col, ws.ws_row))
+        self.fd.try_size()
     }
 }
 

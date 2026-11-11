@@ -30,14 +30,14 @@
 
 use ansi::Write as _;
 use geometry::{Rect, Size};
-use rustix::io::ioctl_fionbio;
+use rustix::io::{ioctl_fionbio, FdFlags, fcntl_getfd, fcntl_setfd};
 use rustix::termios::{OptionalActions, Termios, Winsize, tcgetattr, tcgetwinsize, tcsetattr};
 use std::io;
 use std::os::fd::AsFd;
-use std::time::Duration;
+use rustix::fs::{fcntl_getfl, OFlags, fcntl_setfl};
 
-/// How long [`TtyOps::try_cursor_position`] waits for the terminal to answer.
-pub const CURSOR_POSITION_TIMEOUT: Duration = Duration::from_millis(100);
+
+pub type Flags = OFlags;
 
 /// Termios operations on a terminal file descriptor.
 ///
@@ -97,6 +97,9 @@ pub trait FdOps {
     /// This flag belongs to the *open file description*, not the descriptor,
     /// so it is shared with every `dup` of the same handle.
     fn set_nonblocking(&self, non_blocking: bool) -> io::Result<()>;
+
+    fn get_flags(&self) -> io::Result<OFlags>;
+    fn set_flags(&self, flags: Flags) -> io::Result<()>;
 }
 
 impl<F: AsFd> FdOps for F {
@@ -155,5 +158,11 @@ impl<F: AsFd> FdOps for F {
 
     fn set_nonblocking(&self, non_blocking: bool) -> io::Result<()> {
         ioctl_fionbio(self, non_blocking).map_err(Into::into)
+    }
+    fn get_flags(&self) -> io::Result<OFlags> {
+        fcntl_getfl(self.as_fd()).map_err(Into::into)
+    }
+    fn set_flags(&self, flags: Flags) -> io::Result<()> {
+        fcntl_setfl(self.as_fd(), flags).map_err(Into::into)
     }
 }

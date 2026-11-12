@@ -355,6 +355,7 @@ impl PtyRaw {
     /// Open a fresh PTY and returns a handle to it.
     pub fn try_open() -> io::Result<Self> {
         let OpenPty { user, controller } = openpty(None, None)?;
+        user.make_raw()?;
         Ok(Self { controller, user })
     }
 
@@ -400,7 +401,7 @@ impl AsFd for PtyRaw {
 impl IntoRawFd for PtyRaw {
     #[inline]
     fn into_raw_fd(self) -> RawFd {
-        self.user.as_raw_fd()
+        self.user.into_raw_fd()
     }
 }
 

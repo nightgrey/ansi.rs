@@ -77,7 +77,7 @@ derive_more = { version = "2.1.1", features = ["full"] }
 paste = "1.0.15"
 thiserror = "2.0.21"
 smol = "2.0.2"
-parking_lot = "0.13.0"
+parking_lot = { version = "0.13.0", features = ["arc_lock"] }
 rapidhash = "4.5.1"
 syn = { version = "3.0.9", features = ["full"] }
 quote = "1.0.47"

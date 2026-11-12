@@ -1,354 +1,187 @@
-use super::*;
-use ansi::Event;
-use std::io;
-use std::os::fd::OwnedFd;
-use std::time::{Duration, Instant};
-use utils::Timeout;
+use rustix::{
+    event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec},
+    fs::{open, Mode, OFlags},
+    io::{read, write, Errno},
+    termios::tcgetwinsize,
+};
+use signal_hook::{consts::SIGWINCH, low_level::{pipe, unregister}, SigId};
+use std::{io, os::{fd::OwnedFd}, sync::Arc, time::{Duration, Instant}};
+use std::fmt::{Debug, Formatter};
+use std::io::Read;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, RawFd};
+use std::os::unix::net::UnixStream;
+use derive_more::{Deref, DerefMut};
+use geometry::Size;
+use utils::{bit, Timeout};
+use crate::{Flags, FdOps, };
+use crate::pty::PtyRaw;
 
-/// A reader of decoded [events](Event) from one terminal input source.
-///
-/// Every reading method is the same loop: hand out what is already decoded,
-/// then wait for more input, anchored to one absolute deadline.
-#[derive(Debug)]
+#[bit(3)]
+struct Ready { tty: bool, sigwinch: bool, wake: bool }
+impl Default for Ready {
+    fn default() -> Self {
+        Ready::empty()
+    }
+}
+
 pub struct EventSource {
-    source: RawEventSource,
-    core: Core,
-    skipped: Vec<Event>,
+    fd: OwnedFd,
+    signals: Signals,
+    wake: Arc<OwnedFd>,
 }
 
 impl EventSource {
     pub fn try_new() -> io::Result<Self> {
-        let source = RawEventSource::try_new()?;
-        Ok(Self {
-            source,
-            skipped: Vec::new(),
-            core: Core::default(),
-        })
+        // Prefer a *private* description of the controlling terminal: it is
+        // switched to non-blocking, which must not be visible to `stdin` or
+        // `stdout`, and it should be the only handle draining the input
+        // queue the poller watches.
+        #[cfg(not(test))]
+        let fd = open("/dev/tty", Flags::RDWR | Flags::NONBLOCK | Flags::CLOEXEC, Mode::empty())?;
+       #[cfg(test)]
+       let fd = PtyRaw::try_new()?.try_clone_to_owned()?;
+
+        Self::try_with(fd)
     }
 
     pub fn try_with(fd: OwnedFd) -> io::Result<Self> {
-        let source = RawEventSource::try_with(fd)?;
-        Ok(Self {
-            source,
-            skipped: Vec::new(),
-            core: Core::default(),
-        })
+        let signals = Signals::new()?;
+        let wake = eventfd(0, EventfdFlags::NONBLOCK | EventfdFlags::CLOEXEC)?;
+        fd.set_flags(Flags::RDWR | Flags::NONBLOCK | Flags::CLOEXEC)?;
+
+        Ok(Self { fd, signals, wake: Arc::new(wake) })
     }
 
-    pub fn with_grace(mut self, duration: Duration) -> Self {
-        self.core.set_grace(duration);
-        self
+    pub fn waker(&self) -> Waker { Waker(self.wake.clone()) }
+
+    pub(crate) fn wait(&self, until: Option<Instant>) -> io::Result<Ready> {
+        let mut fds = [
+            PollFd::new(&self.fd, PollFlags::IN ),
+            PollFd::new(&self.signals, PollFlags::IN),
+            PollFd::new(&*self.wake, PollFlags::IN),
+        ];
+
+        match poll(&mut fds, until.map(|instant| Timespec::try_from(instant.saturating_duration_since(Instant::now())).unwrap_or_default()).as_ref()) {
+            Ok(_) => {}
+            Err(Errno::INTR) => return Ok(Ready::default()),
+            Err(e) => return Err(e.into()),
+        }
+        Ok(Ready::new(
+            fds[0].revents().intersects(PollFlags::IN | PollFlags::HUP | PollFlags::ERR),
+            fds[1].revents().intersects(PollFlags::IN),
+            fds[2].revents().intersects(PollFlags::IN),
+        ))
     }
 
-    /// Handle for waking a blocked [`poll`](Self::poll) from another thread.
-    pub fn waker(&self) -> Waker {
-        self.source.waker()
-    }
-
-    pub fn poll(
-        &mut self,
-        duration: impl Into<Option<Duration>>,
-        pred: impl FnMut(&Event) -> bool,
-    ) -> io::Result<Option<Event>> {
-        let deadline = duration.into().map(|duration| Instant::now() + duration);
-        self.poll_until(deadline, pred)
-    }
-
-    /// [`poll`](Self::poll) with an absolute deadline; `None` waits forever.
-    ///
-    /// A call ends in exactly one of three ways: an event that satisfies
-    /// `pred`, the deadline, or an error. Note what is *not* in that list — a
-    /// wake-up with nothing to give is never retried at the same instant, so
-    /// the loop cannot degrade into a busy poll.
-    pub fn poll_until(
-        &mut self,
-        deadline: Option<Instant>,
-        mut pred: impl FnMut(&Event) -> bool,
-    ) -> io::Result<Option<Event>> {
-        let result = 'poll: loop {
-            // What is already decoded costs no syscall.
-            while let Some(event) = self.core.pop_front() {
-                if pred(&event) {
-                    break 'poll Ok(Some(event));
-                }
-                self.skipped.push(event);
-            }
-
-            // Wait for input, but never past the caller's deadline or the
-            // decoder's grace deadline (`None` is "no deadline", not "now").
-            let now = Instant::now();
-            let deadline = match (deadline, self.core.grace_end()) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (some, None) | (None, some) => some,
+    pub fn fill(&self, buf: &mut [u8]) -> io::Result<Option<usize>> {
+        loop {
+            return match rustix::io::read(&self.fd, &mut *buf) {
+                Ok(0) | Err(Errno::IO) => Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(n) => Ok(Some(n)),
+                Err(Errno::INTR) => continue,
+                Err(Errno::AGAIN) => Ok(None),
+                Err(e) => Err(e.into()),
             };
+        }
+    }
 
-            let step = match self.source.poll_until(deadline) {
-                Ok(step) => step,
-                // The skipped events must go back even when the source fails,
-                // otherwise they would be replayed out of order later.
-                Err(error) => break 'poll Err(error),
-            };
-
-            match step {
-                Some(RawEvent::Bytes(bytes)) => self.core.feed(bytes, now),
-                Some(RawEvent::Resize(size)) => self.core.push_back(Event::Resize(size)),
-                Some(RawEvent::Notify) => break 'poll Ok(None),
-                None => {
-                    let now = Instant::now();
-                    // A partial sequence that has been silent for the whole
-                    // grace period is decoded as-is.
-                    if self.core.flush_pending_at(now) {
-                        continue;
-                    }
-                    // Nothing arrived and nothing is due: stop. Polling again
-                    // here, at the same instant, would never terminate.
-                    if deadline.is_some_and(|deadline| now >= deadline) {
-                        break 'poll Ok(None);
-                    }
-                }
+    /// True if at least one SIGWINCH was pending; a burst collapses to one.
+    pub(crate) fn drain_sigwinch(&self) -> io::Result<bool> {
+        let mut b = [0u8; 64];
+        let mut any = false;
+        loop {
+            match read(&self.signals, &mut b) {
+                Ok(0) | Err(Errno::AGAIN) => return Ok(any),
+                Ok(_) => any = true,
+                Err(Errno::INTR) => {}
+                Err(e) => return Err(e.into()),
             }
-        };
-
-        self.core.extend_front(self.skipped.drain(..));
-        result
+        }
     }
 
-    /// Blocks up to `duration` for the next event; `None` waits forever.
-    pub fn read(&mut self, duration: impl Into<Option<Duration>>) -> io::Result<Option<Event>> {
-        self.poll(duration, |_| true)
+    pub(crate) fn drain_wake(&self) -> io::Result<()> {
+        let mut b = [0u8; 8];
+        match read(&*self.wake, &mut b) { // eventfd read resets the counter
+            Ok(_) | Err(Errno::AGAIN) => Ok(()),
+            Err(e) => Err(e.into()),
+        }
     }
 
-    /// Returns an event only if one is already available.
-    pub fn try_read(&mut self) -> io::Result<Option<Event>> {
-        self.poll(Duration::ZERO, |_| true)
-    }
-
-    /// Blocks up to `duration` for the first event that satisfies `pred`.
-    pub fn find(
-        &mut self,
-        duration: impl Into<Option<Duration>>,
-        pred: impl FnMut(&Event) -> bool,
-    ) -> io::Result<Option<Event>> {
-        self.poll(duration, pred)
-    }
-
-    /// Returns the first queued event that satisfies `pred`, without waiting.
-    pub fn try_find(&mut self, pred: impl FnMut(&Event) -> bool) -> io::Result<Option<Event>> {
-        self.poll(Duration::ZERO, pred)
-    }
-
-    /// Drains the events that are available right now.
-    ///
-    /// Stops at the first I/O error: an iterator cannot report one, and
-    /// continuing would spin on a dead source.
-    pub fn drain(&mut self) -> impl Iterator<Item = Event> {
-        let mut failed = false;
-        std::iter::from_fn(move || {
-            if failed {
-                return None;
-            }
-
-            match self.poll_until(Some(Instant::now()), |_| true) {
-                Ok(event) => event,
-                Err(_) => {
-                    failed = true;
-                    None
-                }
-            }
-        })
+    pub(crate) fn size(&self) -> io::Result<Size> {
+        self.fd.try_size()
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::pty::*;
-    use ansi::{Key, KeyEvent};
-    use serial_test::serial;
-    use std::io::Write;
-    use std::thread::sleep;
+#[derive(Deref, DerefMut)]
+pub(crate) struct Signals {
+    #[deref]
+    #[deref_mut]
+    read: UnixStream,
+    id: SigId,
+}
 
-    const LONG: Duration = Duration::from_secs(1);
-    const SHORT: Duration = Duration::from_millis(5);
+impl Signals {
+    pub fn new() -> io::Result<Self> {
+        let (read, write) = UnixStream::pair()?;
+        read.set_nonblocking(true)?;
+        write.set_nonblocking(true)?;
 
-    #[test]
-    #[serial]
-    fn lone_esc_flushes_after_timeout() -> io::Result<()> {
-        let mut pty = PtyRaw::new();
-        let mut source = EventSource::try_with(pty.try_clone_to_owned()?)?;
-
-        pty.write_all(b"\x1b")?;
-        let t = Instant::now();
-        assert_eq!(
-            source.read(LONG)?,
-            Some(Event::from(KeyEvent::Down(Key::Escape)))
-        );
-        let elapsed = t.elapsed();
-        assert!(
-            elapsed >= Duration::from_millis(20),
-            "flushed too early: {elapsed:?}"
-        );
-        assert!(
-            elapsed < Duration::from_millis(500),
-            "flushed too late: {elapsed:?}"
-        );
-        Ok(())
+        Ok(Self { read, id: pipe::register(SIGWINCH, write)? })
     }
 
-    #[test]
-    #[serial]
-    fn sequence_split_across_reads_is_one_event() -> io::Result<()> {
-        let mut pty = PtyRaw::new();
-        let mut source = EventSource::try_with(pty.try_clone_to_owned()?)?;
-
-        pty.write_all(b"\x1b")?;
-        sleep(Duration::from_millis(10));
-        pty.write_all(b"[A")?;
-
-        assert_eq!(source.read(LONG)?, Some(Event::Keydown(Key::Up)));
-        assert_eq!(source.try_read()?, None);
-        Ok(())
+    /// Drain the pipe without blocking. True if at least one SIGWINCH was
+    /// delivered since the last drain (a burst coalesces into one `true`).
+    pub fn drain(&self) -> io::Result<bool> {
+        let mut buf = [0u8; 64];
+        let mut any = false;
+        loop {
+            match read(&self, &mut buf) {
+                Ok(0) | Err(Errno::AGAIN) => return Ok(any),
+                Ok(_) => any = true,
+                Err(Errno::INTR) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
     }
+}
 
-    #[test]
-    #[serial]
-    fn waker_returns_none() -> io::Result<()> {
-        let pty = PtyRaw::new();
-        let mut source = EventSource::try_with(pty.try_clone_to_owned()?)?;
-        let waker = source.waker();
+impl Drop for Signals {
+    fn drop(&mut self) { unregister(self.id); }
+}
 
-        let t = std::thread::spawn(move || {
-            sleep(Duration::from_millis(50));
-            waker.wake().unwrap();
-        });
-        assert_eq!(source.read(SHORT)?, None);
-        t.join().unwrap();
-        Ok(())
+impl AsFd for Signals {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.read.as_fd()
     }
+}
 
-    #[test]
-    #[serial]
-    fn wait_for_preserves_skipped_events() -> io::Result<()> {
-        let mut pty = PtyRaw::new();
-        let mut source = EventSource::try_with(pty.try_clone_to_owned()?)?;
-
-        pty.write_all(b"abc")?;
-        assert_eq!(
-            source.find(LONG, |e| e.eq(&Event::Key(KeyEvent::Down(Key::Char('c')))))?,
-            Some(Event::Key(KeyEvent::Down(Key::Char('c'))))
-        );
-        assert_eq!(source.try_read()?, Some(Event::from(KeyEvent::Down('a'))));
-        assert_eq!(source.try_read()?, Some(Event::from(KeyEvent::Down('b'))));
-        assert_eq!(source.try_read()?, None);
-        Ok(())
+impl AsRawFd for Signals {
+    fn as_raw_fd(&self) -> RawFd {
+        self.read.as_raw_fd()
     }
+}
 
-    #[test]
-    #[serial]
-    fn resize_mid_esc_does_not_disturb_timer() -> io::Result<()> {
-        let mut pty = PtyRaw::new();
-        let mut source = EventSource::try_with(pty.try_clone_to_owned()?)?;
-
-        pty.write_all(b"\x1b")?;
-        signal_hook::low_level::raise(signal_hook::consts::SIGWINCH)?;
-
-        assert!(matches!(source.read(LONG)?, Some(Event::Resize(_))));
-        Ok(())
+impl Read for Signals {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        Read::read(&mut self.read, buf)
     }
-
-    /// An idle source must give the thread back when the deadline expires.
-    #[test]
-    #[serial]
-    fn idle_source_returns_at_the_deadline() -> io::Result<()> {
-        let pty = PtyRaw::new();
-        let mut source = EventSource::try_with(pty.try_clone_to_owned()?)?;
-
-        let t = Instant::now();
-        assert_eq!(source.find(Duration::from_millis(60), |_| false)?, None);
-        let elapsed = t.elapsed();
-        assert!(
-            elapsed >= Duration::from_millis(50),
-            "returned before the deadline: {elapsed:?}"
-        );
-        assert!(
-            elapsed < Duration::from_secs(1),
-            "returned too late: {elapsed:?}"
-        );
-        Ok(())
+}
+impl Debug for Signals {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Signals").finish_non_exhaustive()
     }
+}
 
-    /// `try_read` is a non-blocking call, not a zero-length wait for input.
-    #[test]
-    #[serial]
-    fn try_read_does_not_block() -> io::Result<()> {
-        let pty = PtyRaw::new();
-        let mut source = EventSource::try_with(pty.try_clone_to_owned()?)?;
+#[derive(Clone)]
+pub struct Waker(Arc<OwnedFd>);
 
-        let t = Instant::now();
-        assert_eq!(source.try_read()?, None);
-        assert!(t.elapsed() < Duration::from_millis(50), "{:?}", t.elapsed());
-        Ok(())
-    }
-
-    /// A blocking poll must still wake for the decoder's grace deadline.
-    #[test]
-    #[serial]
-    fn blocking_poll_honours_the_grace_deadline() -> io::Result<()> {
-        let mut pty = PtyRaw::new();
-        let mut source =
-            EventSource::try_with(pty.try_clone_to_owned()?)?.with_grace(Duration::from_millis(20));
-
-        pty.write_all(b"\x1b")?;
-        let t = Instant::now();
-        assert_eq!(
-            source.poll(None, |_| true)?,
-            Some(Event::from(KeyEvent::Down(Key::Escape)))
-        );
-        assert!(
-            t.elapsed() < Duration::from_millis(500),
-            "{:?}",
-            t.elapsed()
-        );
-        Ok(())
-    }
-
-    /// After the grace deadline fires, the rest of the caller's budget is
-    /// still honoured rather than being spent on the decoded event.
-    #[test]
-    #[serial]
-    fn grace_flush_does_not_end_the_callers_timeout() -> io::Result<()> {
-        let mut pty = PtyRaw::new();
-        let mut source =
-            EventSource::try_with(pty.try_clone_to_owned()?)?.with_grace(Duration::from_millis(20));
-
-        pty.write_all(b"\x1b")?;
-        let t = Instant::now();
-        // Reject the ESC that the grace deadline decodes: the call must keep
-        // waiting until its own 150ms deadline.
-        assert_eq!(source.find(Duration::from_millis(150), |_| false)?, None);
-        let elapsed = t.elapsed();
-        assert!(
-            elapsed >= Duration::from_millis(140),
-            "gave up with the grace deadline: {elapsed:?}"
-        );
-        // The rejected event is still there.
-        assert_eq!(
-            source.try_read()?,
-            Some(Event::from(KeyEvent::Down(Key::Escape)))
-        );
-        Ok(())
-    }
-
-    /// A dead source must report an error: callers loop on these results, and
-    /// `None` would make them spin at 100% CPU.
-    #[test]
-    #[serial]
-    fn dead_source_errors_instead_of_returning_none() -> io::Result<()> {
-        let mut pty = PtyRaw::try_open()?;
-        let mut source = EventSource::try_with(pty.try_clone_to_owned()?)?;
-
-        drop(pty);
-        assert!(source.find(LONG, |_| false).is_err());
-        Ok(())
+impl Waker {
+    /// Lock-free, callable from any thread. Wakes coalesce; a wake while nobody
+    /// is polling makes the *next* poll return `Ok(None)` once.
+    pub fn wake(&self) -> io::Result<()> {
+        match write(&*self.0, &1u64.to_ne_bytes()) {
+            Ok(_) | Err(Errno::AGAIN) => Ok(()), // AGAIN = counter full = already readable
+            Err(e) => Err(e.into()),
+        }
     }
 }

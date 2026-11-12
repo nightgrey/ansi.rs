@@ -42,6 +42,7 @@
 #![feature(can_vector)]
 #![feature(once_cell_try)]
 #![feature(deque_extend_front)]
+#![feature(once_cell_get_mut)]
 extern crate core;
 
 mod capabilities;

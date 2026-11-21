@@ -1,86 +1,14 @@
-use std::sync::LazyLock;
-use icu_properties::{CodePointMapData, CodePointMapDataBorrowed, CodePointSetData, CodePointSetDataBorrowed};
-use icu_properties::props::{EastAsianWidth, EmojiPresentation, GeneralCategory, GraphemeClusterBreak};
-use unicode_width::UnicodeWidthStr;
 use crate::{Category, Class, Grapheme};
+use icu_properties::props::{
+    EastAsianWidth, EmojiPresentation, GeneralCategory, GraphemeClusterBreak,
+};
+use icu_properties::{
+    CodePointMapData, CodePointMapDataBorrowed, CodePointSetData, CodePointSetDataBorrowed,
+};
+use std::sync::LazyLock;
+use unicode_width::UnicodeWidthStr;
 
-pub const trait Classify {
-    fn classify(self) -> Class;
-}
-
-const impl Classify for u8 {
-    fn classify(self) -> Class {
-        ascii(self)
-    }
-}
-
-impl Classify for char {
-    fn classify(self) -> Class {
-        char(self)
-    }
-}
-
-impl Classify for &str {
-    fn classify(self) -> Class {
-        str(self)
-    }
-}
-
-/// The width and class of one ASCII byte, answered from the table.
-///
-/// `const`, so [`Glyph::from_ascii`](crate::Grapheme::from_ascii) can be.
-///
-/// # Panics
-///
-/// In debug builds, if `b` is not ASCII.
-#[inline]
-pub const fn ascii(b: u8) -> Class {
-    debug_assert!(b.is_ascii());
-    LATIN1[b as usize]
-}
-
-/// The width and class of one scalar.
-///
-/// Latin-1 scalars are answered from the table; anything above pays for the
-/// [`Properties`] data.
-#[inline]
-pub fn char(c: char) -> Class {
-    // The Latin-1 test comes first so the common case is a table index and
-    // nothing else — no lazy-init check, no vtable, no trie.
-    let code = c as u32;
-    if code <= LATIN1_MAX {
-        return LATIN1[code as usize];
-    }
-    Properties::new().char(c)
-}
-
-/// The width and class of one grapheme cluster.
-///
-/// Single scalars — including two-byte Latin-1 — are answered from the table; a
-/// genuine multi-scalar cluster goes through [`Properties::str`].
-#[inline]
-pub fn str(s: &str) -> Class {
-    let bytes = s.as_bytes();
-
-    match bytes {
-        // A single ASCII byte is a whole cluster and by far the most common
-        // input, so it short-circuits ahead of the lazy data too.
-        [b] if b.is_ascii() => return ascii(*b),
-        [] => return Class::new(0, Category::Control),
-        // `0xC2`/`0xC3` lead exactly `U+0080..=U+00FF`, and a two-byte string
-        // holding one is a single Latin-1 scalar — table-answerable, so `"é"`
-        // skips the Unicode data as surely as `'é'` does.
-        [lead @ (0xC2 | 0xC3), tail] => {
-            let code = ((u32::from(*lead) & 0x1F) << 6) | (u32::from(*tail) & 0x3F);
-            return LATIN1[code as usize];
-        }
-        _ => {}
-    }
-
-    Properties::new().str(s)
-}
-
-struct Properties {
+pub(crate) struct Classifier {
     /// `General_Category` — the first and cheapest lookup for most code points.
     gc: CodePointMapDataBorrowed<'static, GeneralCategory>,
     /// `East_Asian_Width` — decides the 1-vs-2-cell split.
@@ -93,7 +21,99 @@ struct Properties {
     ep: CodePointSetDataBorrowed<'static>,
 }
 
-impl Properties {
+impl Classifier {
+    /// Width and class of every **Latin-1** code point, resolved at compile time.
+    ///
+    /// A free `const` rather than a field on [`Classifier`], because this is the hot
+    /// path and reaching it through a `LazyLock` means an acquire load, an
+    /// initialised-check branch and a pointer hop to read a table the compiler
+    /// already has. None of `U+0000..=U+00FF` needs Unicode data, so it must not
+    /// touch the lazy state at all.
+    ///
+    /// # Why it runs past ASCII
+    ///
+    /// The upper half costs 256 more bytes and removes *five* trie lookups from
+    /// every accented Latin character — `é`, `ü`, `ñ`, `å`. That is not an exotic
+    /// input: it is most of what non-English Western European text is made of. The
+    /// rules up there are short enough to state exactly:
+    ///
+    /// - `U+0080..=U+009F` are C1 controls (`Cc`) — zero cells.
+    /// - `U+00A0` is NBSP (`Zs`) — one cell of whitespace.
+    /// - `U+00AD` is SOFT HYPHEN (`Cf`) — zero cells, like every other format character.
+    ///   (`unicode-width` calls it 1; this crate does not.)
+    /// - Everything else is one cell of text: nothing in Latin-1 is East Asian Wide, combining, or
+    ///   emoji-presentation.
+    ///
+    /// The whole table is duplicated policy, so it is pinned rather than trusted:
+    /// `the_latin1_table_agrees_with_the_unicode_tables` checks all 256 entries
+    /// against the real property data, and `ascii_agrees_with_of_char` pins
+    /// [`Glyph::from_ascii`](crate::Grapheme::from_ascii) — which restates the ASCII
+    /// half again because it must be callable in `const` — to it.
+    pub const LATIN1: [Class; 256] = {
+        let mut table = [Class::new(0, Category::Control); 256];
+        let mut i = 0;
+        while i < 256 {
+            let b = i as u8;
+            table[i] = if i < 128 {
+                if b.is_ascii_control() {
+                    Class::new(0, Category::Control)
+                } else if b.is_ascii_whitespace() {
+                    Class::new(1, Category::Whitespace) // only ' ' reaches here
+                } else {
+                    Class::new(1, Category::Text)
+                }
+            } else if i < 0xA0 {
+                Class::new(0, Category::Control) // C1
+            } else if i == 0xA0 {
+                Class::new(1, Category::Whitespace) // NBSP
+            } else if i == 0xAD {
+                Class::new(0, Category::Combining) // SOFT HYPHEN, a format character
+            } else {
+                Class::new(1, Category::Text)
+            };
+            i += 1;
+        }
+        table
+    };
+
+    /// Highest code point answered from [`LATIN1`] alone.
+    pub const LATIN1_MAX: u32 = 0xFF;
+
+    /// The blocks holding every `Lo` code point that composes onto its predecessor.
+    ///
+    /// These letters are `Lo`, the same category as every CJK ideograph, so a
+    /// category test alone cannot keep ideographs off the cluster-break trie. Block
+    /// membership can, which is what makes `中` cost one trie lookup fewer than the
+    /// conjoining jamo it shares a category with.
+    ///
+    /// Whole blocks rather than the exact code points, deliberately: the extra
+    /// entries cost one lookup each on characters nobody draws, and a Unicode update
+    /// that fills in a gap inside a block it already uses then needs no change here.
+    /// `the_prefilters_never_hide_a_property` fails loudly if an update puts a
+    /// composing letter *outside* them.
+    pub const COMPOSING_LETTER_BLOCKS: [(u32, u32); 4] = [
+        (0x1100, 0x11FF),   // Hangul Jamo — the V and T halves compose
+        (0xA960, 0xA97F),   // Hangul Jamo Extended-A
+        (0xD7B0, 0xD7FF),   // Hangul Jamo Extended-B
+        (0x16D40, 0x16D7F), // Kirat Rai — its vowel signs are Lo and Extend
+    ];
+
+    /// Regional indicator symbols — `U+1F1E6..=U+1F1FF`, and a pair of them is a
+    /// flag.
+    ///
+    /// This is the *definition* of the `Regional_Indicator` property rather than a
+    /// cached approximation of it, so the range test is not a prefilter in front of
+    /// a trie lookup; it replaces one outright.
+    pub const REGIONAL_INDICATORS: (u32, u32) = (0x1F1E6, 0x1F1FF);
+
+    /// The two ranges every `Emoji_Presentation` code point lives in.
+    ///
+    /// `Emoji_Presentation` is a block-local property: the emoji proper
+    /// (`U+1F000..=U+1FAFF`) plus the older pictographs scattered through
+    /// `U+2300..=U+2BFF`. Everything else that is East Asian Wide — CJK, Hangul,
+    /// fullwidth forms — is ruled out without a set probe, which is what keeps the
+    /// cost off the largest wide scripts.
+    pub const EMOJI_RANGES: [(u32, u32); 2] = [(0x2300, 0x2BFF), (0x1F000, 0x1FAFF)];
 
     /// The Unicode property data, shared by every caller above.
     ///
@@ -101,13 +121,11 @@ impl Properties {
     /// first, so ordinary Western text never initialises or dereferences it.
     #[inline]
     pub fn new() -> &'static Self {
-        static INSTANCE: LazyLock<Properties> = LazyLock::new(|| {
-            Properties {
-                gc: CodePointMapData::<GeneralCategory>::new(),
-                eaw: CodePointMapData::<EastAsianWidth>::new(),
-                gcb: CodePointMapData::<GraphemeClusterBreak>::new(),
-                ep: CodePointSetData::new::<EmojiPresentation>(),
-            }
+        static INSTANCE: LazyLock<Classifier> = LazyLock::new(|| Classifier {
+            gc: CodePointMapData::<GeneralCategory>::new(),
+            eaw: CodePointMapData::<EastAsianWidth>::new(),
+            gcb: CodePointMapData::<GraphemeClusterBreak>::new(),
+            ep: CodePointSetData::new::<EmojiPresentation>(),
         });
 
         &INSTANCE
@@ -126,10 +144,10 @@ impl Properties {
     /// big enough that inlining it pushes the table lookup out of the caller.
     /// Keeping it out of line is what lets the ASCII path stay a table index.
     #[inline(never)]
-    fn char(&self, c: char) -> Class {
+    pub fn char(&self, c: char) -> Class {
         let code = c as u32;
-        if code <= LATIN1_MAX {
-            return LATIN1[code as usize];
+        if code <= Classifier::LATIN1_MAX {
+            return Classifier::LATIN1[code as usize];
         }
 
         let category = self.gc.get(c);
@@ -159,7 +177,7 @@ impl Properties {
             _ => {}
         }
 
-        if Properties::may_compose(category, code) {
+        if Classifier::may_compose(category, code) {
             match self.gcb.get(c) {
                 // Grapheme_Extend: emoji modifiers, the spacing marks in
                 // Other_Grapheme_Extend, the halfwidth voiced sound marks.
@@ -181,10 +199,14 @@ impl Properties {
         // half a flag, so it is not drawn wide). Within that union it lives only
         // in [`EMOJI_RANGES`]. Both guards are supersets of the real property,
         // so anything either one rules out is settled without a set probe.
-        let is_emoji = (wide || Properties::is_regional_indicator(c))
-            && Properties::may_have_emoji_presentation(code)
+        let is_emoji = (wide || Classifier::is_regional_indicator(c))
+            && Classifier::may_have_emoji_presentation(code)
             && self.ep.contains(c);
-        let class = if is_emoji { Category::Emoji } else { Category::Text };
+        let class = if is_emoji {
+            Category::Emoji
+        } else {
+            Category::Text
+        };
 
         Class::new(if wide { 2 } else { 1 }, class)
     }
@@ -194,7 +216,7 @@ impl Properties {
     /// `#[inline(never)]`, like [`char_impl`](Self::char) and for the same
     /// reason.
     #[inline(never)]
-    fn str(&self, s: &str) -> Class {
+    pub fn str(&self, s: &str) -> Class {
         const ZWJ: char = '\u{200D}';
         const VS16: char = '\u{FE0F}';
         const VS15: char = '\u{FE0E}';
@@ -211,7 +233,7 @@ impl Properties {
         }
 
         // Two regional indicators are a flag; a lone one is a letter.
-        let mut regional_indicator = Properties::is_regional_indicator(base);
+        let mut regional_indicator = Classifier::is_regional_indicator(base);
         let mut vs15 = false;
 
         for c in chars {
@@ -220,7 +242,7 @@ impl Properties {
                 // double-width glyph regardless of the base's width table.
                 ZWJ | VS16 => return Class::new(2, Category::Emoji),
                 VS15 => vs15 = true,
-                _ if regional_indicator && Properties::is_regional_indicator(c) => {
+                _ if regional_indicator && Classifier::is_regional_indicator(c) => {
                     return Class::new(2, Category::Emoji);
                 }
                 _ => regional_indicator = false,
@@ -237,8 +259,6 @@ impl Properties {
         metrics
     }
 
-
-
     /// Can `code` still turn out to be `Extend`, `V` or `T` once its category has
     /// failed to settle the question?
     ///
@@ -247,7 +267,7 @@ impl Properties {
     /// classification.
     ///
     /// `Grapheme_Extend` is `Me + Mn + Other_Grapheme_Extend`, plus `Emoji_Modifier`
-    /// for the cluster-break property. [`Properties::char`] has already
+    /// for the cluster-break property. [`Classifier::char`] has already
     /// returned for `Me`, `Mn`, `Cf` and the separators, which leaves the emoji
     /// modifiers (`Sk`), the `Other_Grapheme_Extend` spacing marks (`Mc`), the
     /// halfwidth voiced sound marks (`Lm`) — and the composing letters (`Lo`), which
@@ -262,7 +282,7 @@ impl Properties {
             GeneralCategory::SpacingMark
             | GeneralCategory::ModifierSymbol
             | GeneralCategory::ModifierLetter => true,
-            GeneralCategory::OtherLetter => Properties::is_composing_letter_block(code),
+            GeneralCategory::OtherLetter => Classifier::is_composing_letter_block(code),
             _ => false,
         }
     }
@@ -270,8 +290,8 @@ impl Properties {
     #[inline]
     const fn is_composing_letter_block(code: u32) -> bool {
         let mut i = 0;
-        while i < COMPOSING_LETTER_BLOCKS.len() {
-            let (first, last) = COMPOSING_LETTER_BLOCKS[i];
+        while i < Classifier::COMPOSING_LETTER_BLOCKS.len() {
+            let (first, last) = Classifier::COMPOSING_LETTER_BLOCKS[i];
             if first <= code && code <= last {
                 return true;
             }
@@ -284,8 +304,8 @@ impl Properties {
     #[inline]
     const fn may_have_emoji_presentation(code: u32) -> bool {
         let mut i = 0;
-        while i < EMOJI_RANGES.len() {
-            let (first, last) = EMOJI_RANGES[i];
+        while i < Classifier::EMOJI_RANGES.len() {
+            let (first, last) = Classifier::EMOJI_RANGES[i];
             if first <= code && code <= last {
                 return true;
             }
@@ -296,109 +316,11 @@ impl Properties {
 
     #[inline]
     const fn is_regional_indicator(c: char) -> bool {
-        let (first, last) = REGIONAL_INDICATORS;
+        let (first, last) = Classifier::REGIONAL_INDICATORS;
         let code = c as u32;
         first <= code && code <= last
     }
 }
-
-
-
-/// Width and class of every **Latin-1** code point, resolved at compile time.
-///
-/// A free `const` rather than a field on [`Properties`], because this is the hot
-/// path and reaching it through a `LazyLock` means an acquire load, an
-/// initialised-check branch and a pointer hop to read a table the compiler
-/// already has. None of `U+0000..=U+00FF` needs Unicode data, so it must not
-/// touch the lazy state at all.
-///
-/// # Why it runs past ASCII
-///
-/// The upper half costs 256 more bytes and removes *five* trie lookups from
-/// every accented Latin character — `é`, `ü`, `ñ`, `å`. That is not an exotic
-/// input: it is most of what non-English Western European text is made of. The
-/// rules up there are short enough to state exactly:
-///
-/// - `U+0080..=U+009F` are C1 controls (`Cc`) — zero cells.
-/// - `U+00A0` is NBSP (`Zs`) — one cell of whitespace.
-/// - `U+00AD` is SOFT HYPHEN (`Cf`) — zero cells, like every other format character.
-///   (`unicode-width` calls it 1; this crate does not.)
-/// - Everything else is one cell of text: nothing in Latin-1 is East Asian Wide, combining, or
-///   emoji-presentation.
-///
-/// The whole table is duplicated policy, so it is pinned rather than trusted:
-/// `the_latin1_table_agrees_with_the_unicode_tables` checks all 256 entries
-/// against the real property data, and `ascii_agrees_with_of_char` pins
-/// [`Glyph::from_ascii`](crate::Grapheme::from_ascii) — which restates the ASCII
-/// half again because it must be callable in `const` — to it.
-pub(crate) const LATIN1: [Class; 256] = {
-    let mut table = [Class::new(0, Category::Control); 256];
-    let mut i = 0;
-    while i < 256 {
-        let b = i as u8;
-        table[i] = if i < 128 {
-            if b.is_ascii_control() {
-                Class::new(0, Category::Control)
-            } else if b.is_ascii_whitespace() {
-                Class::new(1, Category::Whitespace) // only ' ' reaches here
-            } else {
-                Class::new(1, Category::Text)
-            }
-        } else if i < 0xA0 {
-            Class::new(0, Category::Control) // C1
-        } else if i == 0xA0 {
-            Class::new(1, Category::Whitespace) // NBSP
-        } else if i == 0xAD {
-            Class::new(0, Category::Combining) // SOFT HYPHEN, a format character
-        } else {
-            Class::new(1, Category::Text)
-        };
-        i += 1;
-    }
-    table
-};
-
-
-/// Highest code point answered from [`LATIN1`] alone.
-const LATIN1_MAX: u32 = 0xFF;
-
-/// The blocks holding every `Lo` code point that composes onto its predecessor.
-///
-/// These letters are `Lo`, the same category as every CJK ideograph, so a
-/// category test alone cannot keep ideographs off the cluster-break trie. Block
-/// membership can, which is what makes `中` cost one trie lookup fewer than the
-/// conjoining jamo it shares a category with.
-///
-/// Whole blocks rather than the exact code points, deliberately: the extra
-/// entries cost one lookup each on characters nobody draws, and a Unicode update
-/// that fills in a gap inside a block it already uses then needs no change here.
-/// `the_prefilters_never_hide_a_property` fails loudly if an update puts a
-/// composing letter *outside* them.
-const COMPOSING_LETTER_BLOCKS: [(u32, u32); 4] = [
-    (0x1100, 0x11FF),   // Hangul Jamo — the V and T halves compose
-    (0xA960, 0xA97F),   // Hangul Jamo Extended-A
-    (0xD7B0, 0xD7FF),   // Hangul Jamo Extended-B
-    (0x16D40, 0x16D7F), // Kirat Rai — its vowel signs are Lo and Extend
-];
-
-/// Regional indicator symbols — `U+1F1E6..=U+1F1FF`, and a pair of them is a
-/// flag.
-///
-/// This is the *definition* of the `Regional_Indicator` property rather than a
-/// cached approximation of it, so the range test is not a prefilter in front of
-/// a trie lookup; it replaces one outright.
-const REGIONAL_INDICATORS: (u32, u32) = (0x1F1E6, 0x1F1FF);
-
-/// The two ranges every `Emoji_Presentation` code point lives in.
-///
-/// `Emoji_Presentation` is a block-local property: the emoji proper
-/// (`U+1F000..=U+1FAFF`) plus the older pictographs scattered through
-/// `U+2300..=U+2BFF`. Everything else that is East Asian Wide — CJK, Hangul,
-/// fullwidth forms — is ruled out without a set probe, which is what keeps the
-/// cost off the largest wide scripts.
-const EMOJI_RANGES: [(u32, u32); 2] = [(0x2300, 0x2BFF), (0x1F000, 0x1FAFF)];
-
-
 
 #[cfg(test)]
 mod tests {
@@ -424,10 +346,10 @@ mod tests {
     /// which silently breaks cell diffing.
     fn reference(c: char) -> Class {
         let ws = CodePointSetData::new::<WhiteSpace>();
-        let this = Properties::new();
+        let this = Classifier::new();
 
         if c.is_ascii() {
-            return ascii(c as u8);
+            return Class::from_byte(c as u8);
         }
         match this.gc.get(c) {
             GeneralCategory::Control => return Class::new(0, Category::Control),
@@ -461,7 +383,7 @@ mod tests {
     #[test]
     fn the_fast_paths_agree_with_the_slow_ones() {
         for c in all_chars() {
-            assert_eq!(char(c), reference(c), "U+{:04X}", c as u32);
+            assert_eq!(Class::from_char(c), reference(c), "U+{:04X}", c as u32);
         }
     }
 
@@ -470,7 +392,7 @@ mod tests {
     /// broke, rather than only that some code point now classifies differently.
     #[test]
     fn the_prefilters_never_hide_a_property() {
-        let this = Properties::new();
+        let this = Classifier::new();
         let ws = CodePointSetData::new::<WhiteSpace>();
 
         for c in all_chars() {
@@ -532,7 +454,7 @@ mod tests {
                 )
             {
                 assert!(
-                    Properties::may_compose(category, code),
+                    Classifier::may_compose(category, code),
                     "may_compose skips a composing char at U+{code:04X} ({category:?})"
                 );
             }
@@ -545,12 +467,12 @@ mod tests {
                     matches!(
                         this.eaw.get(c),
                         EastAsianWidth::Wide | EastAsianWidth::Fullwidth
-                    ) || Properties::is_regional_indicator(c),
+                    ) || Classifier::is_regional_indicator(c),
                     "an Emoji_Presentation char that is neither wide nor a \
                      regional indicator at U+{code:04X}"
                 );
                 assert!(
-                    Properties::may_have_emoji_presentation(code),
+                    Classifier::may_have_emoji_presentation(code),
                     "an Emoji_Presentation char outside EMOJI_RANGES at U+{code:04X}"
                 );
             }
@@ -559,7 +481,7 @@ mod tests {
             // range test replaces the lookup rather than guarding it.
             assert_eq!(
                 cluster_break == GraphemeClusterBreak::RegionalIndicator,
-                Properties::is_regional_indicator(c),
+                Classifier::is_regional_indicator(c),
                 "Regional_Indicator at U+{code:04X}"
             );
         }
@@ -570,9 +492,13 @@ mod tests {
     /// `ascii_agrees_with_of_char`.)
     #[test]
     fn the_latin1_table_agrees_with_the_unicode_tables() {
-        for code in 0u32..=LATIN1_MAX {
+        for code in 0u32..=Classifier::LATIN1_MAX {
             let c = char::from_u32(code).unwrap();
-            assert_eq!(LATIN1[code as usize], reference(c), "U+{code:04X}");
+            assert_eq!(
+                Classifier::LATIN1[code as usize],
+                reference(c),
+                "U+{code:04X}"
+            );
         }
     }
 
@@ -581,40 +507,55 @@ mod tests {
     /// `of_char`.
     #[test]
     fn the_two_byte_fast_path_agrees_with_of_char() {
-        for code in 0x80u32..=LATIN1_MAX {
+        for code in 0x80u32..=Classifier::LATIN1_MAX {
             let c = char::from_u32(code).unwrap();
             let mut buf = [0u8; 4];
             let s = c.encode_utf8(&mut buf);
 
             assert_eq!(s.len(), 2);
-            assert_eq!(str(s), char(c), "U+{code:04X}");
+            assert_eq!(Class::from_str(s), Class::from_char(c), "U+{code:04X}");
         }
     }
 
     #[test]
     fn controls_beat_whitespace() {
         // '\n' is both `is_control` and `is_whitespace`; control wins.
-        assert_eq!(char('\n'), Class::new(0, Category::Control));
-        assert_eq!(char('\t'), Class::new(0, Category::Control));
-        assert_eq!(char(' '), Class::new(1, Category::Whitespace));
+        assert_eq!(Class::from_char('\n'), Class::new(0, Category::Control));
+        assert_eq!(Class::from_char('\t'), Class::new(0, Category::Control));
+        assert_eq!(Class::from_char(' '), Class::new(1, Category::Whitespace));
     }
 
     #[test]
     fn widths() {
-        assert_eq!(char('a'), Class::new(1, Category::Text));
-        assert_eq!(char('中'), Class::new(2, Category::Text));
-        assert_eq!(char('\u{0301}'), Class::new(0, Category::Combining));
+        assert_eq!(Class::from_char('a'), Class::new(1, Category::Text));
+        assert_eq!(Class::from_char('中'), Class::new(2, Category::Text));
+        assert_eq!(
+            Class::from_char('\u{0301}'),
+            Class::new(0, Category::Combining)
+        );
     }
 
     /// Latin-1 is answered from the table; these are the entries that are not
     /// simply "one cell of text".
     #[test]
     fn latin1_has_more_than_letters_in_it() {
-        assert_eq!(char('é'), Class::new(1, Category::Text));
-        assert_eq!(char('\u{00A0}'), Class::new(1, Category::Whitespace)); // NBSP
-        assert_eq!(char('\u{00AD}'), Class::new(0, Category::Combining)); // SHY
-        assert_eq!(char('\u{0085}'), Class::new(0, Category::Control)); // NEL
-        assert_eq!(char('\u{0080}'), Class::new(0, Category::Control)); // C1
+        assert_eq!(Class::from_char('é'), Class::new(1, Category::Text));
+        assert_eq!(
+            Class::from_char('\u{00A0}'),
+            Class::new(1, Category::Whitespace)
+        ); // NBSP
+        assert_eq!(
+            Class::from_char('\u{00AD}'),
+            Class::new(0, Category::Combining)
+        ); // SHY
+        assert_eq!(
+            Class::from_char('\u{0085}'),
+            Class::new(0, Category::Control)
+        ); // NEL
+        assert_eq!(
+            Class::from_char('\u{0080}'),
+            Class::new(0, Category::Control)
+        ); // C1
     }
 
     #[test]
@@ -623,40 +564,46 @@ mod tests {
         for c in ['a', ' ', '中', '🎉', '\u{0301}', '\n', '\t', '\u{85}', 'é'] {
             let mut buf = [0u8; 4];
             let s = c.encode_utf8(&mut buf);
-            assert_eq!(str(s), char(c), "{c:?}");
+            assert_eq!(Class::from_str(s), Class::from_char(c), "{c:?}");
         }
     }
 
     #[test]
     fn zwj_and_vs16_are_wide_emoji() {
         assert_eq!(
-            str("👨\u{200D}👩\u{200D}👧"),
+            Class::from_str("👨\u{200D}👩\u{200D}👧"),
             Class::new(2, Category::Emoji)
         );
-        assert_eq!(str("☺\u{FE0F}"), Class::new(2, Category::Emoji));
-        assert_eq!(str("☺\u{FE0E}"), Class::new(1, Category::Text));
+        assert_eq!(Class::from_str("☺\u{FE0F}"), Class::new(2, Category::Emoji));
+        assert_eq!(Class::from_str("☺\u{FE0E}"), Class::new(1, Category::Text));
         // A ZWJ after a text-presentation selector still wins: the answer is
         // fixed the moment either emoji marker is seen.
-        assert_eq!(str("☺\u{FE0E}\u{200D}☺"), Class::new(2, Category::Emoji));
+        assert_eq!(
+            Class::from_str("☺\u{FE0E}\u{200D}☺"),
+            Class::new(2, Category::Emoji)
+        );
     }
 
     #[test]
     fn a_pair_of_regional_indicators_is_a_flag() {
-        assert_eq!(str("🇩🇪"), Class::new(2, Category::Emoji));
+        assert_eq!(Class::from_str("🇩🇪"), Class::new(2, Category::Emoji));
         // A lone one is half a flag: `Emoji_Presentation`, but East Asian
         // Neutral, so it takes a single cell.
-        assert_eq!(char('\u{1F1E9}'), Class::new(1, Category::Emoji));
+        assert_eq!(
+            Class::from_char('\u{1F1E9}'),
+            Class::new(1, Category::Emoji)
+        );
     }
 
     #[test]
     fn combining_cluster_takes_the_base_width() {
-        assert_eq!(str("e\u{0301}"), Class::new(1, Category::Text));
-        assert_eq!(str("中\u{0301}"), Class::new(2, Category::Text));
+        assert_eq!(Class::from_str("e\u{0301}"), Class::new(1, Category::Text));
+        assert_eq!(Class::from_str("中\u{0301}"), Class::new(2, Category::Text));
     }
 
     #[test]
     fn an_empty_cluster_is_zero_width() {
-        assert_eq!(str(""), Class::new(0, Category::Control));
+        assert_eq!(Class::from_str(""), Class::new(0, Category::Control));
     }
 
     /// Conjoining jamo are `Lo`, like every CJK ideograph, and `may_compose`
@@ -665,20 +612,30 @@ mod tests {
     /// (wrong), so both directions are worth a named example.
     #[test]
     fn jamo_compose_and_ideographs_do_not() {
-        assert_eq!(char('\u{1161}'), Class::new(0, Category::Combining)); // V
-        assert_eq!(char('\u{11A8}'), Class::new(0, Category::Combining)); // T
-        assert_eq!(char('\u{1100}'), Class::new(2, Category::Text)); // L, a real cell
-        assert_eq!(char('中'), Class::new(2, Category::Text));
+        assert_eq!(
+            Class::from_char('\u{1161}'),
+            Class::new(0, Category::Combining)
+        ); // V
+        assert_eq!(
+            Class::from_char('\u{11A8}'),
+            Class::new(0, Category::Combining)
+        ); // T
+        assert_eq!(Class::from_char('\u{1100}'), Class::new(2, Category::Text)); // L, a real cell
+        assert_eq!(Class::from_char('中'), Class::new(2, Category::Text));
     }
 
     #[test]
-    fn ascii_agrees_with_of_char() {
+    fn ascii_agrees_with_of_class_char() {
         // `Glyph::from_ascii` reads this table directly, but it mints a
         // handle rather than a pair — this pins the tag bits back to the answer.
         for b in 0u8..=127 {
             let c = b as char;
             let g = Grapheme::from_ascii(b);
-            assert_eq!(Class::new(g.width(), g.category()), char(c), "{c:?}");
+            assert_eq!(
+                Class::new(g.display_width(), g.category()),
+                Class::from_char(c),
+                "{c:?}"
+            );
         }
     }
 }

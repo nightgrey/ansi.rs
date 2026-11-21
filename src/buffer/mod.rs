@@ -1,11 +1,13 @@
 mod buffer;
-mod index;
-mod debug;
 mod cell;
+mod debug;
 mod grapheme;
+mod index;
+mod surface;
 
-pub use debug::*;
 pub use buffer::*;
 pub use cell::*;
-pub use index::*;
+pub use debug::*;
 pub use grapheme::*;
+pub use index::*;
+pub use surface::*;

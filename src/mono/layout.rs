@@ -1,5 +1,5 @@
 use super::{AnyMono, Mono};
-use crate::{Align, BufferSurface, PaintContext, Painter, PainterError};
+use crate::{Align, BasePaintContext, SurfaceRef, PaintContext, Painter, PainterError};
 use geometry::Axis;
 use geometry::{Bounded, Rect, Size, Split};
 use smallvec::SmallVec;
@@ -35,13 +35,13 @@ pub fn measure(children: &[AnyMono], spacing: u16, axis: Axis, space: Size) -> S
 
 /// Paint a linear run of children, resolving each child's box along `axis`.
 pub fn render(
-    ctx: &mut Painter<BufferSurface>,
+    mut ctx: &mut impl PaintContext,
     children: &[AnyMono],
     spacing: u16,
     align: Align,
     axis: Axis,
 ) -> Result<(), PainterError> {
-    let bounds = ctx.rect();
+    let bounds = ctx.bounds();
     layout_for_each(bounds, children, spacing, align, axis, |i, rect| {
         let child = &children[i];
         ctx.with(|ctx| {

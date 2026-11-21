@@ -6,9 +6,10 @@ use std::os::fd::OwnedFd;
 use std::time::{Duration, Instant};
 use utils::{Timeout};
 
+#[derive(Debug)]
 pub struct EventReader {
     source: EventSource,
-    events: EventCore,
+    core: EventCore,
     buf: Box<[u8]>,
     last_contains: Option<usize>
 }
@@ -17,7 +18,7 @@ impl EventReader {
     pub fn try_new() -> io::Result<Self> {
         Ok(Self {
             source: EventSource::try_new()?,
-            events: EventCore::new(),
+            core: EventCore::new(),
             buf: vec![0; 4 * 1024].into_boxed_slice(),
             last_contains: None
         })
@@ -26,7 +27,7 @@ impl EventReader {
     pub fn try_with(fd: OwnedFd) -> io::Result<Self> {
         Ok(Self {
             source: EventSource::try_with(fd)?,
-            events: EventCore::new(),
+            core: EventCore::new(),
             buf: vec![0; 4 * 1024].into_boxed_slice(),
             last_contains: None
         })
@@ -37,65 +38,6 @@ impl EventReader {
         self.source.waker()
     }
 
-    pub fn wait(
-        &mut self,
-        timeout: impl Into<Option<Duration>>,
-        mut predicate: impl FnMut(&Event) -> bool,
-    ) -> io::Result<bool> {
-        let timeout = Timeout::new(timeout);
-        loop {
-            // 1. Queued events first, including those left by an outer caller.
-            if self.events.contains(&mut predicate) {
-                return Ok(true);
-            }
-
-            // 2. Only after the queue is drained does EOF become an error.
-            if self.events.is_eof() {
-                return Err(ErrorKind::UnexpectedEof.into());
-            }
-
-            // 3. Silence has outlasted the grace period: decode the prefix as-is.
-            if self.events.flush_grace() {
-                continue;
-            }
-
-            // 4. Sleep until input, a signal, a wake, the ESC deadline or `until`.
-            let ready = self.source.wait(match (timeout.end(), self.events.grace()) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (x, None) | (None, x) => x,
-            })?;
-
-            if ready.sigwinch() && self.source.drain_sigwinch()? {
-                let event = Event::Resize(self.source.size()?);
-                let matches = predicate(&event);
-            self.events.push(event);
-                if matches {
-                    return Ok(true)
-                }
-            }
-            if ready.tty() {
-                let fill = self.source.fill(&mut self.buf);
-                match fill {
-                    Ok(Some(n)) => self.events.feed(&self.buf[..n], Instant::now()),
-                    Ok(None) => {}
-                    Err(error) => match error.kind() {
-                        ErrorKind::UnexpectedEof => self.events.finish(),
-                        _ => return Err(error)
-                    },
-                }
-            }
-            if ready.wake() {
-                self.source.drain_wake()?;
-                return Ok(false);
-            }
-            // 5. Deadline last, so a zero budget still gets one non-blocking
-            //    fill, and anything it produced is returned on the next lap.
-            if timeout.has_elapsed() {
-                return Ok(self.events.contains(&mut predicate));
-            }
-        }
-    }
-    
     pub fn poll(
         &mut self,
         timeout: impl Into<Option<Duration>>,
@@ -104,56 +46,55 @@ impl EventReader {
         let timeout = Timeout::new(timeout);
         loop {
             // 1. Queued events first, including those left by an outer caller.
-            if let Some(event) = self.events.pop_first(&mut predicate) {
+            if let Some(event) = self.core.pop_first(&mut predicate) {
                 return Ok(Some(event));
             }
 
             // 2. Only after the queue is drained does EOF become an error.
-            if self.events.is_eof() {
+            if self.core.is_eof() {
                 return Err(ErrorKind::UnexpectedEof.into());
             }
 
             // 3. Silence has outlasted the grace period: decode the prefix as-is.
-            if self.events.flush_grace() {
+            if self.core.flush_grace() {
                 continue;
             }
 
             // 4. Sleep until input, a signal, a wake, the ESC deadline or `until`.
-            let ready = self.source.wait(match (timeout.end(), self.events.grace()) {
+            let ready = self.source.wait(match (timeout.end(), self.core.grace()) {
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (x, None) | (None, x) => x,
             })?;
 
             if ready.sigwinch() && self.source.drain_sigwinch()? {
-                let event = Event::Resize(self.source.size()?);
-                if predicate(&event) && !ready.tty() {
-                    return Ok(Some(event))
-                } else {
-                    self.events.push(event);
-                }
+                self.core.push(Event::Resize(self.source.size()?));
             }
+
             if ready.tty() {
-                let fill = self.source.fill(&mut self.buf);
+                let fill = self.source.drain_tty(&mut self.buf);
                 match fill {
-                    Ok(Some(n)) => self.events.feed(&self.buf[..n], Instant::now()),
+                    Ok(Some(n)) => self.core.feed(&self.buf[..n]),
                     Ok(None) => {}
                     Err(error) => match error.kind() {
-                        ErrorKind::UnexpectedEof => self.events.finish(),
+                        ErrorKind::UnexpectedEof => self.core.finish(),
                         _ => return Err(error)
                     },
                 }
             }
+
             if ready.wake() {
                 self.source.drain_wake()?;
                 return Ok(None);
             }
+
             // 5. Deadline last, so a zero budget still gets one non-blocking
             //    fill, and anything it produced is returned on the next lap.
             if timeout.has_elapsed() {
-                return Ok(self.events.pop_first(&mut predicate));
+                return Ok(self.core.pop_first(&mut predicate));
             }
         }
     }
+    
     pub fn read(&mut self, duration: impl Into<Option<Duration>>) -> io::Result<Option<Event>> {
         self.poll((duration), |_| true)
     }
@@ -163,49 +104,130 @@ impl EventReader {
     }
 
     pub fn pop(&mut self) -> Option<Event> {
-        self.events.pop()
+        self.core.pop()
     }
 
     pub fn pop_first(&mut self, f: &mut impl FnMut(&Event) -> bool) -> Option<Event> {
-        self.events.pop_first(f)
+        self.core.pop_first(f)
     }
 
-    pub fn pump(&mut self) -> io::Result<usize> {
-        if self.source.drain_sigwinch()? {
-            self.events.push(Event::Resize(self.source.size()?));
+    pub fn drain(&mut self) -> io::Result<core::Drain<'_>> {
+        let amount = self.pump()?;
+        // EOF is an error only once there's nothing left to deliver.
+        if amount == 0 && self.core.is_eof() {
+            return Err(ErrorKind::UnexpectedEof.into());
         }
-        if !self.events.is_eof() {
+        Ok(self.core.drain(..amount))
+    }
+    
+    pub fn drain_with(&mut self, mut f: impl FnMut(Event)) -> io::Result<()> {
+        if self.source.drain_sigwinch()? {
+            f(Event::Resize(self.source.size()?));
+        }
+        if !self.core.is_eof() {
             const MAX_FILLS: usize = 64;
             for _ in 0..MAX_FILLS {
-                match self.source.fill(&mut self.buf) {
-                    Ok(Some(n)) => self.events.feed(&self.buf[..n], Instant::now()),
+                match self.source.drain_tty(&mut self.buf) {
+                    Ok(Some(n)) => self.core.run(&self.buf[..n], |e| f(e)),
                     Ok(None) => break,
                     Err(error) => match error.kind() {
                         ErrorKind::UnexpectedEof => {
-                            self.events.finish();
+                            self.core.finish_with(|e| f(e));
                             break;
                         },
                         _ => return Err(error)
                     }
                 }
             }
-            self.events.flush_grace();
+            self.core.flush_grace_with(f);
         }
-
-        Ok(self.events.len())
+        Ok(())
     }
 
-    pub fn drain(&mut self) -> io::Result<core::Drain<'_>> {
-        let n = self.pump()?;
-        // EOF is an error only once there's nothing left to deliver.
-        if n == 0 && self.events.is_eof() {
-            return Err(ErrorKind::UnexpectedEof.into());
+    pub fn wait(
+        &mut self,
+        timeout: impl Into<Option<Duration>>,
+        mut predicate: impl FnMut(&Event) -> bool,
+    ) -> io::Result<bool> {
+        let timeout = Timeout::new(timeout);
+        loop {
+            // 1. Queued events first, including those left by an outer caller.
+            if self.core.contains(&mut predicate) {
+                return Ok(true);
+            }
+
+            // 2. Only after the queue is drained does EOF become an error.
+            if self.core.is_eof() {
+                return Err(ErrorKind::UnexpectedEof.into());
+            }
+
+            // 3. Silence has outlasted the grace period: decode the prefix as-is.
+            if self.core.flush_grace() {
+                continue;
+            }
+
+            // 4. Sleep until input, a signal, a wake, the ESC deadline or `until`.
+            let ready = self.source.wait(match (timeout.end(), self.core.grace()) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (x, None) | (None, x) => x,
+            })?;
+
+            if ready.sigwinch() && self.source.drain_sigwinch()? {
+                self.core.push(Event::Resize(self.source.size()?));
+            }
+
+            if ready.tty() {
+                let fill = self.source.drain_tty(&mut self.buf);
+                match fill {
+                    Ok(Some(n)) => self.core.feed(&self.buf[..n]),
+                    Ok(None) => {}
+                    Err(error) => match error.kind() {
+                        ErrorKind::UnexpectedEof => self.core.finish(),
+                        _ => return Err(error)
+                    },
+                }
+            }
+            if ready.wake() {
+                self.source.drain_wake()?;
+                return Ok(false);
+            }
+
+            // 5. Deadline last, so a zero budget still gets one non-blocking
+            //    fill, and anything it produced is returned on the next lap.
+            if timeout.has_elapsed() {
+                return Ok(self.core.contains(&mut predicate));
+            }
         }
-        Ok(self.events.drain(..n))
     }
-    
+
+    pub fn pump(&mut self) -> io::Result<usize> {
+        if self.source.drain_sigwinch()? {
+            self.core.push(Event::Resize(self.source.size()?));
+        }
+        if !self.core.is_eof() {
+            const MAX_FILLS: usize = 64;
+            for _ in 0..MAX_FILLS {
+                match self.source.drain_tty(&mut self.buf) {
+                    Ok(Some(n)) => self.core.feed(&self.buf[..n]),
+                    Ok(None) => break,
+                    Err(error) => match error.kind() {
+                        ErrorKind::UnexpectedEof => {
+                            self.core.finish();
+                            break;
+                        },
+                        _ => return Err(error)
+                    }
+                }
+            }
+            self.core.flush_grace();
+        }
+
+        Ok(self.core.len())
+    }
+
+    /// Returns the amount of pending events
     pub fn len(&self) -> usize {
-        self.events.len()
+        self.core.len()
     }
 }
 

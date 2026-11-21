@@ -1,16 +1,5 @@
-//! Turning a run of glyphs into a run of grid columns.
-//!
-//! A wide glyph is one glyph and two cells. [`Columns`] is the iterator that
-//! says so: it yields the glyph at its own column and a
-//! [`Grapheme::CONTINUATION`] for every column after it. Sinks that address columns
-//! absolutely (the display list) want this; sinks that consume a slice
-//! (`CellsExt::write`) get the same expansion from [`CellsExt::put`].
-//!
-//! Controls are *not* filtered here: [`Glyphs`](crate::Graphemes) already drops
-//! them, and a second filter would let the two sinks diverge.
-
+use crate::{Cell, Grapheme, GraphemeSource, GraphemeSources};
 use std::iter::FusedIterator;
-use crate::Grapheme;
 
 /// An iterator handling column cells.
 ///
@@ -35,7 +24,7 @@ use crate::Grapheme;
 #[derive(Debug, Clone)]
 pub struct Columns<I> {
     /// The glyphs being expanded.
-    source: I,
+    inner: I,
     /// What the next call has left to emit.
     state: State,
     /// Column index of the next cell to yield.
@@ -45,26 +34,30 @@ pub struct Columns<I> {
 #[derive(Debug, Clone, Copy)]
 enum State {
     Idle,
-    Continuation(u8)
+    Continuation(u8),
 }
 
-impl<I> Columns<I>
-where
-    I: Iterator<Item =Grapheme>,
-{
+impl<I: Iterator<Item = Grapheme>> Columns<I> {
     /// Expand any run of glyphs into columns.
-    pub fn new<S>(source: S) -> Self
-    where
-        S: IntoIterator<Item = Grapheme, IntoIter = I>,
-    {
+    pub fn new<G: GraphemeSources<IntoIter = I>>(source: G) -> Columns<G::IntoIter> {
         Self {
-            source: source.into_iter(),
+            inner: source.into_sources(),
             state: State::Idle,
             pos: 0,
         }
     }
 }
 
+impl<'a> Columns<&'a [Cell]> {
+    /// Expand any run of glyphs into columns.
+    pub fn from_slice(source: &'a [Cell]) -> Self {
+        Self {
+            inner: source,
+            state: State::Idle,
+            pos: 0,
+        }
+    }
+}
 impl<I> Iterator for Columns<I>
 where
     I: Iterator<Item = Grapheme>,
@@ -75,7 +68,7 @@ where
         loop {
             return match self.state {
                 State::Idle => {
-                    let glyph = self.source.next()?;
+                    let glyph = self.inner.next()?;
                     let column_width = glyph.column_width();
                     self.pos = self.pos.saturating_add(column_width as usize);
                     // Continuation cells needed after this one.
@@ -93,18 +86,18 @@ where
                     self.state = State::Continuation(remaining.saturating_sub(1));
                     Some(Grapheme::CONTINUATION)
                 }
-            }
+            };
         }
     }
 }
 
 // If the underlying iterator is fused, we can also be fused.
-impl<I> FusedIterator for Columns<I> where I: Iterator<Item =Grapheme> + FusedIterator {}
+impl<I> FusedIterator for Columns<I> where I: Iterator<Item = Grapheme> + FusedIterator {}
 
 #[cfg(test)]
 mod tests {
-    use crate::{Arena, Graphemes, Source, Sourced, Sources};
     use super::*;
+    use crate::{Arena, GraphemeSources};
 
     #[test]
     fn narrow_glyphs_take_one_column_each() {
@@ -128,8 +121,10 @@ mod tests {
     #[test]
     fn enumeration_with_wide_glyphs() {
         let mut arena = Arena::new();
-        let grapheme  = arena.insert("👩🏿");
-        let cells: Vec<_> = Columns::new([grapheme, Grapheme::from('b')].with_arena(&mut arena)).enumerate().collect();
+        let grapheme = arena.insert("👩🏿");
+        let cells: Vec<_> = Columns::new([grapheme, Grapheme::from('b')].with_arena(&mut arena))
+            .enumerate()
+            .collect();
         assert_eq!(
             cells,
             [

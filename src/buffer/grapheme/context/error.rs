@@ -13,7 +13,7 @@ use super::Arena;
 /// [`NeedsArena`](Self::NeedsArena) comes only from
 /// [`NoArena`](crate::Null), a context with no storage at all.
 #[derive(Debug, Error, PartialEq, Eq, Clone)]
-pub enum InternError {
+pub enum GraphemeError {
     /// The chosen context has no storage for clusters — it is
     /// [`NoArena`](crate::Null), or a caller opted out of interning.
     #[error("this context cannot intern clusters")]

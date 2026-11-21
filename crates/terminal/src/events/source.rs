@@ -1,8 +1,7 @@
 use rustix::{
     event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec},
-    fs::{open, Mode, OFlags},
+    fs::{open, Mode},
     io::{read, write, Errno},
-    termios::tcgetwinsize,
 };
 use signal_hook::{consts::SIGWINCH, low_level::{pipe, unregister}, SigId};
 use std::{io, os::{fd::OwnedFd}, sync::Arc, time::{Duration, Instant}};
@@ -12,7 +11,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, RawFd};
 use std::os::unix::net::UnixStream;
 use derive_more::{Deref, DerefMut};
 use geometry::Size;
-use utils::{bit, Timeout};
+use utils::{bit};
 use crate::{Flags, FdOps, };
 use crate::pty::PtyRaw;
 
@@ -23,7 +22,7 @@ impl Default for Ready {
         Ready::empty()
     }
 }
-
+#[derive(Debug)]
 pub struct EventSource {
     fd: OwnedFd,
     signals: Signals,
@@ -54,7 +53,7 @@ impl EventSource {
 
     pub fn waker(&self) -> Waker { Waker(self.wake.clone()) }
 
-    pub(crate) fn wait(&self, until: Option<Instant>) -> io::Result<Ready> {
+    pub fn wait(&self, until: Option<Instant>) -> io::Result<Ready> {
         let mut fds = [
             PollFd::new(&self.fd, PollFlags::IN ),
             PollFd::new(&self.signals, PollFlags::IN),
@@ -73,9 +72,9 @@ impl EventSource {
         ))
     }
 
-    pub fn fill(&self, buf: &mut [u8]) -> io::Result<Option<usize>> {
+    pub fn drain_tty(&self, buf: &mut [u8]) -> io::Result<Option<usize>> {
         loop {
-            return match rustix::io::read(&self.fd, &mut *buf) {
+            return match read(&self.fd, &mut *buf) {
                 Ok(0) | Err(Errno::IO) => Err(io::ErrorKind::UnexpectedEof.into()),
                 Ok(n) => Ok(Some(n)),
                 Err(Errno::INTR) => continue,
@@ -85,8 +84,7 @@ impl EventSource {
         }
     }
 
-    /// True if at least one SIGWINCH was pending; a burst collapses to one.
-    pub(crate) fn drain_sigwinch(&self) -> io::Result<bool> {
+    pub fn drain_sigwinch(&self) -> io::Result<bool> {
         let mut b = [0u8; 64];
         let mut any = false;
         loop {
@@ -99,7 +97,7 @@ impl EventSource {
         }
     }
 
-    pub(crate) fn drain_wake(&self) -> io::Result<()> {
+    pub fn drain_wake(&self) -> io::Result<()> {
         let mut b = [0u8; 8];
         match read(&*self.wake, &mut b) { // eventfd read resets the counter
             Ok(_) | Err(Errno::AGAIN) => Ok(()),
@@ -107,13 +105,13 @@ impl EventSource {
         }
     }
 
-    pub(crate) fn size(&self) -> io::Result<Size> {
+    pub fn size(&self) -> io::Result<Size> {
         self.fd.try_size()
     }
 }
 
 #[derive(Deref, DerefMut)]
-pub(crate) struct Signals {
+pub struct Signals {
     #[deref]
     #[deref_mut]
     read: UnixStream,
@@ -172,7 +170,7 @@ impl Debug for Signals {
     }
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Waker(Arc<OwnedFd>);
 
 impl Waker {

@@ -1,20 +1,6 @@
-//! [`Source`] — the "this is exactly one grapheme" input seam.
-//!
-//! One required method. Every source-side *policy* — classification, width,
-//! cell count, the scalar-or-intern decision — is a provided method here,
-//! written once, derived from the text. A new input type therefore cannot get
-//! the policy subtly wrong; it can only hand back the wrong text, which is loud.
-//!
-//! The predecessor was a twelve-method trait that restated the policy once per
-//! input type. It drifted twice (`char` and `&str` disagreeing about whether
-//! `'\n'` was whitespace or a control), and since handle equality *is* text
-//! equality, drift there silently broke cell diffs.
-
-use std::iter;
-use std::iter::{Once};
-use crate::{Class, Classify, Columns, GraphemeContextMut, Graphemes};
-use super::super::{Grapheme, Glyph, category};
-use crate::InternError;
+use super::super::{Glyph, Grapheme};
+use crate::GraphemeError;
+use crate::{Class, ClassExt, GraphemeContextMut};
 
 /// A source of exactly one grapheme: anything that can be turned into a single
 /// [`Grapheme`] handle — a `char`, an ASCII `u8`, a string holding one cluster, or
@@ -25,10 +11,10 @@ use crate::InternError;
 /// Only [`text`](Self::glyph) is required, and for most types it is one line:
 ///
 /// ```
-/// # use kosmos::{Glyph, Source};
+/// # use kosmos::{Glyph, GraphemeSource};
 /// struct Question;
 ///
-/// impl Source for Question {
+/// impl GraphemeSource for Question {
 ///     fn text(&self) -> Option<Glyph<'_>> {
 ///         Some(Glyph::from_str("?"))
 ///     }
@@ -42,24 +28,18 @@ use crate::InternError;
     label = "not a source",
     note = "strings and `char`s already are; wrap an arbitrary iterator in `Sourced(iter)`"
 )]
-
-pub trait Source {
-    /// The source's text, if it has any to lend.
+pub trait GraphemeSource {
     fn glyph(&self) -> Option<Glyph<'_>>;
 
-    /// The handle itself, when the source already is one.
-    ///
-    /// This is what makes re-minting idempotent: a [`Grapheme`] fed back in as a
-    /// source comes out unchanged, without touching the arena.
     fn grapheme(&self) -> Option<Grapheme> {
         None
     }
 
     /// A handle for this source when it needs no arena.
-    ///
+    ///s
     /// `None` is the routing answer — "this text is more than one scalar" — not
     /// a failure. A context turns it into a handle; see
-    /// [`Intern::intern`](crate::GraphemeContextMut::store).
+    /// [`Intern::intern`](crate::GraphemeContextMut::intern).
     #[inline]
     fn try_grapheme(&self) -> Option<Grapheme> {
         self.grapheme().or_else(|| {
@@ -77,12 +57,10 @@ pub trait Source {
     fn class(&self) -> Class {
         match self.grapheme() {
             Some(grapheme) => Class::from(grapheme),
-            None => {
-                match self.glyph() {
-                    Some(text) => (text.as_str()).classify(),
-                    None => ("").classify(),
-                }
-            }
+            None => match self.glyph() {
+                Some(text) => (text.as_str()).classify(),
+                None => ("").classify(),
+            },
         }
     }
 
@@ -90,26 +68,25 @@ pub trait Source {
     ///
     /// Spelled `width` and not `columns` because it is the number the handle's
     /// tag bits hold. A zero-width glyph still occupies a cell — see
-    /// [`cells`](Self::cells).
+    /// [`cells`](Self::column_width).
     #[inline]
-    fn width(&self) -> u8 {
+    fn display_width(&self) -> u8 {
         self.class().width()
     }
 
-    /// Columns this source claims in the grid — [`width`](Self::width), but at
+    /// Columns this source claims in the grid — [`width`](Self::display_width), but at
     /// least 1.
     #[inline]
-    fn cells(&self) -> u8 {
-        if self.width() == 0 { 1 } else { self.width() }
-    }
-
-    /// Returns an iterator over the columns.
-    fn columns(self) -> Columns<Graphemes<Once<Self>>> where Self: Sized {
-        Columns::new( Graphemes::new(iter::once(self)))
+    fn column_width(&self) -> u8 {
+        if self.display_width() == 0 {
+            1
+        } else {
+            self.display_width()
+        }
     }
 }
 
-impl Source for char {
+impl GraphemeSource for char {
     #[inline]
     fn glyph(&self) -> Option<Glyph<'_>> {
         Some(Glyph::from(*self))
@@ -130,7 +107,7 @@ impl Source for char {
 // classify two ways. Rejecting here is what keeps *every* derived method —
 // width, cells, class, `try_glyph` — equally total, because they all route
 // through this one method.
-impl Source for u8 {
+impl GraphemeSource for u8 {
     #[inline]
     fn glyph(&self) -> Option<Glyph<'_>> {
         assert!(self.is_ascii(), "Source for u8: byte is not ASCII");
@@ -146,24 +123,21 @@ impl Source for u8 {
     }
 }
 
-impl Source for str {
+impl GraphemeSource for str {
     #[inline]
     fn glyph(&self) -> Option<Glyph<'_>> {
         Some(Glyph::from_str(self))
     }
 }
 
-// `str::` rather than `Self::`: `Self` is `String`, whose `Source` impl *is*
-// this one, so the shorthand would recurse.
-#[allow(clippy::use_self)]
-impl Source for String {
+impl GraphemeSource for String {
     #[inline]
     fn glyph(&self) -> Option<Glyph<'_>> {
-        Source::glyph(self.as_str())
+        GraphemeSource::glyph(self.as_str())
     }
 }
 
-impl Source for Grapheme {
+impl GraphemeSource for Grapheme {
     /// The glyph's own text, when it has one without an arena.
     #[inline]
     fn glyph(&self) -> Option<Glyph<'_>> {
@@ -191,21 +165,21 @@ impl Source for Grapheme {
     /// trait wins the probe unless the call is qualified.)
     #[inline]
     fn class(&self) -> Class {
-        Class::new(Grapheme::width(*self), Grapheme::category(*self))
+        Class::new(Grapheme::display_width(*self), Grapheme::category(*self))
     }
 
     #[inline]
-    fn width(&self) -> u8 {
-        Grapheme::width(*self)
+    fn display_width(&self) -> u8 {
+        Grapheme::display_width(*self)
     }
 
     #[inline]
-    fn cells(&self) -> u8 {
+    fn column_width(&self) -> u8 {
         Grapheme::column_width(*self)
     }
 }
 
-impl<S: Source + ?Sized> Source for &S {
+impl<S: GraphemeSource + ?Sized> GraphemeSource for &S {
     #[inline]
     fn glyph(&self) -> Option<Glyph<'_>> {
         (**self).glyph()
@@ -241,17 +215,17 @@ mod tests {
         let owned = String::from("中");
 
         for source in [
-            Source::try_grapheme(&'中'),
-            Source::try_grapheme(&"中"),
-            Source::try_grapheme(&&"中"),
-            Source::try_grapheme(&owned),
-            Source::try_grapheme(&expected),
+            GraphemeSource::try_grapheme(&'中'),
+            GraphemeSource::try_grapheme(&"中"),
+            GraphemeSource::try_grapheme(&&"中"),
+            GraphemeSource::try_grapheme(&owned),
+            GraphemeSource::try_grapheme(&expected),
         ] {
             let glyph = source.expect("a scalar is a glyph");
             assert_eq!(glyph, expected);
             assert_eq!(
-                Class::new(glyph.width(), glyph.category()),
-                category::str("中")
+                Class::new(glyph.display_width(), glyph.category()),
+                Class::from("中")
             );
         }
         assert!(arena.is_empty(), "a single scalar never reaches the arena");
@@ -268,7 +242,7 @@ mod tests {
             let mut buf = [0u8; 4];
             let s: &str = c.encode_utf8(&mut buf);
 
-            assert_eq!(c.class(), category::str("\n"), "{c:?}");
+            assert_eq!(c.class(), Class::from("\n"), "{c:?}");
             assert_eq!(c.class().category(), crate::Category::Control, "{c:?}");
             assert_eq!(s.class().category(), crate::Category::Control, "{c:?}");
             assert_eq!(Grapheme::from_char(c).category(), crate::Category::Control);
@@ -285,7 +259,7 @@ mod tests {
 
             assert_eq!(b.class(), c.class(), "{b:?}");
             assert_eq!(b.try_grapheme().unwrap(), Grapheme::from_char(c), "{b:?}");
-            assert_eq!(b.cells(), c.cells(), "{b:?}");
+            assert_eq!(b.column_width(), c.column_width(), "{b:?}");
         }
     }
 
@@ -306,7 +280,7 @@ mod tests {
         for text in ["a", " ", "中", "\u{0301}", "\x01"] {
             let g = arena.insert(text);
             assert!(g.is_scalar(), "{text:?}");
-            assert_eq!(g.class(), category::str(text), "{text:?}");
+            assert_eq!(g.class(), Class::from(text), "{text:?}");
         }
 
         let family = arena.insert(FAMILY);
@@ -319,23 +293,23 @@ mod tests {
 
     #[test]
     fn try_glyph_reports_what_needs_an_arena() {
-        assert!(Source::try_grapheme(&"a").is_some());
-        assert!(Source::try_grapheme(&FAMILY).is_none());
-        assert!(Source::try_grapheme(&"e\u{0301}").is_none());
+        assert!(GraphemeSource::try_grapheme(&"a").is_some());
+        assert!(GraphemeSource::try_grapheme(&FAMILY).is_none());
+        assert!(GraphemeSource::try_grapheme(&"e\u{0301}").is_none());
     }
 
     #[test]
     fn a_refused_cluster_becomes_the_replacement() {
         // `NoArena` never interns, so this is the "no arena" answer.
         let mut ctx = Null;
-        assert_eq!(ctx.try_store(FAMILY), Err(InternError::NeedsArena));
+        assert_eq!(ctx.try_intern(FAMILY), Err(GraphemeError::NeedsArena));
 
         // The arena's convenience tier substitutes instead of failing.
         let mut arena = Arena::new();
         let bomb: String = std::iter::repeat_n('\u{0301}', 1000).collect();
         let glyph = arena.insert(bomb.as_str());
         assert_eq!(glyph, Grapheme::REPLACEMENT);
-        assert_eq!(glyph.width(), 1, "the row's columns stay aligned");
+        assert_eq!(glyph.display_width(), 1, "the row's columns stay aligned");
     }
 
     /// One grapheme: the exact door and the fallible one.
@@ -348,7 +322,7 @@ mod tests {
         assert_eq!(Grapheme::try_new(FAMILY), None);
 
         // With a context, for anything at all.
-        let family = arena.store(FAMILY).unwrap();
+        let family = arena.intern(FAMILY).unwrap();
         assert!(family.is_stored());
         assert_eq!(arena.get(family).unwrap(), FAMILY);
 

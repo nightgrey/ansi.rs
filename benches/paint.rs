@@ -21,7 +21,7 @@ fn bench_paint(c: &mut Criterion) {
         b.iter(|| {
             buffer.clear();
             layout
-                .paint(&mut Painter::new(BufferSurface::new(&mut buffer, &mut arena)))
+                .paint(&mut Painter::new(SurfaceRef::new(&mut buffer, &mut arena)))
                 .unwrap();
         })
     });
@@ -31,7 +31,7 @@ fn bench_paint(c: &mut Criterion) {
         b.iter(|| {
             buffer.clear();
             layout
-                .paint(&mut Painter::new(BufferSurface::new(&mut buffer, &mut arena)))
+                .paint(&mut Painter::new(SurfaceRef::new(&mut buffer, &mut arena)))
                 .unwrap();
         })
     });

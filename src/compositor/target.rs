@@ -1,4 +1,4 @@
-use crate::{BufferSurface, Document, PaintContext, PaintSurface, Painter, PainterError, RenderError, Spacing};
+use crate::{SurfaceRef, Document, PaintContext, PaintSurface, Painter, PainterError, RenderError, Spacing};
 use geometry::Size;
 use number::Max;
 
@@ -12,26 +12,26 @@ pub trait Target {
     /// The size this content wants under `space`, in cells.
     fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError>;
     /// Paints this content.
-    fn paint(&mut self, painter: &mut Painter<BufferSurface>) -> Result<(), RenderError>;
+    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RenderError>;
 }
 impl<T: Target + ?Sized> Target for &mut T {
     fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError> {
         Target::measure(*self, spacing)
     }
-    fn paint(&mut self, painter: &mut Painter<BufferSurface>) -> Result<(), RenderError> {
+    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RenderError> {
         Target::paint(*self, painter)
     }
 }
-pub struct Immediate<F: FnMut(&mut Painter<BufferSurface>) -> Result<(), PainterError>>(pub F);
+pub struct Immediate<F: FnMut(&mut Painter<SurfaceRef>) -> Result<(), PainterError>>(pub F);
 
 impl<F> Target for Immediate<F>
-    where F: FnMut(&mut Painter<BufferSurface>) -> Result<(), PainterError>
+    where F: FnMut(&mut Painter<SurfaceRef>) -> Result<(), PainterError>
 {
     fn measure(&mut self, _spacing: Spacing) -> Result<Size, RenderError> {
         Ok(Size::MAX)
     }
 
-    fn paint(&mut self, painter: &mut Painter<BufferSurface>) -> Result<(), RenderError> {
+    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RenderError> {
         (self.0)(painter)?;
         Ok(())
     }
@@ -40,7 +40,7 @@ impl<F> Target for Immediate<F>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, Buffer};
+    use crate::{Arena, BasePaintContext, Buffer};
     use ansi::Color;
     use geometry::{Bounded, Point, Rect};
 
@@ -49,12 +49,12 @@ mod tests {
         let mut buffer = Buffer::new(4, 2);
         let mut arena = Arena::new();
 
-        let mut content = Immediate(|ctx: &mut Painter<BufferSurface>| {
+        let mut content = Immediate(|ctx: &mut Painter<SurfaceRef>| {
             ctx.background(Color::Red).fill(Rect::MAX)?;
             Ok(())
         });
 
-        content.paint(&mut Painter::new(BufferSurface::new(&mut buffer, &mut arena))).unwrap();
+        content.paint(&mut Painter::new(SurfaceRef::new(&mut buffer, &mut arena))).unwrap();
 
         assert_eq!(buffer[Point::ZERO].style.background, Color::Red);
     }

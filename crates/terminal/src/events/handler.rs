@@ -2,28 +2,24 @@ use ansi::Event;
 use std::io;
 use std::os::fd::OwnedFd;
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
 use parking_lot::{ArcMutexGuard, Mutex, RawMutex};
 use utils::Timeout;
 use super::*;
 
-pub fn events() -> Events {
-    static INSTANCE: OnceLock<Events> = OnceLock::new();
+pub fn events() -> EventHandler {
+    static INSTANCE: OnceLock<EventHandler> = OnceLock::new();
 
-    INSTANCE.get_or_try_init(Events::try_new).unwrap().clone()
+    INSTANCE.get_or_try_init(EventHandler::try_new).unwrap().clone()
 }
 
-/// A cloneable event reader.
-///
-/// Every clone shares one source: one thread waits on the terminal at a time,
-/// and an event is delivered to exactly one caller.
-#[derive(Clone)]
-pub struct Events {
+#[derive(Debug, Clone)]
+pub struct EventHandler {
     inner: Arc<Mutex<EventReader>>,
     waker: Waker,
 }
 
-impl Events {
+impl EventHandler {
     pub fn try_new() -> io::Result<Self> {
         Ok(Self::from(EventReader::try_new()?))
     }
@@ -36,13 +32,6 @@ impl Events {
         self.waker.clone()
     }
 
-    pub fn wait(
-        &mut self,
-        timeout: impl Into<Option<Duration>>,
-        mut predicate: impl FnMut(&Event) -> bool,
-    ) -> io::Result<bool> {
-        self.inner.lock().wait(timeout, predicate)
-    }
 
     /// Polls for availability of an event matching `filter`.
     ///
@@ -71,10 +60,6 @@ impl Events {
         self.inner.lock().try_read()
     }
 
-    pub fn pump(&self) -> io::Result<usize> {
-        self.inner.lock().pump()
-    }
-
     pub fn pop(&self) -> Option<Event> {
         self.inner.lock().pop()
     }
@@ -91,12 +76,33 @@ impl Events {
         })
     }
 
+    pub fn drain_with(&self) -> io::Result<Drain> {
+        let mut events = self.inner.lock_arc();
+        Ok(Drain {
+            n: events.pump()?,
+            events
+        })
+    }
+
+
+    pub fn wait(
+        &mut self,
+        timeout: impl Into<Option<Duration>>,
+        mut predicate: impl FnMut(&Event) -> bool,
+    ) -> io::Result<bool> {
+        self.inner.lock().wait(timeout, predicate)
+    }
+
+    pub fn pump(&self) -> io::Result<usize> {
+        self.inner.lock().pump()
+    }
+
     pub fn len(&self) -> usize {
        self.inner.lock().len()
     }
 }
 
-impl From<EventReader> for Events {
+impl From<EventReader> for EventHandler {
     fn from(value: EventReader) -> Self {
         Self {
             waker: value.waker(),
@@ -120,31 +126,3 @@ impl Iterator for Drain {
     fn size_hint(&self) -> (usize, Option<usize>) { (self.n, Some(self.n)) }
 }
 impl ExactSizeIterator for Drain {}
-#[cfg(test)]
-mod tests {
-    use std::io::Write;
-    use serial_test::serial;
-    use crate::pty::pty;
-    use super::*;
-
-
-    impl IntoIterator for Events {
-        type Item = Event;
-        type IntoIter = Drain;
-        fn into_iter(self) -> Self::IntoIter {
-            self.drain().unwrap()
-        }
-    }
-    #[test]
-    #[serial]
-    fn reads_the_evesnt_that_arrives() -> io::Result<()> {
-        let mut events = Events::try_new()?;
-
-        pty().write_all(b"a")?;
-        let a = events.into_iter();
-        pty().write_all(b"xxy")?;
-        dbg!(a.into_iter().collect::<Vec<_>>());
-
-        Ok(())
-    }
-}

@@ -4,4 +4,4 @@ mod error;
 
 pub use arena::Arena;
 pub use context::{GraphemeContext, GraphemeContextMut, Null};
-pub use error::InternError;
+pub use error::GraphemeError;

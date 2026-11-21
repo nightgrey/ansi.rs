@@ -74,7 +74,7 @@ impl Drop for Latch {
 /// lifetime.
 ///
 /// Input does not live here: reads go through the process-wide listener
-/// ([`events`](crate::events::events)), so a session and the application never
+/// ([`events`](crate::events::handler)), so a session and the application never
 /// race for the same keystrokes.
 #[derive(Debug)]
 pub struct Session {

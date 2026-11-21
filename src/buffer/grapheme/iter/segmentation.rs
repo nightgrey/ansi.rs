@@ -2,7 +2,7 @@ use std::iter;
 
 /// Splitting text into grapheme clusters.
 ///
-/// `str` does not own this name — [`Segment`] is the concrete iterator — and
+/// `str` does not own this name — [`TerminalSources`] is the concrete iterator — and
 /// that is deliberate: the trait is the extension point, and it is one method
 /// wide so a caller can bound on `impl AsClusters` without naming the iterator's
 /// representation.
@@ -18,12 +18,12 @@ pub trait Segmentation {
     /// Returns an iterator over the [grapheme clusters][graphemes] of `self`.
     ///
     /// [graphemes]: http://www.unicode.org/reports/tr29/#Grapheme_Cluster_Boundaries
-    fn segment(&self) -> Segment<'_>;
+    fn segment(&self) -> TerminalSources<'_>;
 }
 
 impl Segmentation for str {
-    fn segment(&self) -> Segment<'_> {
-        Segment::new(self)
+    fn segment(&self) -> TerminalSources<'_> {
+        TerminalSources::new(self)
     }
 }
 
@@ -50,8 +50,8 @@ impl Segmentation for str {
 /// variant would be constructible with an unchecked range, and the fast path
 /// indexes with `get_unchecked` — so a public variant would be UB from safe
 /// code. Build one with [`new`](Self::new) and there is nothing to get wrong.
-#[derive(Clone,  Debug)]
-pub struct Segment<'a>(Repr<'a>);
+#[derive(Clone, Debug)]
+pub struct TerminalSources<'a>(Repr<'a>);
 
 #[derive(Clone, Debug)]
 enum Repr<'a> {
@@ -61,7 +61,7 @@ enum Repr<'a> {
     Unicode(unicode_segmentation::Graphemes<'a>),
 }
 
-impl<'a> Segment<'a> {
+impl<'a> TerminalSources<'a> {
     /// Segment `text` into grapheme clusters, taking the ASCII fast path when
     /// the text allows it.
     #[inline]
@@ -96,7 +96,7 @@ impl<'a> Segment<'a> {
     }
 }
 
-impl<'a> Iterator for Segment<'a> {
+impl<'a> Iterator for TerminalSources<'a> {
     type Item = &'a str;
 
     #[inline]
@@ -127,7 +127,7 @@ impl<'a> Iterator for Segment<'a> {
     }
 }
 
-impl DoubleEndedIterator for Segment<'_> {
+impl DoubleEndedIterator for TerminalSources<'_> {
     #[inline]
     fn next_back(&mut self) -> Option<Self::Item> {
         match &mut self.0 {
@@ -143,7 +143,7 @@ impl DoubleEndedIterator for Segment<'_> {
     }
 }
 
-impl iter::FusedIterator for Segment<'_> {}
+impl iter::FusedIterator for TerminalSources<'_> {}
 
 /// `true` when every byte is ASCII **and** none of them is `\r`.
 ///
@@ -261,7 +261,7 @@ fn is_ascii_without_cr_sse2(bytes: &[u8], chunk_size: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, Grapheme, Sources};
+    use crate::{Arena, Grapheme, GraphemeSources};
 
     /// The ASCII fast path must be indistinguishable from UAX #29, in both
     /// directions. `"\r\n"` is the case that makes this a real test rather than
@@ -286,20 +286,20 @@ mod tests {
         ] {
             let expected: Vec<&str> = text.segment().collect();
             assert_eq!(
-                Segment::new(text).collect::<Vec<_>>(),
+                TerminalSources::new(text).collect::<Vec<_>>(),
                 expected,
                 "forward: {text:?}"
             );
             assert_eq!(
-                Segment::new(text).rev().collect::<Vec<_>>(),
+                TerminalSources::new(text).rev().collect::<Vec<_>>(),
                 expected.iter().rev().copied().collect::<Vec<_>>(),
                 "backward: {text:?}"
             );
             // Only the fast path promises an exact hint; the general path's is
             // whatever `unicode-segmentation` reports.
-            if Segment::new(text).is_fast_path() {
+            if TerminalSources::new(text).is_fast_path() {
                 assert_eq!(
-                    Segment::new(text).size_hint(),
+                    TerminalSources::new(text).size_hint(),
                     (expected.len(), Some(expected.len())),
                     "the fast path's size_hint is exact: {text:?}"
                 );
@@ -311,7 +311,7 @@ mod tests {
     /// from both sides yields each byte exactly once.
     #[test]
     fn the_fast_path_meets_in_the_middle() {
-        let mut clusters = Segment::new("abcde");
+        let mut clusters = TerminalSources::new("abcde");
         assert_eq!(clusters.next(), Some("a"));
         assert_eq!(clusters.next_back(), Some("e"));
         assert_eq!(clusters.next(), Some("b"));
@@ -332,7 +332,7 @@ mod tests {
             let expected: Vec<&str> =
                 unicode_segmentation::UnicodeSegmentation::graphemes(text.as_str(), true).collect();
             assert_eq!(
-                Segment::new(&text).collect::<Vec<_>>(),
+                TerminalSources::new(&text).collect::<Vec<_>>(),
                 expected,
                 "pad {pad}"
             );
@@ -346,6 +346,6 @@ mod tests {
         assert_eq!(glyphs.len(), 3);
         assert!(glyphs[1].is_stored());
         assert_eq!(arena.get(glyphs[1]).unwrap(), "👨\u{200D}👩");
-        assert_eq!(Grapheme::from('a').width(), 1);
+        assert_eq!(Grapheme::from('a').display_width(), 1);
     }
 }

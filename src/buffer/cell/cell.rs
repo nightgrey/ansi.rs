@@ -1,4 +1,4 @@
-use crate::{Category, Grapheme, Glyph, Source};
+use crate::{Glyph, Grapheme};
 use ansi::{Style, Styled};
 use maybe::Maybe;
 use std::fmt::{Debug, Write, from_fn};
@@ -66,15 +66,22 @@ impl Cell {
     /// for [`Cell::new`] when you already hold a handle.
     #[inline]
     #[track_caller]
-    pub fn from_grapheme(source: impl Source) -> Self {
-        Self::new(Grapheme::new(source))
+    pub fn from_grapheme(grapheme: Grapheme) -> Self {
+        Self::new(grapheme)
     }
 
     /// The display width of this cell's grapheme.
     #[inline]
     #[must_use]
-    pub const fn width(&self) -> usize {
-        self.grapheme.width() as usize
+    pub const fn display_width(&self) -> usize {
+        self.grapheme.display_width() as usize
+    }
+
+    /// The display width of this cell's grapheme.
+    #[inline]
+    #[must_use]
+    pub const fn column_width(&self) -> usize {
+        self.grapheme.column_width() as usize
     }
 
     /// The column width of this cell.
@@ -118,25 +125,30 @@ impl Cell {
     }
 
     /// Replace the cell's glyph, keeping its style.
-    pub fn set(&mut self, glyph: Grapheme) -> &mut Self {
-        self.grapheme = glyph;
+    pub fn set(&mut self, grapheme: Grapheme) -> &mut Self {
+        self.grapheme = grapheme;
+        self
+    }
+
+    /// Replace the cell's grapheme, keeping its style.
+    pub fn with(mut self, grapheme: Grapheme) -> Self {
+        self.set(grapheme);
         self
     }
 
     /// Replace the cell's glyph, keeping its style.
-    pub fn with(mut self, glyph: Grapheme) -> Self {
-        self.set(glyph);
+    pub fn with_style(mut self, style: Style) -> Self {
+        self.style = style;
         self
     }
-    
     /// Replace the cell's glyph from a grapheme, keeping its style.
     ///
     /// # Panics
     ///
     /// If the source needs an arena; see [`from_grapheme`](Self::from_grapheme).
     #[track_caller]
-    pub fn set_grapheme(&mut self, source: impl Source) -> &mut Self {
-        self.set(Grapheme::new(source))
+    pub fn set_grapheme(&mut self, grapheme: Grapheme) -> &mut Self {
+        self.set(grapheme)
     }
 
     /// Make the cell a continuation cell.
@@ -199,9 +211,21 @@ const impl From<Cell> for Grapheme {
     }
 }
 
-impl<I: Source> From<I> for Cell {
-    fn from(value: I) -> Self {
+impl From<Grapheme> for Cell {
+    fn from(value: Grapheme) -> Self {
         Cell::from_grapheme(value)
+    }
+}
+
+impl From<char> for Cell {
+    fn from(value: char) -> Self {
+        Cell::from_grapheme(Grapheme::from_char(value))
+    }
+}
+
+impl From<u8> for Cell {
+    fn from(value: u8) -> Self {
+        Cell::from_grapheme(Grapheme::from_ascii(value))
     }
 }
 impl Debug for Cell {
@@ -288,21 +312,21 @@ mod tests {
     fn empty_cell() {
         let cell = Cell::EMPTY;
         assert!(cell.is_whitespace());
-        assert_eq!(cell.width(), 1);
+        assert_eq!(cell.display_width(), 1);
     }
 
     #[test]
     fn continuation_cell() {
         let cell = Cell::CONTINUATION;
         assert!(cell.is_continuation());
-        assert_eq!(cell.width(), 0);
+        assert_eq!(cell.display_width(), 0);
     }
 
     #[test]
     fn cell_from_char() {
         let cell = Cell::from('A').bold().foreground(Color::Rgb(255, 0, 0));
         assert!(!cell.is_whitespace());
-        assert_eq!(cell.width(), 1);
+        assert_eq!(cell.display_width(), 1);
         assert_eq!(cell.style().foreground, Color::Rgb(255, 0, 0));
         assert!(cell.style().attributes.contains(Attribute::Bold));
 
@@ -312,7 +336,7 @@ mod tests {
     #[test]
     fn cell_with_wide_char() {
         let cell = Cell::from('中');
-        assert_eq!(cell.width(), 2);
+        assert_eq!(cell.display_width(), 2);
     }
 
     #[test]

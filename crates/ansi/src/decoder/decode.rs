@@ -409,7 +409,7 @@ mod tests {
         let mut decoder = Decoder::new();
         let mut out = Vec::new();
         for byte in input {
-            decoder.feed(&[*byte]);
+            decoder.push(&[*byte]);
             decoder.drain_into(&mut out);
         }
         decoder.flush_into(&mut out);
@@ -464,7 +464,7 @@ mod tests {
     fn streaming_holds_back_ambiguous_tails() {
         // A lone ESC is only the Escape key once no more input can come.
         let mut decoder = Decoder::new();
-        decoder.feed(b"\x1b");
+        decoder.push(b"\x1b");
         assert_eq!(decoder.next(), None);
         assert!(!decoder.is_empty());
 
@@ -477,7 +477,7 @@ mod tests {
         assert_eq!(decoder.is_empty(), true);
 
         // `ESC [` flushed as final input is alt+[, same as the batch API.
-        decoder.feed(b"\x1b[");
+        decoder.push(b"\x1b[");
         assert_eq!(decoder.next(), None);
         assert_eq!(
             decoder.tail(),

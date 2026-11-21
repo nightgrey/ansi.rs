@@ -1,9 +1,9 @@
-use std::ops::{BitOrAssign, Range};
+use crate::{BorderStyle, GraphemeSource, GraphemeSources};
+use ansi::{Attribute, Color, PartialStyle};
+use geometry::{Bounded, Intersect, Outer, Point, Rect, Translate};
 use smallvec::SmallVec;
+use std::ops::BitOrAssign;
 use thiserror::Error;
-use ansi::{Attribute, Color, PartialStyle, Style};
-use geometry::{Bounded, Bounds, Contains, Intersect, Outer, Point, Rect, Size, Translate};
-use crate::{BorderStyle, Source, Sources};
 
 /// An error from a drawing operation.
 ///
@@ -17,7 +17,7 @@ pub enum PainterError {
     Input,
     /// Something else went wrong.
     #[error("An error occured.")]
-    Other(#[from] Box<dyn std::error::Error>),
+    Other,
 }
 
 /// The paint state.
@@ -40,14 +40,13 @@ impl PainterState {
     }
 }
 
-pub trait PaintContext {
+pub trait BasePaintContext {
+    /// Returns the bounds of the paint context.
     fn bounds(&self) -> Rect;
-
+    /// Returns the current state.
     fn state(&self) -> &PainterState;
+    /// Returns the current mutable state.
     fn state_mut(&mut self) -> &mut PainterState;
-
-    fn stack(&self) -> &SmallVec<PainterState, 4>;
-    fn stack_mut(&mut self) -> &mut SmallVec<PainterState, 4>;
 
     /// Draw a filled rectangle at the given position and size.
     ///
@@ -88,7 +87,7 @@ pub trait PaintContext {
     fn fill_with(
         &mut self,
         rect: impl Bounded,
-        char: impl Source,
+        char: impl GraphemeSource,
     ) -> Result<&mut Self, PainterError>;
 
     /// Draw a string of text starting at the given position until the end of the row.
@@ -107,7 +106,7 @@ pub trait PaintContext {
     fn text(
         &mut self,
         position: impl Into<Point>,
-        text: impl Sources,
+        text: impl GraphemeSources,
     ) -> Result<&mut Self, PainterError>;
 
     /// Draw a character (or grapheme) at the given position.
@@ -123,7 +122,7 @@ pub trait PaintContext {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        char: impl Source,
+        char: impl GraphemeSource,
     ) -> Result<&mut Self, PainterError>;
 
     /// Draw the outline of a rectangle using the current border style.
@@ -202,7 +201,7 @@ pub trait PaintContext {
         &mut self,
         position: impl Into<Point>,
         width: u16,
-        char: impl Source,
+        char: impl GraphemeSource,
     ) -> Result<&mut Self, PainterError> {
         let position = position.into();
         self.fill_with(Rect::new(position.x, position.y, width, 1), char)
@@ -228,7 +227,7 @@ pub trait PaintContext {
         &mut self,
         position: impl Into<Point>,
         height: u16,
-        char: impl Source,
+        char: impl GraphemeSource,
     ) -> Result<&mut Self, PainterError> {
         let position = position.into();
         self.fill_with(Rect::new(position.x, position.y, 1, height), char)
@@ -281,7 +280,6 @@ pub trait PaintContext {
         self.state_mut().style.bitor_assign(style.into());
         self
     }
-
 
     /// Set the foreground color for subsequent drawing operations.
     ///
@@ -373,6 +371,64 @@ pub trait PaintContext {
         self
     }
 
+    /// Fill the entire clipping region with a space, in the current style.
+    ///
+    /// This is a shorthand for [`fill`](Self::fill) of the clip itself.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the underlying fill fails.
+    ///
+    /// # Returns
+    ///
+    /// A mutable reference to `self` for chaining.
+    fn clear(&mut self) -> Result<&mut Self, PainterError> {
+        self.fill(self.state().clip)
+    }
+}
+impl<T: BasePaintContext> BasePaintContext for &mut T {
+    fn bounds(&self) -> Rect {
+        BasePaintContext::bounds(*self)
+    }
+
+    fn state(&self) -> &PainterState {
+        BasePaintContext::state(*self)
+    }
+
+    fn state_mut(&mut self) -> &mut PainterState {
+        BasePaintContext::state_mut(*self)
+    }
+
+    fn fill_with(
+        &mut self,
+        rect: impl Bounded,
+        char: impl GraphemeSource,
+    ) -> Result<&mut Self, PainterError> {
+        BasePaintContext::fill_with(*self, rect, char)?;
+        Ok(self)
+    }
+
+    fn text(
+        &mut self,
+        position: impl Into<Point>,
+        text: impl GraphemeSources,
+    ) -> Result<&mut Self, PainterError> {
+        BasePaintContext::text(*self, position, text)?;
+        Ok(self)
+    }
+
+    fn put(
+        &mut self,
+        position: impl Into<Point>,
+        char: impl GraphemeSource,
+    ) -> Result<&mut Self, PainterError> {
+        BasePaintContext::put(*self, position, char)?;
+        Ok(self)
+    }
+}
+pub trait PaintContext: BasePaintContext {
+    fn stack(&self) -> &SmallVec<PainterState, 4>;
+    fn stack_mut(&mut self) -> &mut SmallVec<PainterState, 4>;
 
     /// Save the current state onto the stack.
     fn save(&mut self) {
@@ -401,19 +457,22 @@ pub trait PaintContext {
         self.restore();
         result
     }
+}
+pub trait InlinePaintContext: BasePaintContext + Clone + Copy {
+    /// Return a copy of this paint context with the current state.
+    fn save(&self) -> Self;
 
-    /// Fill the entire clipping region with a space, in the current style.
+    /// Do graphics operations with the context state saved and then restored.
     ///
-    /// This is a shorthand for [`fill`](Self::fill) of the clip itself.
+    /// Equivalent to [`save`], calling `f`, then
+    /// [`restore`]. See those methods for more details.
     ///
-    /// # Errors
-    ///
-    /// Returns an error if the underlying fill fails.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to `self` for chaining.
-    fn clear(&mut self) -> Result<&mut Self, PainterError> {
-        self.fill(self.state().clip)
+    /// [`restore`]: Self::restore
+    /// [`save`]: Self::state
+    fn with(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<(), PainterError>,
+    ) -> Result<(), PainterError> {
+        f(&mut self.save())
     }
 }

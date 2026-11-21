@@ -16,9 +16,11 @@
 //! vocabulary every stage shares.
 
 mod target;
-mod runtime;
+mod compositor;
 mod viewport;
+mod frame;
 
 pub use target::*;
-pub use runtime::*;
+pub use compositor::*;
 pub use viewport::*;
+pub use frame::*;

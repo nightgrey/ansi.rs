@@ -33,7 +33,7 @@ fn is_cursor_position_report(event: &ansi::Event) -> bool {
 /// followed by a read of the shared event queue.
 ///
 /// The reply is read through the process-wide listener
-/// ([`events`](crate::events::events)), so a query shares the input queue with
+/// ([`events`](crate::events::handler)), so a query shares the input queue with
 /// the application: any event that arrives before the reply is left queued and
 /// is returned by the next read. A query never blocks on the queue lock — if
 /// another thread is reading, it reports "no answer" instead of deadlocking
@@ -101,7 +101,7 @@ mod tests {
     /// Decodes `input` into the events the terminal would report for it.
     fn decode(input: &[u8]) -> Vec<ansi::Event> {
         let mut decoder = ansi::Decoder::new();
-        decoder.feed(input);
+        decoder.push(input);
 
         decoder.drain().collect()
     }

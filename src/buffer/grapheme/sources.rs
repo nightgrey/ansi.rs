@@ -2,11 +2,14 @@ use std::borrow::Cow;
 use std::iter;
 use std::str::Chars;
 
-use crate::{Segment, Graphemes, GraphemeContextMut, Null, Source, TryGraphemes, Columns};
+use crate::{
+    Columns, Grapheme, GraphemeContextMut, GraphemeSource, Graphemes, Null, TerminalSources,
+    TryGraphemes,
+};
 
-/// An adapter for wrapping any iterator as a source of [`Source`]s.
+/// An adapter for wrapping any iterator as a source of [`GraphemeSource`]s.
 ///
-/// [`Sources`] is deliberately implemented for a fixed set of common containers
+/// [`GraphemeSources`] is deliberately implemented for a fixed set of common containers
 /// rather than blanket-implemented for every [`IntoIterator`] — a blanket impl
 /// cannot coexist with the text impls (`&str` is not `IntoIterator` *today*,
 /// but coherence must assume it might become one), so iterators get an explicit
@@ -14,7 +17,7 @@ use crate::{Segment, Graphemes, GraphemeContextMut, Null, Source, TryGraphemes, 
 /// chained — wrap it in [`Sourced`]:
 ///
 /// ```
-/// # use kosmos::{Sources, Sourced};
+/// # use kosmos::{GraphemeSources, Sourced};
 /// let count = Sourced("hello".chars().rev()).graphemes().count();
 /// assert_eq!(count, 5);
 /// ```
@@ -25,7 +28,7 @@ use crate::{Segment, Graphemes, GraphemeContextMut, Null, Source, TryGraphemes, 
 /// # Examples
 ///
 /// ```
-/// # use kosmos::{Sources, Sourced};
+/// # use kosmos::{GraphemeSources, Sourced};
 /// // Any iterator whose items are sources:
 /// let it = vec!['h', 'é', 'l', 'l', 'o']
 ///     .into_iter()
@@ -34,7 +37,7 @@ use crate::{Segment, Graphemes, GraphemeContextMut, Null, Source, TryGraphemes, 
 /// ```
 pub struct Sourced<I>(pub I);
 
-impl<I: Iterator<Item: Source>> Sources for Sourced<I> {
+impl<I: Iterator<Item: GraphemeSource>> GraphemeSources for Sourced<I> {
     type IntoIter = I;
 
     fn into_sources(self) -> I {
@@ -42,7 +45,7 @@ impl<I: Iterator<Item: Source>> Sources for Sourced<I> {
     }
 }
 
-/// A run of [`Source`]s: text, a container of sources, or any iterator of them.
+/// A run of [`GraphemeSource`]s: text, a container of sources, or any iterator of them.
 ///
 /// This is the crate's unified input type. Anything that implements it can be
 /// written into a [`Buffer`](crate::Buffer) or a paint surface, and functions
@@ -76,14 +79,14 @@ impl<I: Iterator<Item: Source>> Sources for Sourced<I> {
 /// # Examples
 ///
 /// ```
-/// # use kosmos::Sources;
+/// # use kosmos::GraphemeSources;
 /// // One glyph per cluster, not per scalar.
 /// let glyphs: Vec<_> = "e\u{0301}!".graphemes().collect();
 /// assert_eq!(glyphs.len(), 2);
 /// ```
 ///
 /// ```
-/// # use kosmos::{Arena, Grapheme, Sources};
+/// # use kosmos::{Arena, Grapheme, GraphemeSources};
 /// let mut arena = Arena::new();
 /// let glyphs: Vec<_> = "e\u{0301}!".with_arena(&mut arena).collect();
 ///
@@ -95,14 +98,14 @@ impl<I: Iterator<Item: Source>> Sources for Sourced<I> {
     label = "not a source run",
     note = "strings, `char`s and containers of sources already are; wrap an arbitrary iterator in `Sourced(iter)`"
 )]
-pub trait Sources {
+pub trait GraphemeSources {
     /// The iterator this type converts into.
     ///
     /// Each implementation picks the most efficient iterator available —
-    /// [`Segment`] for borrowed text, [`std::vec::IntoIter`] for owned vectors,
+    /// [`TerminalSources`] for borrowed text, [`std::vec::IntoIter`] for owned vectors,
     /// [`std::slice::Iter`] for borrowed slices — so encoding never costs more
     /// than the input already requires.
-    type IntoIter: Iterator<Item: Source>;
+    type IntoIter: Iterator<Item: GraphemeSource>;
 
     /// Convert `self` into an iterator of sources.
     ///
@@ -135,7 +138,10 @@ pub trait Sources {
     }
 
     /// Returns an iterator over the columns.
-    fn columns(self) -> Columns<Graphemes<Self::IntoIter>> where Self: Sized {
+    fn columns(self) -> Columns<impl Iterator<Item = Grapheme>>
+    where
+        Self: Sized,
+    {
         Columns::new(self.graphemes())
     }
 
@@ -145,7 +151,7 @@ pub trait Sources {
     /// [`GraphemeContextMut`]) and the borrow lives exactly as long as the iterator does.
     ///
     /// ```
-    /// # use kosmos::{Arena, Sources};
+    /// # use kosmos::{Arena, GraphemeSources};
     /// let mut arena = Arena::new();
     /// for glyph in "👨\u{200D}👩".with_arena(&mut arena) {
     ///     assert!(glyph.is_stored());
@@ -160,34 +166,34 @@ pub trait Sources {
     }
 }
 
-impl<'a> Sources for &'a str {
-    type IntoIter = Segment<'a>;
+impl<'a> GraphemeSources for &'a str {
+    type IntoIter = TerminalSources<'a>;
 
     #[inline]
     fn into_sources(self) -> Self::IntoIter {
-        Segment::new(self)
+        TerminalSources::new(self)
     }
 }
-impl<'a> Sources for &'a String {
-    type IntoIter = Segment<'a>;
+impl<'a> GraphemeSources for &'a String {
+    type IntoIter = TerminalSources<'a>;
 
     #[inline]
     fn into_sources(self) -> Self::IntoIter {
-        Segment::new(self)
+        TerminalSources::new(self)
     }
 }
-impl<'a> Sources for &'a Cow<'a, str> {
-    type IntoIter = Segment<'a>;
+impl<'a> GraphemeSources for &'a Cow<'a, str> {
+    type IntoIter = TerminalSources<'a>;
 
     #[inline]
     fn into_sources(self) -> Self::IntoIter {
-        Segment::new(self)
+        TerminalSources::new(self)
     }
 }
 
 macro_rules! sources_for_one {
     ($($ty:ty),* $(,)?) => {$(
-        impl Sources for $ty {
+        impl GraphemeSources for $ty {
             type IntoIter = std::iter::Once<Self>;
 
             #[inline]
@@ -200,14 +206,14 @@ macro_rules! sources_for_one {
 
 sources_for_one!(char, u8, crate::Grapheme);
 
-impl<S: Source> Sources for iter::Once<S> {
+impl<S: GraphemeSource> GraphemeSources for iter::Once<S> {
     type IntoIter = Self;
     fn into_sources(self) -> Self::IntoIter {
         self
     }
 }
 
-impl<S: Source> Sources for Vec<S> {
+impl<S: GraphemeSource> GraphemeSources for Vec<S> {
     type IntoIter = std::vec::IntoIter<S>;
 
     #[inline]
@@ -215,7 +221,7 @@ impl<S: Source> Sources for Vec<S> {
         self.into_iter()
     }
 }
-impl<'a, S: Source> Sources for &'a Vec<S> {
+impl<'a, S: GraphemeSource> GraphemeSources for &'a Vec<S> {
     type IntoIter = std::slice::Iter<'a, S>;
 
     #[inline]
@@ -223,7 +229,7 @@ impl<'a, S: Source> Sources for &'a Vec<S> {
         self.iter()
     }
 }
-impl<S: Source, const N: usize> Sources for [S; N] {
+impl<S: GraphemeSource, const N: usize> GraphemeSources for [S; N] {
     type IntoIter = std::array::IntoIter<S, N>;
 
     #[inline]
@@ -231,7 +237,7 @@ impl<S: Source, const N: usize> Sources for [S; N] {
         self.into_iter()
     }
 }
-impl<S: Source> Sources for Option<S> {
+impl<S: GraphemeSource> GraphemeSources for Option<S> {
     type IntoIter = std::option::IntoIter<S>;
 
     #[inline]
@@ -239,7 +245,7 @@ impl<S: Source> Sources for Option<S> {
         self.into_iter()
     }
 }
-impl<'a, S: Source> Sources for &'a [S] {
+impl<'a, S: GraphemeSource> GraphemeSources for &'a [S] {
     type IntoIter = std::slice::Iter<'a, S>;
 
     #[inline]
@@ -247,7 +253,7 @@ impl<'a, S: Source> Sources for &'a [S] {
         self.iter()
     }
 }
-impl Sources for Chars<'_> {
+impl GraphemeSources for Chars<'_> {
     type IntoIter = Self;
 
     #[inline]
@@ -255,7 +261,7 @@ impl Sources for Chars<'_> {
         self
     }
 }
-impl Sources for Segment<'_> {
+impl GraphemeSources for TerminalSources<'_> {
     type IntoIter = Self;
 
     #[inline]
@@ -274,7 +280,7 @@ mod tests {
     /// Every family, exercised through one generic bound. The container impls
     /// used to recurse until the stack gave out (the `into_sources` naming), so
     /// merely *calling* each one is the regression guard.
-    fn count(sources: impl Sources) -> usize {
+    fn count(sources: impl GraphemeSources) -> usize {
         sources.into_sources().count()
     }
 
@@ -306,7 +312,10 @@ mod tests {
         let owned: Vec<String> = vec![String::from("ab"), String::from("cd")];
         assert_eq!(count(owned.as_slice()), 2);
         // ...and a Glyphs, which is just an iterator of handles.
-        assert_eq!(count(Graphemes::from_raw_parts("ab".into_sources(), Null)), 2);
+        assert_eq!(
+            count(Graphemes::from_raw_parts("ab".into_sources(), Null)),
+            2
+        );
     }
 
     #[test]
@@ -318,7 +327,10 @@ mod tests {
     #[test]
     fn glyphs_needs_no_arena_for_scalars() {
         let glyphs: Vec<_> = "a中".graphemes().collect();
-        assert_eq!(glyphs, [Grapheme::from_char('a'), Grapheme::from_char('中')]);
+        assert_eq!(
+            glyphs,
+            [Grapheme::from_char('a'), Grapheme::from_char('中')]
+        );
     }
 
     #[test]
@@ -339,6 +351,6 @@ mod tests {
         assert_eq!(lossy, [Grapheme::REPLACEMENT]);
 
         let fallible: Vec<_> = "e\u{0301}".try_graphemes().collect();
-        assert_eq!(fallible, [Err(crate::InternError::NeedsArena)]);
+        assert_eq!(fallible, [Err(crate::GraphemeError::NeedsArena)]);
     }
 }

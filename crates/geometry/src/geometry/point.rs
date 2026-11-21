@@ -296,17 +296,17 @@ mod tests {
         let r = Rect::min_max(Point::new(10, 10), Point::new(20, 20));
 
         // Inside
-        assert!(r.contains(&Point::new(15, 15)));
+        assert!(r.contains(Point::new(15, 15)));
 
         // On min edge (inclusive)
-        assert!(r.contains(&Point::new(10, 10)));
+        assert!(r.contains(Point::new(10, 10)));
 
         // On max edge (exclusive)
-        assert!(!r.contains(&Point::new(20, 20)));
+        assert!(!r.contains(Point::new(20, 20)));
 
         // Outside
-        assert!(!r.contains(&Point::new(25, 25)));
-        assert!(!r.contains(&Point::new(5, 5)));
+        assert!(!r.contains(Point::new(25, 25)));
+        assert!(!r.contains(Point::new(5, 5)));
     }
 
     #[test]

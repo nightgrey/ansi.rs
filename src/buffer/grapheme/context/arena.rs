@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use super::super::{
+    ClassExt, Glyph, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeError, GraphemeSource,
+};
+use crate::GraphemeSources;
 use smallvec::SmallVec;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
-use crate::Sources;
-use super::super::{Classify, Grapheme, Glyph, GraphemeContextMut, InternError, GraphemeContext, Class, Source};
 
 /// The interning table for clusters that do not fit in a [`Grapheme`].
 ///
@@ -60,7 +62,7 @@ use super::super::{Classify, Grapheme, Glyph, GraphemeContextMut, InternError, G
 /// assert_eq!(arena.len(), 1, "a repaint must not grow the arena");
 /// assert_eq!(arena.get(a).unwrap(), "👨\u{200D}👩");
 /// ```
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq)]
 pub struct Arena {
     /// Cluster bytes, concatenated. Contiguous and append-only — no headers,
     /// no holes.
@@ -81,7 +83,7 @@ pub struct Arena {
 
 /// What the arena stores per interned cluster.
 ///
-/// The `handle` is the answer [`GraphemeContextMut::store`] returns, cached rather than
+/// The `handle` is the answer [`GraphemeContextMut::intern`] returns, cached rather than
 /// recomputed: re-minting it means reclassifying the cluster, and classifying a
 /// ZWJ family costs ~29ns — most of a dedup hit's total. Since every repaint
 /// re-interns the same clusters, that reclassification was the steady-state cost
@@ -182,14 +184,14 @@ impl Arena {
     /// Scalar sources come back **without touching the arena** — no allocation,
     /// no probe. Everything else is interned and deduplicated. A cluster the
     /// arena will not take becomes [`Grapheme::REPLACEMENT`], which keeps a row's
-    /// columns aligned; use [`GraphemeContextMut::store`] to see the error.
+    /// columns aligned; use [`GraphemeContextMut::intern`] to see the error.
     ///
     /// # Panics
     ///
     /// In debug builds, if a passed-in handle belongs to a *different* arena.
     /// Handles carry no provenance, so this is a debug-only check.
     #[inline]
-    pub fn insert(&mut self, source: impl Source) -> Grapheme {
+    pub fn insert(&mut self, source: impl GraphemeSource) -> Grapheme {
         if let Some(glyph) = source.grapheme() {
             debug_assert!(
                 glyph.is_scalar() || self.contains(glyph),
@@ -197,7 +199,7 @@ impl Arena {
             );
             return glyph;
         }
-        self.try_store(source).unwrap_or(Grapheme::REPLACEMENT)
+        self.try_intern(source).unwrap_or(Grapheme::REPLACEMENT)
     }
 
     /// Bytes of memory held by the cluster text, its span table and the index.
@@ -288,7 +290,7 @@ impl GraphemeContextMut for Arena {
     /// the *worst* option, since the caller then sets up a real call it almost
     /// never takes.
     #[cold]
-    fn store(&mut self, cluster: &str) -> Result<Grapheme, InternError> {
+    fn intern(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError> {
         debug_assert!(
             UnicodeSegmentation::graphemes(cluster, true).count() <= 1,
             "arena: expected at most one grapheme cluster, got: {}",
@@ -296,7 +298,7 @@ impl GraphemeContextMut for Arena {
         );
         let len = cluster.len();
         if len > Self::MAX_CLUSTER_BYTES {
-            return Err(InternError::TooLong { len });
+            return Err(GraphemeError::TooLong { len });
         }
 
         // Single-scalar text must never consume a slot, whoever asked. The
@@ -330,15 +332,15 @@ impl GraphemeContextMut for Arena {
 
         let slot = match u32::try_from(self.slots.len()) {
             Ok(slot) if (slot as usize) < Self::CAPACITY => slot,
-            _ => return Err(InternError::Full),
+            _ => return Err(GraphemeError::Full),
         };
         let Ok(start) = u32::try_from(self.inner.len()) else {
-            return Err(InternError::Full);
+            return Err(GraphemeError::Full);
         };
 
         // Only a miss pays for classification.
-        let metrics =cluster.classify();
-        let handle = Grapheme::stored(slot, metrics);
+        let metrics = cluster.classify();
+        let handle = Grapheme::from_extended_raw_parts(slot, metrics);
 
         self.inner.extend_from_slice(cluster.as_bytes());
         self.slots.push(Slot {
@@ -386,7 +388,7 @@ mod tests {
     #[test]
     fn insert_and_resolve() {
         let mut arena = Arena::new();
-        let g = arena.store(FAMILY).unwrap();
+        let g = arena.intern(FAMILY).unwrap();
         assert!(g.is_stored());
         assert_eq!(arena.get(g).unwrap(), FAMILY);
         assert_eq!(arena.len(), 1);
@@ -442,8 +444,8 @@ mod tests {
         let mut arena = Arena::new();
         let bomb: String = std::iter::repeat_n('\u{0301}', Arena::MAX_CLUSTER_BYTES).collect();
         assert_eq!(
-            arena.store(bomb.as_str()),
-            Err(InternError::TooLong { len: bomb.len() })
+            arena.intern(bomb.as_str()),
+            Err(GraphemeError::TooLong { len: bomb.len() })
         );
         assert!(arena.is_empty());
     }
@@ -455,8 +457,8 @@ mod tests {
         let mut arena = Arena::new();
         for s in ["a", "中", "🎉"] {
             let scalar = arena.insert(s);
-            let interned = arena.store(s).unwrap();
-            assert_eq!(scalar.width(), interned.width(), "{s:?}");
+            let interned = arena.intern(s).unwrap();
+            assert_eq!(scalar.display_width(), interned.display_width(), "{s:?}");
             assert_eq!(scalar.category(), interned.category(), "{s:?}");
         }
     }
@@ -475,9 +477,9 @@ mod tests {
     #[test]
     fn width_accepts_glyphs_and_raw_sources() {
         let mut arena = Arena::new();
-        assert_eq!(arena.insert(FAMILY).width(), 2);
-        assert_eq!(arena.insert('中').width(), 2);
-        assert_eq!(arena.insert('a').width(), 1);
+        assert_eq!(arena.insert(FAMILY).display_width(), 2);
+        assert_eq!(arena.insert('中').display_width(), 2);
+        assert_eq!(arena.insert('a').display_width(), 1);
     }
 
     #[test]

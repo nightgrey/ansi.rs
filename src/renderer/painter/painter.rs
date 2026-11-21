@@ -1,8 +1,10 @@
 use super::*;
-use crate::{Source, Sources};
+use crate::{GraphemeSource, GraphemeSources};
+use crate::{PaintContext, PainterError, PainterState};
+use derive_more::{Deref, DerefMut};
 use geometry::{Bounded, Bounds, Contains, Intersect, Outer, Point, Rect, Size, Translate};
 use smallvec::SmallVec;
-use crate::{PaintContext, PainterError, PainterState};
+use std::borrow::{Borrow, BorrowMut};
 
 /// A drawing context over a [`PaintSurface`], carrying the state that
 /// drawing methods need: the clip region, the coordinate origin, and the
@@ -10,10 +12,12 @@ use crate::{PaintContext, PainterError, PainterState};
 ///
 /// Every drawing call is translated through the origin and clipped
 /// against the clip region before reaching the surface.
-#[derive(Debug, Clone)]
-pub struct Painter<S: PaintSurface> {
+#[derive(Debug, Clone, Deref, DerefMut)]
+pub struct Painter<S> {
     state: PainterState,
     stack: SmallVec<PainterState, 4>,
+    #[deref]
+    #[deref_mut]
     surface: S,
 }
 
@@ -33,8 +37,46 @@ impl<S: PaintSurface> Painter<S> {
             surface,
         }
     }
+
+    pub fn with_bounds(surface: S, bounds: impl Bounded) -> Painter<S> {
+        Self {
+            state: PainterState::new(bounds),
+            stack: SmallVec::new(),
+            surface,
+        }
+    }
+
+    pub fn surface(&self) -> &S {
+        &self.surface
+    }
+
+    pub fn surface_mut(&mut self) -> &mut S {
+        &mut self.surface
+    }
 }
-impl<S: PaintSurface> PaintContext for Painter<S> {
+
+impl<S: PaintSurface> AsRef<S> for Painter<S> {
+    fn as_ref(&self) -> &S {
+        &self.surface
+    }
+}
+
+impl<S: PaintSurface> AsMut<S> for Painter<S> {
+    fn as_mut(&mut self) -> &mut S {
+        &mut self.surface
+    }
+}
+impl<S: PaintSurface> Borrow<S> for Painter<S> {
+    fn borrow(&self) -> &S {
+        &self.surface
+    }
+}
+impl<S: PaintSurface> BorrowMut<S> for Painter<S> {
+    fn borrow_mut(&mut self) -> &mut S {
+        &mut self.surface
+    }
+}
+impl<S: PaintSurface> BasePaintContext for Painter<S> {
     fn bounds(&self) -> Rect {
         self.surface.bounds()
     }
@@ -47,6 +89,53 @@ impl<S: PaintSurface> PaintContext for Painter<S> {
         &mut self.state
     }
 
+    fn fill_with(
+        &mut self,
+        rect: impl Bounded,
+        char: impl GraphemeSource,
+    ) -> Result<&mut Self, PainterError> {
+        let rect: Rect = rect.rect().translate(self.state.translate);
+        if let Some(rect) = self.state.clip.try_intersect(&rect) {
+            self.surface.fill(rect, char, self.state.style)?;
+        }
+
+        Ok(self)
+    }
+
+    fn text(
+        &mut self,
+        position: impl Into<Point>,
+        text: impl GraphemeSources,
+    ) -> Result<&mut Self, PainterError> {
+        let position: Point = position.into().translate(self.state.translate);
+
+        if self.state.clip.contains(position) {
+            self.surface.text(position, text, self.state.style)?;
+        }
+        Ok(self)
+    }
+
+    fn put(
+        &mut self,
+        position: impl Into<Point>,
+        char: impl GraphemeSource,
+    ) -> Result<&mut Self, PainterError> {
+        let position = position.into().translate(self.state.translate);
+        let width = char.display_width();
+        if width == 0 {
+            return Ok(self);
+        }
+
+        if !self.state.clip.contains(position)
+            || position.x.saturating_add(width as u16) > self.state.clip.right()
+        {
+            return Ok(self);
+        }
+        self.surface.put(position, char, self.state.style)?;
+        Ok(self)
+    }
+}
+impl<S: PaintSurface> PaintContext for Painter<S> {
     fn stack(&self) -> &SmallVec<PainterState, 4> {
         &self.stack
     }
@@ -54,43 +143,7 @@ impl<S: PaintSurface> PaintContext for Painter<S> {
     fn stack_mut(&mut self) -> &mut SmallVec<PainterState, 4> {
         &mut self.stack
     }
-
-    fn fill_with(&mut self, rect: impl Bounded, char: impl Source) -> Result<&mut Self, PainterError> {
-        let rect: Rect = rect.rect().translate(self.state.translate);
-        if let Some(rect) = self.state.clip.try_intersect(&rect) {
-            self.surface.fill(rect, char, self.state.style.into())?;
-        }
-
-        Ok(self)
-    }
-
-    fn text(&mut self, position: impl Into<Point>, text: impl Sources) -> Result<&mut Self, PainterError> {
-        let position: Point =  position.into().translate(self.state.translate);
-        let (clip, style) = (self.state.clip, self.state.style.into());
-
-        if clip.contains(&position) {
-            self.surface
-                .text(position..Point::new(clip.right(), position.y), text, style)?;
-        }
-        Ok(self)
-    }
-
-    fn put(&mut self, position: impl Into<Point>, char: impl Source) -> Result<&mut Self, PainterError> {
-        let value = position.into();
-        let position: Point = value.translate(self.state.translate);
-        let width = char.width();
-        if width == 0 {
-            return Ok(self);
-        }
-        let (clip, style) = (self.state.clip, self.state.style.into());
-        if !clip.contains(&position) || position.x.saturating_add(width as u16) > clip.right() {
-            return Ok(self);
-        }
-        self.surface.put(position, char, style)?;
-        Ok(self)
-    }
 }
-
 impl<S: PaintSurface> Bounded for Painter<S> {
     fn min_x(&self) -> u16 {
         Bounded::min_x(&self.state.clip)

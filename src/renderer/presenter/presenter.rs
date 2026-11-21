@@ -134,7 +134,7 @@ impl Default for Presenter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Cell;
+    use crate::{Cell, GraphemeSources};
     use crate::Scroll;
 
     fn buffer(width: u16, height: u16, rows: &[(u16, u16, &str)]) -> Buffer {
@@ -149,14 +149,14 @@ mod tests {
 
     #[test]
     fn scroll_detection() {
-        let mut front = Buffer::from_strings(
+        let mut front = Buffer::from_rows(
             80,
             80,
             [
                 "one", "two", "three", "four", "five", "six", "seven", "eight",
             ],
         );
-        let back = Buffer::from_strings(
+        let back = Buffer::from_rows(
             80,
             80,
             [
@@ -269,14 +269,14 @@ mod tests {
         // linux console has no SU/SD: the detected scroll must not be
         // emitted — and must not be applied to `front`, or the model
         // moves while the screen doesn't.
-        let mut front = Buffer::from_strings(
+        let mut front = Buffer::from_rows(
             80,
             80,
             [
                 "one", "two", "three", "four", "five", "six", "seven", "eight",
             ],
         );
-        let back = Buffer::from_strings(
+        let back = Buffer::from_rows(
             80,
             80,
             [
@@ -306,14 +306,14 @@ mod tests {
         // diff runs and only the newly exposed ones are repainted. Without the
         // apply, the scroll was emitted *and* every moved row repainted after
         // it — strictly more bytes than not detecting it at all.
-        let mut front = Buffer::from_strings(
+        let mut front = Buffer::from_rows(
             80,
             80,
             [
                 "one", "two", "three", "four", "five", "six", "seven", "eight",
             ],
         );
-        let back = Buffer::from_strings(
+        let back = Buffer::from_rows(
             80,
             80,
             [

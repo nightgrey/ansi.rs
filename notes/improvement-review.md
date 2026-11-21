@@ -73,7 +73,7 @@ Ordered by leverage. Effort: **S** < 1 day, **M** 1–3 days, **L** 1–2 weeks,
 and
 flushes once. The caller owns input, resize, redraw policy, teardown and panic
 recovery. `examples/document.rs` renders once and calls `wait_for_ctrl_c()`;
-there is no event loop anywhere in `src/`. `src/app/mod.rs` and `notes/NEXT.md`
+there is no event loop anywhere in `src/`. `../src/compositor` and `notes/NEXT.md`
 mention a `Program`, but no such type exists.
 
 **Why it matters** this is the difference between "a renderer I could use" and
@@ -292,7 +292,7 @@ the previous semantics:
 The inline bug is worth spelling out because it will bite users on every
 resize: `Viewport::inline` adds `+1` to the anchor row (`viewport.rs:142`),
 `reanchor` adds `+1` again (`:231`), and `App::resize` calls
-`reanchor(self.viewport.origin())` (`src/app/app.rs:235`) — so the band drifts
+`reanchor(self.viewport.origin())` (`../src/compositor`) — so the band drifts
 down one row per resize. `reanchor` also clamps against `self.height()` (the
 band's solved height) instead of the window height, which is how a band at row
 20 became row 7 in the failing test. The three viewport tests expect the old
@@ -438,7 +438,7 @@ commit), and move actionable defects to issues. A reader should not need
 | P0  | `src/renderer/painter/buffer_surface.rs:50-72`             | safe `Surface` methods reach unchecked writes                     | clip/check in the impl; document the contract              |
 | P0  | `src/renderer/encoder/encoder.rs:476`                      | `from_utf8_unchecked` with public `get_mut`                       | build/return bytes, or `String::from_utf8`                 |
 | P0  | `src/document/layout/layout_context.rs:310,316`            | `todo!()` on taffy hoisting; hoisted absolute layouts panic       | implement, or reject `Position::Absolute` with an error    |
-| P1  | `src/app/viewport.rs:142,231` + `app.rs:235`               | inline band drifts +1 per resize; clamps to band height           | one placement policy; idempotent `reanchor`; rewrite tests |
+| P1  | `../src/compositor` + `app.rs:235`               | inline band drifts +1 per resize; clamps to band height           | one placement policy; idempotent `reanchor`; rewrite tests |
 | P1  | `crates/ansi/src/decoder/core/scan.rs`                     | DCS payload never captured; streaming/batch disagree (documented) | break on `DcsData`, parse payload in `parse_dcs`           |
 | P1  | `crates/terminal/src/session.rs:502,521`                   | global latch races tests; `Modes::reverse` bug                    | `serial_test`/per-fd latch; fix reverse                    |
 | P1  | `crates/terminal/src/ops/fd_ops.rs`, `pty.rs`              | doctests reference private modules                                | re-export or fix paths                                     |

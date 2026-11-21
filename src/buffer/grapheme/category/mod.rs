@@ -1,7 +1,7 @@
-mod class;
 mod category;
-mod classify;
+mod class;
+mod classifier;
 
-pub use class::*;
 pub use category::*;
-pub use classify::*;
+pub use class::*;
+pub use classifier::*;

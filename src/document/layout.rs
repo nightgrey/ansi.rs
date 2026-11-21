@@ -1,9 +1,9 @@
+use crate::{BufferPosition, Display, Element, ElementId, ElementKind, Space, Spacing, Style};
 use compact_str::CompactString;
+use geometry::{Bounded, Edges, Point, Rect};
 use smallvec::SmallVec;
 use taffy::{DetailedLayoutInfo, TraversePartialTree};
-use geometry::{Bounded, Edges, Point, Rect};
 use tree::{Id, Secondary, Tree};
-use crate::{Display, Element, ElementId, ElementKind, Position, Space, Spacing, Style};
 
 /// The resolved geometry of one element: taffy's layout, in parent-relative
 /// and absolute frames, plus the taffy cache the next measure reuses.
@@ -161,7 +161,6 @@ impl Default for Layout {
     }
 }
 
-
 /// Style context that holds the tree itself along with a reference to the context.
 /// It implements taffy's layout traits and allows for layout computation.
 #[derive(Debug)]
@@ -287,12 +286,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
                     style,
                     |_, _| 0.0,
                     |known_dimensions, available_space| {
-                        (ctx.measure_function)(
-                            known_dimensions,
-                            available_space,
-                            node_key,
-                            node,
-                        )
+                        (ctx.measure_function)(known_dimensions, available_space, node_key, node)
                     },
                 ),
             }
@@ -335,7 +329,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
 
 impl<'n, M: MeasureFunction<'n>> taffy::TraversePartialTree for LayoutContext<'_, 'n, M> {
     type ChildIter<'a>
-    = LayoutChildren<'a>
+        = LayoutChildren<'a>
     where
         Self: 'a;
 
@@ -361,7 +355,7 @@ impl<'n, M: MeasureFunction<'n>> taffy::TraverseTree for LayoutContext<'_, 'n, M
 
 impl<'n, M: MeasureFunction<'n>> taffy::LayoutPartialTree for LayoutContext<'_, 'n, M> {
     type CoreContainerStyle<'a>
-    = &'a Style
+        = &'a Style
     where
         Self: 'a;
     type CustomIdent = CompactString;
@@ -417,11 +411,11 @@ impl<'n, M: MeasureFunction<'n>> taffy::CacheTree for LayoutContext<'_, 'n, M> {
 
 impl<'n, M: MeasureFunction<'n>> taffy::LayoutFlexboxContainer for LayoutContext<'_, 'n, M> {
     type FlexboxContainerStyle<'a>
-    = &'a Style
+        = &'a Style
     where
         Self: 'a;
     type FlexboxItemStyle<'a>
-    = &'a Style
+        = &'a Style
     where
         Self: 'a;
 
@@ -439,11 +433,11 @@ impl<'n, M: MeasureFunction<'n>> taffy::LayoutFlexboxContainer for LayoutContext
 
 impl<'n, M: MeasureFunction<'n>> taffy::LayoutBlockContainer for LayoutContext<'_, 'n, M> {
     type BlockContainerStyle<'a>
-    = &'a Style
+        = &'a Style
     where
         Self: 'a;
     type BlockItemStyle<'a>
-    = &'a Style
+        = &'a Style
     where
         Self: 'a;
 
@@ -481,7 +475,7 @@ impl<'n, M: MeasureFunction<'n>> taffy::RoundTree for LayoutContext<'_, 'n, M> {
     #[inline(always)]
     fn is_out_of_flow(&self, node_id: taffy::NodeId) -> bool {
         let node = self.node(node_id);
-        node.style.position == Position::Absolute && node.style.display != Display::None
+        node.style.position == BufferPosition::Absolute && node.style.display != Display::None
     }
 
     #[inline(always)]
@@ -501,7 +495,7 @@ impl<'n, M: MeasureFunction<'n>> taffy::RoundTree for LayoutContext<'_, 'n, M> {
 
 impl<'n, M: MeasureFunction<'n>> taffy::LayoutContainingBlock for LayoutContext<'_, 'n, M> {
     type OofItemStyle<'a>
-    = &'a Style
+        = &'a Style
     where
         Self: 'a;
 
@@ -523,7 +517,10 @@ impl<'n, M: MeasureFunction<'n>> taffy::LayoutContainingBlock for LayoutContext<
     }
 
     #[inline(always)]
-    fn get_detailed_layout_info(&self, node_id: taffy::NodeId) -> &DetailedLayoutInfo<Self::CustomIdent> {
+    fn get_detailed_layout_info(
+        &self,
+        node_id: taffy::NodeId,
+    ) -> &DetailedLayoutInfo<Self::CustomIdent> {
         &DetailedLayoutInfo::None
         // &self.taffy.nodes[node_id.into()].detailed_layout_info
     }
@@ -579,7 +576,7 @@ impl Iterator for LayoutChildren<'_> {
 /// exists solely to collapse an otherwise 7-fold-repeated where-clause on
 /// [`LayoutContext`] and its taffy trait impls.
 pub trait MeasureFunction<'n>:
-FnMut(
+    FnMut(
     taffy::Size<Option<f32>>,
     taffy::Size<taffy::AvailableSpace>,
     ElementId,

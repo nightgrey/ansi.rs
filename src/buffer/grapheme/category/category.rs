@@ -23,7 +23,7 @@ use utils::bit;
 ///
 /// [`of_char`](crate::grapheme::category::char) is the single authority on which
 /// variant a piece of text gets.
-#[derive(Clone, Copy, Hash, PartialEq,  Debug, Eq)]
+#[derive(Clone, Copy, Hash, PartialEq, Debug, Eq)]
 #[bit(8)]
 pub enum Category {
     /// Ordinary printable content.
@@ -48,7 +48,7 @@ pub enum Category {
     Control = 3,
 
     /// Sentinel occupying the second cell of a width-2 glyph. Never produced by
-    /// a [`Source`](crate::Source); written by the buffer itself.
+    /// a [`Source`](crate::GraphemeSource); written by the buffer itself.
     Continuation = 4,
 
     /// A zero-width combining mark standing alone.
@@ -71,7 +71,7 @@ impl Category {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::Category;
 
     #[test]
     fn bits_round_trip() {

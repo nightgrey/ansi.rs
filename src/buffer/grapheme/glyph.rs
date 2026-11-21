@@ -41,7 +41,7 @@ enum Repr<'a> {
     /// length. Bytes past `len` are zero and never read.
     Inline([u8; 4], u8),
     /// Cluster bytes borrowed from an arena.
-    Borrowed(&'a str),
+    Extended(&'a str),
 }
 
 impl<'a> Glyph<'a> {
@@ -59,7 +59,7 @@ impl<'a> Glyph<'a> {
     /// ```
     #[inline]
     pub const fn from_str(text: &'a str) -> Self {
-        Self(Repr::Borrowed(text))
+        Self(Repr::Extended(text))
     }
 
     /// The grapheme's text.
@@ -73,7 +73,7 @@ impl<'a> Glyph<'a> {
             Repr::Inline(buf, len) => unsafe {
                 std::str::from_utf8_unchecked(buf.split_at(*len as usize).0)
             },
-            Repr::Borrowed(s) => s,
+            Repr::Extended(s) => s,
         }
     }
 

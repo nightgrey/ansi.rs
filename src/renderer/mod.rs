@@ -4,7 +4,6 @@ mod painter;
 mod presenter;
 mod renderer;
 mod common;
-mod compositor;
 #[cfg(test)]
 mod tests;
 

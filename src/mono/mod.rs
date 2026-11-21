@@ -9,7 +9,7 @@ pub use mono::*;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Align, Arena, Buffer, BufferSurface, Cell, Grapheme, PaintContext, Painter};
+    use crate::{Align, Arena, BasePaintContext, Buffer, SurfaceRef, Cell, Grapheme, PaintContext, Painter};
     use ansi::{Color, PartialStyled, St, Styled as _};
     use geometry::{Bounded, Size};
 
@@ -20,7 +20,7 @@ mod tests {
             let mut buffer = Buffer::new($width, $height);
             let mut arena = Arena::new();
             {
-                let mut painter = Painter::new(BufferSurface::new(&mut buffer, &mut arena));
+                let mut painter = Painter::new(SurfaceRef::new(&mut buffer, &mut arena));
                 $element.paint(&mut painter);
             }
 
@@ -32,7 +32,7 @@ mod tests {
             let mut buffer = Buffer::new($width, $height);
             let mut arena = Arena::new();
             {
-                let mut painter = Painter::new(BufferSurface::new(&mut buffer, &mut arena));
+                let mut painter = Painter::new(SurfaceRef::new(&mut buffer, &mut arena));
                 $element.paint(&mut painter);
             }
 
@@ -45,7 +45,7 @@ mod tests {
             let mut buffer = Buffer::new($width, $height);
             let mut arena = Arena::new();
             {
-                let mut surface = BufferSurface::new(&mut buffer, &mut arena);
+                let mut surface = SurfaceRef::new(&mut buffer, &mut arena);
                 let mut painter = Painter::new(surface);
                 let size = $element.measure(painter.size());
                 painter.clip(size);
@@ -77,7 +77,7 @@ mod tests {
             let mut buffer = Buffer::new(2, 1);
             let mut arena = Arena::new();
             {
-                let mut surface = BufferSurface::new(&mut buffer, &mut arena);
+                let mut surface = SurfaceRef::new(&mut buffer, &mut arena);
                 let mut painter = Painter::new(surface);
                 let size = "ab".measure(painter.size());
                 painter.clip(size);

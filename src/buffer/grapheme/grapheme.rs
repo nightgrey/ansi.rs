@@ -1,5 +1,5 @@
-use super::super::{Category, Class, Glyph, InternError};
-use crate::{Classify, Source};
+use super::super::{Category, Class, Glyph, GraphemeError};
+use crate::{ClassExt, GraphemeSource};
 use std::fmt;
 use std::str::FromStr;
 use unicode_width::UnicodeWidthStr;
@@ -25,7 +25,7 @@ use unicode_width::UnicodeWidthStr;
 /// `"e\u{0301}"` is 3 bytes and two scalars, so it interns. Packing four
 /// arbitrary UTF-8 bytes would need all 32 bits and leave nowhere for the tags.
 ///
-/// Width and class live in the handle so that [`width`](Self::width) and
+/// Width and class live in the handle so that [`width`](Self::display_width) and
 /// [`class`](Self::category) are inherent, `const`, infallible and context-free.
 /// The arena is needed only at the two boundaries: interning on the way in, and
 /// [`Lookup::text`](crate::GraphemeContext::get) on the way out.
@@ -44,7 +44,7 @@ use unicode_width::UnicodeWidthStr;
 /// # use kosmos::{Arena, Grapheme, GraphemeContext};
 /// // A scalar fits in the handle, no arena needed.
 /// let glyph = Grapheme::from('中');
-/// assert_eq!(glyph.width(), 2);
+/// assert_eq!(glyph.display_width(), 2);
 /// assert_eq!(glyph.glyph().unwrap(), "中");
 ///
 /// // Anything longer is interned.
@@ -68,7 +68,7 @@ impl Grapheme {
     /// The trailing cell of a width-2 glyph.
     ///
     /// Occupies a column, paints nothing, and is never produced by a
-    /// [`Source`] — the buffer writes it.
+    /// [`GraphemeSource`] — the buffer writes it.
     pub const CONTINUATION: Self = Self::from_raw_parts(0, Class::new(0, Category::Continuation));
     const INTERNED_TAG: u32 = 1 << 31;
     /// Largest UTF-8 encoding a scalar glyph can resolve to, in bytes.
@@ -76,9 +76,10 @@ impl Grapheme {
     pub(crate) const PAYLOAD_MASK: u32 = (1 << 26) - 1;
     /// U+FFFD REPLACEMENT CHARACTER, substituted where a cluster cannot be
     /// minted. One cell wide, so a row's columns stay aligned.
-    pub const REPLACEMENT: Self = Self::from_raw_parts('\u{FFFD}' as u32, Class::new(1, Category::Text));
+    pub const REPLACEMENT: Self =
+        Self::from_raw_parts('\u{FFFD}' as u32, Class::new(1, Category::Text));
     /// `' '`
-    pub const SPACE: Self = Self::from_ascii(b' ');
+    pub const SPACE: Self = Self::from(b' ');
     const WIDTH_MASK: u32 = 0b11;
     const WIDTH_SHIFT: u32 = 29;
 
@@ -89,20 +90,19 @@ impl Grapheme {
     /// [`char`](Self::char) resolve without an arena, and a public constructor
     /// would let safe code break it.
     #[inline]
-    pub(crate) const fn from_raw_parts(payload: u32, classification: Class) -> Self {
+    pub(crate) const fn from_raw_parts(payload: u32, class: Class) -> Self {
         debug_assert!(payload <= Self::PAYLOAD_MASK);
         Self(
-            ((classification.width() as u32) << Self::WIDTH_SHIFT)
-                | ((classification.category() as u32) << Self::CLASS_SHIFT)
+            ((class.width() as u32) << Self::WIDTH_SHIFT)
+                | ((class.category() as u32) << Self::CLASS_SHIFT)
                 | (payload & Self::PAYLOAD_MASK),
         )
     }
 
     /// Assemble an interned handle pointing at an arena slot.
     #[inline]
-    pub(crate) const fn stored(slot: u32, classification: Class) -> Self {
-        debug_assert!(slot <= Self::PAYLOAD_MASK);
-        Self(Self::INTERNED_TAG | Self::from_raw_parts(slot, classification).0)
+    pub(crate) const fn from_extended_raw_parts(payload: u32, class: Class) -> Self {
+        Self(Self::from_raw_parts(payload, class).inner() | Self::INTERNED_TAG)
     }
 
     /// An ASCII byte, classified in `const`.
@@ -120,7 +120,6 @@ impl Grapheme {
         Self::from_raw_parts(b as u32, b.classify())
     }
 
-    /// A single Unicode scalar. Always succeeds — every scalar fits inline.
     #[inline]
     pub fn from_char(c: char) -> Self {
         if c.is_ascii() {
@@ -129,7 +128,7 @@ impl Grapheme {
         Self::from_raw_parts(c as u32, c.classify())
     }
 
-    /// Any single [`Source`], when it needs no arena.
+    /// Any single [`GraphemeSource`], when it needs no arena.
     ///
     /// # Panics
     ///
@@ -149,7 +148,7 @@ impl Grapheme {
     /// ```
     #[inline]
     #[track_caller]
-    pub fn new(source: impl Source) -> Self {
+    pub fn new(source: impl GraphemeSource) -> Self {
         if let Some(glyph) = source.try_grapheme() {
             return glyph;
         }
@@ -158,12 +157,12 @@ impl Grapheme {
         panic!("Grapheme::new: {text:?} is more than one scalar — intern it with Arena::insert")
     }
 
-    /// Any single [`Source`], if it needs no arena.
+    /// Any single [`GraphemeSource`], if it needs no arena.
     ///
     /// `None` is the routing answer, not a failure: the caller's next move is a
-    /// context, e.g. [`Arena::intern`](crate::GraphemeContextMut::store).
+    /// context, e.g. [`Arena::intern`](crate::GraphemeContextMut::intern).
     #[inline]
-    pub fn try_new(source: impl Source) -> Option<Self> {
+    pub fn try_new(source: impl GraphemeSource) -> Option<Self> {
         source.try_grapheme()
     }
 
@@ -226,11 +225,11 @@ impl Grapheme {
     /// still occupies a cell — see [`cells`](Self::column_width).
     #[inline]
     #[must_use]
-    pub const fn width(self) -> u8 {
+    pub const fn display_width(self) -> u8 {
         ((self.0 >> Self::WIDTH_SHIFT) & Self::WIDTH_MASK) as u8
     }
 
-    /// Columns this glyph claims in the grid — [`width`](Self::width), but at
+    /// Columns this glyph claims in the grid — [`width`](Self::display_width), but at
     /// least 1.
     ///
     /// Zero-width glyphs still sit in a cell, so this is what the buffer and the
@@ -238,7 +237,11 @@ impl Grapheme {
     #[inline]
     #[must_use]
     pub const fn column_width(self) -> u8 {
-        if self.width() == 0 { 1 } else { self.width() }
+        if self.display_width() == 0 {
+            1
+        } else {
+            self.display_width()
+        }
     }
 
     /// The glyph's [`Category`].
@@ -329,11 +332,11 @@ impl Grapheme {
     /// pair that does.
     #[inline]
     #[must_use]
-    pub const fn to_u32(self) -> u32 {
+    pub const fn inner(self) -> u32 {
         self.0
     }
 
-    /// Reconstruct a handle from [`to_u32`](Self::to_u32)'s output.
+    /// Reconstruct a handle from [`to_u32`](Self::inner)'s output.
     ///
     /// Not validated: persistence is expected to give back what it was handed.
     #[inline]
@@ -366,11 +369,7 @@ impl From<char> for Grapheme {
     }
 }
 
-impl From<u8> for Grapheme {
-    /// # Panics
-    ///
-    /// If `value` is not ASCII — a lone byte is not UTF-8, and silently
-    /// promoting it to Latin-1 would make one source classify two ways.
+const impl From<u8> for Grapheme {
     #[inline]
     fn from(value: u8) -> Self {
         Self::from_ascii(value)
@@ -378,12 +377,12 @@ impl From<u8> for Grapheme {
 }
 
 impl TryFrom<&str> for Grapheme {
-    type Error = InternError;
+    type Error = GraphemeError;
 
     /// A string, if it is a single scalar (or empty).
     ///
     /// Multi-scalar clusters need an arena — see
-    /// [`Intern::intern`](crate::GraphemeContextMut::store).
+    /// [`Intern::intern`](crate::GraphemeContextMut::intern).
     #[inline]
     fn try_from(value: &str) -> Result<Self, Self::Error> {
         // One ASCII byte is by far the most common cluster, and it needs no
@@ -402,14 +401,14 @@ impl TryFrom<&str> for Grapheme {
             // exactly one Unicode scalar value
             (Some(char), None) => Ok(Self::from_char(char)),
             // multiple scalars (including multi-scalar grapheme clusters)
-            _ => Err(InternError::NeedsArena),
+            _ => Err(GraphemeError::NeedsArena),
         }
     }
 }
 
 /// The `s.parse()` spelling of [`TryFrom<&str>`].
 impl FromStr for Grapheme {
-    type Err = InternError;
+    type Err = GraphemeError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Self::try_from(s)
@@ -437,7 +436,6 @@ impl fmt::Debug for Grapheme {
             Category::Combining => "Grapheme::Combining",
         });
 
-
         if self.is_stored() {
             return debug.finish_non_exhaustive();
         }
@@ -446,12 +444,10 @@ impl fmt::Debug for Grapheme {
             Some(slot) => debug.field(&slot).finish(),
             // `char` is `None` for a scalar payload that isn't a scalar, which
             // only `from_u32` can build. Debug must not panic on it.
-            None => {
-                match self.char() {
-                    Some(c) => debug.field(&c).finish(),
-                    None => debug.field(&self.payload()).finish(),
-                }
-            }
+            None => match self.char() {
+                Some(c) => debug.field(&c).finish(),
+                None => debug.field(&self.payload()).finish(),
+            },
         }
     }
 }
@@ -491,7 +487,7 @@ mod tests {
     fn space_is_not_blank() {
         assert!(!Grapheme::SPACE.is_blank());
         assert!(Grapheme::SPACE.is_whitespace());
-        assert_eq!(Grapheme::SPACE.width(), 1);
+        assert_eq!(Grapheme::SPACE.display_width(), 1);
     }
 
     #[test]
@@ -504,7 +500,7 @@ mod tests {
         for (s, width) in [("A", 1), ("é", 1), ("中", 2), ("🎉", 2), ("\x01", 0)] {
             let g = Grapheme::from_str(s).unwrap();
             assert!(g.is_scalar(), "{s:?}");
-            assert_eq!(g.width(), width, "{s:?}");
+            assert_eq!(g.display_width(), width, "{s:?}");
             assert_eq!(g.glyph().unwrap(), s, "{s:?}");
         }
     }
@@ -512,8 +508,11 @@ mod tests {
     #[test]
     fn a_multi_scalar_cluster_needs_an_arena() {
         // Three bytes, but two scalars — the payload holds a scalar, not bytes.
-        assert_eq!(Grapheme::try_from("e\u{0301}"), Err(InternError::NeedsArena));
-        assert_eq!(Grapheme::try_from(FAMILY), Err(InternError::NeedsArena));
+        assert_eq!(
+            Grapheme::try_from("e\u{0301}"),
+            Err(GraphemeError::NeedsArena)
+        );
+        assert_eq!(Grapheme::try_from(FAMILY), Err(GraphemeError::NeedsArena));
     }
 
     #[test]
@@ -527,25 +526,25 @@ mod tests {
         // readable as payload, and vice versa.
         let g = Grapheme::from_char('中');
         assert_eq!(g.payload(), '中' as u32);
-        assert_eq!(g.width(), 2);
+        assert_eq!(g.display_width(), 2);
         assert_eq!(g.category(), Category::Text);
         assert_eq!(g.char(), Some('中'));
     }
 
     #[test]
     fn interned_glyphs_keep_their_slot() {
-        let g = Grapheme::stored(1234, Class::new(2, Category::Emoji));
+        let g = Grapheme::from_extended_raw_parts(1234, Class::new(2, Category::Emoji));
         assert!(g.is_stored() && !g.is_blank());
         assert_eq!(g.slot(), Some(1234));
         assert_eq!(g.char(), None);
         assert_eq!(g.glyph(), None);
-        assert_eq!(g.width(), 2);
+        assert_eq!(g.display_width(), 2);
         assert_eq!(g.category(), Category::Emoji);
     }
 
     #[test]
     fn interned_slot_zero_is_not_blank() {
-        let g = Grapheme::stored(0, Class::new(2, Category::Emoji));
+        let g = Grapheme::from_extended_raw_parts(0, Class::new(2, Category::Emoji));
         assert!(!g.is_blank());
         assert_eq!(g.slot(), Some(0));
     }
@@ -553,13 +552,16 @@ mod tests {
     #[test]
     fn bits_round_trip() {
         let g = Grapheme::from_char('🎉');
-        assert_eq!(Grapheme::from_u32(g.to_u32()), g);
+        assert_eq!(Grapheme::from_u32(g.inner()), g);
     }
 
     #[test]
     fn debug_output() {
         assert_eq!(format!("{:?}", Grapheme::BLANK), "Grapheme::Blank");
-        assert_eq!(format!("{:?}", Grapheme::CONTINUATION), "Grapheme::Continuation");
+        assert_eq!(
+            format!("{:?}", Grapheme::CONTINUATION),
+            "Grapheme::Continuation"
+        );
         assert!(format!("{:?}", Grapheme::new('Z')).contains('Z'));
     }
 
@@ -567,7 +569,7 @@ mod tests {
     fn display_resolves_scalars_and_names_slots() {
         assert_eq!(Grapheme::from_char('Z').to_string(), "Z");
         assert_eq!(
-            Grapheme::stored(7, Class::new(2, Category::Emoji)).to_string(),
+            Grapheme::from_extended_raw_parts(7, Class::new(2, Category::Emoji)).to_string(),
             "\u{FFFC}#7"
         );
     }
@@ -579,7 +581,7 @@ mod tests {
         let g = Grapheme::new('\x01');
         assert!(g.is_scalar() && !g.is_stored() && !g.is_blank());
         assert!(g.is_control());
-        assert_eq!(g.width(), 0);
+        assert_eq!(g.display_width(), 0);
         assert_eq!(g.glyph().unwrap(), "\x01");
     }
 
@@ -601,7 +603,7 @@ mod tests {
     #[test]
     fn text_or_falls_back() {
         assert_eq!(Grapheme::from_char('中').glyph_or("?"), "中");
-        let interned = Grapheme::stored(0, Class::new(2, Category::Emoji));
+        let interned = Grapheme::from_extended_raw_parts(0, Class::new(2, Category::Emoji));
         assert_eq!(interned.glyph_or("?"), "?");
     }
 }

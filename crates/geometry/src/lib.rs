@@ -56,8 +56,8 @@ mod tests {
     fn max_is_exclusive() {
         let a = Rect::min_max(Point::new(0, 0), Point::new(2, 2));
         assert_eq!(a.size(), Size::new(2, 2));
-        assert!(a.contains(&Point::new(1, 1)));
-        assert!(!a.contains(&Point::new(2, 2)));
+        assert!(a.contains(Point::new(1, 1)));
+        assert!(!a.contains(Point::new(2, 2)));
         assert!(Rect::min_max(Point::new(5, 5), Point::new(5, 5)).is_degenerate());
     }
 
@@ -190,6 +190,6 @@ mod tests {
     fn signed_scalars_work() {
         let d: Rect<i16> = Rect::min_max(Point::new(-4, -4), Point::new(4, 4));
         assert_eq!(d.size(), Size::new(8, 8));
-        assert!(d.contains(&Point::new(-1, 0)));
+        assert!(d.contains(Point::new(-1, 0)));
     }
 }

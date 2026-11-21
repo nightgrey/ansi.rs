@@ -5,41 +5,46 @@
 //! The retained-mode counterpart is `document.rs`.
 
 use ansi::{Color, Key, KeyEventKind, Meta, PartialStyled};
-use kosmos::{RuntimeOptions, Immediate, Runtime, ViewportMode, mono::*};
+use kosmos::{CompositorOptions, Immediate, Compositor, ViewportMode, mono::*};
 use std::io;
-use terminal::{find, tty};
+use std::process::exit;
+use terminal::{events, tty};
 
 fn main() -> io::Result<()> {
     let stdout = tty();
 
-    let mut app = Runtime::new(
-        Immediate(|ctx| {
-            VStack::new([Styled::new(Padding::new("Hello").with(1))
-                .background(Color::Black)
-                .foreground(Color::White)])
-            .with([Styled::new(()).background(Color::White)])
-            .paint(ctx)
-        }),
+    let mut app = Compositor::new(
         stdout,
-        RuntimeOptions::new().viewport(ViewportMode::Inline(None)),
+        CompositorOptions::new().viewport(ViewportMode::Inline(None)),
     )?;
-    app.frame()?;
+    
+    let mono = VStack::new([Styled::new(Padding::new("Hello").with(1))
+        .background(Color::Black)
+        .foreground(Color::White)])
+        .with([Styled::new(()).background(Color::White)]);
+    app.try_draw(|frame| {
+
+        mono.paint(frame)
+    })?;
 
     wait_for_ctrl_c()
 }
 
-/// Blocks until Ctrl+C, ignoring every other event.
 fn wait_for_ctrl_c() -> io::Result<()> {
     // `None` waits without a deadline: the thread sleeps until the matching
     // event arrives, so an idle terminal costs no CPU and no wake-ups.
     // A dead input source reports an error here instead of spinning.
-    find(None, |event| {
-        event.key().is_some_and(|key| {
-            key.kind == KeyEventKind::Down
-                && key.key == Key::Char('c')
-                && key.meta.contains(Meta::Ctrl)
-        })
-    })?;
+    loop {
+        if let Some(_) = events().poll(None, |event| {
+            event.key().is_some_and(|key| {
+                key.kind == KeyEventKind::Down
+                    && key.key == Key::Char('c')
+                    && key.meta.contains(Meta::Ctrl)
+            })
+        })? {
+            exit(0);
+        }
+    }
 
     Ok(())
 }

@@ -29,10 +29,13 @@
 #![feature(reentrant_lock)]
 #![feature(str_as_str)]
 #![feature(control_flow_into_value)]
+#![feature(duration_millis_float)]
+#![feature(slice_iter_mut_as_mut_slice)]
+#![feature(range_into_bounds)]
 extern crate core;
 
-mod app;
-pub use app::*;
+mod compositor;
+pub use compositor::*;
 
 mod document;
 pub use document::*;

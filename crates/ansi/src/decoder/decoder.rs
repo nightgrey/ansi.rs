@@ -43,6 +43,20 @@ impl Decoder {
         self
     }
 
+    pub fn run(&mut self, bytes: &[u8], f: impl FnMut(Event)) {
+        self.run_impl(bytes, true, f);
+    }
+
+    /// Returns the next event.
+    pub fn next(&mut self) -> Option<Event> {
+        self.next_impl(true)
+    }
+
+    /// Returns the next tail.
+    pub fn tail(&mut self) -> Option<Event> {
+        self.next_impl(false)
+    }
+
     /// Appends raw bytes to the internal buffer.
     ///
     /// `feed` never emits events; retrieve them with [`next`](Self::next).
@@ -53,29 +67,16 @@ impl Decoder {
     /// * [`FeedError::Closed`] if called after [`finish`](Self::flush).
     /// * [`FeedError::BufferFull`] if the append would exceed
     ///   `max_buffered_bytes`. On error, the buffer is unchanged.
-    pub fn feed(&mut self, bytes: &[u8]) {
+    pub fn push(&mut self, bytes: &[u8]) {
         self.buffer.extend_from_slice(bytes)
     }
-    pub fn feed_with(&mut self, bytes: &[u8], f: impl FnMut(Event)) {
-        self.with(bytes, true, f);
-    }
-    /// Returns the next event.
-    pub fn next(&mut self) -> Option<Event> {
-        self.drain().next()
-    }
 
-    /// Returns the next tail.
-    pub fn tail(&mut self) -> Option<Event> {
-        self.flush().next()
-    }
-
-    /// Drains next events.
     pub fn drain(&mut self) -> Drain {
         Drain::new(self)
     }
 
     pub fn drain_with(&mut self, f: impl FnMut(Event)) {
-        self.with(&[], true, f);
+        self.run_impl(&[], true, f);
     }
 
     pub fn drain_into<'a, E: Extend<Event>>(&'a mut self, collection: &'a mut E) -> &'a mut E
@@ -86,13 +87,13 @@ impl Decoder {
         collection
     }
 
-    /// Flushes tails.
+
     pub fn flush(&mut self) -> Flush {
         Flush::new(self)
     }
 
     pub fn flush_with(&mut self, f: impl FnMut(Event)) {
-        self.with(&[], false, f);
+        self.run_impl(&[], false, f);
     }
 
     pub fn flush_into<'a, E: Extend<Event>>(&'a mut self, collection: &'a mut E) -> &'a mut E
@@ -133,7 +134,7 @@ impl Decoder {
         self.buffer.clear();
     }
 
-    fn with(&mut self, bytes: &[u8], more: bool, mut f: impl FnMut(Event)) {
+    fn run_impl(&mut self, bytes: &[u8], more: bool, mut f: impl FnMut(Event)) {
         let mut buffer = std::mem::take(&mut self.buffer);
         let is_buffered = !buffer.is_empty();
         if is_buffered {
@@ -163,9 +164,28 @@ impl Decoder {
                 buffer.extend_from_slice(&bytes[i..]);
             }
         } else {
-            buffer.clear(); // final: nothing is carried over
+            buffer.clear();
         }
         self.buffer = buffer;
+    }
+
+    fn next_impl(&mut self, more: bool) -> Option<Event> {
+        let mut i = 0;
+        let mut result = None;
+        while i < self.buffer.len() {
+            match decode(&self.buffer[i..], self.encoding, more) {
+                Incremental::Some(event, n) => {
+                    i += n;
+                    result = Some(event);
+                    break;
+                }
+                Incremental::None(0) => break,
+                Incremental::None(n) => i += n,
+            }
+        };
+
+        self.buffer.drain(..i);
+        result
     }
 }
 
@@ -229,7 +249,7 @@ mod tests {
         // Primary device-attributes reply: CSI ? Ps c — reported as a
         // sequence, and the buffer is left empty.
         let mut d = Decoder::new();
-        d.feed(b"\x1b[?1;2c");
+        d.push(b"\x1b[?1;2c");
         assert!(d.next().is_some_and(|event| event.is_sequence()));
         assert!(d.is_empty(), "a complete sequence must drain, not stall",);
     }
@@ -237,7 +257,7 @@ mod tests {
     #[test]
     fn skip_only_buffer_drains_with_finish() {
         let mut d = Decoder::new();
-        d.feed(b"\x1b[?1;2c");
+        d.push(b"\x1b[?1;2c");
         assert!(d.next().is_some_and(|event| event.is_sequence()));
         assert!(d.is_empty());
     }
@@ -245,7 +265,7 @@ mod tests {
     #[test]
     fn split_escape_held_until_flush() {
         let mut d = Decoder::new();
-        d.feed(b"\x1b");
+        d.push(b"\x1b");
         assert!(d.next().is_none(), "lone ESC must be held back");
         assert!(!d.is_empty());
 
@@ -256,7 +276,7 @@ mod tests {
     #[test]
     fn decode_one_at_a_time() {
         let mut d = Decoder::new();
-        d.feed(b"ab");
+        d.push(b"ab");
         assert!(d.next().is_some());
         assert!(d.next().is_some());
         assert!(d.next().is_none());
@@ -267,9 +287,9 @@ mod tests {
     fn skip_then_events_then_tail() {
         // A sequence, then 'a', then a held-back partial ESC.
         let mut d = Decoder::new();
-        d.feed(b"\x1b[?1;2c");
-        d.feed(b"a");
-        d.feed(b"\x1b");
+        d.push(b"\x1b[?1;2c");
+        d.push(b"a");
+        d.push(b"\x1b");
 
         assert!(
             d.next().is_some_and(|event| event.is_sequence()),

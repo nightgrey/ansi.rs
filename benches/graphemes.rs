@@ -7,13 +7,13 @@
 //! classifications a second, which is why a single avoidable atomic load or
 //! table indirection in `classify` is worth naming.
 
-use criterion::{Criterion, criterion_group, criterion_main};
-use kosmos::{Arena, Grapheme, GraphemeContextMut, GraphemeContext, Source, Sources, Classify, Buffer, CellsExt};
-use std::hint::black_box;
-use std::thread::sleep;
-use std::time::Duration;
-use similar::DiffableStr;
 use ansi::{Attribute, Color, Style};
+use criterion::{Criterion, criterion_group, criterion_main};
+use kosmos::{
+    Arena, Buffer, CellsExt, ClassExt, Grapheme, GraphemeContext, GraphemeSource, GraphemeSources,
+};
+use std::hint::black_box;
+use std::time::Duration;
 
 /// A row of plain ASCII — the overwhelmingly common case, and the one whose
 /// cost the whole encoding exists to keep flat.
@@ -37,7 +37,6 @@ fn bench_write(c: &mut Criterion) {
     let mut g = c.benchmark_group("classify");
     g.warm_up_time(Duration::from_millis(200));
     g.measurement_time(Duration::from_millis(800));
-
 
     // A whole row, which is the unit an actual frame pays in.
     g.bench_function("ascii", |b| {
@@ -63,7 +62,14 @@ fn bench_write(c: &mut Criterion) {
         let mut buffer = Buffer::new(1000, 1000);
 
         b.iter(|| {
-            &mut buffer[..].write(black_box(UNICODE_ROW.with_arena(&mut arena)), Some(Style::new().background(Color::Blue).with(Attribute::Bold | Attribute::Underline)));
+            &mut buffer[..].write(
+                black_box(UNICODE_ROW.with_arena(&mut arena)),
+                Some(
+                    Style::new()
+                        .background(Color::Blue)
+                        .with(Attribute::Bold | Attribute::Underline),
+                ),
+            );
         })
     });
 
@@ -72,13 +78,20 @@ fn bench_write(c: &mut Criterion) {
         let mut buffer = Buffer::new(1000, 1000);
 
         b.iter(|| {
-            &mut buffer[..].write(black_box(ASCII_ROW.with_arena(&mut arena)), Some(Style::new().background(Color::Blue).with(Attribute::Bold | Attribute::Underline)));
+            &mut buffer[..].write(
+                black_box(ASCII_ROW.with_arena(&mut arena)),
+                Some(
+                    Style::new()
+                        .background(Color::Blue)
+                        .with(Attribute::Bold | Attribute::Underline),
+                ),
+            );
         })
     });
     g.finish();
 }
 
-/// [`Source::class`] per shape. The ASCII arm is the hot one: it decides a
+/// [`GraphemeSource::class`] per shape. The ASCII arm is the hot one: it decides a
 /// byte's width and class, and everything else in the pipeline is downstream of
 /// its answer.
 fn bench_classify(c: &mut Criterion) {

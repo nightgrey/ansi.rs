@@ -3,7 +3,7 @@
 
 use ansi::{Event, Key};
 use std::io::{self, Write, stdout};
-use terminal::{FdOps, find};
+use terminal::{FdOps};
 use terminal::{Session, SessionOptions};
 
 fn main() -> io::Result<()> {

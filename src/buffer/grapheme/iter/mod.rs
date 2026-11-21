@@ -1,7 +1,6 @@
+mod columns;
 mod graphemes;
-mod sources;
 mod segmentation;
-
+pub use columns::*;
 pub use graphemes::*;
-pub use sources::*;
 pub use segmentation::*;

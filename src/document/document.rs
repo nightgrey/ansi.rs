@@ -2,7 +2,7 @@ use crate::{
     BorderStyle, Element, ElementId, ElementKind, Layer, LayerId, Layers, Layout, LayoutContext,
     Length, Painter, PainterError, Space, Spacing, Style, Stylize, PaintSurface,
 };
-use crate::{BufferSurface, Target, RenderError};
+use crate::{SurfaceRef, Target, RenderError};
 use geometry::{Bounded, Point, Rect, Size, Union};
 use number::{Max, Zero};
 use smallvec::SmallVec;
@@ -509,7 +509,7 @@ impl Target for Document<'_> {
         Document::measure(self, ctx)
     }
 
-    fn paint(&mut self, painter: &mut Painter<BufferSurface>) -> Result<(), RenderError> {
+    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RenderError> {
         Document::paint_into(self, painter)?;
 
         Ok(())
@@ -694,9 +694,9 @@ mod tests {
 
         let _box = doc.layout(leaf).unwrap();
         let origin = _box.origin();
-        assert!(_box.contains(&origin));
-        assert!(!_box.contains(&Point::new(0, 0)), "{_box:?}");
-        assert!(doc.layout(outer).unwrap().contains(&origin));
+        assert!(_box.contains(origin));
+        assert!(!_box.contains(Point::new(0, 0)), "{_box:?}");
+        assert!(doc.layout(outer).unwrap().contains(origin));
     }
 
     #[test]

@@ -1,8 +1,12 @@
 use super::pen::Pen;
-use crate::{Arena, RenderCommand, RenderError, Source, Viewport};
+use crate::{Arena, GraphemeSource, RenderCommand, RenderError, Viewport};
 use crate::{Scroll, ViewportMode};
 use ansi::control::{BS, LF};
-use ansi::{control::CR, Capabilities, Color, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition, CursorUp, EraseDisplayToEnd, Escape, Home, HorizontalPositionAbsolute, ReverseIndex, Style, Styled, VerticalPositionAbsolute, Write as _};
+use ansi::{
+    Capabilities, Color, CostModel, CursorBackward, CursorDown, CursorForward, CursorPosition,
+    CursorUp, EraseDisplayToEnd, Escape, Home, HorizontalPositionAbsolute, ReverseIndex, Style,
+    Styled, VerticalPositionAbsolute, Write as _, control::CR,
+};
 use geometry::{Bounded, Bounds, Outer, Point, Size, Translate};
 use maybe::Maybe;
 use number::{SaturatingSub, Zero};
@@ -34,7 +38,7 @@ impl<W: Write> Encoder<W> {
             capabilities: Capabilities::env(),
             pen: Default::default(),
             mode: ViewportMode::default(),
-            bounds: Bounds::default()
+            bounds: Bounds::default(),
         }
     }
 
@@ -46,19 +50,19 @@ impl<W: Write> Encoder<W> {
     pub fn set_capabilities(&mut self, capabilities: Capabilities) {
         self.capabilities = capabilities;
     }
-    pub fn origin(&self ) -> Point {
+    pub fn origin(&self) -> Point {
         self.bounds.origin()
     }
 
-    pub fn size(&self ) -> Size {
+    pub fn size(&self) -> Size {
         self.bounds.size
     }
-    
-    pub fn mode(&self ) -> ViewportMode {
+
+    pub fn mode(&self) -> ViewportMode {
         self.mode
     }
 
-    pub fn bounds(&self ) -> Bounds {
+    pub fn bounds(&self) -> Bounds {
         self.bounds
     }
 
@@ -126,7 +130,7 @@ impl<W: Write> Encoder<W> {
                                 // unequal and re-addresses.
                                 point.x = point
                                     .x
-                                    .saturating_add(grapheme_handle.width() as u16)
+                                    .saturating_add(grapheme_handle.display_width() as u16)
                                     .min(self.bounds.width())
                             }
                         }
@@ -136,7 +140,7 @@ impl<W: Write> Encoder<W> {
                 RenderCommand::Fill(size, grapheme) => {
                     // The handle's tag bits are the canonical width policy —
                     // the same value a fresh classification of `str` would give.
-                    let width = grapheme.width() as u16;
+                    let width = grapheme.display_width() as u16;
                     if let Some(grapheme) = grapheme.glyph() {
                         for y in size.range_y() {
                             let mut x = size.left();
@@ -218,7 +222,7 @@ impl<W: Write> Encoder<W> {
                                 if let Some(point) = self.pen.as_mut() {
                                     point.x = point
                                         .x
-                                        .saturating_add(cell.grapheme.width() as u16)
+                                        .saturating_add(cell.grapheme.display_width() as u16)
                                         .min(self.bounds.width())
                                 }
                             }
@@ -437,10 +441,9 @@ impl<W: Write> Encoder<W> {
     /// *current* background, but the presenter's model of those cells is a
     /// default blank. Reset the background so the two agree.
     fn reset_background(&mut self) -> Result<(), RenderError> {
-        if self.pen.style.background.is_some()  {
+        if self.pen.style.background.is_some() {
             let next = self.pen.style.background(Color::None);
-            self
-                .write_escape(ansi::SelectGraphicRendition::Diff(self.pen.style, next))?;
+            self.write_escape(ansi::SelectGraphicRendition::Diff(self.pen.style, next))?;
             self.pen.style = next;
         }
         Ok(())

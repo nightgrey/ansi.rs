@@ -1,4 +1,4 @@
-use crate::{Grapheme, Glyph, InternError, Source};
+use crate::{Glyph, Grapheme, GraphemeSource, GraphemeError};
 
 /// Read side: resolve handles to their text.
 ///
@@ -66,7 +66,7 @@ pub trait GraphemeContext {
 ///
 /// # `dyn` compatibility
 ///
-/// [`mint`](Self::try_store) is generic over its argument, which would normally cost
+/// [`mint`](Self::try_intern) is generic over its argument, which would normally cost
 /// object safety. It carries `where Self: Sized` instead, so a `&mut dyn
 /// Intern` object can still be passed as an `Intern` — which is what a paint
 /// pass wants to hold.
@@ -76,21 +76,21 @@ pub trait GraphemeContext {
 /// ```
 /// # use kosmos::{Arena, Grapheme, GraphemeContextMut};
 /// let mut arena = Arena::new();
-/// let family = arena.store("👨\u{200D}👩").unwrap();
+/// let family = arena.intern("👨\u{200D}👩").unwrap();
 /// assert!(family.is_stored());
 ///
 /// // Through a trait object, for a context-agnostic sink.
 /// let ctx: &mut dyn GraphemeContextMut = &mut arena;
-/// assert_eq!(ctx.store("中").unwrap(), Grapheme::from('中'));
+/// assert_eq!(ctx.intern("中").unwrap(), Grapheme::from('中'));
 /// ```
 pub trait GraphemeContextMut {
     /// Store `text` and return the handle that resolves to it.
     ///
     /// This is the **unconditional** primitive: it is what a source falls back
-    /// to when it cannot be inlined. Prefer [`mint`](Self::try_store), which inlines
+    /// to when it cannot be inlined. Prefer [`mint`](Self::try_intern), which inlines
     /// a single scalar instead of spending a slot on it — implementors must do
     /// that too, for the invariant above.
-    fn store(&mut self, text: &str) -> Result<Grapheme, InternError>;
+    fn intern(&mut self, text: &str) -> Result<Grapheme, GraphemeError>;
 
     /// Turn a source into a handle, using this context only if it must.
     ///
@@ -98,7 +98,7 @@ pub trait GraphemeContextMut {
     /// no dedup probe. A [`Grapheme`] source passes through unchanged, which is
     /// what makes re-minting a handle idempotent.
     #[inline]
-    fn try_store(&mut self, source: impl Source) -> Result<Grapheme, InternError>
+    fn try_intern(&mut self, source: impl GraphemeSource) -> Result<Grapheme, GraphemeError>
     where
         Self: Sized,
     {
@@ -106,7 +106,7 @@ pub trait GraphemeContextMut {
             return Ok(glyph);
         }
         match source.glyph() {
-            Some(text) => self.store(text.as_str()),
+            Some(text) => self.intern(text.as_str()),
             None => Ok(Grapheme::BLANK),
         }
     }
@@ -114,8 +114,8 @@ pub trait GraphemeContextMut {
 
 impl<C: GraphemeContextMut + ?Sized> GraphemeContextMut for &mut C {
     #[inline]
-    fn store(&mut self, text: &str) -> Result<Grapheme, InternError> {
-        (**self).store(text)
+    fn intern(&mut self, text: &str) -> Result<Grapheme, GraphemeError> {
+        (**self).intern(text)
     }
 }
 
@@ -154,8 +154,8 @@ pub struct Null;
 
 impl GraphemeContextMut for Null {
     #[inline]
-    fn store(&mut self, _text: &str) -> Result<Grapheme, InternError> {
-        Err(InternError::NeedsArena)
+    fn intern(&mut self, _text: &str) -> Result<Grapheme, GraphemeError> {
+        Err(GraphemeError::NeedsArena)
     }
 }
 
@@ -173,8 +173,8 @@ mod tests {
 
         // `insert` is generic over its argument and therefore `Self: Sized`;
         // the object-safe primitive is `intern`.
-        let scalar = ctx.store("A").unwrap();
-        let interned = ctx.store(FAMILY).unwrap();
+        let scalar = ctx.intern("A").unwrap();
+        let interned = ctx.intern(FAMILY).unwrap();
 
         assert!(scalar.is_scalar());
         assert!(interned.is_stored());
@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn interning_a_scalar_still_yields_the_scalar_glyph() {
         let mut arena = Arena::new();
-        let interned = arena.store("中").unwrap();
+        let interned = arena.intern("中").unwrap();
 
         assert_eq!(interned, Grapheme::from_char('中'));
         assert!(interned.is_scalar());
@@ -202,7 +202,7 @@ mod tests {
     fn a_borrowed_context_is_a_context() {
         let mut arena = Arena::new();
         let ctx = &mut arena;
-        let glyph = ctx.try_store(FAMILY).unwrap();
+        let glyph = ctx.try_intern(FAMILY).unwrap();
 
         assert!(glyph.is_stored());
         assert_eq!(ctx.get(glyph).unwrap(), FAMILY);
@@ -212,8 +212,8 @@ mod tests {
     #[test]
     fn no_arena_refuses_only_what_needs_allocating() {
         let mut ctx = Null;
-        assert_eq!(ctx.try_store('中').unwrap(), Grapheme::from_char('中'));
-        assert_eq!(ctx.try_store(FAMILY), Err(InternError::NeedsArena));
+        assert_eq!(ctx.try_intern('中').unwrap(), Grapheme::from_char('中'));
+        assert_eq!(ctx.try_intern(FAMILY), Err(GraphemeError::NeedsArena));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 use crate::{Bounds, Line, OrdBy, Point, Rect, Sides, Size};
-use number::{Number, TryIntoNumber};
+use number::{Number, TryIntoNumber, Zero};
 use std::marker::Destruct;
 use std::ops::{Mul, Range};
 
@@ -88,6 +88,24 @@ pub const trait Bounded<T: [const] Number = u16> {
         }
     }
 }
+const impl<B: [const] Bounded<N>, N: [const] Number> Bounded<N> for &B {
+    fn min_x(&self) -> N {
+        B::min_x(self)
+    }
+
+    fn min_y(&self) -> N {
+        B::min_y(self)
+    }
+
+    fn max_x(&self) -> N {
+        B::max_x(self)
+
+    }
+
+    fn max_y(&self) -> N {
+        B::max_y(self)
+    }
+}
 
 /// Outer
 ///
@@ -121,6 +139,32 @@ pub const trait Outer<T: [const] Number>: Bounded<T> {
     #[inline]
     fn range_y(&self) -> Range<T> {
         self.top()..self.bottom()
+    }
+}
+
+const impl<T: [const] Number> Bounded<T> for Point<T> {
+    fn min_x(&self) -> T {
+        self.x
+    }
+    fn min_y(&self) -> T {
+        self.y
+    }
+    fn max_x(&self) -> T {
+        self.x
+    }
+    fn max_y(&self) -> T {
+        self.y
+    }
+
+    fn min(&self) -> Point<T> {
+        *self
+    }
+    fn max(&self) -> Point<T> {
+        *self
+    }
+
+    fn rect(&self) -> Rect<T> {
+        Rect::ZERO
     }
 }
 

@@ -1,7 +1,4 @@
-use crate::{
-    Arena, BufferSurface, Cell, Target, DoubleBuffer, Grapheme, Painter, PainterError, PaintSurface,
-    Viewport, ViewportMode,
-};
+use crate::{Arena, SurfaceRef, Cell, Target, DoubleBuffer, Grapheme, PaintSurface, Viewport, ViewportMode, PaintContext, PainterError};
 use crate::{Encoder, Presenter, Scroll};
 use ansi::{Capabilities, Style};
 use geometry::{Bounded, Point, Size};
@@ -45,16 +42,19 @@ impl<W: Write> Renderer<W> {
         self.encoder.set_capabilities(capabilities);
     }
 
-    pub fn paint(&mut self, mut target: impl Target) -> Result<(), RenderError> {
-        self.buffer.back.clear();
-
-        target.paint(&mut Painter::new(BufferSurface::new(
-            &mut self.buffer.back,
-            &mut self.arena,
-        )))
+    pub fn surface(&mut self) -> SurfaceRef<'_> {
+        SurfaceRef::new(&mut self.buffer.back, &mut self.arena)
     }
 
-    pub fn frame(&mut self) -> Result<(), RenderError> {
+    pub fn try_draw<F, E>(&mut self, f: F) -> Result<(), RenderError>
+    where
+        F: FnOnce(SurfaceRef<'_>) -> Result<(), E>,
+        E: Into<RenderError>
+    {
+        self.buffer.back.clear();
+
+        f(self.surface()).map_err(Into::into)?;
+
         self.encoder.encode(
             self.presenter
                 .present(&mut self.buffer.front, &self.buffer.back),
@@ -113,19 +113,14 @@ impl<W: Write + Debug> Debug for Renderer<W> {
 /// subset — two error types that could only ever wrap each other.
 #[derive(Debug, Error)]
 pub enum RenderError {
-    /// A widget failed to measure itself.
-    #[error("measure failed")]
-    Measure,
-    /// A widget failed to lay out.
-    #[error("layout failed")]
-    Layout,
     /// A widget failed to paint.
-    #[error("drawing context error")]
+    #[error("paint ")]
     Paint(#[from] PainterError),
-
     /// The encoder refused a render command.
     #[error("encoder error")]
-    Encode,
+    Encode,    /// The encoder refused a render command.
+    #[error("presenter error")]
+    Present,
     /// The frame could not be written to the terminal.
     #[error("I/O error")]
     Io(#[from] io::Error),
@@ -165,10 +160,10 @@ pub enum RenderCommand {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Immediate, PaintContext};
+    use crate::{BasePaintContext, Immediate, PaintContext};
 use super::*;
     use std::io::Cursor;
-
+    use crate::Style;
     #[test]
     fn sync_resizes_and_anchors_to_an_inline_viewport() {
         let mut renderer = Renderer::new(Size::new(80, 24), Cursor::new(Vec::new()));
@@ -190,17 +185,12 @@ use super::*;
     }
 
     #[test]
-    fn painted_cells_survive_into_the_encoded_frame() {
+    fn painted_cells_survive_into_the_encoded_frame() -> io::Result<()> {
         // Regression: `frame` used to clear `back` *after* `paint`, so every
         // frame was encoded blank.
         let mut renderer = Renderer::new(Size::new(4, 1), Cursor::new(Vec::new()));
         renderer
-            .paint(Immediate(|mut ctx| {
-                ctx.put(Point::ZERO, 'x')?;
-                Ok(())
-            }))
-            .unwrap();
-        renderer.frame().unwrap();
+            .try_draw(|mut ctx| ctx.put(Point::ZERO, 'x', None))?;
 
         let bytes = renderer.encoder.get_ref().get_ref();
         assert!(
@@ -208,5 +198,6 @@ use super::*;
             "the painted cell must be encoded, got {:?}",
             String::from_utf8_lossy(bytes)
         );
+        Ok(())
     }
 }

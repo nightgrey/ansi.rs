@@ -1,10 +1,8 @@
-use crate::{Arena, Columns, RenderCommand, Source, Sources};
+use crate::{Arena, Columns, PaintSurface, RenderCommand, GraphemeSource, GraphemeSources};
 use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect};
 use number::Max;
-use std::ops::Range;
 use crate::PainterError;
-use super::*;
 /// A [`PaintSurface`] that records drawing operations as [`RenderCommand`]s.
 ///
 /// Text segmentation happens immediately, with one [`RenderCommand::Glyph`]
@@ -25,11 +23,13 @@ impl<'a> PaintSurface for CommandSurface<'a> {
     /// expands it, and a rectangle is what the caller meant.
     fn fill(
         &mut self,
-        rect: Rect,
-        grapheme: impl Source,
-        style: Option<Style>,
+        rect: impl Bounded,
+        char: impl GraphemeSource,
+        style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
-        let grapheme = self.arena.insert(grapheme);
+        let style = style.into();
+
+        let grapheme = self.arena.insert(char);
         self.commands
             .push(RenderCommand::Style(style.unwrap_or_default()));
         self.commands.push(RenderCommand::Move(rect.top_left()));
@@ -41,12 +41,14 @@ impl<'a> PaintSurface for CommandSurface<'a> {
 
     fn put(
         &mut self,
-        position: Point,
-        grapheme: impl Source,
-        style: Option<Style>,
+        position: impl Into<Point>,
+        char: impl GraphemeSource,
+        style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
-        let grapheme = self.arena.insert(grapheme);
-        self.commands.push(RenderCommand::Move(position));
+        let style = style.into();
+
+        let grapheme = self.arena.insert(char);
+        self.commands.push(RenderCommand::Move(position.into()));
         self.commands
             .push(RenderCommand::Style(style.unwrap_or_default()));
         self.commands.push(RenderCommand::Glyph(grapheme));
@@ -64,24 +66,20 @@ impl<'a> PaintSurface for CommandSurface<'a> {
     /// than the remaining clip is not split, it is simply where drawing stops.
     fn text(
         &mut self,
-        range: Range<Point>,
-        text: impl Sources,
-        style: Option<Style>,
+        position: impl Into<Point>,
+        text: impl GraphemeSources,
+        style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
+        let style = style.into();
+
+        let position = position.into();
         self.commands
             .push(RenderCommand::Style(style.unwrap_or_default()));
-
-        for (x, grapheme) in Columns::new(text.with_arena(&mut *self.arena)).enumerate() {
-            let width = grapheme.column_width();
-            if range.start.x.saturating_add(width as u16) > range.end.x {
-                break;
-            }
-
+         for (x, grapheme) in Columns::new(text.with_arena(&mut *self.arena)).enumerate() {
             self.commands
-                .push(RenderCommand::Move(Point::new(x as u16, range.start.y)));
+                .push(RenderCommand::Move(Point::new(x as u16, position.y)));
             self.commands.push(RenderCommand::Glyph(grapheme));
         }
-
         Ok(())
     }
 }

@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::iter;
 use std::ops::RangeBounds;
 use std::time::{Duration, Instant};
 
@@ -9,9 +10,6 @@ pub const DEFAULT_GRACE: Duration = Duration::from_millis(100);
 pub struct EventCore {
     decoder: Decoder,
     queue: VecDeque<Event>,
-    scratch: Vec<Event>,
-    /// When the decoder last received bytes and is still holding an
-    /// ambiguous prefix (lone ESC, partial CSI, ...).
     pending: Option<Instant>,
     eof: bool
 }
@@ -24,18 +22,90 @@ impl EventCore {
         Self {
             decoder: Decoder::new(),
             queue: VecDeque::new(),
-            scratch: vec![],
             pending: None,
             eof: false
         }
     }
 
-    pub fn feed(&mut self, bytes: &[u8], now: Instant) {
-        self.decoder.feed_with(bytes, |event| Self::push_into(&mut self.queue, event));
-        self.pending = self.decoder.has_pending().then_some(now);
+    pub fn run(&mut self, bytes: &[u8], f: impl FnMut(Event)) {
+        self.decoder.run(bytes, f);
+        self.pending = self.decoder.has_pending().then_some(Instant::now());
     }
 
-    pub fn push_into(queue: &mut VecDeque<Event>, event: Event) {
+    pub fn feed(&mut self, bytes: &[u8]) {
+        self.decoder.run(bytes, |event| Self::push_impl(&mut self.queue, event));
+        self.pending = self.decoder.has_pending().then_some(Instant::now());
+    }
+
+    pub fn push(&mut self, event: Event) {
+        Self::push_impl(&mut self.queue, event)
+    }
+
+    pub fn pop(&mut self) -> Option<Event> {
+        self.queue.pop_front()
+    }
+
+    pub fn pop_first(&mut self, predicate: &mut impl FnMut(&Event) -> bool) -> Option<Event> {
+        self.queue.remove(self.first(predicate)?)
+    }
+
+    pub fn first(&self, predicate: &mut impl FnMut(&Event) -> bool) -> Option<usize> {
+        self.queue.iter().position(predicate)
+    }
+    
+    pub fn contains(&self, predicate: &mut impl FnMut(&Event) -> bool) -> bool {
+        self.queue.iter().rev().any(predicate)
+    }
+    
+    pub fn is_eof(&self) -> bool {
+        self.eof
+    }
+
+    pub fn grace(&self) -> Option<Instant> {
+        self.pending.map(|t| t + Self::GRACE)
+    }
+
+    pub fn drain(&mut self, range: impl RangeBounds<usize>) -> Drain {
+        self.queue.drain(range)
+    }
+
+    pub fn flush(&mut self) {
+        self.decoder.flush_with(|event| Self::push_impl(&mut self.queue, event));
+        self.pending = None;
+    }
+
+    pub fn flush_with(&mut self, f: impl FnMut(Event)) {
+        self.decoder.flush_with(f);
+        self.pending = None;
+    }
+
+    pub fn flush_grace(&mut self) -> bool {
+        if self.grace().is_some_and(|grace| Instant::now() >= grace) {
+            self.flush();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn flush_grace_with(&mut self, f: impl FnMut(Event)) -> bool {
+        if self.grace().is_some_and(|grace| Instant::now() >= grace) {
+            self.flush_with(f);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn finish(&mut self) { self.flush(); self.eof = true; }
+
+    pub fn finish_with(&mut self, f: impl FnMut(Event)) { self.flush_with(f); self.eof = true; }
+
+    pub fn len(&self) -> usize {
+        self.queue.len()
+    }
+
+    fn push_impl(queue: &mut VecDeque<Event>, event: Event) {
         match &event {
             // Resize is idempotent state: only the latest matters.
             Event::Resize(_) => {
@@ -62,64 +132,6 @@ impl EventCore {
         }
         queue.push_back(event);
     }
-    pub fn push(&mut self, event: Event) {
-        Self::push_into(&mut self.queue, event)
-    }
-
-    pub fn pop(&mut self) -> Option<Event> {
-        self.queue.pop_front()
-    }
-
-    pub fn drain(&mut self, range: impl RangeBounds<usize>) -> Drain {
-        self.queue.drain(range)
-    }
-    pub fn pop_first(&mut self, f: &mut impl FnMut(&Event) -> bool) -> Option<Event> {
-        self.queue.remove(self.first(f)?)
-    }
-
-    pub fn first(&self, f: &mut impl FnMut(&Event) -> bool) -> Option<usize> {
-        self.queue.iter().position(f)
-    }
-    
-    pub fn contains(&self, f: &mut impl FnMut(&Event) -> bool) -> bool {
-        self.queue.iter().rev().any(f)
-    }
-    
-    pub fn is_eof(&self) -> bool {
-        self.eof
-    }
-
-    pub fn grace(&self) -> Option<Instant> {
-        self.pending.map(|t| t + Self::GRACE)
-    }
-
-    pub fn flush(&mut self) {
-        self.decoder.flush_with(|event| Self::push_into(&mut self.queue, event));
-        self.pending = None;
-    }
-    pub fn flush_with(&mut self, f: impl FnMut(Event)) {
-        self.decoder.flush_with(f);
-        self.pending = None;
-    }
-
-    pub fn flush_grace(&mut self) -> bool {
-        self.flush_grace_at(Instant::now())
-    }
-
-    pub fn flush_grace_at(&mut self, instant: Instant) -> bool {
-        if self.grace().is_some_and(|grace| instant >= grace) {
-            self.flush();
-            true
-        } else {
-            false
-        }
-    }
-    pub fn finish(&mut self) { self.flush(); self.eof = true; }
-
-    pub fn len(&self) -> usize {
-        self.queue.len()
-    }
-
 }
 
 impl Default for EventCore {
@@ -134,6 +146,7 @@ pub type Drain<'a> = std::collections::vec_deque::Drain<'a, Event>;
 mod tests {
     //! No ptys, no sleeping: time is just a number we pass in.
 
+    use std::thread::sleep;
     use super::*;
     use serial_test::serial;
     use ansi::{Event, Key, KeyEvent};
@@ -146,7 +159,7 @@ mod tests {
     #[serial]
     fn complete_input_has_no_deadline() {
         let mut c = EventCore::new();
-        c.feed(b"a", Instant::now());
+        c.feed(b"a");
         assert!(c.pop().is_some());
         assert_eq!(c.grace(), None);
     }
@@ -154,15 +167,17 @@ mod tests {
     #[test]
     #[serial]
     fn lone_esc_waits_then_flushes() {
-        let (mut c, t0) = (EventCore::new(), Instant::now());
-        c.feed(b"\x1b", t0);
+        let (mut c, now) = (EventCore::new(), Instant::now());
+        c.feed(b"\x1b");
         assert!(c.pop().is_none());
-        assert_eq!(c.grace(), Some(t0 + Duration::from_millis(25)));
+        assert_eq!(c.grace(), Some(now + Duration::from_millis(25)));
 
-        assert!(!c.flush_grace_at(t0 + Duration::from_millis(24)));
+        sleep(Duration::from_millis(24));
+        assert!(!c.flush_grace());
         assert!(c.pop().is_none());
+        sleep(Duration::from_millis(25));
 
-        assert!(c.flush_grace_at(ms(t0, 25)));
+        assert!(c.flush_grace());
         assert!(c.pop().is_some());
         assert_eq!(c.grace(), None);
     }
@@ -171,8 +186,9 @@ mod tests {
     #[serial]
     fn completing_the_sequence_cancels_the_deadline() {
         let (mut c, t0) = (EventCore::new(), Instant::now());
-        c.feed(b"\x1b", t0);
-        c.feed(b"[A", ms(t0, 10));
+        c.feed(b"\x1b");
+        sleep(Duration::from_millis(25));
+        c.feed(b"[A");
         assert!(c.pop().is_some());
         assert!(c.pop().is_none());
         assert_eq!(c.grace(), None);
@@ -185,12 +201,16 @@ mod tests {
         // completes one sequence and starts a fresh ambiguity. The deadline
         // must be measured from t0+15, not t0.
         let (mut c, t0) = (EventCore::new(), Instant::now());
-        c.feed(b"\x1b", t0);
-        c.feed(b"[A\x1b", ms(t0, 15));
+        c.feed(b"\x1b");
+        sleep(Duration::from_millis(15));
+
+        c.feed(b"[A\x1b");
         assert!(c.pop().is_some()); // the completed sequence
         assert!(c.pop().is_none());
         assert_eq!(c.grace(), Some(ms(t0, 40)));
-        assert!(!c.flush_grace_at(ms(t0, 25)));
+        sleep(Duration::from_millis(10));
+
+        assert!(!c.flush_grace());
     }
 
     #[test]
@@ -198,9 +218,10 @@ mod tests {
     fn slow_partial_sequence_keeps_extending() {
         // `ESC [` then, 20ms later, `A`: still one sequence, never split.
         let (mut c, t0) = (EventCore::new(), Instant::now());
-        c.feed(b"\x1b[", t0);
-        assert!(!c.flush_grace_at(ms(t0, 20)));
-        c.feed(b"A", ms(t0, 20));
+        c.feed(b"\x1b[");
+        sleep(Duration::from_millis(20));
+        assert!(!c.flush_grace());
+        c.feed(b"A");
         assert!(c.pop().is_some());
         assert!(c.pop().is_none());
     }
@@ -208,10 +229,10 @@ mod tests {
     #[test]
     #[serial]
     fn pushed_events_do_not_touch_the_timer() {
-        let (mut c, t0) = (EventCore::new(), Instant::now());
-        c.feed(b"\x1b", t0);
-        c.push(Event::Resize(geometry::Size::new(80, 24)));
-        assert_eq!(c.grace(), Some(ms(t0, 25)));
-        assert!(matches!(c.pop(), Some(Event::Resize(_))));
+        let (mut core, now) = (EventCore::new(), Instant::now());
+        core.feed(b"\x1b");
+        core.push(Event::Resize(geometry::Size::new(80, 24)));
+        assert_eq!(core.grace(), Some(now + Duration::from_millis(25)));
+        assert!(matches!(core.pop(), Some(Event::Resize(_))));
     }
 }

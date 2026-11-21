@@ -1,4 +1,4 @@
-use crate::{BufferSurface, Painter, PainterError};
+use crate::{SurfaceRef, Painter, PainterError};
 use geometry::Size;
 
 /// A node in the immediate-mode layout tree.
@@ -13,7 +13,7 @@ pub trait Mono {
     fn measure(&self, space: Size) -> Size;
 
     /// Paint this element into the painter's current clip.
-    fn paint(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError>;
+    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PainterError>;
 
     /// Flex weight carried along a stack's main axis. `0` means no flex.
     fn weight(&self) -> u16 {
@@ -29,7 +29,7 @@ impl Mono for AnyMono<'_> {
         (**self).measure(space)
     }
 
-    fn paint(&self, ctx: &mut Painter<BufferSurface>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PainterError> {
         (**self).paint(ctx)
     }
 

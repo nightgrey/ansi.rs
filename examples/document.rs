@@ -5,17 +5,18 @@
 //! The immediate-mode counterpart is `canvas.rs`.
 
 use ansi::{Color, Key, KeyEventKind, Meta};
-use kosmos::{RuntimeOptions, BorderStyle, Document, Element, Layer, Runtime, Stylize};
+use kosmos::{CompositorOptions, BorderStyle, Document, Element, Layer, Compositor, Stylize};
 use std::io;
 use std::io::stdout;
-use terminal::find;
+use std::process::exit;
+use terminal::events;
 use tree::At;
 
 fn main() -> io::Result<()> {
     let mut stdout = stdout();
-    let mut app = Runtime::new(Document::new(), stdout.lock(), RuntimeOptions::default())?;
+    let mut app = Compositor::new(stdout.lock(), CompositorOptions::default())?;
 
-    let mut document = &mut app.content;
+    let mut document = Document::new();
 
     // Three strata over one tree: the modal is the *first* child inserted
     // and still paints last; a z:20 badge cuts through the z:10 modal.
@@ -80,7 +81,9 @@ fn main() -> io::Result<()> {
         At::Child(badge),
     );
     document.assign(badge, badge_layer);
-    app.frame()?;
+    app.try_draw(|mut frame| {
+        document.paint_into(frame.surface())
+    })?;
 
     wait_for_ctrl_c()
 }
@@ -90,13 +93,17 @@ fn wait_for_ctrl_c() -> io::Result<()> {
     // A blocking wait, for the same reason as in `immediate.rs`: polling
     // `try_read` in a loop would spin, and a timed `find` would wake up with
     // nothing to do.
-    find(None, |event| {
-        event.key().is_some_and(|key| {
-            key.kind == KeyEventKind::Down
-                && key.key == Key::Char('c')
-                && key.meta.contains(Meta::Ctrl)
-        })
-    })?;
-
+    
+    loop {
+        if let Some(event) = events().poll(None, |event| {
+            event.key().is_some_and(|key| {
+                key.kind == KeyEventKind::Down
+                    && key.key == Key::Char('c')
+                    && key.meta.contains(Meta::Ctrl)
+            })
+        })? {
+            exit(0);
+        }
+    }
     Ok(())
 }

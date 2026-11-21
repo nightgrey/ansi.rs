@@ -120,7 +120,7 @@ impl Oracle {
             "print in the delayed-wrap state — the encoder must CUP after a full-width row"
         );
         let cell = Cell::from(grapheme).cloned_from(self.style);
-        let w = cell.width();
+        let w = cell.display_width();
         assert!(w >= 1, "printing a zero-width cluster");
         assert!(
             self.x + w <= self.width,
@@ -136,7 +136,7 @@ impl Oracle {
             *head = Cell::EMPTY.cloned_from(head.style());
         }
         let last = self.x + w - 1;
-        if self.grid[self.y][last].width() == 2 && last + 1 < self.width {
+        if self.grid[self.y][last].display_width() == 2 && last + 1 < self.width {
             let head_style = self.grid[self.y][last].style();
             let cont = &mut self.grid[self.y][last + 1];
             if cont.is_continuation() {
@@ -593,7 +593,7 @@ fn rand_rows(rng: &mut Rng, width: usize, height: usize) -> Vec<Vec<Cell>> {
 fn clear_pair(rows: &mut [Vec<Cell>], x: usize, y: usize) {
     if rows[y][x].is_continuation() {
         rows[y][x - 1] = Cell::EMPTY;
-    } else if rows[y][x].width() == 2 {
+    } else if rows[y][x].display_width() == 2 {
         rows[y][x + 1] = Cell::EMPTY;
     }
     rows[y][x] = Cell::EMPTY;

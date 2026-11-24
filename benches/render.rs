@@ -54,7 +54,7 @@ fn bench_buffer(c: &mut Criterion) {
         b.iter(|| {
             buf.text(
                 Point::ZERO,
-                black_box(row.as_str()).graphemes_with(&mut arena),
+                black_box(row.as_str()).graphemes().with(&mut arena),
                 None,
             )
         })
@@ -64,7 +64,7 @@ fn bench_buffer(c: &mut Criterion) {
         b.iter(|| {
             buf.text(
                 Point::ZERO,
-                black_box(UNICODE).graphemes().graphemes_with(&mut arena),
+                black_box(UNICODE).graphemes().graphemes().with(&mut arena),
                 None,
             )
         })
@@ -76,7 +76,7 @@ fn bench_buffer(c: &mut Criterion) {
             for y in 0..40 {
                 buf.text(
                     Point::new(0, y),
-                    black_box(row.as_str()).graphemes_with(&mut arena),
+                    black_box(row.as_str()).graphemes().with(&mut arena),
                     None,
                 );
             }

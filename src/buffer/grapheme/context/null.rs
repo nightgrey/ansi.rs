@@ -1,4 +1,4 @@
-use crate::{Grapheme, GraphemeContextMut, GraphemeError};
+use crate::{Glyph, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeError};
 
 /// The "no arena" context: every scalar resolves, nothing can be stored.
 ///
@@ -9,6 +9,11 @@ use crate::{Grapheme, GraphemeContextMut, GraphemeError};
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Null;
 
+impl GraphemeContext for Null {
+    fn get(&self, glyph: Grapheme) -> Option<Glyph<'_>> {
+        glyph.as_glyph()
+    }
+}
 impl GraphemeContextMut for Null {
     #[inline]
     fn allocate(&mut self, _text: &str) -> Result<Grapheme, GraphemeError> {

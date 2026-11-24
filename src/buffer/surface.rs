@@ -1,5 +1,8 @@
-use crate::{Arena, Buffer, Cell, GraphemeContextMut, GraphemeSource, GraphemeSources, PaintSurface, Painter, PainterError};
-use ansi::{Style, Styled};
+use crate::{
+    Arena, Buffer, Cell, GraphemeContextMut, IntoSources, PaintSurface, Painter, PainterError,
+    Source,
+};
+use ansi::Style;
 use derive_more::{AsMut, AsRef, Deref, DerefMut, IntoIterator};
 use geometry::{Bounded, Outer, Point, Rect};
 use maybe::Maybe;
@@ -31,7 +34,7 @@ impl PaintSurface for Surface {
     fn fill(
         &mut self,
         rect: impl Bounded,
-        char: impl GraphemeSource,
+        char: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         let style = style.into();
@@ -60,7 +63,7 @@ impl PaintSurface for Surface {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        char: impl GraphemeSource,
+        char: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         self.buffer
@@ -72,7 +75,7 @@ impl PaintSurface for Surface {
     fn text(
         &mut self,
         position: impl Into<Point>,
-        text: impl GraphemeSources,
+        text: impl IntoSources,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         self.buffer
@@ -88,7 +91,7 @@ impl<'a> PaintSurface for SurfaceRef<'a> {
     fn fill(
         &mut self,
         rect: impl Bounded,
-        char: impl GraphemeSource,
+        char: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         let style = style.into();
@@ -116,7 +119,7 @@ impl<'a> PaintSurface for SurfaceRef<'a> {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        char: impl GraphemeSource,
+        char: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         self.buffer
@@ -128,7 +131,7 @@ impl<'a> PaintSurface for SurfaceRef<'a> {
     fn text(
         &mut self,
         position: impl Into<Point>,
-        text: impl GraphemeSources,
+        text: impl IntoSources,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         self.buffer

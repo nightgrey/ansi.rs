@@ -1,3 +1,4 @@
+use crate::buffer::Classifier;
 use std::hash::Hash;
 use utils::bit;
 
@@ -48,7 +49,7 @@ pub enum Category {
     Control = 3,
 
     /// Sentinel occupying the second cell of a width-2 glyph. Never produced by
-    /// a [`Source`](crate::GraphemeSource); written by the buffer itself.
+    /// a [`Source`](crate::Source); written by the buffer itself.
     Continuation = 4,
 
     /// A zero-width combining mark standing alone.
@@ -66,6 +67,24 @@ impl Category {
             self,
             Self::Whitespace | Self::Control | Self::Continuation | Self::Combining
         )
+    }
+}
+
+const impl From<u8> for Category {
+    fn from(value: u8) -> Self {
+        debug_assert!(value.is_ascii());
+        Classifier::LATIN1[value as usize].category()
+    }
+}
+
+impl From<char> for Category {
+    fn from(value: char) -> Self {
+        Classifier::new().char_category(value)
+    }
+}
+impl From<&str> for Category {
+    fn from(value: &str) -> Self {
+        Classifier::new().str_category(value)
     }
 }
 

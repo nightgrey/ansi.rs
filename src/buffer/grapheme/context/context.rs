@@ -1,4 +1,4 @@
-use crate::{Glyph, Grapheme, GraphemeError, GraphemeSource};
+use crate::{Glyph, Grapheme, GraphemeError, Source};
 
 /// Read side: resolve handles to their text.
 ///
@@ -33,21 +33,7 @@ pub trait GraphemeContext {
     /// Both the context and the fallback outlive the result, so they share one
     /// lifetime.
     fn get_or<'a>(&'a self, glyph: Grapheme, default: &'a str) -> Glyph<'a> {
-        self.get(glyph).unwrap_or_else(|| Glyph::from_str(default))
-    }
-
-    /// `true` when the handle resolves in this context.
-    fn contains(&self, glyph: Grapheme) -> bool {
-        self.get(glyph).is_some()
-    }
-
-    /// Number of interned clusters. Scalar glyphs are not counted — they are not
-    /// stored.
-    fn len(&self) -> usize;
-
-    /// `true` when nothing is interned. Says nothing about scalar glyphs.
-    fn is_empty(&self) -> bool {
-        self.len() == 0
+        self.get(glyph).unwrap_or_else(|| Glyph::from(default))
     }
 }
 
@@ -72,31 +58,26 @@ pub trait GraphemeContextMut {
     /// Inserts the given source and returns a [`Grapheme`] or [`Grapheme::REPLACEMENT`].
     ///
     /// Inline sources are returned without allocation.
-    fn insert(&mut self, source: impl GraphemeSource) -> Grapheme
+    fn insert(&mut self, source: impl Source) -> Grapheme
+    where
+        Self: Sized,
     {
-        self.try_insert_or(source, Grapheme::REPLACEMENT)
-    }
-
-    /// Inserts the given source and returns a [`Grapheme`] or the given default.
-    ///
-    /// Inline sources are returned without allocation.
-    fn try_insert_or(&mut self, source: impl GraphemeSource, default: Grapheme) -> Grapheme {
-        self.try_insert(source).unwrap_or(default)
+        self.try_insert(source).unwrap_or(Grapheme::REPLACEMENT)
     }
 
     /// Inserts the given source and returns a [`Grapheme`].
     ///
     /// Inline sources are returned without allocation.
     #[inline]
-    fn try_insert(&mut self, source: impl GraphemeSource) -> Result<Grapheme, GraphemeError> {
-        match source.try_grapheme() {
-            Ok(grapheme) => Ok(grapheme),
-            Err(GraphemeError::RequiresContext) => match source.glyph() {
-                Some(glyph) => self.allocate(glyph.as_str()),
-                None => Ok(Grapheme::EMPTY),
-            },
-            error => error,
+    fn try_insert(&mut self, source: impl Source) -> Result<Grapheme, GraphemeError>
+    where
+        Self: Sized,
+    {
+        if let Some(grapheme) = source.grapheme() {
+            return Ok(grapheme);
         }
+        let text = source.as_glyph().ok_or(GraphemeError::Empty)?;
+        self.allocate(&text)
     }
 }
 
@@ -112,22 +93,12 @@ impl<C: GraphemeContext + ?Sized> GraphemeContext for &C {
     fn get(&self, glyph: Grapheme) -> Option<Glyph<'_>> {
         (**self).get(glyph)
     }
-
-    #[inline]
-    fn len(&self) -> usize {
-        (**self).len()
-    }
 }
 
 impl<C: GraphemeContext + ?Sized> GraphemeContext for &mut C {
     #[inline]
     fn get(&self, glyph: Grapheme) -> Option<Glyph<'_>> {
         (**self).get(glyph)
-    }
-
-    #[inline]
-    fn len(&self) -> usize {
-        (**self).len()
     }
 }
 

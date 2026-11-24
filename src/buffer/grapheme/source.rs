@@ -1,6 +1,6 @@
 use super::super::{Glyph, Grapheme};
-use crate::{Category, GraphemeError, GraphemeSources};
-use crate::{Class, ClassExt, GraphemeContextMut};
+use crate::{Category, GraphemeError, IntoSources};
+use crate::{Class, Classifiable, GraphemeContextMut};
 
 /// A source of exactly one grapheme: anything that can be turned into a single
 /// [`Grapheme`] handle — a `char`, an ASCII `u8`, a string holding one cluster, or
@@ -8,15 +8,15 @@ use crate::{Class, ClassExt, GraphemeContextMut};
 ///
 /// # Implementing it
 ///
-/// Only [`text`](Self::glyph) is required, and for most types it is one line:
+/// Only [`text`](Self::as_glyph) is required, and for most types it is one line:
 ///
 /// ```
-/// # use kosmos::{Glyph, GraphemeSource};
+/// # use kosmos::{Glyph, Source};
 /// struct Question;
 ///
-/// impl GraphemeSource for Question {
+/// impl Source for Question {
 ///     fn text(&self) -> Option<Glyph<'_>> {
-///         Some(Glyph::from_str("?"))
+///         Some(Glyph::from("?"))
 ///     }
 /// }
 /// ```
@@ -28,52 +28,20 @@ use crate::{Class, ClassExt, GraphemeContextMut};
     label = "not a source",
     note = "strings and `char`s already are; wrap an arbitrary iterator in `Sourced(iter)`"
 )]
-pub trait GraphemeSource {
-    fn glyph(&self) -> Option<Glyph<'_>>;
+pub trait Source: Classifiable {
+    fn as_glyph(&self) -> Option<Glyph<'_>>;
     #[inline]
-    fn grapheme(&self) -> Option<Grapheme> {
-        self.try_grapheme().ok()
-    }
-    #[inline]
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError>;
-
-    /// The source's [`Class`].
-    #[inline]
-    fn class(&self) -> Class;
-
-    /// Display width in terminal cells, `0..=2`.
-    ///
-    /// Spelled `width` and not `columns` because it is the number the handle's
-    /// tag bits hold. A zero-width glyph still occupies a cell — see
-    /// [`cells`](Self::column_width).
-    #[inline]
-    fn display_width(&self) -> u8 {
-        self.class().display_width()
-    }
-
-    #[inline]
-    fn column_width(&self) -> u8 {
-        self.class().column_width()
-    }
-
-    #[inline]
-    fn category(&self) -> Category {
-        self.class().category()
-    }
+    fn grapheme(&self) -> Option<Grapheme>;
 }
 
-impl GraphemeSource for char {
+impl Source for char {
     #[inline]
-    fn glyph(&self) -> Option<Glyph<'_>> {
+    fn as_glyph(&self) -> Option<Glyph<'_>> {
         Some(Glyph::from(*self))
     }
     #[inline]
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
-        Ok((Grapheme::from(*self)))
-    }
-    #[inline]
-    fn class(&self) -> Class {
-        Class::from(*self)
+    fn grapheme(&self) -> Option<Grapheme> {
+        Some((Grapheme::from(*self)))
     }
 }
 
@@ -83,148 +51,94 @@ impl GraphemeSource for char {
 // classify two ways. Rejecting here is what keeps *every* derived method —
 // width, cells, class, `try_glyph` — equally total, because they all route
 // through this one method.
-impl GraphemeSource for u8 {
+impl Source for u8 {
     #[inline]
-    fn glyph(&self) -> Option<Glyph<'_>> {
-        Some(Glyph::from(*self as char))
+    fn as_glyph(&self) -> Option<Glyph<'_>> {
+        Some(Glyph::from(*self))
     }
 
     #[inline]
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
-        Ok(Grapheme::from(*self))
-    }
-
-    fn class(&self) -> Class {
-        Class::from(*self)
+    fn grapheme(&self) -> Option<Grapheme> {
+        Some(Grapheme::from(*self))
     }
 }
 
-impl GraphemeSource for str {
+impl Source for str {
     #[inline]
-    fn glyph(&self) -> Option<Glyph<'_>> {
-        Some(Glyph::from_str(self))
+    fn as_glyph(&self) -> Option<Glyph<'_>> {
+        Some(Glyph::from(self))
     }
     #[inline]
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
-        Grapheme::try_from(self)
-    }
-
-    fn class(&self) -> Class {
-        Class::from(self)
+    fn grapheme(&self) -> Option<Grapheme> {
+        Grapheme::try_from(self).ok()
     }
 }
 
-impl GraphemeSource for String {
+impl Source for String {
     #[inline]
-    fn glyph(&self) -> Option<Glyph<'_>> {
-        GraphemeSource::glyph(self.as_str())
+    fn as_glyph(&self) -> Option<Glyph<'_>> {
+        Source::as_glyph(self.as_str())
     }
 
     #[inline]
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
-        GraphemeSource::try_grapheme(self.as_str())
-    }
-
-    fn class(&self) -> Class {
-        GraphemeSource::class(self.as_str())
+    fn grapheme(&self) -> Option<Grapheme> {
+        Source::grapheme(self.as_str())
     }
 }
 
-impl GraphemeSource for Grapheme {
+impl Source for Grapheme {
     /// The glyph's own text, when it has one without an arena.
     #[inline]
-    fn glyph(&self) -> Option<Glyph<'_>> {
-        Grapheme::as_glyph(*self)
+    fn as_glyph(&self) -> Option<Glyph<'_>> {
+        Grapheme::as_glyph(self)
     }
 
     #[inline]
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
-        Ok(*self)
-    }
-
-    /// A handle already carries both answers; read the tag bits back rather
-    /// than re-derive from the payload.
-    ///
-    /// Both calls are spelled as fully-qualified inherent calls on purpose.
-    /// `self` is a `&Glyph` here, and the provided `classify`/`width` take
-    /// `&self` — so a bare `self.width()` would resolve at the first autoderef
-    /// step and call *this* method back, which would recurse until the stack ran
-    /// out. (The trait method takes `&self`; the inherent takes `self`, so the
-    /// trait wins the probe unless the call is qualified.)
-    #[inline]
-    fn class(&self) -> Class {
-        Grapheme::class(*self)
-    }
-
-    #[inline]
-    fn display_width(&self) -> u8 {
-        Grapheme::display_width(*self)
-    }
-    #[inline]
-    fn column_width(&self) -> u8 {
-        Grapheme::column_width(*self)
+    fn grapheme(&self) -> Option<Grapheme> {
+        Some(*self)
     }
 }
 
-impl GraphemeSource for Result<Grapheme, GraphemeError> {
+impl Source for Result<Grapheme, GraphemeError> {
     #[inline]
-    fn glyph(&self) -> Option<Glyph<'_>> {
-        self.as_ref().map(Grapheme::glyph).unwrap_or(None)
+    fn as_glyph(&self) -> Option<Glyph<'_>> {
+        self.as_ref().map(Grapheme::as_glyph).unwrap_or(None)
     }
 
     #[inline]
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
-        *self
-    }
-
-    #[inline]
-    fn class(&self) -> Class {
-        self.as_ref()
-            .map(GraphemeSource::class)
-            .unwrap_or(Class::EMPTY)
+    fn grapheme(&self) -> Option<Grapheme> {
+        self.ok()
     }
 }
 
-impl<S: GraphemeSource> GraphemeSource for Option<S> {
+impl<S: Source> Source for Option<S> {
     #[inline]
-    fn glyph(&self) -> Option<Glyph<'_>> {
-        self.as_ref().map(|s| s.glyph()).unwrap_or(None)
+    fn as_glyph(&self) -> Option<Glyph<'_>> {
+        self.as_ref().map(|s| s.as_glyph()).unwrap_or(None)
     }
 
     #[inline]
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
-        self.as_ref().map(GraphemeSource::try_grapheme).unwrap_or(Err(GraphemeError::RequiresContext))
-    }
-
-    #[inline]
-    fn class(&self) -> Class {
-        self.as_ref()
-            .map(GraphemeSource::class)
-            .unwrap_or(Class::EMPTY)
+    fn grapheme(&self) -> Option<Grapheme> {
+        self.as_ref().map(Source::grapheme).unwrap_or(None)
     }
 }
 
-impl<S: GraphemeSource + ?Sized> GraphemeSource for &S {
+impl<S: Source + ?Sized> Source for &S {
     #[inline]
-    fn glyph(&self) -> Option<Glyph<'_>> {
-        (**self).glyph()
+    fn as_glyph(&self) -> Option<Glyph<'_>> {
+        (**self).as_glyph()
     }
 
     #[inline]
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
-        (**self).try_grapheme()
-    }
-
-    #[inline]
-    fn class(&self) -> Class {
-        (**self).class()
+    fn grapheme(&self) -> Option<Grapheme> {
+        (**self).grapheme()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, GraphemeContextMut, Null};
+    use crate::{Arena, GraphemeContext, GraphemeContextMut, Null};
 
     const FAMILY: &str = "👨\u{200D}👩\u{200D}👧";
 
@@ -235,16 +149,16 @@ mod tests {
         let owned = String::from("中");
 
         for source in [
-            GraphemeSource::grapheme(&'中'),
-            GraphemeSource::grapheme(&"中"),
-            GraphemeSource::grapheme(&&"中"),
-            GraphemeSource::grapheme(&owned),
-            GraphemeSource::grapheme(&expected),
+            Source::grapheme(&'中'),
+            Source::grapheme(&"中"),
+            Source::grapheme(&&"中"),
+            Source::grapheme(&owned),
+            Source::grapheme(&expected),
         ] {
-            let glyph = source.expect("a scalar is a glyph");
-            assert_eq!(glyph, expected);
+            let grapheme = source.expect("a scalar is a glyph");
+            assert_eq!(grapheme, expected);
             assert_eq!(
-                Class::new(glyph.display_width(), glyph.category()),
+                Class::new(grapheme.display_width(), grapheme.category()),
                 Class::from("中")
             );
         }
@@ -312,9 +226,9 @@ mod tests {
 
     #[test]
     fn try_glyph_reports_what_needs_an_arena() {
-        assert!(GraphemeSource::grapheme(&"a").is_some());
-        assert!(GraphemeSource::grapheme(&FAMILY).is_none());
-        assert!(GraphemeSource::grapheme(&"e\u{0301}").is_none());
+        assert!(Source::grapheme(&"a").is_some());
+        assert!(Source::grapheme(&FAMILY).is_none());
+        assert!(Source::grapheme(&"e\u{0301}").is_some());
     }
 
     #[test]
@@ -340,7 +254,7 @@ mod tests {
         assert_eq!(Grapheme::new('中'), Grapheme::from('中'));
         assert_eq!(
             Grapheme::try_new(FAMILY),
-            Err(GraphemeError::RequiresContext)
+            None
         );
 
         // With a context, for anything at all.

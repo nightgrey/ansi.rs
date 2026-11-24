@@ -88,7 +88,7 @@ impl<'a> BufferDebug<'a> {
                 Some(arena) => arena.get_or(run.glyph, "�"),
                 // Without an arena only inline handles resolve; an extended
                 // one has no text to show here.
-                None => run.glyph.as_glyph().unwrap_or(Glyph::from_str("�")),
+                None => run.glyph.as_glyph().unwrap_or(Glyph::from("�")),
             };
             let styled = !run.style.is_none();
             if styled {
@@ -142,7 +142,11 @@ impl Display for BufferDebug<'_> {
 
         let mut directory = Directory::default();
         let mut lines = Vec::new();
-        let blank = |y: u16| unsafe { buffer.row_unchecked(y) }.iter().all(|c| *c == Cell::EMPTY);
+        let blank = |y: u16| {
+            unsafe { buffer.row_unchecked(y) }
+                .iter()
+                .all(|c| *c == Cell::EMPTY)
+        };
         let inner = PITCH * buffer.width() as usize - 1;
 
         let mut y = 0;
@@ -393,7 +397,10 @@ Buffer 5×4
 
     #[test]
     fn colored_view_styles_the_cells() {
-        let buf = Buffer::from_cells([vec![Cell::from('a').foreground(Color::Red), Cell::from('b')]]);
+        let buf = Buffer::from_cells([vec![
+            Cell::from('a').foreground(Color::Red),
+            Cell::from('b'),
+        ]]);
         let out = buf.debug().to_string();
         assert!(out.contains("\x1b["), "cells must carry real SGR:\n{out:?}");
         assert!(out.contains(RESET), "styles must be reset:\n{out:?}");

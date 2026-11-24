@@ -1,4 +1,4 @@
-use crate::{Arena, Columns, GraphemeSource, GraphemeSources, PaintSurface, RenderCommand};
+use crate::{Arena, Columns, IntoSources, PaintSurface, RenderCommand, Source};
 use crate::{GraphemeContextMut, PainterError};
 use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect};
@@ -24,7 +24,7 @@ impl<'a> PaintSurface for CommandSurface<'a> {
     fn fill(
         &mut self,
         rect: impl Bounded,
-        char: impl GraphemeSource,
+        char: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         let style = style.into();
@@ -42,10 +42,9 @@ impl<'a> PaintSurface for CommandSurface<'a> {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        char: impl GraphemeSource,
+        char: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
-
         match self.arena.try_insert(char) {
             Ok(grapheme) => {
                 self.commands.push(RenderCommand::Move(position.into()));
@@ -69,7 +68,7 @@ impl<'a> PaintSurface for CommandSurface<'a> {
     fn text(
         &mut self,
         position: impl Into<Point>,
-        text: impl GraphemeSources,
+        text: impl IntoSources,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         let style = style.into();
@@ -77,7 +76,7 @@ impl<'a> PaintSurface for CommandSurface<'a> {
         let position = position.into();
         self.commands
             .push(RenderCommand::Style(style.unwrap_or_default()));
-        for (x, grapheme) in Columns::new(text.graphemes_with(&mut *self.arena)).enumerate() {
+        for (x, grapheme) in Columns::new(text.graphemes().with(&mut *self.arena)).enumerate() {
             self.commands
                 .push(RenderCommand::Move(Point::new(x as u16, position.y)));
             self.commands.push(RenderCommand::Glyph(grapheme));

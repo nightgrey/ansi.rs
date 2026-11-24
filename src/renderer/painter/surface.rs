@@ -1,5 +1,5 @@
-use crate::{BorderStyle, InlinePaintContext, PaintContext, PainterError};
-use crate::{GraphemeSource, GraphemeSources};
+use crate::{BorderStyle, PainterError};
+use crate::{IntoSources, Source};
 use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect};
 
@@ -17,21 +17,21 @@ pub trait PaintSurface {
     fn fill(
         &mut self,
         rect: impl Bounded,
-        char: impl GraphemeSource,
+        char: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError>;
 
     fn put(
         &mut self,
         position: impl Into<Point>,
-        char: impl GraphemeSource,
+        char: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError>;
 
     fn text(
         &mut self,
         position: impl Into<Point>,
-        text: impl GraphemeSources,
+        text: impl IntoSources,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError>;
 
@@ -80,7 +80,7 @@ pub trait PaintSurface {
         &mut self,
         position: impl Into<Point>,
         width: u16,
-        char: impl GraphemeSource,
+        char: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         let position = position.into();
@@ -91,7 +91,7 @@ pub trait PaintSurface {
         &mut self,
         position: impl Into<Point>,
         height: u16,
-        char: impl GraphemeSource,
+        char: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         let position = position.into();
@@ -106,7 +106,7 @@ impl<T: PaintSurface + ?Sized> PaintSurface for &mut T {
     fn fill(
         &mut self,
         rect: impl Bounded,
-        char: impl GraphemeSource,
+        char: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         (**self).fill(rect, char, style)
@@ -114,7 +114,7 @@ impl<T: PaintSurface + ?Sized> PaintSurface for &mut T {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        char: impl GraphemeSource,
+        char: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         (**self).put(position, char, style)
@@ -122,7 +122,7 @@ impl<T: PaintSurface + ?Sized> PaintSurface for &mut T {
     fn text(
         &mut self,
         position: impl Into<Point>,
-        text: impl GraphemeSources,
+        text: impl IntoSources,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         (**self).text(position, text, style)

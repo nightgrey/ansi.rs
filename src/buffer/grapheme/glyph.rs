@@ -45,24 +45,7 @@ enum Repr<'a> {
 }
 
 impl<'a> Glyph<'a> {
-    /// A grapheme made of `text`, in its entirety.
-    ///
-    /// No segmentation is performed: this says "the whole of `text` is one
-    /// glyph". That is what the text layer means by a cluster — validation, when
-    /// it matters, is [`clusters`](crate::ClustersExt::clusters)'s job.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use kosmos::Glyph;
-    /// assert_eq!(Glyph::from_str("👨\u{200D}👩").as_str(), "👨\u{200D}👩");
-    /// ```
-    #[inline]
-    pub const fn from_str(text: &'a str) -> Self {
-        Self(Repr::Extended(text))
-    }
-
-    /// The grapheme's text.
+    /// The glyph's text.
     #[inline]
     #[must_use]
     pub const fn as_str(&self) -> &str {
@@ -77,7 +60,7 @@ impl<'a> Glyph<'a> {
         }
     }
 
-    /// The grapheme's bytes — what the encoder writes to the wire.
+    /// The glyph's bytes — what the encoder writes to the wire.
     #[inline]
     #[must_use]
     pub const fn as_bytes(&self) -> &[u8] {
@@ -91,7 +74,7 @@ impl<'a> Glyph<'a> {
         self.as_str().len()
     }
 
-    /// `true` when the grapheme has no bytes.
+    /// `true` when the glyph has no bytes.
     ///
     /// For a glyph whose *payload* is empty, see [`Glyph::is_blank`].
     #[inline]
@@ -100,14 +83,14 @@ impl<'a> Glyph<'a> {
         self.len() == 0
     }
 
-    /// The base scalar of the cluster, if it has text.
+    /// The base char of the cluster, if it has text.
     ///
-    /// This is the only scalar that can make a cluster a control: a control is
+    /// This is the only char that can make a cluster a control: a control is
     /// always a cluster of its own, so nothing after the base can turn a cluster
     /// into one.
     #[inline]
     #[must_use]
-    pub fn base(&self) -> Option<char> {
+    pub fn first_char(&self) -> Option<char> {
         self.as_str().chars().next()
     }
 
@@ -128,7 +111,15 @@ impl<'a> Glyph<'a> {
     }
 }
 
-impl From<char> for Glyph<'_> {
+const impl From<u8> for Glyph<'_> {
+    #[inline]
+    fn from(value: u8) -> Self {
+        debug_assert!(value.is_ascii());
+        Self::from(value as char)
+    }
+}
+
+const impl From<char> for Glyph<'_> {
     #[inline]
     fn from(value: char) -> Self {
         let mut bytes = [0u8; 4];
@@ -137,19 +128,19 @@ impl From<char> for Glyph<'_> {
     }
 }
 
-impl<'a> From<&'a str> for Glyph<'a> {
+const impl<'a> From<&'a str> for Glyph<'a> {
     #[inline]
     fn from(value: &'a str) -> Self {
-        Self::from_str(value)
+        Glyph(Repr::Extended(value))
     }
 }
 
-impl<'a> From<&'a String> for Glyph<'a> {
+const impl<'a> From<&'a String> for Glyph<'a> {
     #[inline]
     fn from(value: &'a String) -> Self {
         // `value` derefs to `&str`, but writing `Self::from(value)` here selected
         // *this impl* and recursed until the stack ran out.
-        Self::from_str(value.as_str())
+        Self::from(value.as_str())
     }
 }
 
@@ -263,7 +254,7 @@ mod tests {
     #[test]
     fn materialised_and_borrowed_agree() {
         let inline = Glyph::from('é');
-        let borrowed = Glyph::from_str("é");
+        let borrowed = Glyph::from("é");
         assert!(inline.is_inline() && !borrowed.is_inline());
         assert_eq!(inline, borrowed, "equality is by content");
         assert_eq!(inline.as_str(), "é");
@@ -315,31 +306,27 @@ mod tests {
 
     #[test]
     fn empty_is_empty() {
-        assert!(Glyph::from_str("").is_empty());
-        assert_eq!(Glyph::from_str("").as_bytes(), b"");
-        assert_eq!(Glyph::from_str(" "), " ");
+        assert!(Glyph::from("").is_empty());
+        assert_eq!(Glyph::from("").as_bytes(), b"");
+        assert_eq!(Glyph::from(" "), " ");
     }
 
     #[test]
     fn base_is_the_first_scalar() {
-        assert_eq!(Glyph::from_str("e\u{0301}").base(), Some('e'));
-        assert_eq!(Glyph::from_str("").base(), None);
+        assert_eq!(Glyph::from("e\u{0301}").first_char(), Some('e'));
+        assert_eq!(Glyph::from("").first_char(), None);
     }
 
     #[test]
     fn derefs_to_str() {
-        let c = Glyph::from_str("👍");
+        let c = Glyph::from("👍");
         assert!(c.starts_with('👍'));
         assert_eq!(&*c, "👍");
     }
 
     #[test]
     fn orders_by_content() {
-        let mut all = vec![
-            Glyph::from_str("b"),
-            Glyph::from('a'),
-            Glyph::from('b'),
-        ];
+        let mut all = vec![Glyph::from("b"), Glyph::from('a'), Glyph::from('b')];
         all.sort();
         assert_eq!(
             all.iter().map(Glyph::as_str).collect::<Vec<_>>(),

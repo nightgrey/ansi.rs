@@ -130,6 +130,7 @@ impl Classifier {
 
         &INSTANCE
     }
+
     /// Width and class of one scalar above Latin-1.
     ///
     /// One [`GeneralCategory`] lookup answers most of the question, and every
@@ -257,6 +258,204 @@ impl Classifier {
         }
 
         metrics
+    }
+
+    /// Width of one scalar.
+    #[inline]
+    pub fn char_width(&self, c: char) -> u8 {
+        let code = c as u32;
+        if code <= Classifier::LATIN1_MAX {
+            return Classifier::LATIN1[code as usize].display_width();
+        }
+        self.char_width_slow(c)
+    }
+
+    #[inline(never)]
+    fn char_width_slow(&self, c: char) -> u8 {
+        let code = c as u32;
+        let category = self.gc.get(c);
+        match category {
+            GeneralCategory::Control
+            | GeneralCategory::Format
+            | GeneralCategory::NonspacingMark
+            | GeneralCategory::EnclosingMark => return 0,
+            GeneralCategory::SpaceSeparator
+            | GeneralCategory::LineSeparator
+            | GeneralCategory::ParagraphSeparator => return 1,
+            _ => {}
+        }
+
+        if Classifier::may_compose(category, code) {
+            match self.gcb.get(c) {
+                GraphemeClusterBreak::Extend
+                | GraphemeClusterBreak::V
+                | GraphemeClusterBreak::T => return 0,
+                _ => {}
+            }
+        }
+
+        // Width is strictly determined by East Asian Width.
+        // We completely skip the Emoji_Presentation set probe here.
+        let wide = matches!(
+            self.eaw.get(c),
+            EastAsianWidth::Wide | EastAsianWidth::Fullwidth
+        );
+        if wide { 2 } else { 1 }
+    }
+
+    /// Category of one scalar.
+    #[inline]
+    pub fn char_category(&self, c: char) -> Category {
+        let code = c as u32;
+        if code <= Classifier::LATIN1_MAX {
+            return Classifier::LATIN1[code as usize].category();
+        }
+        self.char_category_slow(c)
+    }
+
+    #[inline(never)]
+    fn char_category_slow(&self, c: char) -> Category {
+        let code = c as u32;
+        let category = self.gc.get(c);
+        match category {
+            GeneralCategory::Control => return Category::Control,
+            GeneralCategory::Format
+            | GeneralCategory::NonspacingMark
+            | GeneralCategory::EnclosingMark => return Category::Combining,
+            GeneralCategory::SpaceSeparator
+            | GeneralCategory::LineSeparator
+            | GeneralCategory::ParagraphSeparator => return Category::Whitespace,
+            _ => {}
+        }
+
+        if Classifier::may_compose(category, code) {
+            match self.gcb.get(c) {
+                GraphemeClusterBreak::Extend
+                | GraphemeClusterBreak::V
+                | GraphemeClusterBreak::T => return Category::Combining,
+                _ => {}
+            }
+        }
+
+        let wide = matches!(
+            self.eaw.get(c),
+            EastAsianWidth::Wide | EastAsianWidth::Fullwidth
+        );
+        let is_emoji = (wide || Classifier::is_regional_indicator(c))
+            && Classifier::may_have_emoji_presentation(code)
+            && self.ep.contains(c);
+
+        if is_emoji {
+            Category::Emoji
+        } else {
+            Category::Text
+        }
+    }
+
+    /// Width of a multi-scalar cluster.
+    #[inline]
+    pub fn str_width(&self, s: &str) -> u8 {
+        let bytes = s.as_bytes();
+        match bytes {
+            [b] if b.is_ascii() => return Classifier::LATIN1[*b as usize].display_width(),
+            [] => return 0,
+            [lead @ (0xC2 | 0xC3), tail] => {
+                let code = ((u32::from(*lead) & 0x1F) << 6) | (u32::from(*tail) & 0x3F);
+                return Classifier::LATIN1[code as usize].display_width();
+            }
+            _ => self.str_width_slow(s),
+        }
+    }
+
+    #[inline(never)]
+    fn str_width_slow(&self, s: &str) -> u8 {
+        const ZWJ: char = '\u{200D}';
+        const VS16: char = '\u{FE0F}';
+        const VS15: char = '\u{FE0E}';
+
+        let mut chars = s.chars();
+        let Some(base) = chars.next() else {
+            return 0;
+        };
+
+        let base_width = self.char_width(base);
+        if base.len_utf8() == s.len() {
+            return base_width;
+        }
+
+        let mut regional_indicator = Classifier::is_regional_indicator(base);
+        let mut has_vs15 = false;
+
+        for c in chars {
+            match c {
+                ZWJ | VS16 => return 2,
+                VS15 => has_vs15 = true,
+                _ if regional_indicator && Classifier::is_regional_indicator(c) => return 2,
+                _ => regional_indicator = false,
+            }
+        }
+
+        // Micro-optimization: Only pay for the category lookup if VS15 is actually present.
+        if has_vs15 {
+            let base_category = self.char_category(base);
+            if base_category == Category::Emoji {
+                return 1;
+            }
+        }
+
+        base_width
+    }
+
+    /// Category of a multi-scalar cluster.
+    #[inline]
+    pub fn str_category(&self, s: &str) -> Category {
+        let bytes = s.as_bytes();
+        match bytes {
+            [b] if b.is_ascii() => return Classifier::LATIN1[*b as usize].category(),
+            [] => return Category::Control,
+            [lead @ (0xC2 | 0xC3), tail] => {
+                let code = ((u32::from(*lead) & 0x1F) << 6) | (u32::from(*tail) & 0x3F);
+                return Classifier::LATIN1[code as usize].category();
+            }
+            _ => self.str_category_slow(s),
+        }
+    }
+
+    #[inline(never)]
+    fn str_category_slow(&self, s: &str) -> Category {
+        const ZWJ: char = '\u{200D}';
+        const VS16: char = '\u{FE0F}';
+        const VS15: char = '\u{FE0E}';
+
+        let mut chars = s.chars();
+        let Some(base) = chars.next() else {
+            return Category::Control;
+        };
+
+        let base_category = self.char_category(base);
+        if base.len_utf8() == s.len() {
+            return base_category;
+        }
+
+        let mut regional_indicator = Classifier::is_regional_indicator(base);
+        let mut has_vs15 = false;
+
+        for c in chars {
+            match c {
+                ZWJ | VS16 => return Category::Emoji,
+                VS15 => has_vs15 = true,
+                _ if regional_indicator && Classifier::is_regional_indicator(c) => {
+                    return Category::Emoji;
+                }
+                _ => regional_indicator = false,
+            }
+        }
+
+        if has_vs15 && base_category == Category::Emoji {
+            return Category::Text;
+        }
+
+        base_category
     }
 
     /// Can `code` still turn out to be `Extend`, `V` or `T` once its category has
@@ -529,10 +728,7 @@ mod tests {
     fn widths() {
         assert_eq!(Class::from('a'), Class::new(1, Category::Text));
         assert_eq!(Class::from('中'), Class::new(2, Category::Text));
-        assert_eq!(
-            Class::from('\u{0301}'),
-            Class::new(0, Category::Combining)
-        );
+        assert_eq!(Class::from('\u{0301}'), Class::new(0, Category::Combining));
     }
 
     /// Latin-1 is answered from the table; these are the entries that are not
@@ -540,22 +736,10 @@ mod tests {
     #[test]
     fn latin1_has_more_than_letters_in_it() {
         assert_eq!(Class::from('é'), Class::new(1, Category::Text));
-        assert_eq!(
-            Class::from('\u{00A0}'),
-            Class::new(1, Category::Whitespace)
-        ); // NBSP
-        assert_eq!(
-            Class::from('\u{00AD}'),
-            Class::new(0, Category::Combining)
-        ); // SHY
-        assert_eq!(
-            Class::from('\u{0085}'),
-            Class::new(0, Category::Control)
-        ); // NEL
-        assert_eq!(
-            Class::from('\u{0080}'),
-            Class::new(0, Category::Control)
-        ); // C1
+        assert_eq!(Class::from('\u{00A0}'), Class::new(1, Category::Whitespace)); // NBSP
+        assert_eq!(Class::from('\u{00AD}'), Class::new(0, Category::Combining)); // SHY
+        assert_eq!(Class::from('\u{0085}'), Class::new(0, Category::Control)); // NEL
+        assert_eq!(Class::from('\u{0080}'), Class::new(0, Category::Control)); // C1
     }
 
     #[test]
@@ -589,10 +773,7 @@ mod tests {
         assert_eq!(Class::from("🇩🇪"), Class::new(2, Category::Emoji));
         // A lone one is half a flag: `Emoji_Presentation`, but East Asian
         // Neutral, so it takes a single cell.
-        assert_eq!(
-            Class::from('\u{1F1E9}'),
-            Class::new(1, Category::Emoji)
-        );
+        assert_eq!(Class::from('\u{1F1E9}'), Class::new(1, Category::Emoji));
     }
 
     #[test]
@@ -612,14 +793,8 @@ mod tests {
     /// (wrong), so both directions are worth a named example.
     #[test]
     fn jamo_compose_and_ideographs_do_not() {
-        assert_eq!(
-            Class::from('\u{1161}'),
-            Class::new(0, Category::Combining)
-        ); // V
-        assert_eq!(
-            Class::from('\u{11A8}'),
-            Class::new(0, Category::Combining)
-        ); // T
+        assert_eq!(Class::from('\u{1161}'), Class::new(0, Category::Combining)); // V
+        assert_eq!(Class::from('\u{11A8}'), Class::new(0, Category::Combining)); // T
         assert_eq!(Class::from('\u{1100}'), Class::new(2, Category::Text)); // L, a real cell
         assert_eq!(Class::from('中'), Class::new(2, Category::Text));
     }

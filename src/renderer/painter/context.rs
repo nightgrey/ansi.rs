@@ -1,4 +1,4 @@
-use crate::{BorderStyle, GraphemeError, GraphemeSource, GraphemeSources};
+use crate::{BorderStyle, GraphemeError, IntoSources, Source};
 use ansi::{Attribute, Color, PartialStyle};
 use geometry::{Bounded, Intersect, Outer, Point, Rect, Translate};
 use smallvec::SmallVec;
@@ -18,9 +18,9 @@ pub enum PainterError {
     /// Something else went wrong.
     #[error("An error occured.")]
     Other,
-    
+
     #[error("Grapheme")]
-    Grapheme
+    Grapheme,
 }
 
 impl From<GraphemeError> for PainterError {
@@ -96,7 +96,7 @@ pub trait BasePaintContext {
     fn fill_with(
         &mut self,
         rect: impl Bounded,
-        char: impl GraphemeSource,
+        char: impl Source,
     ) -> Result<&mut Self, PainterError>;
 
     /// Draw a string of text starting at the given position until the end of the row.
@@ -115,7 +115,7 @@ pub trait BasePaintContext {
     fn text(
         &mut self,
         position: impl Into<Point>,
-        text: impl GraphemeSources,
+        text: impl IntoSources,
     ) -> Result<&mut Self, PainterError>;
 
     /// Draw a character (or grapheme) at the given position.
@@ -131,7 +131,7 @@ pub trait BasePaintContext {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        char: impl GraphemeSource,
+        char: impl Source,
     ) -> Result<&mut Self, PainterError>;
 
     /// Draw the outline of a rectangle using the current border style.
@@ -210,7 +210,7 @@ pub trait BasePaintContext {
         &mut self,
         position: impl Into<Point>,
         width: u16,
-        char: impl GraphemeSource,
+        char: impl Source,
     ) -> Result<&mut Self, PainterError> {
         let position = position.into();
         self.fill_with(Rect::new(position.x, position.y, width, 1), char)
@@ -236,7 +236,7 @@ pub trait BasePaintContext {
         &mut self,
         position: impl Into<Point>,
         height: u16,
-        char: impl GraphemeSource,
+        char: impl Source,
     ) -> Result<&mut Self, PainterError> {
         let position = position.into();
         self.fill_with(Rect::new(position.x, position.y, 1, height), char)
@@ -411,7 +411,7 @@ impl<T: BasePaintContext> BasePaintContext for &mut T {
     fn fill_with(
         &mut self,
         rect: impl Bounded,
-        char: impl GraphemeSource,
+        char: impl Source,
     ) -> Result<&mut Self, PainterError> {
         BasePaintContext::fill_with(*self, rect, char)?;
         Ok(self)
@@ -420,7 +420,7 @@ impl<T: BasePaintContext> BasePaintContext for &mut T {
     fn text(
         &mut self,
         position: impl Into<Point>,
-        text: impl GraphemeSources,
+        text: impl IntoSources,
     ) -> Result<&mut Self, PainterError> {
         BasePaintContext::text(*self, position, text)?;
         Ok(self)
@@ -429,7 +429,7 @@ impl<T: BasePaintContext> BasePaintContext for &mut T {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        char: impl GraphemeSource,
+        char: impl Source,
     ) -> Result<&mut Self, PainterError> {
         BasePaintContext::put(*self, position, char)?;
         Ok(self)

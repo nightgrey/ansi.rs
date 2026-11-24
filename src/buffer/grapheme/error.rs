@@ -5,6 +5,8 @@ use super::Arena;
 /// The three ways a context can refuse to intern a cluster.
 #[derive(Debug, Error, PartialEq, Eq, Clone, Copy)]
 pub enum GraphemeError {
+    #[error("resulting grapheme would be empty")]
+    Empty,
     #[error("grapheme source consists of multiple graphemes")]
     One,
     #[error("context is required")]

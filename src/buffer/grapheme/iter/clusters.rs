@@ -1,30 +1,5 @@
 use std::iter;
 
-/// Optimized [grapheme cluster] segmentation using [`Clusters`].
-///
-/// See [`Clusters`] for more information about the optimization.
-///
-/// # Examples
-///
-/// ```
-/// # use kosmos::ClustersExt;
-/// let clusters: Vec<_> = "a👨\u{200D}👩中".clusters().collect();
-/// assert_eq!(clusters, ["a", "👨\u{200D}👩", "中"]);
-/// ```
-/// [grapheme cluster]: http://www.unicode.org/reports/tr29/#Grapheme_Cluster_Boundaries
-pub trait ClustersExt {
-    /// Returns an iterator over the [grapheme clusters] of `self`.
-    ///
-    /// [grapheme clusters]: http://www.unicode.org/reports/tr29/#Grapheme_Cluster_Boundaries
-    fn clusters(&self) -> Clusters<'_>;
-}
-
-impl ClustersExt for str {
-    fn clusters(&self) -> Clusters<'_> {
-        Clusters::new(self)
-    }
-}
-
 /// Optimized iterator over a string's grapheme clusters.
 ///
 /// ## Why not [`UnicodeSegmentation::graphemes`][unicode_segmentation]?
@@ -260,7 +235,7 @@ fn is_ascii_without_cr_sse2(bytes: &[u8], chunk_size: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, Grapheme, GraphemeSources};
+    use crate::{Arena, Grapheme, GraphemeContext, IntoSources};
 
     /// The ASCII fast path must be indistinguishable from UAX #29, in both
     /// directions. `"\r\n"` is the case that makes this a real test rather than
@@ -283,7 +258,7 @@ mod tests {
             "👨\u{200D}👩\u{200D}👧 mixed 🇩🇪 ascii",
             "\u{7f}\u{20}",
         ] {
-            let expected: Vec<&str> = text.clusters().collect();
+            let expected: Vec<&str> = Clusters::new(text).collect();
             assert_eq!(
                 Clusters::new(text).collect::<Vec<_>>(),
                 expected,
@@ -341,7 +316,7 @@ mod tests {
     #[test]
     fn segmentation_feeds_the_pipeline() {
         let mut arena = Arena::new();
-        let glyphs: Vec<_> = "a👨\u{200D}👩中".graphemes_with(&mut arena).collect();
+        let glyphs: Vec<_> = "a👨\u{200D}👩中".graphemes().with(&mut arena).collect();
         assert_eq!(glyphs.len(), 3);
         assert!(glyphs[1].is_extended());
         assert_eq!(arena.get(glyphs[1]).unwrap(), "👨\u{200D}👩");

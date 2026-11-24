@@ -1,7 +1,7 @@
 use super::BufferSliceIndex;
 use crate::{
-    Arena, BufferIndex, BufferRange, BufferWithin, Cell, CellsExt, Grapheme,
-    GraphemeContext, GraphemeSource, GraphemeSources,
+    Arena, BufferIndex, BufferRange, BufferWithin, Cell, CellsExt, Grapheme, GraphemeContext,
+    IntoSources, Source,
 };
 use ansi::{Style, Styled};
 use core::slice;
@@ -85,7 +85,7 @@ impl Buffer {
     pub fn from_rows(
         width: u16,
         height: u16,
-        iter: impl IntoIterator<Item = impl GraphemeSources>,
+        iter: impl IntoIterator<Item = impl IntoSources>,
     ) -> Self {
         let mut rows = iter.into_iter();
         let mut buffer = Self::new(width, height);
@@ -403,7 +403,7 @@ impl Buffer {
     pub fn put(
         &mut self,
         index: impl BufferIndex,
-        grapheme: impl GraphemeSource,
+        grapheme: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         let index = self.index_of(index);
@@ -436,7 +436,7 @@ impl Buffer {
     pub fn put_unchecked(
         &mut self,
         index: impl BufferIndex,
-        grapheme: impl GraphemeSource,
+        grapheme: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         let index = self.index_of(index);
@@ -446,14 +446,14 @@ impl Buffer {
     /// Write sources from `index` to the end of the range it names.
     ///
     /// Returns the number of cells written, or `None` when `index` is out of
-    /// bounds. Anything [`GraphemeSources`] works — text, a container of sources,
+    /// bounds. Anything [`IntoSources`] works — text, a container of sources,
     /// an iterator, or a [`Glyphs`](crate::Graphemes) carrying an arena for
     /// clusters that need one.
     ///
     /// # Example
     ///
     /// ```
-    /// # use kosmos::{Arena, Buffer, Cell, GraphemeSources};
+    /// # use kosmos::{Arena, Buffer, Cell, IntoSources};
     ///
     /// let mut buf = Buffer::new(20, 2);
     /// let mut arena = Arena::new();
@@ -468,7 +468,7 @@ impl Buffer {
     pub fn text(
         &mut self,
         index: impl BufferSliceIndex,
-        graphemes: impl GraphemeSources,
+        graphemes: impl IntoSources,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         if !self.contains(&index) {
@@ -482,7 +482,7 @@ impl Buffer {
     pub fn text_unchecked(
         &mut self,
         index: impl BufferSliceIndex,
-        graphemes: impl GraphemeSources,
+        graphemes: impl IntoSources,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         let range = self.range_of(index);
@@ -794,7 +794,7 @@ mod tests {
         Buffer::from_rows(
             rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16,
             rows.len() as u16,
-            rows.iter().map(|row| Graphemes::new(*row)),
+            rows.iter().map(|row| (*row)),
         )
     }
 

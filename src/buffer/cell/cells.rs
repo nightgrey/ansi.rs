@@ -1,4 +1,4 @@
-use crate::{Cell, Grapheme, GraphemeSource, GraphemeSources};
+use crate::{Cell, Grapheme, IntoSources, Source};
 use ansi::Style;
 use std::iter::FusedIterator;
 
@@ -13,7 +13,7 @@ pub trait CellsExt {
     /// here:
     ///
     /// ```
-    /// # use kosmos::{Arena, Cell, CellsExt, GraphemeSources};
+    /// # use kosmos::{Arena, Cell, CellsExt, IntoSources};
     /// # let mut arena = Arena::new();
     /// let mut row = [Cell::EMPTY; 8];
     /// row.write("e\u{0301}!".with_context(&mut arena), None);
@@ -25,7 +25,7 @@ pub trait CellsExt {
     /// for an empty row.
     fn write(
         &mut self,
-        graphemes: impl GraphemeSources,
+        graphemes: impl IntoSources,
         style: impl Into<Option<Style>>,
     ) -> Option<usize>;
 }
@@ -34,7 +34,7 @@ impl CellsExt for [Cell] {
     #[inline]
     fn write(
         &mut self,
-        graphemes: impl GraphemeSources,
+        graphemes: impl IntoSources,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         let style = style.into();
@@ -64,7 +64,7 @@ impl<'a, I: Iterator<Item = &'a mut Cell> + ExactSizeIterator> CellsExt for I {
     #[inline]
     fn write(
         &mut self,
-        graphemes: impl GraphemeSources,
+        graphemes: impl IntoSources,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         if self.is_empty() {
@@ -89,7 +89,7 @@ impl<'a, I: Iterator<Item = &'a mut Cell> + ExactSizeIterator> CellsExt for I {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AnyGraphemeSources, Arena, GraphemeContext};
+    use crate::{Arena, GraphemeContext, Sources};
     use ansi::{Color, Styled};
 
     const FAMILY: &str = "👨\u{200D}👩\u{200D}👧";
@@ -155,14 +155,14 @@ mod tests {
     #[test]
     fn controls_never_occupy_a_cell() {
         let mut cells = row::<8>();
-        assert_eq!(cells.write("a\x1b\nb".graphemes(), None), Some(2));
+        assert_eq!(cells.write("a\x1b\nb", None), Some(2));
         assert_eq!(cells[1], Cell::from('b'));
     }
 
     #[test]
     fn writing_stops_at_the_end_of_the_row() {
         let mut cells = row::<3>();
-        assert_eq!(cells.write("abcdef".graphemes(), None), Some(3));
+        assert_eq!(cells.write("abcdef", None), Some(3));
         assert_eq!(cells[2], Cell::from('c'));
     }
 
@@ -173,10 +173,7 @@ mod tests {
         assert_eq!(cells.write(['a', 'b'].graphemes(), None), Some(2));
         assert_eq!(cells.write(Grapheme::SPACE, None), Some(1));
         assert_eq!(cells.write(vec![String::from("x")], None), Some(1));
-        assert_eq!(
-            cells.write(AnyGraphemeSources("cd".chars().rev()), None),
-            Some(2)
-        );
+        assert_eq!(cells.write(Sources("cd".chars().rev()), None), Some(2));
         assert_eq!(cells[0], Cell::from('d'), "the last write starts at 0");
     }
 

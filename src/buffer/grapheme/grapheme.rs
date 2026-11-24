@@ -1,5 +1,5 @@
 use super::super::{Category, Class, Glyph, GraphemeError};
-use crate::{ClassExt, GraphemeSource};
+use crate::{Classifiable, Source};
 use std::fmt;
 use std::str::FromStr;
 use unicode_width::UnicodeWidthStr;
@@ -104,7 +104,7 @@ impl Grapheme {
         Self(Self::from_raw_parts(payload, class).into_inner() | Self::INTERNED_TAG)
     }
 
-    /// Any single [`GraphemeSource`], when it needs no arena.
+    /// Any single [`Source`], when it needs no arena.
     ///
     /// # Panics
     ///
@@ -118,30 +118,30 @@ impl Grapheme {
     /// ```
     #[inline]
     #[track_caller]
-    pub fn new(source: impl GraphemeSource) -> Self {
+    pub fn new(source: impl Source) -> Self {
         Self::try_new(source).expect("grapheme source that can be inlined")
     }
 
-    /// Any single [`GraphemeSource`], if it needs no arena.
+    /// Any single [`Source`], if it needs no arena.
     ///
     /// `None` is the routing answer, not a failure: the caller's next move is a
     /// context, e.g. [`Arena::intern`](crate::GraphemeContextMut::try_insert).
     #[inline]
-    pub fn try_new(source: impl GraphemeSource) -> Result<Self, GraphemeError> {
-        source.try_grapheme()
+    pub fn try_new(source: impl Source) -> Option<Grapheme> {
+        source.grapheme()
     }
 
     /// `true` when the payload is an arena slot.
     #[inline]
     #[must_use]
-    pub const fn is_extended(self) -> bool {
+    pub const fn is_extended(&self) -> bool {
         !self.is_inline()
     }
 
     /// `true` when the payload is inline.
     #[inline]
     #[must_use]
-    pub const fn is_inline(self) -> bool {
+    pub const fn is_inline(&self) -> bool {
         self.0 & Self::INTERNED_TAG == 0
     }
 
@@ -152,28 +152,28 @@ impl Grapheme {
     /// never blank; slot 0 is a real cluster.
     #[inline]
     #[must_use]
-    pub const fn is_blank(self) -> bool {
+    pub const fn is_blank(&self) -> bool {
         self.is_inline() && self.value() == 0
     }
 
     /// `true` when this is the trailing cell of a width-2 glyph.
     #[inline]
     #[must_use]
-    pub const fn is_continuation(self) -> bool {
+    pub const fn is_continuation(&self) -> bool {
         matches!(self.category(), Category::Continuation)
     }
 
     /// `true` when the glyph is whitespace.
     #[inline]
     #[must_use]
-    pub const fn is_whitespace(self) -> bool {
+    pub const fn is_whitespace(&self) -> bool {
         matches!(self.category(), Category::Whitespace)
     }
 
     /// `true` when the glyph is a control character.
     #[inline]
     #[must_use]
-    pub const fn is_control(self) -> bool {
+    pub const fn is_control(&self) -> bool {
         matches!(self.category(), Category::Control)
     }
 
@@ -183,7 +183,7 @@ impl Grapheme {
     /// still occupies a cell — see [`cells`](Self::column_width).
     #[inline]
     #[must_use]
-    pub const fn display_width(self) -> u8 {
+    pub const fn display_width(&self) -> u8 {
         ((self.0 >> Self::WIDTH_SHIFT) & Self::WIDTH_MASK) as u8
     }
 
@@ -194,7 +194,7 @@ impl Grapheme {
     /// paint surfaces advance by.
     #[inline]
     #[must_use]
-    pub const fn column_width(self) -> u8 {
+    pub const fn column_width(&self) -> u8 {
         if self.display_width() == 0 {
             1
         } else {
@@ -205,19 +205,19 @@ impl Grapheme {
     /// The glyph's [`Category`].
     #[inline]
     #[must_use]
-    pub const fn category(self) -> Category {
+    pub const fn category(&self) -> Category {
         Category::from_bits(((self.0 >> Self::CLASS_SHIFT) & Self::CLASS_MASK) as u8)
     }
 
     /// Returns the class of this grapheme.
-    pub const fn class(self) -> Class {
+    pub const fn class(&self) -> Class {
         Class::new(self.display_width(), self.category())
     }
 
     /// The scalar behind a scalar glyph, or `None` when blank or interned.
     #[inline]
     #[must_use]
-    pub const fn as_char(self) -> Option<char> {
+    pub const fn as_char(&self) -> Option<char> {
         if self.is_inline() {
             let value = self.value();
 
@@ -233,7 +233,7 @@ impl Grapheme {
     /// The scalar behind a scalar glyph, or `default` when blank or interned.
     #[inline]
     #[must_use]
-    pub const fn as_char_or(self, default: char) -> char {
+    pub const fn as_char_or(&self, default: char) -> char {
         self.as_char().unwrap_or(default)
     }
 
@@ -259,12 +259,12 @@ impl Grapheme {
     /// ```
     #[inline]
     #[must_use]
-    pub fn as_glyph(self) -> Option<Glyph<'static>> {
+    pub fn as_glyph(&self) -> Option<Glyph<'static>> {
         if self.is_inline() {
             let value = self.value();
 
             if value == 0 {
-                return Some(Glyph::from_str(""));
+                return Some(Glyph::from(""));
             }
 
             char::from_u32(value).map(Glyph::from)
@@ -279,14 +279,14 @@ impl Grapheme {
     /// The only borrow in play is the fallback's, so `'a` comes from `default`
     /// alone — `'static` from [`text`](Self::as_glyph) is covariant and shortens to
     /// it.
-    pub fn as_glyph_or<'a>(self, default: impl Into<Glyph<'a>>) -> Glyph<'a> {
+    pub fn as_glyph_or<'a>(&self, default: impl Into<Glyph<'a>>) -> Glyph<'a> {
         self.as_glyph().unwrap_or_else(|| default.into())
     }
 
     /// The arena slot behind an interned glyph, or `None` when scalar.
     #[inline]
     #[must_use]
-    pub const fn as_slot(self) -> Option<u32> {
+    pub const fn as_slot(&self) -> Option<u32> {
         if self.is_inline() {
             None
         } else {
@@ -308,7 +308,7 @@ impl Grapheme {
 
     /// The raw 26-bit payload: a scalar value when scalar, a slot when interned.
     #[inline]
-    pub(crate) const fn value(self) -> u32 {
+    pub(crate) const fn value(&self) -> u32 {
         self.0 & Self::PAYLOAD_MASK
     }
 
@@ -316,7 +316,7 @@ impl Grapheme {
     /// glyphs.
     #[inline]
     #[must_use]
-    pub const fn len_utf8(self) -> Option<usize> {
+    pub const fn len_utf8(&self) -> Option<usize> {
         match self.as_char() {
             Some(c) => Some(c.len_utf8()),
             None => None,
@@ -326,13 +326,12 @@ impl Grapheme {
     /// The trailing cell of a width-2 glyph.
     ///
     /// Occupies a column, paints nothing, and is never produced by a
-    /// [`GraphemeSource`] — the buffer writes it.
-    const INTERNED_TAG: u32 = 1 << 31;
-
+    /// [`Source`] — the buffer writes it.
+    pub(crate) const INTERNED_TAG: u32 = 1 << 31;
     pub(crate) const PAYLOAD_MASK: u32 = (1 << 26) - 1;
     /// `' '`
-    const WIDTH_MASK: u32 = 0b11;
-    const WIDTH_SHIFT: u32 = 29;
+    pub(crate) const WIDTH_MASK: u32 = 0b11;
+    pub(crate) const WIDTH_SHIFT: u32 = 29;
 }
 
 impl From<char> for Grapheme {
@@ -341,7 +340,7 @@ impl From<char> for Grapheme {
         if value.is_ascii() {
             return Self::from(value as u8);
         }
-        Self::from_raw_parts(value as u32, value.classify())
+        Self::from_raw_parts(value as u32, value.class())
     }
 }
 
@@ -349,7 +348,7 @@ const impl From<u8> for Grapheme {
     #[inline]
     fn from(value: u8) -> Self {
         assert!(value.is_ascii(), "Grapheme::from_ascii: byte is not ASCII");
-        Self::from_raw_parts(value as u32, value.classify())
+        Self::from_raw_parts(value as u32, value.class())
     }
 }
 
@@ -433,7 +432,7 @@ impl fmt::Display for Grapheme {
     /// Renders the glyph's text when it can be resolved without an arena, and
     /// its slot otherwise.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.glyph() {
+        match self.as_glyph() {
             Some(text) => f.write_str(text.as_str()),
             None => write!(f, "\u{FFFC}#{}", self.value()),
         }
@@ -568,18 +567,15 @@ mod tests {
     #[test]
     fn new_and_try_new_agree_with_who_needs_an_arena() {
         let mut arena = Arena::new();
-        assert_eq!(
-            Grapheme::try_new(FAMILY),
-            Err(GraphemeError::RequiresContext)
-        );
+        assert_eq!(Grapheme::try_new(FAMILY), None);
         let interned = arena.insert(FAMILY);
-        assert_eq!(Grapheme::try_new(interned), Ok(interned));
+        assert_eq!(Grapheme::try_new(interned), Some(interned));
         assert_eq!(Grapheme::new(interned), interned);
     }
 
     #[test]
     fn errors_with_the_offending_text() {
-        assert_eq!(Grapheme::try_new(FAMILY), Err(GraphemeError::RequiresContext));
+        assert_eq!(Grapheme::try_new(FAMILY), None);
     }
 
     #[test]

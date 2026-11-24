@@ -1,4 +1,4 @@
-use crate::{Cell, Grapheme, GraphemeSource, GraphemeSources};
+use crate::{Grapheme, IntoSources, Source};
 use std::iter::FusedIterator;
 
 /// An iterator handling column cells.
@@ -39,25 +39,15 @@ enum State {
 
 impl<I: Iterator<Item = Grapheme>> Columns<I> {
     /// Expand any run of glyphs into columns.
-    pub fn new<G: IntoIterator<IntoIter = I>>(source: G) -> Columns<G::IntoIter> {
+    pub fn new<G: IntoSources<IntoSources = I>>(source: G) -> Columns<I> {
         Self {
-            inner: source.into_iter(),
+            inner: source.sources(),
             state: State::Idle,
             pos: 0,
         }
     }
 }
 
-impl<'a> Columns<&'a [Cell]> {
-    /// Expand any run of glyphs into columns.
-    pub fn from_slice(source: &'a [Cell]) -> Self {
-        Self {
-            inner: source,
-            state: State::Idle,
-            pos: 0,
-        }
-    }
-}
 impl<I> Iterator for Columns<I>
 where
     I: Iterator<Item = Grapheme>,
@@ -68,12 +58,15 @@ where
         loop {
             return match self.state {
                 State::Idle => {
-                    let glyph = self.inner.next()?;
-                    let column_width = glyph.column_width();
+                    let grapheme = self.inner.next()?;
+                    if grapheme.is_control() {
+                        continue;
+                    }
+                    let column_width = grapheme.column_width();
                     self.pos = self.pos.saturating_add(column_width as usize);
                     // Continuation cells needed after this one.
                     self.state = State::Continuation(column_width.saturating_sub(1));
-                    Some(glyph)
+                    Some(grapheme)
                 }
                 State::Continuation(remaining) => {
                     if remaining == 0 {
@@ -97,7 +90,7 @@ impl<I> FusedIterator for Columns<I> where I: Iterator<Item = Grapheme> + FusedI
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, GraphemeContextMut, GraphemeSources, AnyGraphemeSources};
+    use crate::{Arena, GraphemeContextMut, IntoSources};
 
     #[test]
     fn narrow_glyphs_take_one_column_each() {
@@ -122,9 +115,10 @@ mod tests {
     fn enumeration_with_wide_glyphs() {
         let mut arena = Arena::new();
         let grapheme = arena.insert("👩🏿");
-        let cells: Vec<_> = Columns::new([grapheme, Grapheme::from('b')].graphemes_with(&mut arena))
-            .enumerate()
-            .collect();
+        let cells: Vec<_> =
+            Columns::new([grapheme, Grapheme::from('b')].graphemes().with(&mut arena))
+                .enumerate()
+                .collect();
         assert_eq!(
             cells,
             [

@@ -1,9 +1,7 @@
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
-use syn::{
-    parse_macro_input, Attribute, Data, DeriveInput, Fields, Ident, LitInt, Type,
-};
+use syn::{parse_macro_input, Attribute, Data, DeriveInput, Fields, Ident, LitInt, Type};
 
 // ===========================================================================
 // Entry point — one attribute, two behaviours
@@ -29,7 +27,7 @@ pub fn bit(args: TokenStream, input: TokenStream) -> TokenStream {
 
     let expanded = match &ast.data {
         Data::Struct(_) => bit_struct(width, ast),
-        Data::Enum(_)   => bit_enum(width, ast),
+        Data::Enum(_) => bit_enum(width, ast),
         _ => panic!("#[bit] can only be applied to structs or enums"),
     };
     TokenStream::from(expanded)
@@ -41,11 +39,11 @@ pub fn bit(args: TokenStream, input: TokenStream) -> TokenStream {
 
 fn bit_type(bits: u32) -> TokenStream2 {
     match bits {
-        0..=8   => quote!(u8),
-        9..=16  => quote!(u16),
+        0..=8 => quote!(u8),
+        9..=16 => quote!(u16),
         17..=32 => quote!(u32),
         33..=64 => quote!(u64),
-        65..=128=> quote!(u128),
+        65..=128 => quote!(u128),
         _ => panic!("bit width must be ≤ 128"),
     }
 }
@@ -55,7 +53,9 @@ fn bit_type(bits: u32) -> TokenStream2 {
 fn is_primitive(ty: &Type) -> bool {
     if let Type::Path(p) = ty {
         for prim in ["u8", "u16", "u32", "u64", "u128", "bool"] {
-            if p.path.is_ident(prim) { return true; }
+            if p.path.is_ident(prim) {
+                return true;
+            }
         }
     }
     false
@@ -69,10 +69,10 @@ fn infer_width(ty: &Type) -> Option<u32> {
     if let Type::Path(p) = ty {
         let ident = p.path.get_ident()?.to_string();
         return Some(match ident.as_str() {
-            "u8"   => 8,
-            "u16"  => 16,
-            "u32"  => 32,
-            "u64"  => 64,
+            "u8" => 8,
+            "u16" => 16,
+            "u32" => 32,
+            "u64" => 64,
             "u128" => 128,
             "bool" => 1,
             _ => return None,
@@ -84,9 +84,7 @@ fn infer_width(ty: &Type) -> Option<u32> {
 /// Matches `#[bit::field(N)]`.
 fn is_bit_field_attr(attr: &Attribute) -> bool {
     let path = attr.path();
-    path.segments.len() == 2
-        && path.segments[0].ident == "bit"
-        && path.segments[1].ident == "field"
+    path.segments.len() == 2 && path.segments[0].ident == "bit" && path.segments[1].ident == "field"
 }
 
 fn parse_field_width(attr: &Attribute) -> u32 {
@@ -110,7 +108,7 @@ struct FieldInfo {
 
 fn bit_struct(total_width: u32, ast: DeriveInput) -> TokenStream2 {
     let struct_ident = &ast.ident;
-    let backing_ty    = bit_type(total_width);
+    let backing_ty = bit_type(total_width);
 
     let named = match &ast.data {
         Data::Struct(d) => match &d.fields {
@@ -125,67 +123,84 @@ fn bit_struct(total_width: u32, ast: DeriveInput) -> TokenStream2 {
     let mut offset = 0u32;
     for f in named {
         let ident = f.ident.clone().unwrap();
-        let ty    = f.ty.clone();
+        let ty = f.ty.clone();
 
-        let width = f.attrs.iter()
+        let width = f
+            .attrs
+            .iter()
             .find(|a| is_bit_field_attr(a))
             .map(parse_field_width)
             .or_else(|| infer_width(&ty))
-            .unwrap_or_else(|| panic!(
-                "cannot infer bit width for `{ident}`; add #[bit::field(N)]"
-            ));
+            .unwrap_or_else(|| {
+                panic!("cannot infer bit width for `{ident}`; add #[bit::field(N)]")
+            });
 
         // Anything that isn't a primitive needs From/Into conversion
         // — that covers enums and any newtype the user wants.
         let is_enum = !is_primitive(&ty);
 
-        infos.push(FieldInfo { ident, ty, width, offset, is_enum });
+        infos.push(FieldInfo {
+            ident,
+            ty,
+            width,
+            offset,
+            is_enum,
+        });
         offset += width;
     }
-    assert_eq!(offset, total_width,
-               "field widths ({}) must sum to the struct width ({})", offset, total_width);
+    assert_eq!(
+        offset, total_width,
+        "field widths ({}) must sum to the struct width ({})",
+        offset, total_width
+    );
 
     // ---- per-field codegen ----------------------------------------------
-    let mut consts       = Vec::new();
-    let mut methods      = Vec::new();
+    let mut consts = Vec::new();
+    let mut methods = Vec::new();
     let mut with_methods = Vec::new();
-    let mut debug_calls  = Vec::new();
+    let mut debug_calls = Vec::new();
 
     for fi in &infos {
-        let FieldInfo { ident, ty, width, offset, is_enum } = fi;
-        let get_fn = format_ident!("{}",  ident);
-        let set_fn = format_ident!("set_{}",  ident);
+        let FieldInfo {
+            ident,
+            ty,
+            width,
+            offset,
+            is_enum,
+        } = fi;
+        let get_fn = format_ident!("{}", ident);
+        let set_fn = format_ident!("set_{}", ident);
         let with_fn = format_ident!("with_{}", ident);
-        let bits_const = format_ident!("{}_BITS",   ident.to_string().to_uppercase());
+        let bits_const = format_ident!("{}_BITS", ident.to_string().to_uppercase());
         let offset_const = format_ident!("{}_OFFSET", ident.to_string().to_uppercase());
 
         // per-field loop, replace the mask + shape selection:
         let mask: u128 = u128::MAX >> (128 - *width);
         let mask_lit = proc_macro2::Literal::u128_suffixed(mask);
-        let width_size = *width  as usize;
+        let width_size = *width as usize;
         let offset_size = *offset as usize;
         let field_ty = bit_type(*width); // what the enum's from_bits/into_bits use
 
         let (get_body, set_body) = if *is_enum {
             (
                 quote! {
-            <#ty>::from_bits(
-                ((self.0 >> #offset) & (#mask_lit as #backing_ty)) as #field_ty
-            )
-        },
+                    <#ty>::from_bits(
+                        ((self.0 >> #offset) & (#mask_lit as #backing_ty)) as #field_ty
+                    )
+                },
                 quote! {
-            let raw: #backing_ty = <#ty>::into_bits(value) as #backing_ty;
-            self.0 = (self.0 & !((#mask_lit as #backing_ty) << #offset))
-                | ((raw & (#mask_lit as #backing_ty)) << #offset);
-        },
+                    let raw: #backing_ty = <#ty>::into_bits(value) as #backing_ty;
+                    self.0 = (self.0 & !((#mask_lit as #backing_ty) << #offset))
+                        | ((raw & (#mask_lit as #backing_ty)) << #offset);
+                },
             )
         } else if is_bool(ty) {
             (
                 quote! { ((self.0 >> #offset) & 1) != 0 },
                 quote! {
-            self.0 = (self.0 & !((1 as #backing_ty) << #offset))
-                | ((value as #backing_ty) << #offset);
-        },
+                    self.0 = (self.0 & !((1 as #backing_ty) << #offset))
+                        | ((value as #backing_ty) << #offset);
+                },
             )
         } else {
             (
@@ -200,9 +215,9 @@ fn bit_struct(total_width: u32, ast: DeriveInput) -> TokenStream2 {
         };
 
         consts.push(quote! {
-    pub const #bits_const: usize = #width_size;
-    pub const #offset_const:  usize = #offset_size;
-});
+            pub const #bits_const: usize = #width_size;
+            pub const #offset_const:  usize = #offset_size;
+        });
         methods.push(quote! {
             #[inline]
             pub const fn #get_fn(&self) -> #ty { #get_body }
@@ -285,11 +300,12 @@ fn bit_enum(width: u32, ast: DeriveInput) -> TokenStream2 {
     let mut from_arms = Vec::new();
     for v in variants {
         let ident = &v.ident;
-        let disc = v.discriminant.as_ref()
-            .map(|(_, e)| e)
-            .unwrap_or_else(|| panic!(
-                "every variant of `{}` needs an explicit discriminant", enum_ident
-            ));
+        let disc = v.discriminant.as_ref().map(|(_, e)| e).unwrap_or_else(|| {
+            panic!(
+                "every variant of `{}` needs an explicit discriminant",
+                enum_ident
+            )
+        });
         from_arms.push(quote! { #disc => Self::#ident });
     }
 
@@ -314,11 +330,11 @@ fn bit_enum(width: u32, ast: DeriveInput) -> TokenStream2 {
             pub const fn into_bits(self) -> #backing_ty { self as #backing_ty }
         }
 
-        impl ::core::convert::From<#backing_ty> for #enum_ident {
-            #[inline] fn from(raw: #backing_ty) -> Self { Self::from_bits(raw) }
-        }
-        impl ::core::convert::From<#enum_ident> for #backing_ty {
-            #[inline] fn from(v: #enum_ident) -> Self { v.into_bits() }
-        }
+        // impl ::core::convert::From<#backing_ty> for #enum_ident {
+        //     #[inline] fn from(raw: #backing_ty) -> Self { Self::from_bits(raw) }
+        // }
+        // impl ::core::convert::From<#enum_ident> for #backing_ty {
+        //     #[inline] fn from(v: #enum_ident) -> Self { v.into_bits() }
+        // }
     }
 }

@@ -178,7 +178,7 @@ impl Cell {
     pub fn text_or<'a>(&self, default: &'a str) -> Glyph<'a> {
         match self.grapheme.as_glyph() {
             Some(text) => text,
-            None => Glyph::from_str(default),
+            None => Glyph::from(default),
         }
     }
 

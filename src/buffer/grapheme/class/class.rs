@@ -24,31 +24,136 @@
 //! [`Properties::char`].
 use super::super::{Category, Grapheme};
 use super::classifier::*;
-use crate::Glyph;
+use crate::{Glyph, GraphemeError, Source};
 use utils::bit;
 
-pub const trait ClassExt {
-    fn classify(self) -> Class;
+pub const trait Classifiable {
+    fn class(&self) -> Class;
+    fn display_width(&self) -> u8;
+    fn column_width(&self) -> u8
+    where
+        Self: Sized,
+    {
+        self.display_width().max(1)
+    }
+    fn category(&self) -> Category;
 }
+impl<C: Classifiable + ?Sized> Classifiable for &C {
+    fn class(&self) -> Class {
+        Classifiable::class(*self)
+    }
 
-const impl ClassExt for u8 {
-    fn classify(self) -> Class {
-        Class::from(self)
+    fn display_width(&self) -> u8 {
+        Classifiable::display_width(*self)
+    }
+
+    fn category(&self) -> Category {
+        Classifiable::category(*self)
+    }
+}
+const impl Classifiable for u8 {
+    fn class(&self) -> Class {
+        Class::from(*self)
+    }
+    fn display_width(&self) -> u8 {
+        debug_assert!(self.is_ascii());
+        Classifier::LATIN1[*self as usize].display_width()
+    }
+    fn category(&self) -> Category {
+        Category::from(*self)
     }
 }
 
-impl ClassExt for char {
-    fn classify(self) -> Class {
-        Class::from(self)
+impl Classifiable for char {
+    fn class(&self) -> Class {
+        Class::from(*self)
+    }
+
+    fn display_width(&self) -> u8 {
+        Classifier::new().char_width(*self)
+    }
+
+    fn category(&self) -> Category {
+        Category::from(*self)
     }
 }
 
-impl ClassExt for &str {
-    fn classify(self) -> Class {
+impl Classifiable for str {
+    fn class(&self) -> Class {
         Class::from(self)
+    }
+
+    fn display_width(&self) -> u8 {
+        Classifier::new().str_width(self)
+    }
+
+    fn category(&self) -> Category {
+        Category::from(self)
+    }
+}
+impl Classifiable for String {
+    fn class(&self) -> Class {
+        Classifiable::class(self.as_str())
+    }
+
+    fn display_width(&self) -> u8 {
+        Classifiable::display_width(self.as_str())
+    }
+
+    fn category(&self) -> Category {
+        Classifiable::category(self.as_str())
     }
 }
 
+impl Classifiable for Grapheme {
+    fn class(&self) -> Class {
+        Grapheme::class(self)
+    }
+
+    fn display_width(&self) -> u8 {
+        Grapheme::display_width(self)
+    }
+
+    fn column_width(&self) -> u8 {
+        Grapheme::column_width(self)
+    }
+
+    fn category(&self) -> Category {
+        Grapheme::category(self)
+    }
+}
+impl Classifiable for Result<Grapheme, GraphemeError> {
+    fn class(&self) -> Class {
+        self.as_ref()
+            .map(Classifiable::class)
+            .unwrap_or(Class::EMPTY)
+    }
+    fn display_width(&self) -> u8 {
+        self.as_ref().map(Classifiable::display_width).unwrap_or(0)
+    }
+    fn category(&self) -> Category {
+        self.as_ref()
+            .map(Classifiable::category)
+            .unwrap_or(Category::Whitespace)
+    }
+}
+
+
+impl<S: Classifiable> Classifiable for Option<S> {
+    fn class(&self) -> Class {
+        self.as_ref()
+            .map(Classifiable::class)
+            .unwrap_or(Class::EMPTY)
+    }
+    fn display_width(&self) -> u8 {
+        self.as_ref().map(Classifiable::display_width).unwrap_or(0)
+    }
+    fn category(&self) -> Category {
+        self.as_ref()
+            .map(Classifiable::category)
+            .unwrap_or(Category::Whitespace)
+    }
+}
 /// Represents a gramephe's width and [`Category`].
 #[bit(16)]
 pub struct Class {
@@ -80,16 +185,6 @@ const impl From<u8> for Class {
         Classifier::LATIN1[value as usize]
     }
 }
-
-// const impl TryFrom<u8> for Class {
-//     type Error = GraphemeError;
-//     fn try_from(value: u8) -> Result<Self, Self::Error> {
-//         if !value.is_ascii() {
-//             return Err(GraphemeError::Input);
-//         }
-//         return Ok(Classifier::LATIN1[value as usize]);
-//     }
-// }
 
 impl From<char> for Class {
     fn from(value: char) -> Self {

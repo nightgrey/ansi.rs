@@ -3,7 +3,6 @@ use crate::Buffer;
 use crate::{RenderCommand, ScrollDetection};
 use ansi::{Capabilities, Style, Styled};
 use geometry::Point;
-use smallvec::SmallVec;
 
 /// Diffs two buffers into a list of [`RenderCommand`]s.
 ///
@@ -134,8 +133,8 @@ impl Default for Presenter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Cell, GraphemeSources};
     use crate::Scroll;
+    use crate::Cell;
 
     fn buffer(width: u16, height: u16, rows: &[(u16, u16, &str)]) -> Buffer {
         let mut buffer = Buffer::new(width, height);

@@ -9,7 +9,10 @@
 
 use ansi::{Attribute, Color, Style};
 use criterion::{Criterion, criterion_group, criterion_main};
-use kosmos::{Arena, Buffer, CellsExt, ClassExt, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeSource, GraphemeSources};
+use kosmos::{
+    Arena, Buffer, CellsExt, Classifiable, Grapheme, GraphemeContext, GraphemeContextMut,
+    IntoSources, Source,
+};
 use std::hint::black_box;
 use std::time::Duration;
 
@@ -42,7 +45,7 @@ fn bench_write(c: &mut Criterion) {
         let mut buffer = Buffer::new(1000, 1000);
 
         b.iter(|| {
-            &mut buffer[..].write(black_box(ASCII_ROW.graphemes_with(&mut arena)), None);
+            &mut buffer[..].write(black_box(ASCII_ROW.graphemes().with(&mut arena)), None);
         })
     });
 
@@ -51,7 +54,7 @@ fn bench_write(c: &mut Criterion) {
         let mut buffer = Buffer::new(1000, 1000);
 
         b.iter(|| {
-            &mut buffer[..].write(black_box(UNICODE_ROW.graphemes_with(&mut arena)), None);
+            &mut buffer[..].write(black_box(UNICODE_ROW.graphemes().with(&mut arena)), None);
         })
     });
 
@@ -61,7 +64,7 @@ fn bench_write(c: &mut Criterion) {
 
         b.iter(|| {
             &mut buffer[..].write(
-                black_box(UNICODE_ROW.graphemes_with(&mut arena)),
+                black_box(UNICODE_ROW.graphemes().with(&mut arena)),
                 Some(
                     Style::new()
                         .background(Color::Blue)
@@ -77,7 +80,7 @@ fn bench_write(c: &mut Criterion) {
 
         b.iter(|| {
             &mut buffer[..].write(
-                black_box(ASCII_ROW.graphemes_with(&mut arena)),
+                black_box(ASCII_ROW.graphemes().with(&mut arena)),
                 Some(
                     Style::new()
                         .background(Color::Blue)
@@ -89,7 +92,7 @@ fn bench_write(c: &mut Criterion) {
     g.finish();
 }
 
-/// [`GraphemeSource::class`] per shape. The ASCII arm is the hot one: it decides a
+/// [`Source::class`] per shape. The ASCII arm is the hot one: it decides a
 /// byte's width and class, and everything else in the pipeline is downstream of
 /// its answer.
 fn bench_classify(c: &mut Criterion) {
@@ -121,10 +124,10 @@ fn bench_classify(c: &mut Criterion) {
     // Straight at the classifier, bypassing the `Source` dispatch, so the
     // enum's overhead is visible as the difference.
     g.bench_function("classifier_direct_ascii", |b| {
-        b.iter(|| (black_box(b'x')).classify())
+        b.iter(|| (black_box(b'x')).class())
     });
     g.bench_function("classifier_direct_char", |b| {
-        b.iter(|| (black_box('中')).classify())
+        b.iter(|| (black_box('中')).class())
     });
 
     // A whole row, which is the unit an actual frame pays in.
@@ -150,9 +153,7 @@ fn bench_mint(c: &mut Criterion) {
     g.warm_up_time(Duration::from_millis(200));
     g.measurement_time(Duration::from_millis(800));
 
-    g.bench_function("from_ascii", |b| {
-        b.iter(|| Grapheme::from(black_box(b'x')))
-    });
+    g.bench_function("from_ascii", |b| b.iter(|| Grapheme::from(black_box(b'x'))));
     g.bench_function("from_char_ascii", |b| {
         b.iter(|| Grapheme::from(black_box('x')))
     });
@@ -179,10 +180,10 @@ fn bench_segment(c: &mut Criterion) {
     g.measurement_time(Duration::from_millis(800));
 
     g.bench_function("grapheme_sources_ascii_120", |b| {
-        b.iter(|| black_box(ASCII_ROW).grapheme_sources().count())
+        b.iter(|| black_box(ASCII_ROW).sources().count())
     });
     g.bench_function("grapheme_sources_unicode", |b| {
-        b.iter(|| black_box(UNICODE_ROW).grapheme_sources().count())
+        b.iter(|| black_box(UNICODE_ROW).sources().count())
     });
 
     g.finish();
@@ -202,12 +203,12 @@ fn bench_handles(c: &mut Criterion) {
 
     let mut arena = Arena::new();
     g.bench_function("interned_ascii_120", |b| {
-        b.iter(|| black_box(ASCII_ROW).graphemes_with(&mut arena).count())
+        b.iter(|| black_box(ASCII_ROW).graphemes().with(&mut arena).count())
     });
 
     let mut arena = Arena::new();
     g.bench_function("interned_unicode", |b| {
-        b.iter(|| black_box(UNICODE_ROW).graphemes_with(&mut arena).count())
+        b.iter(|| black_box(UNICODE_ROW).graphemes().with(&mut arena).count())
     });
 
     g.finish();

@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use super::super::{
-    ClassExt, Glyph, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeError, GraphemeSource,
+    Classifiable, Glyph, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeError, Source,
 };
-use crate::{Class, GraphemeSources};
+use crate::{Class, IntoSources};
 use smallvec::SmallVec;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -138,55 +138,27 @@ impl Arena {
         }
     }
 
-    /// Resolve a glyph to its text.
-    ///
-    /// Works for **both** kinds of glyph — scalar ones materialise their scalar,
-    /// interned ones borrow from the arena. `None` means the glyph is an
-    /// interned slot this arena doesn't have.
-    #[inline]
-    #[must_use]
-    pub fn get(&self, grapheme: Grapheme) -> Option<Glyph<'_>> {
-        GraphemeContext::get(self, grapheme)
-    }
-
-    /// [`text`](Self::get) with a fallback for handles that do not resolve.
-    #[inline]
-    pub fn get_or<'a>(&'a self, grapheme: Grapheme, default: &'a str) -> Glyph<'a> {
-        GraphemeContext::get_or(self, grapheme, default)
-    }
-
-    pub fn try_insert(&mut self, source: impl GraphemeSource) -> Result<Grapheme, GraphemeError> {
-        GraphemeContextMut::try_insert(self, source)
-    }
-
-    // pub fn try_insert_or(&mut self, source: impl GraphemeSource, default: Grapheme) -> Grapheme {
-    //     GraphemeContextMut::try_insert_or(self, source, default)
-    // }
-    //
-    // pub fn insert(&mut self, source: impl GraphemeSource) -> Grapheme {
-    //     GraphemeContextMut::insert(self, source)
-    // }
-
     /// `true` when the glyph resolves here.
     #[inline]
     #[must_use]
     pub fn contains(&self, grapheme: Grapheme) -> bool {
-        GraphemeContext::contains(self, grapheme)
+        self.get(grapheme).is_some()
     }
 
     /// Number of distinct clusters stored.
     #[inline]
     #[must_use]
     pub fn len(&self) -> usize {
-        GraphemeContext::len(self)
+        self.slots.len()
     }
 
     /// `true` when nothing is interned. Says nothing about scalar glyphs.
     #[inline]
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        GraphemeContext::is_empty(self)
+        self.slots.is_empty()
     }
+
     /// Bytes of memory held by the cluster text, its span table and the index.
     ///
     /// Not a precise allocator figure — a size estimate for logging and tests.
@@ -268,23 +240,9 @@ impl GraphemeContext for Arena {
     #[inline]
     fn get(&self, grapheme: Grapheme) -> Option<Glyph<'_>> {
         match grapheme.as_slot() {
-            Some(slot) => self.slot(slot).map(Glyph::from_str),
+            Some(slot) => self.slot(slot).map(Glyph::from),
             None => grapheme.as_glyph(),
         }
-    }
-
-    fn contains(&self, grapheme: Grapheme) -> bool {
-        self.get(grapheme).is_some()
-    }
-
-    #[inline]
-    fn len(&self) -> usize {
-        self.slots.len()
-    }
-
-    #[inline]
-    fn is_empty(&self) -> bool {
-        self.slots.is_empty()
     }
 }
 

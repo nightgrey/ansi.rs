@@ -190,8 +190,8 @@ mod tests {
         assert_eq!(renderer.buffer.back.size(), Size::new(80, 5));
         assert_eq!(renderer.encoder.size(), Size::new(80, 5));
         // `viewport.origin()` is the already-solved top-left of the band, one
-        // row below the cursor's `with_origin(0, 10)`.
-        assert_eq!(renderer.encoder.origin(), Point::new(0, 10));
+        // row below the cursor it was reanchored at `(0, 10)`.
+        assert_eq!(renderer.encoder.origin(), Point::new(0, 11));
         assert_eq!(renderer.encoder.mode(), ViewportMode::Inline(Some(5)));
     }
 

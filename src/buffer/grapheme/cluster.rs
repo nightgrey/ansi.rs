@@ -23,9 +23,9 @@ use std::ops::Deref;
 /// # Examples
 ///
 /// ```
-/// # use kosmos::{Arena, Grapheme, GraphemeContext};
+/// # use kosmos::{Arena, Grapheme, GraphemeContext, GraphemeContextMut};
 /// let mut arena = Arena::new();
-/// let glyph = arena.try_insert("e\u{0301}");
+/// let glyph = arena.try_insert("e\u{0301}").unwrap();
 ///
 /// assert_eq!(arena.get(glyph).unwrap(), "e\u{0301}");
 /// // A scalar needs no arena at all.
@@ -33,7 +33,7 @@ use std::ops::Deref;
 /// ```
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct Glyph<'a>(Repr<'a>);
+pub struct Cluster<'a>(Repr<'a>);
 
 #[derive(Clone, Copy)]
 enum Repr<'a> {
@@ -44,7 +44,7 @@ enum Repr<'a> {
     Extended(&'a str),
 }
 
-impl<'a> Glyph<'a> {
+impl<'a> Cluster<'a> {
     /// The glyph's text.
     #[inline]
     #[must_use]
@@ -76,7 +76,7 @@ impl<'a> Glyph<'a> {
 
     /// `true` when the glyph has no bytes.
     ///
-    /// For a glyph whose *payload* is empty, see [`Glyph::is_blank`].
+    /// For a glyph whose *payload* is empty, see [`Cluster::is_blank`].
     #[inline]
     #[must_use]
     pub const fn is_empty(&self) -> bool {
@@ -111,7 +111,7 @@ impl<'a> Glyph<'a> {
     }
 }
 
-const impl From<u8> for Glyph<'_> {
+const impl From<u8> for Cluster<'_> {
     #[inline]
     fn from(value: u8) -> Self {
         debug_assert!(value.is_ascii());
@@ -119,7 +119,7 @@ const impl From<u8> for Glyph<'_> {
     }
 }
 
-const impl From<char> for Glyph<'_> {
+const impl From<char> for Cluster<'_> {
     #[inline]
     fn from(value: char) -> Self {
         let mut bytes = [0u8; 4];
@@ -128,14 +128,14 @@ const impl From<char> for Glyph<'_> {
     }
 }
 
-const impl<'a> From<&'a str> for Glyph<'a> {
+const impl<'a> From<&'a str> for Cluster<'a> {
     #[inline]
     fn from(value: &'a str) -> Self {
-        Glyph(Repr::Extended(value))
+        Cluster(Repr::Extended(value))
     }
 }
 
-const impl<'a> From<&'a String> for Glyph<'a> {
+const impl<'a> From<&'a String> for Cluster<'a> {
     #[inline]
     fn from(value: &'a String) -> Self {
         // `value` derefs to `&str`, but writing `Self::from(value)` here selected
@@ -144,7 +144,7 @@ const impl<'a> From<&'a String> for Glyph<'a> {
     }
 }
 
-impl Deref for Glyph<'_> {
+impl Deref for Cluster<'_> {
     type Target = str;
 
     #[inline]
@@ -153,34 +153,34 @@ impl Deref for Glyph<'_> {
     }
 }
 
-impl Borrow<str> for Glyph<'_> {
+impl Borrow<str> for Cluster<'_> {
     #[inline]
     fn borrow(&self) -> &str {
         self.as_str()
     }
 }
 
-impl AsRef<str> for Glyph<'_> {
+impl AsRef<str> for Cluster<'_> {
     #[inline]
     fn as_ref(&self) -> &str {
         self.as_str()
     }
 }
 
-impl AsRef<[u8]> for Glyph<'_> {
+impl AsRef<[u8]> for Cluster<'_> {
     #[inline]
     fn as_ref(&self) -> &[u8] {
         self.as_bytes()
     }
 }
 
-impl fmt::Display for Glyph<'_> {
+impl fmt::Display for Cluster<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(self.as_str(), f)
     }
 }
 
-impl fmt::Debug for Glyph<'_> {
+impl fmt::Debug for Cluster<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.as_str(), f)
     }
@@ -189,60 +189,60 @@ impl fmt::Debug for Glyph<'_> {
 // Equality and hashing are by *content*, never by representation: the same text
 // materialised and borrowed must compare and hash alike, or a `Grapheme` key
 // would depend on which side of the arena boundary it came from.
-impl PartialEq for Glyph<'_> {
+impl PartialEq for Cluster<'_> {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
         self.as_str() == other.as_str()
     }
 }
 
-impl Eq for Glyph<'_> {}
+impl Eq for Cluster<'_> {}
 
-impl Hash for Glyph<'_> {
+impl Hash for Cluster<'_> {
     #[inline]
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.as_str().hash(state);
     }
 }
 
-impl PartialOrd for Glyph<'_> {
+impl PartialOrd for Cluster<'_> {
     #[inline]
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
 
-impl Ord for Glyph<'_> {
+impl Ord for Cluster<'_> {
     #[inline]
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         self.as_str().cmp(other.as_str())
     }
 }
 
-impl PartialEq<str> for Glyph<'_> {
+impl PartialEq<str> for Cluster<'_> {
     #[inline]
     fn eq(&self, other: &str) -> bool {
         self.as_str() == other
     }
 }
 
-impl PartialEq<Glyph<'_>> for str {
+impl PartialEq<Cluster<'_>> for str {
     #[inline]
-    fn eq(&self, other: &Glyph<'_>) -> bool {
+    fn eq(&self, other: &Cluster<'_>) -> bool {
         self == other.as_str()
     }
 }
 
-impl PartialEq<&str> for Glyph<'_> {
+impl PartialEq<&str> for Cluster<'_> {
     #[inline]
     fn eq(&self, other: &&str) -> bool {
         self.as_str() == *other
     }
 }
 
-impl PartialEq<Glyph<'_>> for &str {
+impl PartialEq<Cluster<'_>> for &str {
     #[inline]
-    fn eq(&self, other: &Glyph<'_>) -> bool {
+    fn eq(&self, other: &Cluster<'_>) -> bool {
         *self == other.as_str()
     }
 }
@@ -253,8 +253,8 @@ mod tests {
 
     #[test]
     fn materialised_and_borrowed_agree() {
-        let inline = Glyph::from('é');
-        let borrowed = Glyph::from("é");
+        let inline = Cluster::from('é');
+        let borrowed = Cluster::from("é");
         assert!(inline.is_inline() && !borrowed.is_inline());
         assert_eq!(inline, borrowed, "equality is by content");
         assert_eq!(inline.as_str(), "é");
@@ -266,7 +266,7 @@ mod tests {
     #[test]
     fn a_borrowed_string_borrows_its_str() {
         let owned = String::from("é");
-        let borrowed = Glyph::from(&owned);
+        let borrowed = Cluster::from(&owned);
 
         assert!(!borrowed.is_inline());
         assert_eq!(borrowed, "é");
@@ -283,7 +283,7 @@ mod tests {
             for c in text.chars() {
                 let mut expected = [0u8; 4];
                 let expected = c.encode_utf8(&mut expected);
-                assert_eq!(Glyph::from(c).as_str(), expected, "U+{:04X}", c as u32);
+                assert_eq!(Cluster::from(c).as_str(), expected, "U+{:04X}", c as u32);
             }
         }
         // A wider sweep for the two- and three-byte boundaries.
@@ -293,43 +293,43 @@ mod tests {
             };
             let mut expected = [0u8; 4];
             let expected = c.encode_utf8(&mut expected);
-            assert_eq!(Glyph::from(c).as_str(), expected, "U+{code:04X}");
+            assert_eq!(Cluster::from(c).as_str(), expected, "U+{code:04X}");
         }
     }
 
     #[test]
     fn four_byte_scalar_fits_inline() {
-        let c = Glyph::from('🎉');
+        let c = Cluster::from('🎉');
         assert_eq!(c.len(), 4);
         assert_eq!(c.as_str(), "🎉");
     }
 
     #[test]
     fn empty_is_empty() {
-        assert!(Glyph::from("").is_empty());
-        assert_eq!(Glyph::from("").as_bytes(), b"");
-        assert_eq!(Glyph::from(" "), " ");
+        assert!(Cluster::from("").is_empty());
+        assert_eq!(Cluster::from("").as_bytes(), b"");
+        assert_eq!(Cluster::from(" "), " ");
     }
 
     #[test]
     fn base_is_the_first_scalar() {
-        assert_eq!(Glyph::from("e\u{0301}").first_char(), Some('e'));
-        assert_eq!(Glyph::from("").first_char(), None);
+        assert_eq!(Cluster::from("e\u{0301}").first_char(), Some('e'));
+        assert_eq!(Cluster::from("").first_char(), None);
     }
 
     #[test]
     fn derefs_to_str() {
-        let c = Glyph::from("👍");
+        let c = Cluster::from("👍");
         assert!(c.starts_with('👍'));
         assert_eq!(&*c, "👍");
     }
 
     #[test]
     fn orders_by_content() {
-        let mut all = vec![Glyph::from("b"), Glyph::from('a'), Glyph::from('b')];
+        let mut all = vec![Cluster::from("b"), Cluster::from('a'), Cluster::from('b')];
         all.sort();
         assert_eq!(
-            all.iter().map(Glyph::as_str).collect::<Vec<_>>(),
+            all.iter().map(Cluster::as_str).collect::<Vec<_>>(),
             ["a", "b", "b"]
         );
     }

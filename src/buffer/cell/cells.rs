@@ -8,7 +8,7 @@ pub trait CellsExt {
     ///
     /// Takes sources rather than handles so the ordinary call site is
     /// `row.write("text", None)`. To render clusters that need an arena, hand it
-    /// a [`Glyphs`](crate::Graphemes) with a context attached — the context
+    /// a [`Graphemes`](crate::Graphemes) with a context attached — the context
     /// rides along with the sources, which is why there is no `ctx` parameter
     /// here:
     ///
@@ -16,13 +16,14 @@ pub trait CellsExt {
     /// # use kosmos::{Arena, Cell, CellsExt, IntoSources};
     /// # let mut arena = Arena::new();
     /// let mut row = [Cell::EMPTY; 8];
-    /// row.write("e\u{0301}!".with_context(&mut arena), None);
+    /// row.write("e\u{0301}!".graphemes().with(&mut arena), None);
     /// ```
     ///
-    /// Stops as soon as the row is exhausted, so text wider than the space is
-    /// clipped; a grapheme straddling the edge is written with its continuation
-    /// cells truncated. Returns the column span actually written, or `None`
-    /// for an empty row.
+    /// A wide grapheme claims a continuation cell (styled the same way), and a
+    /// control character claims nothing. Stops as soon as the row is exhausted,
+    /// so text wider than the space is clipped; a grapheme straddling the edge
+    /// is written with its continuation cell truncated. Returns the column span
+    /// actually written, or `None` for an empty row.
     fn write(
         &mut self,
         graphemes: impl IntoSources,
@@ -31,6 +32,10 @@ pub trait CellsExt {
 }
 
 impl CellsExt for [Cell] {
+    /// Writes `graphemes` into the slice one cluster per column span, padding
+    /// a wide cluster with a styled [`Cell::CONTINUATION`] and applying `style`
+    /// to both. Returns the number of columns claimed, or `None` when the slice
+    /// is empty.
     #[inline]
     fn write(
         &mut self,
@@ -42,48 +47,32 @@ impl CellsExt for [Cell] {
             return None;
         }
 
-        let mut count = 0;
-        for (pos, grapheme) in graphemes.graphemes().enumerate() {
+        let mut pos = 0;
+        for grapheme in graphemes.graphemes() {
             if pos >= self.len() {
                 break;
             }
-            let cell: &mut Cell = (&mut self[pos]);
-            cell.set(grapheme);
 
+            let width = grapheme.column_width() as usize;
+            // The cluster straddling the row edge keeps its leading cell but
+            // loses its continuation, so the columns after it stay blank.
+            let written = width.min(self.len() - pos);
+
+            self[pos].set(grapheme);
             if let Some(style) = style {
-                cell.style = style;
+                self[pos].style = style;
             }
 
-            count = pos + 1;
-        }
-        Some(count)
-    }
-}
-
-impl<'a, I: Iterator<Item = &'a mut Cell> + ExactSizeIterator> CellsExt for I {
-    #[inline]
-    fn write(
-        &mut self,
-        graphemes: impl IntoSources,
-        style: impl Into<Option<Style>>,
-    ) -> Option<usize> {
-        if self.is_empty() {
-            return None;
-        }
-
-        let style = style.into();
-        let mut count = 0;
-
-        for (grapheme, cell) in graphemes.graphemes().zip(self) {
-            cell.set(grapheme);
-            if let Some(style) = style {
-                cell.style = style;
+            if written == 2 {
+                self[pos + 1].grapheme = Grapheme::CONTINUATION;
+                if let Some(style) = style {
+                    self[pos + 1].style = style;
+                }
             }
 
-            count + 1;
+            pos += written;
         }
-
-        Some(count)
+        Some(pos)
     }
 }
 #[cfg(test)]

@@ -26,7 +26,7 @@
 //! asserting on the text in tests, and [`arena`](BufferDebug::with_arena) to
 //! resolve extended graphemes.
 
-use crate::{Arena, Buffer, Cell, Glyph, Grapheme, GraphemeContext};
+use crate::{Arena, Buffer, Cell, Cluster, Grapheme, GraphemeContext};
 use ansi::{Fmt, SelectGraphicRendition, Style, Styled};
 use maybe::Maybe;
 use similar::DiffableStr;
@@ -88,7 +88,7 @@ impl<'a> BufferDebug<'a> {
                 Some(arena) => arena.get_or(run.glyph, "�"),
                 // Without an arena only inline handles resolve; an extended
                 // one has no text to show here.
-                None => run.glyph.as_glyph().unwrap_or(Glyph::from("�")),
+                None => run.glyph.as_glyph().unwrap_or(Cluster::from("�")),
             };
             let styled = !run.style.is_none();
             if styled {

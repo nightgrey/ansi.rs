@@ -20,6 +20,9 @@ pub struct Layout {
     /// screen is this?". `Document::place` accumulates it down the tree once
     /// per layout pass so nothing downstream re-walks to find out.
     pub(crate) origin: Point,
+    /// Absolute (out-of-flow) children hoisted out of the normal flow so their
+    /// containing block can lay them out after its in-flow children.
+    pub(crate) hoisted_children: Vec<taffy::NodeId>,
 }
 
 impl Layout {
@@ -157,6 +160,7 @@ impl Default for Layout {
             unrounded: taffy::Layout::default(),
             finalized: taffy::Layout::default(),
             origin: Point::ZERO,
+            hoisted_children: Vec::new(),
         }
     }
 }
@@ -480,16 +484,26 @@ impl<'n, M: MeasureFunction<'n>> taffy::RoundTree for LayoutContext<'_, 'n, M> {
 
     #[inline(always)]
     fn hoisted_child_count(&self, node_id: taffy::NodeId) -> usize {
-        self.nodes.children(from_taffy(node_id)).count()
+        let hoisted = &self.layout(node_id).hoisted_children;
+        if !hoisted.is_empty() {
+            hoisted.len()
+        } else {
+            self.nodes.children(from_taffy(node_id)).count()
+        }
     }
 
     #[inline(always)]
     fn get_hoisted_child_id(&self, node_id: taffy::NodeId, index: usize) -> taffy::NodeId {
-        self.nodes
-            .children(from_taffy(node_id))
-            .nth(index)
-            .map(from_tree)
-            .unwrap()
+        let hoisted = &self.layout(node_id).hoisted_children;
+        if !hoisted.is_empty() {
+            hoisted[index]
+        } else {
+            self.nodes
+                .children(from_taffy(node_id))
+                .nth(index)
+                .map(from_tree)
+                .unwrap()
+        }
     }
 }
 
@@ -506,14 +520,14 @@ impl<'n, M: MeasureFunction<'n>> taffy::LayoutContainingBlock for LayoutContext<
 
     #[inline(always)]
     fn clear_hoisted_children(&mut self, node_id: taffy::NodeId) {
-        todo!()
-        // self.node(node_id).hoisted_children.clear();
+        self.layout_mut(node_id).hoisted_children.clear();
     }
 
     #[inline(always)]
     fn add_hoisted_children(&mut self, node_id: taffy::NodeId, hoisted: &[taffy::NodeId]) {
-        todo!()
-        // self.node(node_id).hoisted_children.extend_from_slice(hoisted);
+        self.layout_mut(node_id)
+            .hoisted_children
+            .extend_from_slice(hoisted);
     }
 
     #[inline(always)]

@@ -45,7 +45,7 @@ use std::str::Chars;
 /// ```
 /// # use kosmos::{Arena, Grapheme, IntoSources};
 /// let mut arena = Arena::new();
-/// let glyphs: Vec<_> = "e\u{0301}!".with_context(&mut arena).collect();
+/// let glyphs: Vec<_> = "e\u{0301}!".graphemes().with(&mut arena).collect();
 ///
 /// assert!(glyphs[0].is_extended());
 /// assert_eq!(glyphs.len(), 2);

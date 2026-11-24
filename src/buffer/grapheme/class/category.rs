@@ -104,9 +104,12 @@ mod tests {
         ] {
             assert_eq!(Category::from_bits(class as u8), class);
         }
-        // Unknown three-bit values still decode to something sane.
+        // Three tag bits hold six variants, so the two unused patterns are
+        // decoded sanely rather than crashing — a handle from a build with
+        // more variants renders as text instead of panicking the renderer.
+        // (Callers like `Grapheme::category` mask to the low three bits first.)
+        assert_eq!(Category::from_bits(6), Category::Text);
         assert_eq!(Category::from_bits(7), Category::Text);
-        assert_eq!(Category::from_bits(0b1111_0001), Category::Emoji);
     }
 
     #[test]

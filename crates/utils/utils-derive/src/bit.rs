@@ -298,8 +298,12 @@ fn bit_enum(width: u32, ast: DeriveInput) -> TokenStream2 {
     };
 
     let mut from_arms = Vec::new();
+    let mut first_variant = None;
     for v in variants {
         let ident = &v.ident;
+        if first_variant.is_none() {
+            first_variant = Some(ident.clone());
+        }
         let disc = v.discriminant.as_ref().map(|(_, e)| e).unwrap_or_else(|| {
             panic!(
                 "every variant of `{}` needs an explicit discriminant",
@@ -308,6 +312,7 @@ fn bit_enum(width: u32, ast: DeriveInput) -> TokenStream2 {
         });
         from_arms.push(quote! { #disc => Self::#ident });
     }
+    let first_variant = first_variant.expect("a bitfield enum must not be empty");
 
     quote! {
         #ast
@@ -319,10 +324,10 @@ fn bit_enum(width: u32, ast: DeriveInput) -> TokenStream2 {
             pub const fn from_bits(raw: #backing_ty) -> Self {
                 match raw {
                     #(#from_arms,)*
-                    // const panics can't take format args
-                    _ => ::core::panic!(concat!(
-                        "invalid `", stringify!(#enum_ident), "` discriminant"
-                    )),
+                    // A handle from a newer build may carry a discriminant this
+                    // build does not know yet; decode it as the first variant
+                    // rather than crashing the render.
+                    _ => Self::#first_variant,
                 }
             }
 

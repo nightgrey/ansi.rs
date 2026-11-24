@@ -1,4 +1,4 @@
-use crate::{Glyph, Grapheme};
+use crate::{Cluster, Grapheme};
 use ansi::{Style, Styled};
 use maybe::Maybe;
 use std::fmt::{Debug, Write, from_fn};
@@ -169,16 +169,16 @@ impl Cell {
     /// [`Lookup::text`](crate::GraphemeContext::get). Use [`text_or`](Self::text_or)
     /// when a fallback will do.
     #[must_use]
-    pub fn text(&self) -> Option<Glyph<'_>> {
+    pub fn text(&self) -> Option<Cluster<'_>> {
         self.grapheme.as_glyph()
     }
 
     /// [`text`](Self::text), falling back to `default`.
     #[must_use]
-    pub fn text_or<'a>(&self, default: &'a str) -> Glyph<'a> {
+    pub fn text_or<'a>(&self, default: &'a str) -> Cluster<'a> {
         match self.grapheme.as_glyph() {
             Some(text) => text,
-            None => Glyph::from(default),
+            None => Cluster::from(default),
         }
     }
 

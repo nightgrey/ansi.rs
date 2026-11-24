@@ -1,4 +1,4 @@
-use crate::{Grapheme, IntoSources, Source};
+use crate::{Grapheme, GraphemeContextMut, IntoSources, Source};
 use std::iter::FusedIterator;
 
 /// An iterator handling column cells.
@@ -12,13 +12,10 @@ use std::iter::FusedIterator;
 /// let graphemes = [Grapheme::from('中'), Grapheme::from('a')];
 /// let cells: Vec<_> = Columns::new(graphemes).collect();
 ///
+/// // A wide grapheme expands into a leading cell and a continuation cell.
 /// assert_eq!(
 ///     cells,
-///     [
-///         (0, Grapheme::from('中')),
-///         (1, Grapheme::CONTINUATION),
-///         (2, Grapheme::from('a')),
-///     ]
+///     [Grapheme::from('中'), Grapheme::CONTINUATION, Grapheme::from('a')]
 /// );
 /// ```
 #[derive(Debug, Clone)]
@@ -37,21 +34,24 @@ enum State {
     Continuation(u8),
 }
 
-impl<I: Iterator<Item = Grapheme>> Columns<I> {
+impl<I> Columns<I> {
     /// Expand any run of glyphs into columns.
-    pub fn new<G: IntoSources<IntoSources = I>>(source: G) -> Columns<I> {
+    pub fn new(sources: impl IntoSources<IntoSources = I>) -> Self {
         Self {
-            inner: source.sources(),
+            inner: sources.sources(),
             state: State::Idle,
             pos: 0,
         }
     }
 }
 
-impl<I> Iterator for Columns<I>
-where
-    I: Iterator<Item = Grapheme>,
-{
+impl<I> Columns<I> {
+    /// Expand any run of glyphs into columns.
+    pub fn clip(self, limit: usize) -> Limit<I> {
+        Limit { inner: self, limit }
+    }
+}
+impl<I: Iterator<Item = Grapheme>> Iterator for Columns<I> {
     type Item = Grapheme;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -85,7 +85,35 @@ where
 }
 
 // If the underlying iterator is fused, we can also be fused.
-impl<I> FusedIterator for Columns<I> where I: Iterator<Item = Grapheme> + FusedIterator {}
+impl<I: FusedIterator<Item = Grapheme>> FusedIterator for Columns<I> {}
+
+#[derive(Debug, Clone)]
+pub struct Limit<I> {
+    inner: Columns<I>,
+    limit: usize,
+}
+
+impl<I> Limit<I> {
+    pub fn new(sources: impl IntoSources<IntoSources = I>, limit: usize) -> Self {
+        Self {
+            inner: Columns::new(sources),
+            limit,
+        }
+    }
+}
+
+impl<I: Iterator<Item = Grapheme>> Iterator for Limit<I> {
+    type Item = Grapheme;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let grapheme = self.inner.next()?;
+        if self.inner.pos > self.limit {
+            return None;
+        }
+        Some(grapheme)
+    }
+}
+impl<I: FusedIterator<Item = Grapheme>> FusedIterator for Limit<I> {}
 
 #[cfg(test)]
 mod tests {

@@ -29,7 +29,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 ///
 /// let mut buf = Buffer::new(10, 3);
 /// buf[(0u16, 0u16)] = Cell::from('>').foreground(Color::Green);
-/// buf.text(1.., "Hello!", None);
+/// buf.text(1u16.., "Hello!", None);
 /// ```
 #[derive(Deref, DerefMut, IntoIterator, AsRef, AsMut, Clone, PartialEq)]
 pub struct Buffer {
@@ -185,10 +185,13 @@ impl Buffer {
     /// use geometry::Point;
     /// use kosmos::{Buffer, Cell};
     /// let v = Buffer::new(10, 10);
-    /// assert_eq!(Some(&Cell::EMPTY), v.get(0));
-    /// assert_eq!(Some(&Cell::EMPTY), v.get((0, 0)));
-    /// assert_eq!(Some(&[Cell::EMPTY, Cell::EMPTY][..]), v.get((0, 0)..(2, 0)));
-    /// assert_eq!(None, v.get(101));
+    /// assert_eq!(Some(&Cell::EMPTY), v.get(0usize));
+    /// assert_eq!(Some(&Cell::EMPTY), v.get((0u16, 0u16)));
+    /// assert_eq!(
+    ///     Some(&[Cell::EMPTY, Cell::EMPTY][..]),
+    ///     v.get((0u16, 0u16)..(2u16, 0u16))
+    /// );
+    /// assert_eq!(None, v.get(101usize));
     /// ```
     #[inline]
     pub fn get_mut<I: BufferSliceIndex>(&mut self, index: I) -> Option<&mut I::Output> {
@@ -389,13 +392,13 @@ impl Buffer {
     ///
     /// ```
     /// # use geometry::Point;
-    /// # use kosmos::{Arena, Buffer, Cell};
+    /// # use kosmos::{Arena, Buffer, Cell, GraphemeContext, GraphemeContextMut};
     ///
     /// let mut buf = Buffer::new(10, 5);
     /// let mut arena = Arena::new();
     /// // A skin-tone sequence is multi-scalar, so it interns.
     /// let grapheme = arena.try_insert("👴🏿");
-    /// let written = buf.put((0, 0), grapheme, None);
+    /// let written = buf.put((0u16, 0u16), grapheme, None);
     /// assert_eq!(written, Some(2));
     /// assert_eq!(arena.get(buf[Point::ZERO].grapheme).unwrap(), "👴🏿");
     /// assert_eq!(buf[(1u16, 0u16)], Cell::CONTINUATION);
@@ -423,13 +426,13 @@ impl Buffer {
     ///
     /// ```
     /// # use geometry::Point;
-    /// # use kosmos::{Arena, Buffer, Cell};
+    /// # use kosmos::{Arena, Buffer, Cell, GraphemeContext, GraphemeContextMut};
     ///
     /// let mut buf = Buffer::new(10, 5);
     /// let mut arena = Arena::new();
     /// let grapheme = arena.try_insert("👴🏿");
-    /// let written = buf.put_unchecked((0, 0), grapheme, None);
-    /// assert_eq!(written, 2);
+    /// let written = buf.put_unchecked((0u16, 0u16), grapheme, None);
+    /// assert_eq!(written, Some(2));
     /// assert_eq!(arena.get(buf[Point::ZERO].grapheme).unwrap(), "👴🏿");
     /// assert_eq!(buf[(1u16, 0u16)], Cell::CONTINUATION);
     /// ```
@@ -453,16 +456,16 @@ impl Buffer {
     /// # Example
     ///
     /// ```
-    /// # use kosmos::{Arena, Buffer, Cell, IntoSources};
+    /// # use kosmos::{Arena, Buffer, Cell, GraphemeContext, IntoSources};
     ///
     /// let mut buf = Buffer::new(20, 2);
     /// let mut arena = Arena::new();
     ///
-    /// assert_eq!(buf.text(0.., "Hello World", None), Some(11));
-    /// assert_eq!(buf[0], Cell::from("H"));
+    /// assert_eq!(buf.text(0usize.., "Hello World", None), Some(11));
+    /// assert_eq!(buf[0usize], Cell::from('H'));
     ///
     /// // A multi-scalar cluster needs a context; it rides in with the sources.
-    /// buf.text(20.., "e\u{0301}".with_context(&mut arena), None);
+    /// buf.text(20usize.., "e\u{0301}".graphemes().with(&mut arena), None);
     /// assert_eq!(arena.get(buf[20usize].grapheme).unwrap(), "e\u{0301}");
     /// ```
     pub fn text(

@@ -24,7 +24,7 @@
 //! [`Properties::char`].
 use super::super::{Category, Grapheme};
 use super::classifier::*;
-use crate::{Glyph, GraphemeError, Source};
+use crate::{Cluster, GraphemeError};
 use utils::bit;
 
 pub const trait Classifiable {
@@ -225,8 +225,8 @@ const impl From<Grapheme> for Class {
         Self::new(value.display_width(), value.category())
     }
 }
-impl From<Glyph<'_>> for Class {
-    fn from(value: Glyph) -> Self {
+impl From<Cluster<'_>> for Class {
+    fn from(value: Cluster) -> Self {
         Self::from(value.as_str())
     }
 }

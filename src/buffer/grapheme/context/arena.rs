@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use super::super::{
-    Classifiable, Glyph, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeError, Source,
+    Classifiable, Cluster, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeError, Source,
 };
 use crate::{Class, IntoSources};
 use smallvec::SmallVec;
@@ -48,16 +48,16 @@ use unicode_width::UnicodeWidthStr;
 /// # Examples
 ///
 /// ```
-/// # use kosmos::{Arena, Grapheme, GraphemeContext};
+/// # use kosmos::{Arena, Grapheme, GraphemeContext, GraphemeContextMut};
 /// let mut arena = Arena::new();
 ///
 /// // A scalar never spends a slot.
-/// assert_eq!(arena.try_insert("中"), Grapheme::from('中'));
+/// assert_eq!(arena.try_insert("中").unwrap(), Grapheme::from('中'));
 /// assert!(arena.is_empty());
 ///
 /// // A cluster does, once.
-/// let a = arena.try_insert("👨\u{200D}👩");
-/// let b = arena.try_insert("👨\u{200D}👩");
+/// let a = arena.try_insert("👨\u{200D}👩").unwrap();
+/// let b = arena.try_insert("👨\u{200D}👩").unwrap();
 /// assert_eq!(a, b);
 /// assert_eq!(arena.len(), 1, "a repaint must not grow the arena");
 /// assert_eq!(arena.get(a).unwrap(), "👨\u{200D}👩");
@@ -238,9 +238,9 @@ impl fmt::Debug for Arena {
 
 impl GraphemeContext for Arena {
     #[inline]
-    fn get(&self, grapheme: Grapheme) -> Option<Glyph<'_>> {
+    fn get(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
         match grapheme.as_slot() {
-            Some(slot) => self.slot(slot).map(Glyph::from),
+            Some(slot) => self.slot(slot).map(Cluster::from),
             None => grapheme.as_glyph(),
         }
     }

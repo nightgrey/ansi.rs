@@ -203,6 +203,13 @@ impl Layers {
         self.partition.get(element).copied().unwrap_or(Self::root())
     }
 
+    /// Whether `element` was *explicitly* assigned to a layer, as opposed to
+    /// merely inheriting one from an ancestor. `resolve_layer_bounds` counts
+    /// these roots (and only these) when computing a layer's bounding rect.
+    pub fn is_assigned(&self, element: ElementId) -> bool {
+        self.relations.get(element).is_some()
+    }
+
     /// Every element resolved into `layer`, in document order. Empty before
     /// the first [`resolve`](Self::reindex).
     pub fn elements_of(&self, layer: LayerId) -> &[ElementId] {

@@ -78,8 +78,9 @@ impl PaintSurface for Surface {
         text: impl IntoSources,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
+        let point = position.into();
         self.buffer
-            .text_unchecked(position.into(), text, style)
+            .text_unchecked(point..Point::new(self.buffer.width(), point.y), text, style)
             .map(|_| ())
             .ok_or(PainterError::Other)
     }
@@ -134,8 +135,14 @@ impl<'a> PaintSurface for SurfaceRef<'a> {
         text: impl IntoSources,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
+        let position = position.into();
+        // A single point names the *start* of a run, not one cell: write across
+        // the rest of the row so `text` paints a whole line.
+        let width = usize::from(self.buffer.width());
+        let start = usize::from(position.y) * width + usize::from(position.x);
+        let row_end = (usize::from(position.y) + 1) * width;
         self.buffer
-            .text_unchecked(position.into(), text, style)
+            .text_unchecked(start..row_end, text, style)
             .ok_or(PainterError::Other)?;
         Ok(())
     }

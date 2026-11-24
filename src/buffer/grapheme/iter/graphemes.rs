@@ -10,9 +10,9 @@
 //! let mut arena = Arena::new();
 //!
 //! // No arena: single scalars mint in place, a cluster would be REPLACEMENT.
-//! buffer.text(0, "hello", None);
+//! buffer.text(0usize, "hello", None);
 //! // With one: clusters intern and render.
-//! buffer.text(1, "héllo 👨\u{200D}👩".graphemes_with(&mut arena), None);
+//! buffer.text(1usize, "héllo 👨\u{200D}👩".graphemes().with(&mut arena), None);
 //! ```
 //!
 //! A `Glyphs` is itself an `Iterator<Item = Glyph>` and a [`Grapheme`] is a
@@ -70,12 +70,23 @@ impl<I: Iterator<Item: Source>, C: GraphemeContextMut> Iterator for Graphemes<I,
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        Some(self.0.ctx.insert(self.0.iter.next()?))
+        // A control character never occupies a cell, so the lossy view drops
+        // it here — every sink would otherwise have to skip it. The strict
+        // [`TryGraphemes`] keeps them.
+        loop {
+            let grapheme = self.0.ctx.insert(self.0.iter.next()?);
+            if !grapheme.is_control() {
+                return Some(grapheme);
+            }
+        }
     }
 
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
-        self.0.size_hint()
+        // Dropping controls makes the lower bound worthless, but the upper one
+        // still bounds the allocation correctly.
+        let (_, upper) = self.0.iter.size_hint();
+        (0, upper)
     }
 }
 impl<I: FusedIterator<Item: Source>, C: GraphemeContextMut> FusedIterator for Graphemes<I, C> {}
@@ -166,8 +177,8 @@ mod tests {
         assert_eq!("a\nb".graphemes().count(), 2);
         // The raw tier keeps them, which is what makes it the primitive.
         assert_eq!("a\x1bb".sources().count(), 3);
-        // ...and the faithful view is reachable after the fact.
-        assert_eq!("a\x1bb".graphemes().sources().count(), 3);
+        // ...and the faithful view (controls intact) is reachable after the fact.
+        assert_eq!("a\x1bb".graphemes().strict().count(), 3);
     }
 
     #[test]

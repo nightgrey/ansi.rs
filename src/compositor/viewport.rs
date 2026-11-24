@@ -9,8 +9,11 @@ use utils::Compare;
 /// use geometry::{Bounded, Point, Size};
 /// use kosmos::{Viewport, ViewportMode};
 ///
-/// // An 80x24 window, an inline band capped at 5 rows at row 10.
-/// let mut viewport = Viewport::inline(Size::new(80, 24), 5, Point::new(0, 10));
+/// // An inline band capped at 5 rows, anchored one row below row 9 of an
+/// // 80x24 window.
+/// let mut viewport = Viewport::Inline(5)
+///     .with_size(Size::new(80, 24))
+///     .with_origin(Point::new(0, 10));
 ///
 /// // Before the content is measured the band takes the maximum height.
 /// assert_eq!(viewport.size(), Size::new(80, 5));
@@ -62,10 +65,9 @@ impl Viewport {
                 Space::Value(self.size.width),
                 Space::Value(self.size.height),
             ),
-            ViewportMode::Inline(max) => Spacing::new(
-                Space::Value(self.width()),
-                max.map(|max| Space::Value(max)).unwrap_or(Space::Max),
-            ),
+            ViewportMode::Inline(_max) => {
+                Spacing::new(Space::Value(self.width()), Space::Max)
+            }
             ViewportMode::Fixed(_) => {
                 Spacing::new(Space::Value(self.width()), Space::Value(self.height()))
             }
@@ -102,8 +104,7 @@ impl Viewport {
     }
 
     pub fn with_mode(mut self, mode: ViewportMode) -> Self {
-        self.set_mode(mode);
-        self
+        self.switched(mode)
     }
 
     pub fn set_size(&mut self, size: Size) -> &mut Self {
@@ -120,8 +121,7 @@ impl Viewport {
     }
 
     pub fn with_size(mut self, window: Size) -> Self {
-        self.set_size(window);
-        self
+        self.resized(window)
     }
 
     pub fn set_origin(&mut self, origin: Point) -> &mut Self {
@@ -138,8 +138,7 @@ impl Viewport {
     }
 
     pub fn with_origin(mut self, origin: Point) -> Self {
-        self.set_origin(origin);
-        self
+        self.reanchored(origin)
     }
 
     pub fn set_content(&mut self, content: impl Into<Option<Size>>) -> &mut Self {
@@ -161,8 +160,7 @@ impl Viewport {
     }
 
     pub fn with_content(mut self, content: impl Into<Option<Size>>) -> Self {
-        self.set_content(content);
-        self
+        self.fitted(content)
     }
 
     pub fn switch(&mut self, mode: ViewportMode) {
@@ -242,7 +240,14 @@ impl Viewport {
                 self.bounds = Bounds::new(Point::ZERO, self.size);
             }
             ViewportMode::Inline(max) => {
-                let origin = Point::new(0, self.origin.y.min(self.size.height));
+                // The band sits one row below the anchor so the prompt's row
+                // stays visible, and is clamped to the window so it never
+                // starts off-screen (writing `\r\n` on the last row scrolls
+                // the band back into view).
+                let origin = Point::new(
+                    self.origin.x.min(self.size.width),
+                    self.origin.y.saturating_add(1).min(self.size.height.saturating_sub(1)),
+                );
 
                 self.bounds = Bounds::new(
                     origin,
@@ -777,11 +782,12 @@ mod tests {
     #[test]
     fn the_last_row_scrolls_the_band_into_place() {
         let viewport = Viewport::Inline(24)
+            .resized(Size::new(10, 24))
             .fitted(Size::new(10, 24))
             .reanchored(Point::new(0, 23));
-        // `\r\n` on the last row scrolls by one, so the band starts on the
-        // new last row instead of off-screen.
-        assert_eq!(viewport.origin(), (23, 24));
+        // `\r\n` on the last row scrolls by one, so the band stays on the
+        // new last row (23) instead of starting one below it, off-screen.
+        assert_eq!(viewport.origin(), (0, 23));
     }
 
     #[test]
@@ -790,3 +796,4 @@ mod tests {
         assert_eq!(Viewport::Inline(24).fitted(Size::new(10, 1)).origin().y, 0);
     }
 }
+

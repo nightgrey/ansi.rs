@@ -1,4 +1,4 @@
-use super::super::{Category, Class, Glyph, GraphemeError};
+use super::super::{Category, Class, Cluster, GraphemeError};
 use crate::{Classifiable, Source};
 use std::fmt;
 use std::str::FromStr;
@@ -41,7 +41,7 @@ use unicode_width::UnicodeWidthStr;
 /// # Examples
 ///
 /// ```
-/// # use kosmos::{Arena, Grapheme, GraphemeContext};
+/// # use kosmos::{Arena, Grapheme, GraphemeContext, GraphemeContextMut};
 /// // A scalar fits in the handle, no arena needed.
 /// let glyph = Grapheme::from('中');
 /// assert_eq!(glyph.display_width(), 2);
@@ -49,7 +49,7 @@ use unicode_width::UnicodeWidthStr;
 ///
 /// // Anything longer is interned.
 /// let mut arena = Arena::new();
-/// let family = arena.try_insert("👨\u{200D}👩");
+/// let family = arena.try_insert("👨\u{200D}👩").unwrap();
 /// assert!(family.is_extended());
 /// assert_eq!(arena.get(family).unwrap(), "👨\u{200D}👩");
 /// ```
@@ -240,7 +240,7 @@ impl Grapheme {
     /// Resolve without an arena — succeeds for scalar glyphs only.
     ///
     /// [`BLANK`](Self::EMPTY) and [`CONTINUATION`](Self::CONTINUATION) resolve
-    /// to the empty [`Glyph`], so writing the result emits nothing rather
+    /// to the empty [`Cluster`], so writing the result emits nothing rather
     /// than a stray NUL.
     ///
     /// Takes `self` **by value** and returns `Grapheme<'static>`: the handle is
@@ -259,15 +259,15 @@ impl Grapheme {
     /// ```
     #[inline]
     #[must_use]
-    pub fn as_glyph(&self) -> Option<Glyph<'static>> {
+    pub fn as_glyph(&self) -> Option<Cluster<'static>> {
         if self.is_inline() {
             let value = self.value();
 
             if value == 0 {
-                return Some(Glyph::from(""));
+                return Some(Cluster::from(""));
             }
 
-            char::from_u32(value).map(Glyph::from)
+            char::from_u32(value).map(Cluster::from)
         } else {
             None
         }
@@ -279,7 +279,7 @@ impl Grapheme {
     /// The only borrow in play is the fallback's, so `'a` comes from `default`
     /// alone — `'static` from [`text`](Self::as_glyph) is covariant and shortens to
     /// it.
-    pub fn as_glyph_or<'a>(&self, default: impl Into<Glyph<'a>>) -> Glyph<'a> {
+    pub fn as_glyph_or<'a>(&self, default: impl Into<Cluster<'a>>) -> Cluster<'a> {
         self.as_glyph().unwrap_or_else(|| default.into())
     }
 

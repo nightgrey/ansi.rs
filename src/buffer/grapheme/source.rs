@@ -1,4 +1,4 @@
-use super::super::{Glyph, Grapheme};
+use super::super::{Cluster, Grapheme};
 use crate::{Category, GraphemeError, IntoSources};
 use crate::{Class, Classifiable, GraphemeContextMut};
 
@@ -8,15 +8,29 @@ use crate::{Class, Classifiable, GraphemeContextMut};
 ///
 /// # Implementing it
 ///
-/// Only [`text`](Self::as_glyph) is required, and for most types it is one line:
+/// [`as_glyph`](Self::as_glyph) — and [`grapheme`](Self::grapheme) when the
+/// source can mint a handle without an arena. For most types both are one line:
 ///
 /// ```
-/// # use kosmos::{Glyph, Source};
+/// # use kosmos::{Category, Class, Classifiable, Grapheme, Cluster, Source};
 /// struct Question;
-///
+/// impl Classifiable for Question {
+///     fn class(&self) -> Class {
+///         Class::from('?')
+///     }
+///     fn display_width(&self) -> u8 {
+///         1
+///     }
+///     fn category(&self) -> Category {
+///         Category::Text
+///     }
+/// }
 /// impl Source for Question {
-///     fn text(&self) -> Option<Glyph<'_>> {
-///         Some(Glyph::from("?"))
+///     fn as_glyph(&self) -> Option<Cluster<'_>> {
+///         Some(Cluster::from("?"))
+///     }
+///     fn grapheme(&self) -> Option<Grapheme> {
+///         Some(Grapheme::from('?'))
 ///     }
 /// }
 /// ```
@@ -29,15 +43,15 @@ use crate::{Class, Classifiable, GraphemeContextMut};
     note = "strings and `char`s already are; wrap an arbitrary iterator in `Sourced(iter)`"
 )]
 pub trait Source: Classifiable {
-    fn as_glyph(&self) -> Option<Glyph<'_>>;
+    fn as_glyph(&self) -> Option<Cluster<'_>>;
     #[inline]
     fn grapheme(&self) -> Option<Grapheme>;
 }
 
 impl Source for char {
     #[inline]
-    fn as_glyph(&self) -> Option<Glyph<'_>> {
-        Some(Glyph::from(*self))
+    fn as_glyph(&self) -> Option<Cluster<'_>> {
+        Some(Cluster::from(*self))
     }
     #[inline]
     fn grapheme(&self) -> Option<Grapheme> {
@@ -53,8 +67,8 @@ impl Source for char {
 // through this one method.
 impl Source for u8 {
     #[inline]
-    fn as_glyph(&self) -> Option<Glyph<'_>> {
-        Some(Glyph::from(*self))
+    fn as_glyph(&self) -> Option<Cluster<'_>> {
+        Some(Cluster::from(*self))
     }
 
     #[inline]
@@ -65,8 +79,8 @@ impl Source for u8 {
 
 impl Source for str {
     #[inline]
-    fn as_glyph(&self) -> Option<Glyph<'_>> {
-        Some(Glyph::from(self))
+    fn as_glyph(&self) -> Option<Cluster<'_>> {
+        Some(Cluster::from(self))
     }
     #[inline]
     fn grapheme(&self) -> Option<Grapheme> {
@@ -76,7 +90,7 @@ impl Source for str {
 
 impl Source for String {
     #[inline]
-    fn as_glyph(&self) -> Option<Glyph<'_>> {
+    fn as_glyph(&self) -> Option<Cluster<'_>> {
         Source::as_glyph(self.as_str())
     }
 
@@ -89,7 +103,7 @@ impl Source for String {
 impl Source for Grapheme {
     /// The glyph's own text, when it has one without an arena.
     #[inline]
-    fn as_glyph(&self) -> Option<Glyph<'_>> {
+    fn as_glyph(&self) -> Option<Cluster<'_>> {
         Grapheme::as_glyph(self)
     }
 
@@ -101,7 +115,7 @@ impl Source for Grapheme {
 
 impl Source for Result<Grapheme, GraphemeError> {
     #[inline]
-    fn as_glyph(&self) -> Option<Glyph<'_>> {
+    fn as_glyph(&self) -> Option<Cluster<'_>> {
         self.as_ref().map(Grapheme::as_glyph).unwrap_or(None)
     }
 
@@ -113,7 +127,7 @@ impl Source for Result<Grapheme, GraphemeError> {
 
 impl<S: Source> Source for Option<S> {
     #[inline]
-    fn as_glyph(&self) -> Option<Glyph<'_>> {
+    fn as_glyph(&self) -> Option<Cluster<'_>> {
         self.as_ref().map(|s| s.as_glyph()).unwrap_or(None)
     }
 
@@ -125,7 +139,7 @@ impl<S: Source> Source for Option<S> {
 
 impl<S: Source + ?Sized> Source for &S {
     #[inline]
-    fn as_glyph(&self) -> Option<Glyph<'_>> {
+    fn as_glyph(&self) -> Option<Cluster<'_>> {
         (**self).as_glyph()
     }
 
@@ -198,7 +212,10 @@ mod tests {
     }
 
     #[test]
+    #[should_panic]
     fn a_non_ascii_byte_is_rejected() {
+        // A `u8` source is an ASCII byte; a lone byte above `0x7F` is not
+        // valid UTF-8 and is refused rather than reinterpreted as Latin-1.
         let _ = 0x80u8.class();
     }
 
@@ -228,7 +245,8 @@ mod tests {
     fn try_glyph_reports_what_needs_an_arena() {
         assert!(Source::grapheme(&"a").is_some());
         assert!(Source::grapheme(&FAMILY).is_none());
-        assert!(Source::grapheme(&"e\u{0301}").is_some());
+        // Two scalars is a cluster too, even when it renders one column.
+        assert!(Source::grapheme(&"e\u{0301}").is_none());
     }
 
     #[test]

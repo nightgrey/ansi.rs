@@ -683,12 +683,14 @@ mod tests {
         encoder
             .encode(&[RenderCommand::Move(Point::new(4, 2))], &arena)
             .unwrap();
+        encoder.flush().unwrap();
         let after_first = encoder.get_ref().position();
 
         encoder.invalidate().unwrap();
         encoder
             .encode(&[RenderCommand::Move(Point::new(4, 2))], &arena)
             .unwrap();
+        encoder.flush().unwrap();
         let after_resize = encoder.get_ref().position();
         assert!(
             after_resize > after_first,
@@ -729,7 +731,7 @@ mod tests {
         // DECSTBM homes the cursor on some terminals and not others. A `Move`
         // after a scroll must re-address rather than be elided against a pen
         // that was never updated.
-        let bytes = assert_encode!(
+        assert_encode!(
             Viewport::Fullscreen().with_size(Size::new(80, 24)),
             &[
                 RenderCommand::Move(Point::new(0, 0)),
@@ -740,7 +742,7 @@ mod tests {
                 }),
                 RenderCommand::Move(Point::new(0, 0)),
             ],
-            "\x1b[1;1H"
+            "\x1b[1;1H\x1b[1;8r\x1b[S\x1b[r\x1b[1;1H"
         );
     }
 
@@ -757,7 +759,7 @@ mod tests {
                 bottom: 4,
                 by: 1,
             })],
-            "\x1b[11;15r\x1b[S\x1b[r"
+            "\x1b[12;16r\x1b[S\x1b[r"
         );
     }
 

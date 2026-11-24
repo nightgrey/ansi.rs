@@ -1,4 +1,4 @@
-use crate::{Glyph, Grapheme, GraphemeError, Source};
+use crate::{Cluster, Grapheme, GraphemeError, Source};
 
 /// Read side: resolve handles to their text.
 ///
@@ -9,14 +9,17 @@ use crate::{Glyph, Grapheme, GraphemeError, Source};
 /// # Examples
 ///
 /// ```
-/// # use kosmos::{Arena, Grapheme, GraphemeContext};
+/// # use kosmos::{Arena, Grapheme, GraphemeContext, GraphemeContextMut};
 /// let mut arena = Arena::new();
-/// let glyph = arena.try_insert("e\u{0301}");
+/// let glyph = arena.try_insert("e\u{0301}").unwrap();
 ///
 /// assert_eq!(arena.get(glyph).unwrap(), "e\u{0301}");
-/// // A handle whose slot this arena never issued does not resolve.
-/// let dangling = Grapheme::from_u32(1 << 31 | 7);
-/// assert_eq!(arena.get(dangling), None);
+/// // A handle interned elsewhere does not resolve in an arena that never
+/// // issued its slot.
+/// let mut other = Arena::new();
+/// let foreign = other.try_insert("👨\u{200D}👩").unwrap();
+/// let mut empty = Arena::new();
+/// assert_eq!(empty.get(foreign), None);
 /// ```
 pub trait GraphemeContext {
     /// Resolve a handle to its text, or `None` if it does not resolve here.
@@ -26,14 +29,14 @@ pub trait GraphemeContext {
     /// returned text to live as long as the *handle* borrow, which for a
     /// temporary handle is not where the text lives. The returned text borrows
     /// the *context*, never the handle.
-    fn get(&self, glyph: Grapheme) -> Option<Glyph<'_>>;
+    fn get(&self, glyph: Grapheme) -> Option<Cluster<'_>>;
 
     /// [`text`](Self::get) with a fallback for handles that do not resolve.
     ///
     /// Both the context and the fallback outlive the result, so they share one
     /// lifetime.
-    fn get_or<'a>(&'a self, glyph: Grapheme, default: &'a str) -> Glyph<'a> {
-        self.get(glyph).unwrap_or_else(|| Glyph::from(default))
+    fn get_or<'a>(&'a self, glyph: Grapheme, default: &'a str) -> Cluster<'a> {
+        self.get(glyph).unwrap_or_else(|| Cluster::from(default))
     }
 }
 
@@ -47,9 +50,9 @@ pub trait GraphemeContext {
 /// let family = context.try_insert("👨\u{200D}👩").unwrap();
 /// assert!(family.is_extended());
 ///
-/// // Through a trait object, for a context-agnostic sink.
-/// let ctx: &mut dyn GraphemeContextMut = &mut context;
-/// assert_eq!(ctx.try_insert("中").unwrap(), Grapheme::from('中'));
+/// // The context can be reborrowed and forwarded anywhere that takes one.
+/// let mut reborrowed = &mut context;
+/// assert_eq!(reborrowed.try_insert("中").unwrap(), Grapheme::from('中'));
 /// ```
 pub trait GraphemeContextMut {
     /// Allocates the given cluster.
@@ -58,10 +61,7 @@ pub trait GraphemeContextMut {
     /// Inserts the given source and returns a [`Grapheme`] or [`Grapheme::REPLACEMENT`].
     ///
     /// Inline sources are returned without allocation.
-    fn insert(&mut self, source: impl Source) -> Grapheme
-    where
-        Self: Sized,
-    {
+    fn insert(&mut self, source: impl Source) -> Grapheme {
         self.try_insert(source).unwrap_or(Grapheme::REPLACEMENT)
     }
 
@@ -69,10 +69,7 @@ pub trait GraphemeContextMut {
     ///
     /// Inline sources are returned without allocation.
     #[inline]
-    fn try_insert(&mut self, source: impl Source) -> Result<Grapheme, GraphemeError>
-    where
-        Self: Sized,
-    {
+    fn try_insert(&mut self, source: impl Source) -> Result<Grapheme, GraphemeError> {
         if let Some(grapheme) = source.grapheme() {
             return Ok(grapheme);
         }
@@ -90,14 +87,14 @@ impl<C: GraphemeContextMut + ?Sized> GraphemeContextMut for &mut C {
 
 impl<C: GraphemeContext + ?Sized> GraphemeContext for &C {
     #[inline]
-    fn get(&self, glyph: Grapheme) -> Option<Glyph<'_>> {
+    fn get(&self, glyph: Grapheme) -> Option<Cluster<'_>> {
         (**self).get(glyph)
     }
 }
 
 impl<C: GraphemeContext + ?Sized> GraphemeContext for &mut C {
     #[inline]
-    fn get(&self, glyph: Grapheme) -> Option<Glyph<'_>> {
+    fn get(&self, glyph: Grapheme) -> Option<Cluster<'_>> {
         (**self).get(glyph)
     }
 }

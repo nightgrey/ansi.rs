@@ -1,5 +1,8 @@
 use super::BufferSliceIndex;
-use crate::{AnyGraphemeSources, Arena, BufferIndex, BufferRange, BufferWithin, Cell, CellsExt, Grapheme, GraphemeContext, GraphemeSource, GraphemeSources};
+use crate::{
+    Arena, BufferIndex, BufferRange, BufferWithin, Cell, CellsExt, Grapheme,
+    GraphemeContext, GraphemeSource, GraphemeSources,
+};
 use ansi::{Style, Styled};
 use core::slice;
 use derive_more::{AsMut, AsRef, Deref, DerefMut, IntoIterator};
@@ -400,7 +403,7 @@ impl Buffer {
     pub fn put(
         &mut self,
         index: impl BufferIndex,
-        grapheme: Grapheme,
+        grapheme: impl GraphemeSource,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         let index = self.index_of(index);

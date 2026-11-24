@@ -87,7 +87,6 @@ impl Decoder {
         collection
     }
 
-
     pub fn flush(&mut self) -> Flush {
         Flush::new(self)
     }
@@ -182,7 +181,7 @@ impl Decoder {
                 Incremental::None(0) => break,
                 Incremental::None(n) => i += n,
             }
-        };
+        }
 
         self.buffer.drain(..i);
         result

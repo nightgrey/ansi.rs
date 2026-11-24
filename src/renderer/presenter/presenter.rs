@@ -133,8 +133,8 @@ impl Default for Presenter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Scroll;
     use crate::Cell;
+    use crate::Scroll;
 
     fn buffer(width: u16, height: u16, rows: &[(u16, u16, &str)]) -> Buffer {
         let mut buffer = Buffer::new(width, height);

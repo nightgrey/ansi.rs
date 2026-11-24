@@ -1,7 +1,7 @@
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
-use syn::{parse_macro_input, Attribute, Data, DeriveInput, Fields, Ident, LitInt, Type};
+use syn::{Attribute, Data, DeriveInput, Fields, Ident, LitInt, Type, parse_macro_input};
 
 // ===========================================================================
 // Entry point — one attribute, two behaviours

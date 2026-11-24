@@ -1,9 +1,9 @@
 use ansi::{Color, PartialStyled};
 use criterion::{Criterion, criterion_group, criterion_main};
+use geometry::Size;
 use kosmos::mono::{Mono, Padding, Styled, VStack};
 use kosmos::*;
 use std::time::Duration;
-use geometry::Size;
 
 fn bench_paint(c: &mut Criterion) {
     let mut g = c.benchmark_group("paint");
@@ -12,10 +12,10 @@ fn bench_paint(c: &mut Criterion) {
 
     let mut buffer = Buffer::new(120, 40);
     let mut arena = Arena::new();
-    let layout = VStack::new([
-        Styled::new(Padding::new("Hello").with(1))
-            .background(Color::Black)
-            .foreground(Color::White)]).with([Styled::new(()).background(Color::White)]);
+    let layout = VStack::new([Styled::new(Padding::new("Hello").with(1))
+        .background(Color::Black)
+        .foreground(Color::White)])
+    .with([Styled::new(()).background(Color::White)]);
 
     g.bench_function("paint_120x40", |b| {
         b.iter(|| {

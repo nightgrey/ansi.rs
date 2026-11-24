@@ -475,7 +475,12 @@ impl Rig {
         if got != self.buffer.front {
             let mut diff = String::new();
             for y in 0..self.buffer.front.height() {
-                for (x, (t, e)) in unsafe {got.row_unchecked(y).iter().zip(self.buffer.front.row_unchecked(y)).enumerate() } {
+                for (x, (t, e)) in unsafe {
+                    got.row_unchecked(y)
+                        .iter()
+                        .zip(self.buffer.front.row_unchecked(y))
+                        .enumerate()
+                } {
                     if t != e {
                         diff += &format!("({x}, {y}): terminal {t:?} ≠ expected {e:?}\n");
                     }

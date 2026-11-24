@@ -99,7 +99,6 @@ const impl<B: [const] Bounded<N>, N: [const] Number> Bounded<N> for &B {
 
     fn max_x(&self) -> N {
         B::max_x(self)
-
     }
 
     fn max_y(&self) -> N {

@@ -30,12 +30,11 @@
 
 use ansi::Write as _;
 use geometry::{Rect, Size};
-use rustix::io::{ioctl_fionbio, FdFlags, fcntl_getfd, fcntl_setfd};
+use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+use rustix::io::{FdFlags, fcntl_getfd, fcntl_setfd, ioctl_fionbio};
 use rustix::termios::{OptionalActions, Termios, Winsize, tcgetattr, tcgetwinsize, tcsetattr};
 use std::io;
 use std::os::fd::AsFd;
-use rustix::fs::{fcntl_getfl, OFlags, fcntl_setfl};
-
 
 pub type Flags = OFlags;
 

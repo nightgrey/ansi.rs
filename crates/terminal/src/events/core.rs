@@ -11,7 +11,7 @@ pub struct EventCore {
     decoder: Decoder,
     queue: VecDeque<Event>,
     pending: Option<Instant>,
-    eof: bool
+    eof: bool,
 }
 
 impl EventCore {
@@ -23,7 +23,7 @@ impl EventCore {
             decoder: Decoder::new(),
             queue: VecDeque::new(),
             pending: None,
-            eof: false
+            eof: false,
         }
     }
 
@@ -33,7 +33,8 @@ impl EventCore {
     }
 
     pub fn feed(&mut self, bytes: &[u8]) {
-        self.decoder.run(bytes, |event| Self::push_impl(&mut self.queue, event));
+        self.decoder
+            .run(bytes, |event| Self::push_impl(&mut self.queue, event));
         self.pending = self.decoder.has_pending().then_some(Instant::now());
     }
 
@@ -52,11 +53,11 @@ impl EventCore {
     pub fn first(&self, predicate: &mut impl FnMut(&Event) -> bool) -> Option<usize> {
         self.queue.iter().position(predicate)
     }
-    
+
     pub fn contains(&self, predicate: &mut impl FnMut(&Event) -> bool) -> bool {
         self.queue.iter().rev().any(predicate)
     }
-    
+
     pub fn is_eof(&self) -> bool {
         self.eof
     }
@@ -70,7 +71,8 @@ impl EventCore {
     }
 
     pub fn flush(&mut self) {
-        self.decoder.flush_with(|event| Self::push_impl(&mut self.queue, event));
+        self.decoder
+            .flush_with(|event| Self::push_impl(&mut self.queue, event));
         self.pending = None;
     }
 
@@ -97,9 +99,15 @@ impl EventCore {
         }
     }
 
-    pub fn finish(&mut self) { self.flush(); self.eof = true; }
+    pub fn finish(&mut self) {
+        self.flush();
+        self.eof = true;
+    }
 
-    pub fn finish_with(&mut self, f: impl FnMut(Event)) { self.flush_with(f); self.eof = true; }
+    pub fn finish_with(&mut self, f: impl FnMut(Event)) {
+        self.flush_with(f);
+        self.eof = true;
+    }
 
     pub fn len(&self) -> usize {
         self.queue.len()
@@ -109,7 +117,11 @@ impl EventCore {
         match &event {
             // Resize is idempotent state: only the latest matters.
             Event::Resize(_) => {
-                if let Some(slot) = queue.iter_mut().rev().find(|x| matches!(x, Event::Resize(_))) {
+                if let Some(slot) = queue
+                    .iter_mut()
+                    .rev()
+                    .find(|x| matches!(x, Event::Resize(_)))
+                {
                     *slot = event;
                     return;
                 }
@@ -146,10 +158,10 @@ pub type DrainCore<'a> = std::collections::vec_deque::Drain<'a, Event>;
 mod tests {
     //! No ptys, no sleeping: time is just a number we pass in.
 
-    use std::thread::sleep;
     use super::*;
-    use serial_test::serial;
     use ansi::{Event, Key, KeyEvent};
+    use serial_test::serial;
+    use std::thread::sleep;
 
     fn ms(base: Instant, n: u64) -> Instant {
         base + Duration::from_millis(n)

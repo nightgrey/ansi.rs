@@ -1,4 +1,4 @@
-use crate::{SurfaceRef, Painter, PainterError};
+use crate::{Painter, PainterError, SurfaceRef};
 use geometry::Size;
 
 /// A node in the immediate-mode layout tree.

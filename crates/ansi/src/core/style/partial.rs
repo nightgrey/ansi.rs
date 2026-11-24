@@ -453,7 +453,7 @@ const impl From<Option<Style>> for PartialStyle {
     fn from(value: Option<Style>) -> Self {
         match value {
             Some(style) => PartialStyle::from(style),
-            None => PartialStyle::None
+            None => PartialStyle::None,
         }
     }
 }

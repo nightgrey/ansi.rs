@@ -7,8 +7,8 @@ use super::{
 use crate::{Sizing, Space};
 use ansi::{Attribute, Color};
 use compact_str::CompactString;
-use taffy::LengthPercentage;
 use number::Zero;
+use taffy::LengthPercentage;
 use taffy::prelude::TaffyZero;
 
 /// The CSS-like style of one document node.

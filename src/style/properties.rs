@@ -83,7 +83,6 @@ const impl From<u16> for Space<u16> {
     }
 }
 
-
 const impl<T> From<Space<T>> for Length<T>
 where
     T: [const] Destruct,

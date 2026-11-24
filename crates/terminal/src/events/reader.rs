@@ -1,17 +1,17 @@
 use super::*;
-use ansi::{Event};
+use ansi::Event;
 use std::io;
 use std::io::ErrorKind;
 use std::os::fd::OwnedFd;
 use std::time::{Duration, Instant};
-use utils::{Timeout};
+use utils::Timeout;
 
 #[derive(Debug)]
 pub struct EventReader {
     source: EventSource,
     core: EventCore,
     buf: Box<[u8]>,
-    last_contains: Option<usize>
+    last_contains: Option<usize>,
 }
 
 impl EventReader {
@@ -20,7 +20,7 @@ impl EventReader {
             source: EventSource::try_new()?,
             core: EventCore::new(),
             buf: vec![0; 4 * 1024].into_boxed_slice(),
-            last_contains: None
+            last_contains: None,
         })
     }
 
@@ -29,7 +29,7 @@ impl EventReader {
             source: EventSource::try_with(fd)?,
             core: EventCore::new(),
             buf: vec![0; 4 * 1024].into_boxed_slice(),
-            last_contains: None
+            last_contains: None,
         })
     }
     /// Returns a platform-specific waker that can unblock [`poll`](Self::poll) and
@@ -77,7 +77,7 @@ impl EventReader {
                     Ok(None) => {}
                     Err(error) => match error.kind() {
                         ErrorKind::UnexpectedEof => self.core.finish(),
-                        _ => return Err(error)
+                        _ => return Err(error),
                     },
                 }
             }
@@ -133,7 +133,7 @@ impl EventReader {
                     Ok(None) => {}
                     Err(error) => match error.kind() {
                         ErrorKind::UnexpectedEof => self.core.finish(),
-                        _ => return Err(error)
+                        _ => return Err(error),
                     },
                 }
             }
@@ -150,7 +150,7 @@ impl EventReader {
             }
         }
     }
-    
+
     pub fn read(&mut self, duration: impl Into<Option<Duration>>) -> io::Result<Option<Event>> {
         self.poll((duration), |_| true)
     }
@@ -175,7 +175,7 @@ impl EventReader {
         }
         Ok(self.core.drain(..amount))
     }
-    
+
     pub fn drain_with(&mut self, mut f: impl FnMut(Event)) -> io::Result<()> {
         if self.source.drain_sigwinch()? {
             f(Event::Resize(self.source.size()?));
@@ -190,9 +190,9 @@ impl EventReader {
                         ErrorKind::UnexpectedEof => {
                             self.core.finish_with(|e| f(e));
                             break;
-                        },
-                        _ => return Err(error)
-                    }
+                        }
+                        _ => return Err(error),
+                    },
                 }
             }
             self.core.flush_grace_with(f);
@@ -214,9 +214,9 @@ impl EventReader {
                         ErrorKind::UnexpectedEof => {
                             self.core.finish();
                             break;
-                        },
-                        _ => return Err(error)
-                    }
+                        }
+                        _ => return Err(error),
+                    },
                 }
             }
             self.core.flush_grace();
@@ -231,17 +231,16 @@ impl EventReader {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pty::{pty, PtyRaw};
+    use crate::pty::{PtyRaw, pty};
     use serial_test::serial;
+    use smol::stream::StreamExt;
     use std::io::Write;
     use std::net::Shutdown;
     use std::os::unix::net::UnixStream;
     use std::time::{Duration, Instant};
-    use smol::stream::StreamExt;
 
     #[test]
     #[serial]
@@ -282,7 +281,6 @@ mod tests {
         );
         Ok(())
     }
-
 
     // Regression tests for the event reading API.
     //

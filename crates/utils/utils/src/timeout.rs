@@ -63,7 +63,6 @@ impl Timeout {
         !self.has_elapsed()
     }
 
-    
     pub fn remaining(&self) -> Option<Duration> {
         self.duration
             .map(|duration| duration.saturating_sub(self.start.elapsed()))

@@ -138,7 +138,6 @@ impl Classifiable for Result<Grapheme, GraphemeError> {
     }
 }
 
-
 impl<S: Classifiable> Classifiable for Option<S> {
     fn class(&self) -> Class {
         self.as_ref()

@@ -1,9 +1,9 @@
 use ansi::Style;
 use derive_more::{Deref, DerefMut};
 use geometry::Point;
-use std::ops;
 use maybe::Maybe;
 use number::SaturatingAdd;
+use std::ops;
 
 /// The encoder's pen: where the cursor is assumed to be, and which style is
 /// assumed active.
@@ -28,7 +28,8 @@ impl Pen {
 
     /// Advance the assumed cursor position by `by`.
     pub fn move_by(&mut self, by: Point) {
-        self.point.replace(self.point.unwrap_or(Point::ZERO).saturating_add(by));
+        self.point
+            .replace(self.point.unwrap_or(Point::ZERO).saturating_add(by));
     }
 
     /// Forget where the cursor is.

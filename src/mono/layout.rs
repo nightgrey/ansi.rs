@@ -1,5 +1,5 @@
 use super::{AnyMono, Mono};
-use crate::{Align, BasePaintContext, SurfaceRef, PaintContext, Painter, PainterError};
+use crate::{Align, BasePaintContext, PaintContext, Painter, PainterError, SurfaceRef};
 use geometry::Axis;
 use geometry::{Bounded, Rect, Size, Split};
 use smallvec::SmallVec;

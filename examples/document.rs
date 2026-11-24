@@ -5,7 +5,9 @@
 //! The immediate-mode counterpart is `canvas.rs`.
 
 use ansi::{Color, Key, KeyEventKind, Meta};
-use kosmos::{CompositorOptions, BorderStyle, Document, Element, Layer, Compositor, Stylize, CompositorError};
+use kosmos::{
+    BorderStyle, Compositor, CompositorError, CompositorOptions, Document, Element, Layer, Stylize,
+};
 use std::io;
 use std::io::stdout;
 use std::process::exit;
@@ -94,7 +96,7 @@ fn wait_for_ctrl_c() -> io::Result<()> {
     // A blocking wait, for the same reason as in `immediate.rs`: polling
     // `try_read` in a loop would spin, and a timed `find` would wake up with
     // nothing to do.
-    
+
     loop {
         if let Some(event) = events().poll(None, |event| {
             event.key().is_some_and(|key| {

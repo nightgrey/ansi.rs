@@ -61,7 +61,7 @@ pub use itoa::*;
 
 pub use counting_writer::*;
 
-pub use utils_derive::{state_machine, transition, bit};
+pub use utils_derive::{bit, state_machine, transition};
 
 mod delta;
 mod timeout;

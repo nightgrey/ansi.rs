@@ -2,10 +2,10 @@ use std::io;
 use std::io::ErrorKind;
 use std::time::Duration;
 
+use crate::events;
 use ansi::{Parameterized, Prefix, Write};
 use geometry::Point;
 use utils::Timeout;
-use crate::events;
 
 /// How long [`TtyOps::try_cursor_position`] waits for the terminal to answer.
 pub const CURSOR_POSITION_TIMEOUT: Duration = Duration::from_millis(100);
@@ -78,7 +78,9 @@ impl<W: io::Write> TtyOps for W {
         // deadlock us, and a reader elsewhere owns whatever arrives anyway.
         let timeout = Timeout::new(timeout);
 
-        if let Some(event) = events().poll(timeout.remaining_or_zero(), is_cursor_position_report)? {
+        if let Some(event) =
+            events().poll(timeout.remaining_or_zero(), is_cursor_position_report)?
+        {
             // The predicate above guarantees a CSI, but a reply that never made it
             // through must not panic here.
             let csi = event.csi_sequence().unwrap();

@@ -1,6 +1,4 @@
-use crate::{
-    Display, Element, ElementId, ElementKind, Position, Space, Spacing, Style,
-};
+use crate::{Display, Element, ElementId, ElementKind, Position, Space, Spacing, Style};
 use compact_str::CompactString;
 use geometry::{Bounded, Edges, Point, Rect};
 use smallvec::SmallVec;

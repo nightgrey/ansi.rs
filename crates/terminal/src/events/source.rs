@@ -1,22 +1,35 @@
+use crate::pty::PtyRaw;
+use crate::{FdOps, Flags};
+use derive_more::{Deref, DerefMut};
+use geometry::Size;
 use rustix::{
-    event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec},
-    fs::{open, Mode},
-    io::{read, write, Errno},
+    event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll},
+    fs::{Mode, open},
+    io::{Errno, read, write},
 };
-use signal_hook::{consts::SIGWINCH, low_level::{pipe, unregister}, SigId};
-use std::{io, os::{fd::OwnedFd}, sync::Arc, time::{Duration, Instant}};
+use signal_hook::{
+    SigId,
+    consts::SIGWINCH,
+    low_level::{pipe, unregister},
+};
 use std::fmt::{Debug, Formatter};
 use std::io::Read;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, RawFd};
 use std::os::unix::net::UnixStream;
-use derive_more::{Deref, DerefMut};
-use geometry::Size;
-use utils::{bit};
-use crate::{Flags, FdOps, };
-use crate::pty::PtyRaw;
+use std::{
+    io,
+    os::fd::OwnedFd,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use utils::bit;
 
 #[bit(3)]
-struct Ready { tty: bool, sigwinch: bool, wake: bool }
+struct Ready {
+    tty: bool,
+    sigwinch: bool,
+    wake: bool,
+}
 impl Default for Ready {
     fn default() -> Self {
         Ready::empty()
@@ -36,9 +49,13 @@ impl EventSource {
         // `stdout`, and it should be the only handle draining the input
         // queue the poller watches.
         #[cfg(not(test))]
-        let fd = open("/dev/tty", Flags::RDWR | Flags::NONBLOCK | Flags::CLOEXEC, Mode::empty())?;
-       #[cfg(test)]
-       let fd = PtyRaw::try_new()?.try_clone_to_owned()?;
+        let fd = open(
+            "/dev/tty",
+            Flags::RDWR | Flags::NONBLOCK | Flags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        #[cfg(test)]
+        let fd = PtyRaw::try_new()?.try_clone_to_owned()?;
 
         Self::try_with(fd)
     }
@@ -48,25 +65,41 @@ impl EventSource {
         let wake = eventfd(0, EventfdFlags::NONBLOCK | EventfdFlags::CLOEXEC)?;
         fd.set_flags(Flags::RDWR | Flags::NONBLOCK | Flags::CLOEXEC)?;
 
-        Ok(Self { fd, signals, wake: Arc::new(wake) })
+        Ok(Self {
+            fd,
+            signals,
+            wake: Arc::new(wake),
+        })
     }
 
-    pub fn waker(&self) -> Waker { Waker(self.wake.clone()) }
+    pub fn waker(&self) -> Waker {
+        Waker(self.wake.clone())
+    }
 
     pub fn wait(&self, until: Option<Instant>) -> io::Result<Ready> {
         let mut fds = [
-            PollFd::new(&self.fd, PollFlags::IN ),
+            PollFd::new(&self.fd, PollFlags::IN),
             PollFd::new(&self.signals, PollFlags::IN),
             PollFd::new(&*self.wake, PollFlags::IN),
         ];
 
-        match poll(&mut fds, until.map(|instant| Timespec::try_from(instant.saturating_duration_since(Instant::now())).unwrap_or_default()).as_ref()) {
+        match poll(
+            &mut fds,
+            until
+                .map(|instant| {
+                    Timespec::try_from(instant.saturating_duration_since(Instant::now()))
+                        .unwrap_or_default()
+                })
+                .as_ref(),
+        ) {
             Ok(_) => {}
             Err(Errno::INTR) => return Ok(Ready::default()),
             Err(e) => return Err(e.into()),
         }
         Ok(Ready::new(
-            fds[0].revents().intersects(PollFlags::IN | PollFlags::HUP | PollFlags::ERR),
+            fds[0]
+                .revents()
+                .intersects(PollFlags::IN | PollFlags::HUP | PollFlags::ERR),
             fds[1].revents().intersects(PollFlags::IN),
             fds[2].revents().intersects(PollFlags::IN),
         ))
@@ -99,7 +132,8 @@ impl EventSource {
 
     pub fn drain_wake(&self) -> io::Result<()> {
         let mut b = [0u8; 8];
-        match read(&*self.wake, &mut b) { // eventfd read resets the counter
+        match read(&*self.wake, &mut b) {
+            // eventfd read resets the counter
             Ok(_) | Err(Errno::AGAIN) => Ok(()),
             Err(e) => Err(e.into()),
         }
@@ -124,7 +158,10 @@ impl Signals {
         read.set_nonblocking(true)?;
         write.set_nonblocking(true)?;
 
-        Ok(Self { read, id: pipe::register(SIGWINCH, write)? })
+        Ok(Self {
+            read,
+            id: pipe::register(SIGWINCH, write)?,
+        })
     }
 
     /// Drain the pipe without blocking. True if at least one SIGWINCH was
@@ -144,7 +181,9 @@ impl Signals {
 }
 
 impl Drop for Signals {
-    fn drop(&mut self) { unregister(self.id); }
+    fn drop(&mut self) {
+        unregister(self.id);
+    }
 }
 
 impl AsFd for Signals {

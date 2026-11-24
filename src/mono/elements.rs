@@ -1,6 +1,7 @@
 use super::layout::{measure, render};
 use super::{AnyMono, Mono};
-use crate::{Align, BasePaintContext, BorderStyle, SurfaceRef, Painter, PainterError};
+use crate::PaintContext;
+use crate::{Align, BasePaintContext, BorderStyle, Painter, PainterError, SurfaceRef};
 use ansi::{PartialStyle, Style};
 use derive_more::{Deref, DerefMut};
 use geometry::Axis;
@@ -8,7 +9,6 @@ use geometry::{Bounded, Edges, Inset, OrdBy, Point, Size};
 use number::{SaturatingAdd, SaturatingSub, Zero};
 use std::borrow::Cow;
 use unicode_width::UnicodeWidthStr;
-use crate::PaintContext;
 
 impl Mono for () {
     fn measure(&self, space: Size) -> Size {

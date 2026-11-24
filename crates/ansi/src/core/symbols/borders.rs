@@ -1,5 +1,5 @@
 use super::{Block, LineSymbols};
-use geometry::{Edges};
+use geometry::Edges;
 use maybe::Maybe;
 use unicode_width::UnicodeWidthChar;
 

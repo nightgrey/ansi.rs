@@ -1,8 +1,9 @@
+use crate::PaintContext;
 use crate::{
-    BorderStyle, Element, ElementId, ElementKind, Layer, LayerId, Layers, Layout, LayoutContext,
-    Length, Painter, PainterError, Space, Spacing, Style, Stylize, PaintSurface,
+    BorderStyle, Element, ElementId, Layer, LayerId, Layers, Layout, LayoutContext,
+    Length, PaintSurface, Painter, PainterError, Space, Spacing, Style, Stylize,
 };
-use crate::{SurfaceRef, Target, RenderError};
+use crate::{RendererError, SurfaceRef, Target};
 use geometry::{Bounded, Point, Rect, Size, Union};
 use number::{Max, Zero};
 use smallvec::SmallVec;
@@ -11,7 +12,6 @@ use tree::{
     Ancestors, At, Children, Descendants, FollowingSiblings, Id, NodeEdge, PrecedingSiblings,
     Predecessors, ReverseTraverse, Secondary, Traverse, Tree,
 };
-use crate::PaintContext;
 
 /// A tree of styled elements with resolved geometry and a z-ordered layer table.
 ///
@@ -297,7 +297,7 @@ impl<'a> Document<'a> {
     /// coordinates and resolves each layer's bounding rect.
     ///
     /// Returns the root's content size in cells.
-    pub fn measure(&mut self, space: Spacing) -> Result<Size, RenderError> {
+    pub fn measure(&mut self, space: Spacing) -> Result<Size, RendererError> {
         LayoutContext::new(
             &mut self.elements,
             &mut self.layouts,
@@ -505,11 +505,11 @@ impl IndexMut<LayerId> for Document<'_> {
 }
 
 impl Target for Document<'_> {
-    fn measure(&mut self, ctx: Spacing) -> Result<Size, RenderError> {
+    fn measure(&mut self, ctx: Spacing) -> Result<Size, RendererError> {
         Document::measure(self, ctx)
     }
 
-    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RenderError> {
+    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RendererError> {
         Document::paint_into(self, painter)?;
 
         Ok(())

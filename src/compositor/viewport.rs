@@ -147,7 +147,11 @@ impl Viewport {
         self
     }
 
-    pub fn set_content_and_then(&mut self, content: impl Into<Option<Size>>, f: impl FnOnce()) -> &mut Self {
+    pub fn set_content_and_then(
+        &mut self,
+        content: impl Into<Option<Size>>,
+        f: impl FnOnce(),
+    ) -> &mut Self {
         let content: Option<Size> = content.into();
         if self.content != content {
             self.content = content;
@@ -203,8 +207,8 @@ impl Viewport {
 
     pub fn fit_and_then(&mut self, content: impl Into<Option<Size>>, f: impl FnOnce()) {
         let content = content.into();
-         if self.content != content {
-            self.content  = content;
+        if self.content != content {
+            self.content = content;
             self.recompute();
             f()
         }
@@ -238,21 +242,20 @@ impl Viewport {
                 self.bounds = Bounds::new(Point::ZERO, self.size);
             }
             ViewportMode::Inline(max) => {
-                let origin = Point::new(
-                    0,
-                    self.origin
-                        .y.min(self.size.height)
-                );
+                let origin = Point::new(0, self.origin.y.min(self.size.height));
 
-                self.bounds = Bounds::new(origin, Size {
-                    width: self.size.width.saturating_sub(origin.x),
-                    height: self
-                        .content
-                        .map(|c| c.height)
-                        .unwrap_or(self.size.height)
-                        .min(max.unwrap_or(u16::MAX))
-                        .min(self.size.height.saturating_sub(origin.y)),
-                });
+                self.bounds = Bounds::new(
+                    origin,
+                    Size {
+                        width: self.size.width.saturating_sub(origin.x),
+                        height: self
+                            .content
+                            .map(|c| c.height)
+                            .unwrap_or(self.size.height)
+                            .min(max.unwrap_or(u16::MAX))
+                            .min(self.size.height.saturating_sub(origin.y)),
+                    },
+                );
             }
             ViewportMode::Fixed(rect) => {
                 let screen = Point::new(self.size.width, self.size.height);
@@ -267,6 +270,11 @@ impl Viewport {
                 self.bounds = Bounds::new(min, Size::new(max.x - min.x, max.y - min.y));
             }
         }
+    }
+
+    pub fn recomputed(mut self) -> Self {
+        self.recompute();
+        self
     }
 }
 
@@ -778,19 +786,7 @@ mod tests {
 
     #[test]
     fn a_tiny_window_clamps_to_row_zero() {
-        assert_eq!(
-            Viewport::Inline(24)
-                .fitted(Size::new(10, 0))
-                .origin()
-                .y,
-            0
-        );
-        assert_eq!(
-            Viewport::Inline(24)
-                .fitted(Size::new(10, 1))
-                .origin()
-                .y,
-            0
-        );
+        assert_eq!(Viewport::Inline(24).fitted(Size::new(10, 0)).origin().y, 0);
+        assert_eq!(Viewport::Inline(24).fitted(Size::new(10, 1)).origin().y, 0);
     }
 }

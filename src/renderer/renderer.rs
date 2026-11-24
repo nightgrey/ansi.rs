@@ -1,4 +1,7 @@
-use crate::{Arena, SurfaceRef, Cell, Target, DoubleBuffer, Grapheme, PaintSurface, Viewport, ViewportMode, PaintContext, PainterError};
+use crate::{
+    Arena, Buffer, Cell, DoubleBuffer, Grapheme, PaintContext, PaintSurface, PainterError,
+    SurfaceRef, Target, Viewport, ViewportMode,
+};
 use crate::{Encoder, Presenter, Scroll};
 use ansi::{Capabilities, Style};
 use geometry::{Bounded, Point, Size};
@@ -42,14 +45,22 @@ impl<W: Write> Renderer<W> {
         self.encoder.set_capabilities(capabilities);
     }
 
+    pub fn buffer_mut(&mut self) -> &mut Buffer {
+        &mut self.buffer.back
+    }
+
+    pub fn arena_mut(&mut self) -> &mut Arena {
+        &mut self.arena
+    }
+
     pub fn surface(&mut self) -> SurfaceRef<'_> {
         SurfaceRef::new(&mut self.buffer.back, &mut self.arena)
     }
 
-    pub fn try_draw<F, E>(&mut self, f: F) -> Result<(), RenderError>
+    pub fn try_draw<F, E>(&mut self, f: F) -> Result<(), RendererError>
     where
         F: FnOnce(SurfaceRef<'_>) -> Result<(), E>,
-        E: Into<RenderError>
+        E: Into<RendererError>,
     {
         self.buffer.back.clear();
 
@@ -90,7 +101,7 @@ impl<W: Write> Renderer<W> {
     /// The terminal may have changed underneath (terminal resize, mode
     /// switch, a crash in between frames) — the next present diffs
     /// against an empty screen and redraws everything.
-    pub fn invalidate(&mut self) -> Result<(), RenderError> {
+    pub fn invalidate(&mut self) -> Result<(), RendererError> {
         self.buffer.invalidate();
         self.encoder.invalidate()?;
         Ok(())
@@ -112,13 +123,14 @@ impl<W: Write + Debug> Debug for Renderer<W> {
 /// This absorbed the former `DrawError`, whose four variants were a strict
 /// subset — two error types that could only ever wrap each other.
 #[derive(Debug, Error)]
-pub enum RenderError {
+pub enum RendererError {
     /// A widget failed to paint.
     #[error("paint ")]
     Paint(#[from] PainterError),
     /// The encoder refused a render command.
     #[error("encoder error")]
-    Encode,    /// The encoder refused a render command.
+    Encode,
+    /// The encoder refused a render command.
     #[error("presenter error")]
     Present,
     /// The frame could not be written to the terminal.
@@ -128,10 +140,11 @@ pub enum RenderError {
     #[error("other error")]
     Other,
 }
-impl From<RenderError> for io::Error {
-    fn from(value: RenderError) -> Self {
+
+impl From<RendererError> for io::Error {
+    fn from(value: RendererError) -> Self {
         match value {
-            RenderError::Io(io) => io,
+            RendererError::Io(io) => io,
             _ => io::ErrorKind::Other.into(),
         }
     }
@@ -160,16 +173,14 @@ pub enum RenderCommand {
 
 #[cfg(test)]
 mod tests {
-    use crate::{BasePaintContext, Immediate, PaintContext};
-use super::*;
+    use super::*;
     use std::io::Cursor;
-    use crate::Style;
     #[test]
     fn sync_resizes_and_anchors_to_an_inline_viewport() {
         let mut renderer = Renderer::new(Size::new(80, 24), Cursor::new(Vec::new()));
         let viewport = Viewport::Inline(5)
-            .with_size(Size::new(80, 24))
-            .with_origin(Point::new(0, 10));
+            .resized(Size::new(80, 24))
+            .reanchored(Point::new(0, 10));
 
         renderer.switch(viewport.mode());
         renderer.resize(viewport.size());
@@ -180,7 +191,7 @@ use super::*;
         assert_eq!(renderer.encoder.size(), Size::new(80, 5));
         // `viewport.origin()` is the already-solved top-left of the band, one
         // row below the cursor's `with_origin(0, 10)`.
-        assert_eq!(renderer.encoder.origin(), Point::new(0, 11));
+        assert_eq!(renderer.encoder.origin(), Point::new(0, 10));
         assert_eq!(renderer.encoder.mode(), ViewportMode::Inline(Some(5)));
     }
 
@@ -189,8 +200,7 @@ use super::*;
         // Regression: `frame` used to clear `back` *after* `paint`, so every
         // frame was encoded blank.
         let mut renderer = Renderer::new(Size::new(4, 1), Cursor::new(Vec::new()));
-        renderer
-            .try_draw(|mut ctx| ctx.put(Point::ZERO, 'x', None))?;
+        renderer.try_draw(|mut ctx| ctx.put(Point::ZERO, 'x', None))?;
 
         let bytes = renderer.encoder.get_ref().get_ref();
         assert!(

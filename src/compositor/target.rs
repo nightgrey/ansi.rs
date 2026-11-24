@@ -1,4 +1,6 @@
-use crate::{SurfaceRef, Document, PaintContext, PaintSurface, Painter, PainterError, RenderError, Spacing};
+use crate::{
+    Document, PaintContext, PaintSurface, Painter, PainterError, RendererError, Spacing, SurfaceRef,
+};
 use geometry::Size;
 use number::Max;
 
@@ -10,28 +12,29 @@ use number::Max;
 /// at the head of `paint` (see [`Document`]).
 pub trait Target {
     /// The size this content wants under `space`, in cells.
-    fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError>;
+    fn measure(&mut self, spacing: Spacing) -> Result<Size, RendererError>;
     /// Paints this content.
-    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RenderError>;
+    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RendererError>;
 }
 impl<T: Target + ?Sized> Target for &mut T {
-    fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError> {
+    fn measure(&mut self, spacing: Spacing) -> Result<Size, RendererError> {
         Target::measure(*self, spacing)
     }
-    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RenderError> {
+    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RendererError> {
         Target::paint(*self, painter)
     }
 }
 pub struct Immediate<F: FnMut(&mut Painter<SurfaceRef>) -> Result<(), PainterError>>(pub F);
 
 impl<F> Target for Immediate<F>
-    where F: FnMut(&mut Painter<SurfaceRef>) -> Result<(), PainterError>
+where
+    F: FnMut(&mut Painter<SurfaceRef>) -> Result<(), PainterError>,
 {
-    fn measure(&mut self, _spacing: Spacing) -> Result<Size, RenderError> {
+    fn measure(&mut self, _spacing: Spacing) -> Result<Size, RendererError> {
         Ok(Size::MAX)
     }
 
-    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RenderError> {
+    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RendererError> {
         (self.0)(painter)?;
         Ok(())
     }
@@ -42,7 +45,7 @@ mod tests {
     use super::*;
     use crate::{Arena, BasePaintContext, Buffer};
     use ansi::Color;
-    use geometry::{Bounded, Point, Rect};
+    use geometry::{Point, Rect};
 
     #[test]
     fn a_paint_closure_draws_into_the_surface() {
@@ -54,7 +57,9 @@ mod tests {
             Ok(())
         });
 
-        content.paint(&mut Painter::new(SurfaceRef::new(&mut buffer, &mut arena))).unwrap();
+        content
+            .paint(&mut Painter::new(SurfaceRef::new(&mut buffer, &mut arena)))
+            .unwrap();
 
         assert_eq!(buffer[Point::ZERO].style.background, Color::Red);
     }

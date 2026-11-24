@@ -1,8 +1,5 @@
-use super::BufferIndex;
-use crate::{
-    Arena, BufferIndexOf, BufferRangeIndex, BufferSingleIndex, BufferWithin, Cell, CellsExt,
-    Grapheme, GraphemeContext, GraphemeSource, GraphemeSources,
-};
+use super::BufferSliceIndex;
+use crate::{AnyGraphemeSources, Arena, BufferIndex, BufferRange, BufferWithin, Cell, CellsExt, Grapheme, GraphemeContext, GraphemeSource, GraphemeSources};
 use ansi::{Style, Styled};
 use core::slice;
 use derive_more::{AsMut, AsRef, Deref, DerefMut, IntoIterator};
@@ -12,7 +9,7 @@ use std::fmt::{Debug, Display, Write};
 use std::iter::StepBy;
 use std::ops::{Bound, Index, IndexMut, RangeBounds};
 use std::slice::{Iter, IterMut, SliceIndex};
-use std::{fmt, ops};
+use std::{fmt, iter, ops};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -167,7 +164,7 @@ impl Buffer {
 
     /// Returns the cell at `index`, if in bounds.
     #[inline]
-    pub fn get<I: BufferIndex>(&self, index: I) -> Option<&I::Output> {
+    pub fn get<I: BufferSliceIndex>(&self, index: I) -> Option<&I::Output> {
         self.inner.get(index.into_slice_index(self))
     }
 
@@ -191,7 +188,7 @@ impl Buffer {
     /// assert_eq!(None, v.get(101));
     /// ```
     #[inline]
-    pub fn get_mut<I: BufferIndex>(&mut self, index: I) -> Option<&mut I::Output> {
+    pub fn get_mut<I: BufferSliceIndex>(&mut self, index: I) -> Option<&mut I::Output> {
         let index = index.into_slice_index(self);
         self.inner.get_mut(index)
     }
@@ -214,7 +211,7 @@ impl Buffer {
     /// [`get`]: slice::get
     /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
     #[inline]
-    pub unsafe fn get_unchecked<I: BufferIndex>(&self, index: I) -> &I::Output {
+    pub unsafe fn get_unchecked<I: BufferSliceIndex>(&self, index: I) -> &I::Output {
         self.inner.get_unchecked(index.into_slice_index(self))
     }
 
@@ -237,14 +234,14 @@ impl Buffer {
     /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
     ///
     #[inline]
-    pub unsafe fn get_unchecked_mut<I: BufferIndex>(&mut self, index: I) -> &mut I::Output {
+    pub unsafe fn get_unchecked_mut<I: BufferSliceIndex>(&mut self, index: I) -> &mut I::Output {
         let index = index.into_slice_index(self);
         self.inner.get_unchecked_mut(index)
     }
 
     /// Returns a grapheme.
     #[inline]
-    pub fn grapheme(&self, position: impl BufferIndex<Output = Cell>) -> Option<&Grapheme> {
+    pub fn grapheme(&self, position: impl BufferSliceIndex<Output = Cell>) -> Option<&Grapheme> {
         self.cell(position).map(|cell| &cell.grapheme)
     }
 
@@ -252,26 +249,29 @@ impl Buffer {
     #[inline]
     pub fn grapheme_mut(
         &mut self,
-        position: impl BufferIndex<Output = Cell>,
+        position: impl BufferSliceIndex<Output = Cell>,
     ) -> Option<&mut Grapheme> {
         self.cell_mut(position).map(|cell| &mut cell.grapheme)
     }
 
     /// Returns a cell of the given coordinate.
     #[inline]
-    pub fn cell(&self, position: impl BufferIndex<Output = Cell>) -> Option<&Cell> {
+    pub fn cell(&self, position: impl BufferSliceIndex<Output = Cell>) -> Option<&Cell> {
         self.get(position)
     }
 
     /// Returns a cell of the given coordinate.
     #[inline]
-    pub unsafe fn cell_unchecked(&self, position: impl BufferIndex<Output = Cell>) -> &Cell {
+    pub unsafe fn cell_unchecked(&self, position: impl BufferSliceIndex<Output = Cell>) -> &Cell {
         self.get_unchecked(position)
     }
 
     /// Returns a cell of the given coordinate.
     #[inline]
-    pub fn cell_mut(&mut self, position: impl BufferIndex<Output = Cell>) -> Option<&mut Cell> {
+    pub fn cell_mut(
+        &mut self,
+        position: impl BufferSliceIndex<Output = Cell>,
+    ) -> Option<&mut Cell> {
         self.get_mut(position)
     }
 
@@ -279,7 +279,7 @@ impl Buffer {
     #[inline]
     pub unsafe fn cell_unchecked_mut(
         &mut self,
-        position: impl BufferIndex<Output = Cell>,
+        position: impl BufferSliceIndex<Output = Cell>,
     ) -> &mut Cell {
         self.get_unchecked_mut(position)
     }
@@ -353,28 +353,28 @@ impl Buffer {
     /// assert!(buf.contains(0usize..50usize));  // valid range
     /// ```
     #[inline]
-    pub fn contains(&self, index: &impl BufferIndex) -> bool {
+    pub fn contains(&self, index: &impl BufferSliceIndex) -> bool {
         index.is_within(self)
     }
 
     #[inline]
-    pub fn index_of(&self, index: impl BufferSingleIndex) -> usize {
-        index.index(self)
+    pub fn index_of(&self, index: impl BufferIndex) -> usize {
+        index.into_index(self)
     }
 
     #[inline]
-    pub fn point_of(&self, index: impl BufferSingleIndex) -> Point {
-        index.index(self)
+    pub fn point_of(&self, index: impl BufferIndex) -> Point {
+        index.into_index(self)
     }
 
     #[inline]
-    pub fn range_of(&self, index: impl BufferIndex) -> ops::Range<usize> {
-        index.range(self)
+    pub fn range_of(&self, index: impl BufferSliceIndex) -> ops::Range<usize> {
+        index.into_range(self)
     }
 
     #[inline]
-    pub fn bounds_of(&self, index: impl BufferIndex) -> (Bound<usize>, Bound<usize>) {
-        index.bounds(self)
+    pub fn bounds_of(&self, index: impl BufferSliceIndex) -> (Bound<usize>, Bound<usize>) {
+        index.into_bounds(self)
     }
 
     /// Write a grapheme at the given index.
@@ -391,7 +391,7 @@ impl Buffer {
     /// let mut buf = Buffer::new(10, 5);
     /// let mut arena = Arena::new();
     /// // A skin-tone sequence is multi-scalar, so it interns.
-    /// let grapheme = arena.insert("👴🏿");
+    /// let grapheme = arena.try_insert("👴🏿");
     /// let written = buf.put((0, 0), grapheme, None);
     /// assert_eq!(written, Some(2));
     /// assert_eq!(arena.get(buf[Point::ZERO].grapheme).unwrap(), "👴🏿");
@@ -399,7 +399,7 @@ impl Buffer {
     /// ```
     pub fn put(
         &mut self,
-        index: impl BufferSingleIndex,
+        index: impl BufferIndex,
         grapheme: Grapheme,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
@@ -424,7 +424,7 @@ impl Buffer {
     ///
     /// let mut buf = Buffer::new(10, 5);
     /// let mut arena = Arena::new();
-    /// let grapheme = arena.insert("👴🏿");
+    /// let grapheme = arena.try_insert("👴🏿");
     /// let written = buf.put_unchecked((0, 0), grapheme, None);
     /// assert_eq!(written, 2);
     /// assert_eq!(arena.get(buf[Point::ZERO].grapheme).unwrap(), "👴🏿");
@@ -432,12 +432,12 @@ impl Buffer {
     /// ```
     pub fn put_unchecked(
         &mut self,
-        index: impl BufferSingleIndex,
-        grapheme: Grapheme,
+        index: impl BufferIndex,
+        grapheme: impl GraphemeSource,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         let index = self.index_of(index);
-        unsafe { self.get_unchecked_mut(index..) }.write(grapheme, style)
+        unsafe { self.get_unchecked_mut(index..) }.write(iter::once(grapheme), style)
     }
 
     /// Write sources from `index` to the end of the range it names.
@@ -459,12 +459,12 @@ impl Buffer {
     /// assert_eq!(buf[0], Cell::from("H"));
     ///
     /// // A multi-scalar cluster needs a context; it rides in with the sources.
-    /// buf.text(20.., "e\u{0301}".with_arena(&mut arena), None);
+    /// buf.text(20.., "e\u{0301}".with_context(&mut arena), None);
     /// assert_eq!(arena.get(buf[20usize].grapheme).unwrap(), "e\u{0301}");
     /// ```
     pub fn text(
         &mut self,
-        index: impl BufferIndex,
+        index: impl BufferSliceIndex,
         graphemes: impl GraphemeSources,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
@@ -478,7 +478,7 @@ impl Buffer {
     /// in bounds.
     pub fn text_unchecked(
         &mut self,
-        index: impl BufferIndex,
+        index: impl BufferSliceIndex,
         graphemes: impl GraphemeSources,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
@@ -768,7 +768,7 @@ impl Bounded<u16> for Buffer {
     }
 }
 
-impl<I: BufferIndex> Index<I> for Buffer {
+impl<I: BufferSliceIndex> Index<I> for Buffer {
     type Output = I::Output;
     fn index(&self, index: I) -> &Self::Output {
         let index = index.into_slice_index(self);
@@ -776,7 +776,7 @@ impl<I: BufferIndex> Index<I> for Buffer {
     }
 }
 
-impl<I: BufferIndex> IndexMut<I> for Buffer {
+impl<I: BufferSliceIndex> IndexMut<I> for Buffer {
     fn index_mut(&mut self, index: I) -> &mut Self::Output {
         let index = index.into_slice_index(self);
         IndexMut::index_mut(&mut self.inner, index)

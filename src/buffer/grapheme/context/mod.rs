@@ -1,7 +1,7 @@
 mod arena;
 mod context;
-mod error;
+mod null;
 
 pub use arena::Arena;
-pub use context::{GraphemeContext, GraphemeContextMut, Null};
-pub use error::GraphemeError;
+pub use context::{GraphemeContext, GraphemeContextMut};
+pub use null::*;

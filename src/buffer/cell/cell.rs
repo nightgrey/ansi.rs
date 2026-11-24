@@ -170,13 +170,13 @@ impl Cell {
     /// when a fallback will do.
     #[must_use]
     pub fn text(&self) -> Option<Glyph<'_>> {
-        self.grapheme.glyph()
+        self.grapheme.as_glyph()
     }
 
     /// [`text`](Self::text), falling back to `default`.
     #[must_use]
     pub fn text_or<'a>(&self, default: &'a str) -> Glyph<'a> {
-        match self.grapheme.glyph() {
+        match self.grapheme.as_glyph() {
             Some(text) => text,
             None => Glyph::from_str(default),
         }
@@ -188,7 +188,7 @@ impl Cell {
     /// needs an arena to resolve.
     #[must_use]
     pub fn char(&self) -> Option<char> {
-        self.grapheme.char()
+        self.grapheme.as_char()
     }
 
     /// Reset this cell to default (empty space).
@@ -219,13 +219,13 @@ impl From<Grapheme> for Cell {
 
 impl From<char> for Cell {
     fn from(value: char) -> Self {
-        Cell::from_grapheme(Grapheme::from_char(value))
+        Cell::from_grapheme(Grapheme::from(value))
     }
 }
 
 impl From<u8> for Cell {
     fn from(value: u8) -> Self {
-        Cell::from_grapheme(Grapheme::from_ascii(value))
+        Cell::from_grapheme(Grapheme::from(value))
     }
 }
 impl Debug for Cell {
@@ -238,7 +238,7 @@ impl Debug for Cell {
         let fg = self.style.foreground.maybe();
         let attr = self.style.attributes.maybe();
 
-        let g = from_fn(|f| match self.grapheme.glyph() {
+        let g = from_fn(|f| match self.grapheme.as_glyph() {
             Some(grapheme) => f.write_str(&grapheme),
             // No arena here — show the slot rather than nothing.
             None => write!(f, "{:?}", self.grapheme),

@@ -141,7 +141,7 @@ impl<W: Write> Encoder<W> {
                     // The handle's tag bits are the canonical width policy —
                     // the same value a fresh classification of `str` would give.
                     let width = grapheme.display_width() as u16;
-                    if let Some(grapheme) = grapheme.glyph() {
+                    if let Some(grapheme) = grapheme.as_glyph() {
                         for y in size.range_y() {
                             let mut x = size.left();
                             // A wide grapheme that would straddle the right edge is not

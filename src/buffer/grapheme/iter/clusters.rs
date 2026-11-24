@@ -1,57 +1,56 @@
 use std::iter;
 
-/// Splitting text into grapheme clusters.
+/// Optimized [grapheme cluster] segmentation using [`Clusters`].
 ///
-/// `str` does not own this name — [`TerminalSources`] is the concrete iterator — and
-/// that is deliberate: the trait is the extension point, and it is one method
-/// wide so a caller can bound on `impl AsClusters` without naming the iterator's
-/// representation.
+/// See [`Clusters`] for more information about the optimization.
 ///
 /// # Examples
 ///
 /// ```
-/// # use kosmos::Segmentation;
-/// let clusters: Vec<_> = "a👨\u{200D}👩中".segment().collect();
+/// # use kosmos::ClustersExt;
+/// let clusters: Vec<_> = "a👨\u{200D}👩中".clusters().collect();
 /// assert_eq!(clusters, ["a", "👨\u{200D}👩", "中"]);
 /// ```
-pub trait Segmentation {
-    /// Returns an iterator over the [grapheme clusters][graphemes] of `self`.
+/// [grapheme cluster]: http://www.unicode.org/reports/tr29/#Grapheme_Cluster_Boundaries
+pub trait ClustersExt {
+    /// Returns an iterator over the [grapheme clusters] of `self`.
     ///
-    /// [graphemes]: http://www.unicode.org/reports/tr29/#Grapheme_Cluster_Boundaries
-    fn segment(&self) -> TerminalSources<'_>;
+    /// [grapheme clusters]: http://www.unicode.org/reports/tr29/#Grapheme_Cluster_Boundaries
+    fn clusters(&self) -> Clusters<'_>;
 }
 
-impl Segmentation for str {
-    fn segment(&self) -> TerminalSources<'_> {
-        TerminalSources::new(self)
+impl ClustersExt for str {
+    fn clusters(&self) -> Clusters<'_> {
+        Clusters::new(self)
     }
 }
 
-/// Fast iterator over a string's grapheme clusters.
+/// Optimized iterator over a string's grapheme clusters.
 ///
-/// # Why this isn't just [`unicode_segmentation::UnicodeSegmentation::graphemes`]
+/// ## Why not [`UnicodeSegmentation::graphemes`][unicode_segmentation]?
 ///
-/// UAX #29 segmentation costs about 10ns per byte, which made it **82% of the
-/// whole text→cells stage**: segmenting a 130-column ASCII row took 1.31µs while
-/// classifying every character in it took 56ns. A terminal's text is
-/// overwhelmingly ASCII, and in ASCII the cluster boundaries are already known —
-/// every byte is its own cluster. Measured: 1.31µs → 133ns.
+/// UAX #29 segmentation cost 10ns per byte and roughly 82% of putting text into [`Buffer`] [`Cell`]s.
+/// Segmenting a 130-column ASCII row took 1.31µs while classifying every character in it took 56ns.
 ///
-/// The one exception is why this checks for `\r` rather than only for ASCII:
-/// GB3 makes CRLF a *single* cluster, so `"\r\n"` is the one ASCII string whose
-/// segmentation is not one-byte-per-cluster. Rather than special-case it in the
-/// hot loop, its presence sends the whole string down the general path — it is
-/// vanishingly rare in text being drawn into cells, and the check is one
-/// `memchr` pass over bytes already in cache from the ASCII scan.
+/// But a terminal text is overwhelmingly ASCII, and in ASCII, every byte is its own cluster.
+/// This reduces the time from 1.31µs to 133ns.
 ///
-/// # Invariant
+///
+/// > The one exception is why this checks for `\r` rather than only for ASCII:
+/// > GB3 makes CRLF a *single* cluster, so `"\r\n"` is the one ASCII string whose
+/// > segmentation is not one-byte-per-cluster. Rather than special-case it in the
+/// > hot loop, its presence sends the whole string down the general path — it is
+/// > vanishingly rare in text being drawn into cells, and the check is one
+/// > `memchr` pass over bytes already in cache from the ASCII scan.
+///
+/// ## Invariant
 ///
 /// The representation is private on purpose. An `Ascii(&str, usize, usize)`
-/// variant would be constructible with an unchecked range, and the fast path
-/// indexes with `get_unchecked` — so a public variant would be UB from safe
-/// code. Build one with [`new`](Self::new) and there is nothing to get wrong.
+/// variant would be constructible with an unchecked range.
+///
+/// [unicode_segmentation]: unicode_segmentation::UnicodeSegmentation::graphemes
 #[derive(Clone, Debug)]
-pub struct TerminalSources<'a>(Repr<'a>);
+pub struct Clusters<'a>(Repr<'a>);
 
 #[derive(Clone, Debug)]
 enum Repr<'a> {
@@ -61,7 +60,7 @@ enum Repr<'a> {
     Unicode(unicode_segmentation::Graphemes<'a>),
 }
 
-impl<'a> TerminalSources<'a> {
+impl<'a> Clusters<'a> {
     /// Segment `text` into grapheme clusters, taking the ASCII fast path when
     /// the text allows it.
     #[inline]
@@ -78,7 +77,7 @@ impl<'a> TerminalSources<'a> {
 
     /// `true` when this is the one-byte-per-cluster fast path.
     #[inline]
-    fn is_fast_path(&self) -> bool {
+    fn is_ascii(&self) -> bool {
         matches!(self.0, Repr::Ascii(..))
     }
 
@@ -96,7 +95,7 @@ impl<'a> TerminalSources<'a> {
     }
 }
 
-impl<'a> Iterator for TerminalSources<'a> {
+impl<'a> Iterator for Clusters<'a> {
     type Item = &'a str;
 
     #[inline]
@@ -127,7 +126,7 @@ impl<'a> Iterator for TerminalSources<'a> {
     }
 }
 
-impl DoubleEndedIterator for TerminalSources<'_> {
+impl DoubleEndedIterator for Clusters<'_> {
     #[inline]
     fn next_back(&mut self) -> Option<Self::Item> {
         match &mut self.0 {
@@ -143,7 +142,7 @@ impl DoubleEndedIterator for TerminalSources<'_> {
     }
 }
 
-impl iter::FusedIterator for TerminalSources<'_> {}
+impl iter::FusedIterator for Clusters<'_> {}
 
 /// `true` when every byte is ASCII **and** none of them is `\r`.
 ///
@@ -284,22 +283,22 @@ mod tests {
             "👨\u{200D}👩\u{200D}👧 mixed 🇩🇪 ascii",
             "\u{7f}\u{20}",
         ] {
-            let expected: Vec<&str> = text.segment().collect();
+            let expected: Vec<&str> = text.clusters().collect();
             assert_eq!(
-                TerminalSources::new(text).collect::<Vec<_>>(),
+                Clusters::new(text).collect::<Vec<_>>(),
                 expected,
                 "forward: {text:?}"
             );
             assert_eq!(
-                TerminalSources::new(text).rev().collect::<Vec<_>>(),
+                Clusters::new(text).rev().collect::<Vec<_>>(),
                 expected.iter().rev().copied().collect::<Vec<_>>(),
                 "backward: {text:?}"
             );
             // Only the fast path promises an exact hint; the general path's is
             // whatever `unicode-segmentation` reports.
-            if TerminalSources::new(text).is_fast_path() {
+            if Clusters::new(text).is_ascii() {
                 assert_eq!(
-                    TerminalSources::new(text).size_hint(),
+                    Clusters::new(text).size_hint(),
                     (expected.len(), Some(expected.len())),
                     "the fast path's size_hint is exact: {text:?}"
                 );
@@ -311,7 +310,7 @@ mod tests {
     /// from both sides yields each byte exactly once.
     #[test]
     fn the_fast_path_meets_in_the_middle() {
-        let mut clusters = TerminalSources::new("abcde");
+        let mut clusters = Clusters::new("abcde");
         assert_eq!(clusters.next(), Some("a"));
         assert_eq!(clusters.next_back(), Some("e"));
         assert_eq!(clusters.next(), Some("b"));
@@ -332,7 +331,7 @@ mod tests {
             let expected: Vec<&str> =
                 unicode_segmentation::UnicodeSegmentation::graphemes(text.as_str(), true).collect();
             assert_eq!(
-                TerminalSources::new(&text).collect::<Vec<_>>(),
+                Clusters::new(&text).collect::<Vec<_>>(),
                 expected,
                 "pad {pad}"
             );
@@ -342,9 +341,9 @@ mod tests {
     #[test]
     fn segmentation_feeds_the_pipeline() {
         let mut arena = Arena::new();
-        let glyphs: Vec<_> = "a👨\u{200D}👩中".with_arena(&mut arena).collect();
+        let glyphs: Vec<_> = "a👨\u{200D}👩中".graphemes_with(&mut arena).collect();
         assert_eq!(glyphs.len(), 3);
-        assert!(glyphs[1].is_stored());
+        assert!(glyphs[1].is_extended());
         assert_eq!(arena.get(glyphs[1]).unwrap(), "👨\u{200D}👩");
         assert_eq!(Grapheme::from('a').display_width(), 1);
     }

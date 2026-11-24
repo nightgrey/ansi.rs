@@ -1,4 +1,4 @@
-use crate::{BorderStyle, GraphemeSource, GraphemeSources};
+use crate::{BorderStyle, GraphemeError, GraphemeSource, GraphemeSources};
 use ansi::{Attribute, Color, PartialStyle};
 use geometry::{Bounded, Intersect, Outer, Point, Rect, Translate};
 use smallvec::SmallVec;
@@ -18,6 +18,15 @@ pub enum PainterError {
     /// Something else went wrong.
     #[error("An error occured.")]
     Other,
+    
+    #[error("Grapheme")]
+    Grapheme
+}
+
+impl From<GraphemeError> for PainterError {
+    fn from(value: GraphemeError) -> Self {
+        PainterError::Grapheme
+    }
 }
 
 /// The paint state.

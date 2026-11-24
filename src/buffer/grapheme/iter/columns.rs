@@ -97,7 +97,7 @@ impl<I> FusedIterator for Columns<I> where I: Iterator<Item = Grapheme> + FusedI
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, GraphemeSources};
+    use crate::{Arena, GraphemeContextMut, GraphemeSources, AnyGraphemeSources};
 
     #[test]
     fn narrow_glyphs_take_one_column_each() {
@@ -122,7 +122,7 @@ mod tests {
     fn enumeration_with_wide_glyphs() {
         let mut arena = Arena::new();
         let grapheme = arena.insert("👩🏿");
-        let cells: Vec<_> = Columns::new([grapheme, Grapheme::from('b')].with_arena(&mut arena))
+        let cells: Vec<_> = Columns::new([grapheme, Grapheme::from('b')].graphemes_with(&mut arena))
             .enumerate()
             .collect();
         assert_eq!(

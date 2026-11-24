@@ -10,9 +10,9 @@ use std::ops::Deref;
 /// `Copy` and has no destructor, because its two representations are both
 /// borrows:
 ///
-/// - **materialised** — the UTF-8 of a single scalar, encoded into the value by [`From<char>`].
+/// - **inline** — the UTF-8 of a single scalar, encoded into the value by [`From<char>`].
 ///   This is what an inline glyph resolves to with no arena.
-/// - **borrowed** — the bytes of an interned cluster, borrowed from the [`Arena`](crate::Arena)
+/// - **extende** — the bytes of an interned cluster, borrowed from the [`Arena`](crate::Arena)
 ///   that stored them.
 ///
 /// Equality, ordering and hashing are by **content**, never by representation:
@@ -25,11 +25,11 @@ use std::ops::Deref;
 /// ```
 /// # use kosmos::{Arena, Grapheme, GraphemeContext};
 /// let mut arena = Arena::new();
-/// let glyph = arena.insert("e\u{0301}");
+/// let glyph = arena.try_insert("e\u{0301}");
 ///
 /// assert_eq!(arena.get(glyph).unwrap(), "e\u{0301}");
 /// // A scalar needs no arena at all.
-/// assert_eq!(Grapheme::from('é').glyph().unwrap(), "é");
+/// assert_eq!(Grapheme::from('é').as_glyph().unwrap(), "é");
 /// ```
 #[derive(Clone, Copy)]
 #[repr(transparent)]
@@ -49,7 +49,7 @@ impl<'a> Glyph<'a> {
     ///
     /// No segmentation is performed: this says "the whole of `text` is one
     /// glyph". That is what the text layer means by a cluster — validation, when
-    /// it matters, is [`clusters`](crate::Segmentation::segment)'s job.
+    /// it matters, is [`clusters`](crate::ClustersExt::clusters)'s job.
     ///
     /// # Examples
     ///
@@ -111,12 +111,20 @@ impl<'a> Glyph<'a> {
         self.as_str().chars().next()
     }
 
-    /// `true` when the text is materialised in the value rather than borrowed
+    /// `true` when the text inline in the value rather than borrowed
     /// from an arena.
     #[inline]
     #[must_use]
-    pub const fn is_materialised(&self) -> bool {
+    pub const fn is_inline(&self) -> bool {
         matches!(self.0, Repr::Inline(..))
+    }
+
+    /// `true` when the text inline in the value rather than borrowed
+    /// from an arena.
+    #[inline]
+    #[must_use]
+    pub const fn is_extended(&self) -> bool {
+        matches!(self.0, Repr::Extended(..))
     }
 }
 
@@ -256,7 +264,7 @@ mod tests {
     fn materialised_and_borrowed_agree() {
         let inline = Glyph::from('é');
         let borrowed = Glyph::from_str("é");
-        assert!(inline.is_materialised() && !borrowed.is_materialised());
+        assert!(inline.is_inline() && !borrowed.is_inline());
         assert_eq!(inline, borrowed, "equality is by content");
         assert_eq!(inline.as_str(), "é");
         assert_eq!(inline.as_bytes(), "é".as_bytes());
@@ -269,7 +277,7 @@ mod tests {
         let owned = String::from("é");
         let borrowed = Glyph::from(&owned);
 
-        assert!(!borrowed.is_materialised());
+        assert!(!borrowed.is_inline());
         assert_eq!(borrowed, "é");
         assert_eq!(borrowed.as_str(), "é");
     }

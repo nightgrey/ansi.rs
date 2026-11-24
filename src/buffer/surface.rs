@@ -1,6 +1,4 @@
-use crate::{
-    Arena, Buffer, Cell, GraphemeSource, GraphemeSources, PaintSurface, Painter, PainterError,
-};
+use crate::{Arena, Buffer, Cell, GraphemeContextMut, GraphemeSource, GraphemeSources, PaintSurface, Painter, PainterError};
 use ansi::{Style, Styled};
 use derive_more::{AsMut, AsRef, Deref, DerefMut, IntoIterator};
 use geometry::{Bounded, Outer, Point, Rect};
@@ -38,7 +36,7 @@ impl PaintSurface for Surface {
     ) -> Result<(), PainterError> {
         let style = style.into();
 
-        let grapheme = self.arena.insert(char);
+        let grapheme = self.arena.try_insert(char)?;
 
         let left = rect.left();
         let right = rect.right();
@@ -66,7 +64,7 @@ impl PaintSurface for Surface {
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         self.buffer
-            .put_unchecked(position.into(), self.arena.insert(char), style)
+            .put_unchecked(position.into(), self.arena.try_insert(char), style)
             .map(|_| ())
             .ok_or(PainterError::Other)
     }
@@ -94,7 +92,7 @@ impl<'a> PaintSurface for SurfaceRef<'a> {
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         let style = style.into();
-        let grapheme = self.arena.insert(char);
+        let grapheme = self.arena.try_insert(char)?;
 
         let left = rect.left();
         let right = rect.right();
@@ -122,7 +120,7 @@ impl<'a> PaintSurface for SurfaceRef<'a> {
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         self.buffer
-            .put_unchecked(position.into(), self.arena.insert(char), style)
+            .put_unchecked(position.into(), self.arena.try_insert(char)?, style)
             .ok_or(PainterError::Other)?;
         Ok(())
     }

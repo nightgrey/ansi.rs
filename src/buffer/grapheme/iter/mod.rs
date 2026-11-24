@@ -1,6 +1,6 @@
+mod clusters;
 mod columns;
 mod graphemes;
-mod segmentation;
+pub use clusters::*;
 pub use columns::*;
 pub use graphemes::*;
-pub use segmentation::*;

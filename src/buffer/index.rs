@@ -5,17 +5,17 @@ use std::slice::SliceIndex;
 
 mod slice_index {
     use super::*;
-    pub trait BufferIndex: Clone {
+    pub trait BufferSliceIndex: Clone {
         type Output: ?Sized;
-        type SliceIndex: SliceIndex<[Cell], Output = <Self as BufferIndex>::Output>;
+        type SliceIndex: SliceIndex<[Cell], Output = <Self as BufferSliceIndex>::Output>;
 
         fn into_slice_index(self, context: &Buffer) -> Self::SliceIndex;
-        fn bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>);
-        fn range(self, context: &Buffer) -> Range<usize>;
+        fn into_bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>);
+        fn into_range(self, context: &Buffer) -> Range<usize>;
         fn is_within(&self, context: &Buffer) -> bool;
     }
 
-    impl BufferIndex for usize {
+    impl BufferSliceIndex for usize {
         type Output = Cell;
         type SliceIndex = usize;
 
@@ -25,11 +25,11 @@ mod slice_index {
         }
 
         #[inline]
-        fn bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
+        fn into_bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
             BufferBoundsOf::bounds_of(self, context.size())
         }
         #[inline]
-        fn range(self, context: &Buffer) -> Range<usize> {
+        fn into_range(self, context: &Buffer) -> Range<usize> {
             BufferRangeOf::range_of(self, context.size())
         }
         #[inline]
@@ -38,7 +38,7 @@ mod slice_index {
         }
     }
 
-    impl BufferIndex for u16 {
+    impl BufferSliceIndex for u16 {
         type Output = Cell;
         type SliceIndex = usize;
 
@@ -48,11 +48,11 @@ mod slice_index {
         }
 
         #[inline]
-        fn bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
+        fn into_bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
             BufferBoundsOf::bounds_of(self, context.size())
         }
         #[inline]
-        fn range(self, context: &Buffer) -> Range<usize> {
+        fn into_range(self, context: &Buffer) -> Range<usize> {
             BufferRangeOf::range_of(self, context.size())
         }
         #[inline]
@@ -60,20 +60,20 @@ mod slice_index {
             BufferWithin::is_within(self, context.size())
         }
     }
-    impl BufferIndex for Point {
+    impl BufferSliceIndex for Point {
         type Output = Cell;
         type SliceIndex = usize;
 
         #[inline]
         fn into_slice_index(self, context: &Buffer) -> Self::SliceIndex {
-            self.index_of(context.size())
+            BufferIndexOf::index_of(self, context.size())
         }
         #[inline]
-        fn bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
+        fn into_bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
             BufferBoundsOf::bounds_of(self, context.size())
         }
         #[inline]
-        fn range(self, context: &Buffer) -> Range<usize> {
+        fn into_range(self, context: &Buffer) -> Range<usize> {
             BufferRangeOf::range_of(self, context.size())
         }
         #[inline]
@@ -82,20 +82,20 @@ mod slice_index {
         }
     }
 
-    impl BufferIndex for PointLike {
+    impl BufferSliceIndex for PointLike {
         type Output = Cell;
         type SliceIndex = usize;
 
         #[inline]
         fn into_slice_index(self, context: &Buffer) -> Self::SliceIndex {
-            self.index_of(context.size())
+            BufferIndexOf::index_of(self, context.size())
         }
         #[inline]
-        fn bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
+        fn into_bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
             BufferBoundsOf::bounds_of(self, context.size())
         }
         #[inline]
-        fn range(self, context: &Buffer) -> Range<usize> {
+        fn into_range(self, context: &Buffer) -> Range<usize> {
             BufferRangeOf::range_of(self, context.size())
         }
         #[inline]
@@ -104,7 +104,7 @@ mod slice_index {
         }
     }
 
-    impl BufferIndex for Row {
+    impl BufferSliceIndex for Row {
         type Output = [Cell];
         type SliceIndex = Range<usize>;
 
@@ -113,11 +113,11 @@ mod slice_index {
             BufferRangeOf::range_of(self, context.size())
         }
         #[inline]
-        fn bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
+        fn into_bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
             BufferBoundsOf::bounds_of(self, context.size())
         }
         #[inline]
-        fn range(self, context: &Buffer) -> Range<usize> {
+        fn into_range(self, context: &Buffer) -> Range<usize> {
             BufferRangeOf::range_of(self, context.size())
         }
         #[inline]
@@ -125,7 +125,7 @@ mod slice_index {
             BufferWithin::is_within(self, context.size())
         }
     }
-    impl<T: BufferIndexOf<usize>> BufferIndex for Range<T> {
+    impl<T: BufferIndexOf<usize>> BufferSliceIndex for Range<T> {
         type Output = [Cell];
         type SliceIndex = Range<usize>;
 
@@ -134,11 +134,11 @@ mod slice_index {
             self.start.index_of(context.size())..self.end.index_of(context.size())
         }
         #[inline]
-        fn bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
+        fn into_bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
             BufferBoundsOf::bounds_of(self, context.size())
         }
         #[inline]
-        fn range(self, context: &Buffer) -> Range<usize> {
+        fn into_range(self, context: &Buffer) -> Range<usize> {
             BufferRangeOf::range_of(self, context.size())
         }
         #[inline]
@@ -146,7 +146,7 @@ mod slice_index {
             BufferWithin::is_within(self, context.size())
         }
     }
-    impl<T: BufferIndexOf<usize>> BufferIndex for RangeInclusive<T> {
+    impl<T: BufferIndexOf<usize>> BufferSliceIndex for RangeInclusive<T> {
         type Output = [Cell];
         type SliceIndex = RangeInclusive<usize>;
 
@@ -156,11 +156,11 @@ mod slice_index {
                 ..=self.end().clone().index_of(context.size())
         }
         #[inline]
-        fn bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
+        fn into_bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
             BufferBoundsOf::bounds_of(self, context.size())
         }
         #[inline]
-        fn range(self, context: &Buffer) -> Range<usize> {
+        fn into_range(self, context: &Buffer) -> Range<usize> {
             BufferRangeOf::range_of(self, context.size())
         }
         #[inline]
@@ -168,7 +168,7 @@ mod slice_index {
             BufferWithin::is_within(self, context.size())
         }
     }
-    impl<T: BufferIndexOf<usize>> BufferIndex for RangeTo<T> {
+    impl<T: BufferIndexOf<usize>> BufferSliceIndex for RangeTo<T> {
         type Output = [Cell];
         type SliceIndex = RangeTo<usize>;
 
@@ -177,11 +177,11 @@ mod slice_index {
             ..self.end.index_of(context.size())
         }
         #[inline]
-        fn bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
+        fn into_bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
             BufferBoundsOf::bounds_of(self, context.size())
         }
         #[inline]
-        fn range(self, context: &Buffer) -> Range<usize> {
+        fn into_range(self, context: &Buffer) -> Range<usize> {
             BufferRangeOf::range_of(self, context.size())
         }
         #[inline]
@@ -189,7 +189,7 @@ mod slice_index {
             BufferWithin::is_within(self, context.size())
         }
     }
-    impl<T: BufferIndexOf<usize>> BufferIndex for RangeToInclusive<T> {
+    impl<T: BufferIndexOf<usize>> BufferSliceIndex for RangeToInclusive<T> {
         type Output = [Cell];
         type SliceIndex = RangeToInclusive<usize>;
 
@@ -198,11 +198,11 @@ mod slice_index {
             ..=self.end.index_of(context.size())
         }
         #[inline]
-        fn bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
+        fn into_bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
             BufferBoundsOf::bounds_of(self, context.size())
         }
         #[inline]
-        fn range(self, context: &Buffer) -> Range<usize> {
+        fn into_range(self, context: &Buffer) -> Range<usize> {
             BufferRangeOf::range_of(self, context.size())
         }
         #[inline]
@@ -210,7 +210,7 @@ mod slice_index {
             BufferWithin::is_within(self, context.size())
         }
     }
-    impl<T: BufferIndexOf<usize>> BufferIndex for RangeFrom<T> {
+    impl<T: BufferIndexOf<usize>> BufferSliceIndex for RangeFrom<T> {
         type Output = [Cell];
         type SliceIndex = RangeFrom<usize>;
 
@@ -219,11 +219,11 @@ mod slice_index {
             self.start.index_of(context.size())..
         }
         #[inline]
-        fn bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
+        fn into_bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
             BufferBoundsOf::bounds_of(self, context.size())
         }
         #[inline]
-        fn range(self, context: &Buffer) -> Range<usize> {
+        fn into_range(self, context: &Buffer) -> Range<usize> {
             BufferRangeOf::range_of(self, context.size())
         }
         #[inline]
@@ -231,7 +231,7 @@ mod slice_index {
             BufferWithin::is_within(self, context.size())
         }
     }
-    impl BufferIndex for RangeFull {
+    impl BufferSliceIndex for RangeFull {
         type Output = [Cell];
         type SliceIndex = RangeFull;
 
@@ -240,11 +240,11 @@ mod slice_index {
             ..
         }
         #[inline]
-        fn bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
+        fn into_bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
             BufferBoundsOf::bounds_of(self, context.size())
         }
         #[inline]
-        fn range(self, context: &Buffer) -> Range<usize> {
+        fn into_range(self, context: &Buffer) -> Range<usize> {
             BufferRangeOf::range_of(self, context.size())
         }
         #[inline]
@@ -499,7 +499,7 @@ mod index {
     // Point
     impl BufferIndexOf<usize> for Point {
         fn index_of(self, context: Size) -> usize {
-            (self.y * context.width + self.x) as usize
+            (self.y as usize * context.width as usize + self.x as usize)
         }
     }
 
@@ -530,7 +530,7 @@ mod index {
 
     impl BufferIndexOf<usize> for PointLike {
         fn index_of(self, context: Size) -> usize {
-            (self.1 * context.width + self.0) as usize
+            (self.1 as usize * context.width as usize + self.0 as usize)
         }
     }
 
@@ -616,34 +616,34 @@ mod within {
     }
 }
 pub use bounds::BufferBoundsOf;
-pub use index::BufferIndexOf;
+use index::BufferIndexOf;
 pub use range::BufferRangeOf;
-pub use slice_index::BufferIndex;
+pub use slice_index::BufferSliceIndex;
 pub use within::BufferWithin;
 
-pub trait BufferSingleIndex:
-    BufferIndex<Output = Cell>
+pub trait BufferIndex:
+    BufferSliceIndex<Output = Cell>
     + BufferIndexOf<usize>
     + BufferIndexOf<Point>
     + BufferIndexOf<PointLike>
     + BufferIndexOf<u16>
 {
-    fn index<T>(self, context: &Buffer) -> T
+    fn into_index<T>(self, context: &Buffer) -> T
     where
         Self: BufferIndexOf<T>,
     {
-        self.index_of(context.size())
+        BufferIndexOf::index_of(self, context.size())
     }
 }
-impl BufferSingleIndex for usize {}
-impl BufferSingleIndex for Point {}
-impl BufferSingleIndex for PointLike {}
-impl BufferSingleIndex for u16 {}
+impl BufferIndex for usize {}
+impl BufferIndex for Point {}
+impl BufferIndex for PointLike {}
+impl BufferIndex for u16 {}
 
-pub trait BufferRangeIndex: BufferIndex<Output = [Cell]> {}
-impl<T: BufferIndexOf<usize>> BufferRangeIndex for Range<T> {}
-impl<T: BufferIndexOf<usize>> BufferRangeIndex for RangeInclusive<T> {}
-impl<T: BufferIndexOf<usize>> BufferRangeIndex for RangeTo<T> {}
-impl<T: BufferIndexOf<usize>> BufferRangeIndex for RangeToInclusive<T> {}
-impl<T: BufferIndexOf<usize>> BufferRangeIndex for RangeFrom<T> {}
-impl BufferRangeIndex for RangeFull {}
+pub trait BufferRange: BufferSliceIndex<Output = [Cell]> {}
+impl<T: BufferIndexOf<usize>> BufferRange for Range<T> {}
+impl<T: BufferIndexOf<usize>> BufferRange for RangeInclusive<T> {}
+impl<T: BufferIndexOf<usize>> BufferRange for RangeTo<T> {}
+impl<T: BufferIndexOf<usize>> BufferRange for RangeToInclusive<T> {}
+impl<T: BufferIndexOf<usize>> BufferRange for RangeFrom<T> {}
+impl BufferRange for RangeFull {}

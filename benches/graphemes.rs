@@ -9,9 +9,7 @@
 
 use ansi::{Attribute, Color, Style};
 use criterion::{Criterion, criterion_group, criterion_main};
-use kosmos::{
-    Arena, Buffer, CellsExt, ClassExt, Grapheme, GraphemeContext, GraphemeSource, GraphemeSources,
-};
+use kosmos::{Arena, Buffer, CellsExt, ClassExt, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeSource, GraphemeSources};
 use std::hint::black_box;
 use std::time::Duration;
 
@@ -44,7 +42,7 @@ fn bench_write(c: &mut Criterion) {
         let mut buffer = Buffer::new(1000, 1000);
 
         b.iter(|| {
-            &mut buffer[..].write(black_box(ASCII_ROW.with_arena(&mut arena)), None);
+            &mut buffer[..].write(black_box(ASCII_ROW.graphemes_with(&mut arena)), None);
         })
     });
 
@@ -53,7 +51,7 @@ fn bench_write(c: &mut Criterion) {
         let mut buffer = Buffer::new(1000, 1000);
 
         b.iter(|| {
-            &mut buffer[..].write(black_box(UNICODE_ROW.with_arena(&mut arena)), None);
+            &mut buffer[..].write(black_box(UNICODE_ROW.graphemes_with(&mut arena)), None);
         })
     });
 
@@ -63,7 +61,7 @@ fn bench_write(c: &mut Criterion) {
 
         b.iter(|| {
             &mut buffer[..].write(
-                black_box(UNICODE_ROW.with_arena(&mut arena)),
+                black_box(UNICODE_ROW.graphemes_with(&mut arena)),
                 Some(
                     Style::new()
                         .background(Color::Blue)
@@ -79,7 +77,7 @@ fn bench_write(c: &mut Criterion) {
 
         b.iter(|| {
             &mut buffer[..].write(
-                black_box(ASCII_ROW.with_arena(&mut arena)),
+                black_box(ASCII_ROW.graphemes_with(&mut arena)),
                 Some(
                     Style::new()
                         .background(Color::Blue)
@@ -134,7 +132,7 @@ fn bench_classify(c: &mut Criterion) {
         b.iter(|| {
             let mut total = 0u32;
             for ch in black_box(ASCII_ROW).chars() {
-                total += ch.class().width() as u32;
+                total += ch.class().display_width() as u32;
             }
             total
         })
@@ -153,13 +151,13 @@ fn bench_mint(c: &mut Criterion) {
     g.measurement_time(Duration::from_millis(800));
 
     g.bench_function("from_ascii", |b| {
-        b.iter(|| Grapheme::from_ascii(black_box(b'x')))
+        b.iter(|| Grapheme::from(black_box(b'x')))
     });
     g.bench_function("from_char_ascii", |b| {
-        b.iter(|| Grapheme::from_char(black_box('x')))
+        b.iter(|| Grapheme::from(black_box('x')))
     });
     g.bench_function("from_char_cjk", |b| {
-        b.iter(|| Grapheme::from_char(black_box('中')))
+        b.iter(|| Grapheme::from(black_box('中')))
     });
     g.bench_function("try_from_str_single", |b| {
         b.iter(|| Grapheme::try_from(black_box("a")))
@@ -180,11 +178,11 @@ fn bench_segment(c: &mut Criterion) {
     g.warm_up_time(Duration::from_millis(200));
     g.measurement_time(Duration::from_millis(800));
 
-    g.bench_function("into_sources_ascii_120", |b| {
-        b.iter(|| black_box(ASCII_ROW).into_sources().count())
+    g.bench_function("grapheme_sources_ascii_120", |b| {
+        b.iter(|| black_box(ASCII_ROW).grapheme_sources().count())
     });
-    g.bench_function("into_sources_unicode", |b| {
-        b.iter(|| black_box(UNICODE_ROW).into_sources().count())
+    g.bench_function("grapheme_sources_unicode", |b| {
+        b.iter(|| black_box(UNICODE_ROW).grapheme_sources().count())
     });
 
     g.finish();
@@ -204,12 +202,12 @@ fn bench_handles(c: &mut Criterion) {
 
     let mut arena = Arena::new();
     g.bench_function("interned_ascii_120", |b| {
-        b.iter(|| black_box(ASCII_ROW).with_arena(&mut arena).count())
+        b.iter(|| black_box(ASCII_ROW).graphemes_with(&mut arena).count())
     });
 
     let mut arena = Arena::new();
     g.bench_function("interned_unicode", |b| {
-        b.iter(|| black_box(UNICODE_ROW).with_arena(&mut arena).count())
+        b.iter(|| black_box(UNICODE_ROW).graphemes_with(&mut arena).count())
     });
 
     g.finish();
@@ -229,16 +227,16 @@ fn bench_arena(c: &mut Criterion) {
     // hash + index probe + byte compare that returns an existing slot.
     let mut arena = Arena::new();
     for cluster in EXTENDED {
-        arena.insert(cluster);
+        arena.try_insert(cluster);
     }
     g.bench_function("intern_dedup_hit", |b| {
-        b.iter(|| arena.insert(black_box("👨\u{200D}👩\u{200D}👧")))
+        b.iter(|| arena.try_insert(black_box("👨\u{200D}👩\u{200D}👧")))
     });
 
     // Single scalars must never reach the arena at all — this is the check
     // that the inline fast path stays in front of the hash.
     g.bench_function("intern_inline_bypass", |b| {
-        b.iter(|| arena.insert(black_box('中')))
+        b.iter(|| arena.try_insert(black_box('中')))
     });
 
     // Cold: a fresh arena per batch, so each cluster is a genuine append.
@@ -247,7 +245,7 @@ fn bench_arena(c: &mut Criterion) {
             Arena::new,
             |mut arena| {
                 for cluster in EXTENDED {
-                    arena.insert(cluster);
+                    arena.try_insert(cluster);
                 }
                 arena
             },

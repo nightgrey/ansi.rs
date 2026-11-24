@@ -47,7 +47,7 @@ impl Classifier {
     /// The whole table is duplicated policy, so it is pinned rather than trusted:
     /// `the_latin1_table_agrees_with_the_unicode_tables` checks all 256 entries
     /// against the real property data, and `ascii_agrees_with_of_char` pins
-    /// [`Glyph::from_ascii`](crate::Grapheme::from_ascii) — which restates the ASCII
+    /// [`Glyph::from_ascii`](crate::Grapheme::from) — which restates the ASCII
     /// half again because it must be callable in `const` — to it.
     pub const LATIN1: [Class; 256] = {
         let mut table = [Class::new(0, Category::Control); 256];
@@ -349,7 +349,7 @@ mod tests {
         let this = Classifier::new();
 
         if c.is_ascii() {
-            return Class::from_byte(c as u8);
+            return Class::from(c as u8);
         }
         match this.gc.get(c) {
             GeneralCategory::Control => return Class::new(0, Category::Control),
@@ -383,7 +383,7 @@ mod tests {
     #[test]
     fn the_fast_paths_agree_with_the_slow_ones() {
         for c in all_chars() {
-            assert_eq!(Class::from_char(c), reference(c), "U+{:04X}", c as u32);
+            assert_eq!(Class::from(c), reference(c), "U+{:04X}", c as u32);
         }
     }
 
@@ -513,24 +513,24 @@ mod tests {
             let s = c.encode_utf8(&mut buf);
 
             assert_eq!(s.len(), 2);
-            assert_eq!(Class::from_str(s), Class::from_char(c), "U+{code:04X}");
+            assert_eq!(Class::from(&*s), Class::from(c), "U+{code:04X}");
         }
     }
 
     #[test]
     fn controls_beat_whitespace() {
         // '\n' is both `is_control` and `is_whitespace`; control wins.
-        assert_eq!(Class::from_char('\n'), Class::new(0, Category::Control));
-        assert_eq!(Class::from_char('\t'), Class::new(0, Category::Control));
-        assert_eq!(Class::from_char(' '), Class::new(1, Category::Whitespace));
+        assert_eq!(Class::from('\n'), Class::new(0, Category::Control));
+        assert_eq!(Class::from('\t'), Class::new(0, Category::Control));
+        assert_eq!(Class::from(' '), Class::new(1, Category::Whitespace));
     }
 
     #[test]
     fn widths() {
-        assert_eq!(Class::from_char('a'), Class::new(1, Category::Text));
-        assert_eq!(Class::from_char('中'), Class::new(2, Category::Text));
+        assert_eq!(Class::from('a'), Class::new(1, Category::Text));
+        assert_eq!(Class::from('中'), Class::new(2, Category::Text));
         assert_eq!(
-            Class::from_char('\u{0301}'),
+            Class::from('\u{0301}'),
             Class::new(0, Category::Combining)
         );
     }
@@ -539,21 +539,21 @@ mod tests {
     /// simply "one cell of text".
     #[test]
     fn latin1_has_more_than_letters_in_it() {
-        assert_eq!(Class::from_char('é'), Class::new(1, Category::Text));
+        assert_eq!(Class::from('é'), Class::new(1, Category::Text));
         assert_eq!(
-            Class::from_char('\u{00A0}'),
+            Class::from('\u{00A0}'),
             Class::new(1, Category::Whitespace)
         ); // NBSP
         assert_eq!(
-            Class::from_char('\u{00AD}'),
+            Class::from('\u{00AD}'),
             Class::new(0, Category::Combining)
         ); // SHY
         assert_eq!(
-            Class::from_char('\u{0085}'),
+            Class::from('\u{0085}'),
             Class::new(0, Category::Control)
         ); // NEL
         assert_eq!(
-            Class::from_char('\u{0080}'),
+            Class::from('\u{0080}'),
             Class::new(0, Category::Control)
         ); // C1
     }
@@ -564,46 +564,46 @@ mod tests {
         for c in ['a', ' ', '中', '🎉', '\u{0301}', '\n', '\t', '\u{85}', 'é'] {
             let mut buf = [0u8; 4];
             let s = c.encode_utf8(&mut buf);
-            assert_eq!(Class::from_str(s), Class::from_char(c), "{c:?}");
+            assert_eq!(Class::from(&*s), Class::from(c), "{c:?}");
         }
     }
 
     #[test]
     fn zwj_and_vs16_are_wide_emoji() {
         assert_eq!(
-            Class::from_str("👨\u{200D}👩\u{200D}👧"),
+            Class::from("👨\u{200D}👩\u{200D}👧"),
             Class::new(2, Category::Emoji)
         );
-        assert_eq!(Class::from_str("☺\u{FE0F}"), Class::new(2, Category::Emoji));
-        assert_eq!(Class::from_str("☺\u{FE0E}"), Class::new(1, Category::Text));
+        assert_eq!(Class::from("☺\u{FE0F}"), Class::new(2, Category::Emoji));
+        assert_eq!(Class::from("☺\u{FE0E}"), Class::new(1, Category::Text));
         // A ZWJ after a text-presentation selector still wins: the answer is
         // fixed the moment either emoji marker is seen.
         assert_eq!(
-            Class::from_str("☺\u{FE0E}\u{200D}☺"),
+            Class::from("☺\u{FE0E}\u{200D}☺"),
             Class::new(2, Category::Emoji)
         );
     }
 
     #[test]
     fn a_pair_of_regional_indicators_is_a_flag() {
-        assert_eq!(Class::from_str("🇩🇪"), Class::new(2, Category::Emoji));
+        assert_eq!(Class::from("🇩🇪"), Class::new(2, Category::Emoji));
         // A lone one is half a flag: `Emoji_Presentation`, but East Asian
         // Neutral, so it takes a single cell.
         assert_eq!(
-            Class::from_char('\u{1F1E9}'),
+            Class::from('\u{1F1E9}'),
             Class::new(1, Category::Emoji)
         );
     }
 
     #[test]
     fn combining_cluster_takes_the_base_width() {
-        assert_eq!(Class::from_str("e\u{0301}"), Class::new(1, Category::Text));
-        assert_eq!(Class::from_str("中\u{0301}"), Class::new(2, Category::Text));
+        assert_eq!(Class::from("e\u{0301}"), Class::new(1, Category::Text));
+        assert_eq!(Class::from("中\u{0301}"), Class::new(2, Category::Text));
     }
 
     #[test]
     fn an_empty_cluster_is_zero_width() {
-        assert_eq!(Class::from_str(""), Class::new(0, Category::Control));
+        assert_eq!(Class::from(""), Class::new(0, Category::Control));
     }
 
     /// Conjoining jamo are `Lo`, like every CJK ideograph, and `may_compose`
@@ -613,15 +613,15 @@ mod tests {
     #[test]
     fn jamo_compose_and_ideographs_do_not() {
         assert_eq!(
-            Class::from_char('\u{1161}'),
+            Class::from('\u{1161}'),
             Class::new(0, Category::Combining)
         ); // V
         assert_eq!(
-            Class::from_char('\u{11A8}'),
+            Class::from('\u{11A8}'),
             Class::new(0, Category::Combining)
         ); // T
-        assert_eq!(Class::from_char('\u{1100}'), Class::new(2, Category::Text)); // L, a real cell
-        assert_eq!(Class::from_char('中'), Class::new(2, Category::Text));
+        assert_eq!(Class::from('\u{1100}'), Class::new(2, Category::Text)); // L, a real cell
+        assert_eq!(Class::from('中'), Class::new(2, Category::Text));
     }
 
     #[test]
@@ -630,10 +630,10 @@ mod tests {
         // handle rather than a pair — this pins the tag bits back to the answer.
         for b in 0u8..=127 {
             let c = b as char;
-            let g = Grapheme::from_ascii(b);
+            let g = Grapheme::from(b);
             assert_eq!(
                 Class::new(g.display_width(), g.category()),
-                Class::from_char(c),
+                Class::from(c),
                 "{c:?}"
             );
         }

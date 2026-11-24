@@ -54,14 +54,20 @@ fn bench_buffer(c: &mut Criterion) {
         b.iter(|| {
             buf.text(
                 Point::ZERO,
-                black_box(row.as_str()).with_arena(&mut arena),
+                black_box(row.as_str()).graphemes_with(&mut arena),
                 None,
             )
         })
     });
 
     g.bench_function("set_line_unicode", |b| {
-        b.iter(|| buf.text(Point::ZERO, black_box(UNICODE).with_arena(&mut arena), None))
+        b.iter(|| {
+            buf.text(
+                Point::ZERO,
+                black_box(UNICODE).graphemes().graphemes_with(&mut arena),
+                None,
+            )
+        })
     });
 
     // A whole screen of text, row by row — the unit a full repaint pays.
@@ -70,7 +76,7 @@ fn bench_buffer(c: &mut Criterion) {
             for y in 0..40 {
                 buf.text(
                     Point::new(0, y),
-                    black_box(row.as_str()).with_arena(&mut arena),
+                    black_box(row.as_str()).graphemes_with(&mut arena),
                     None,
                 );
             }

@@ -24,6 +24,7 @@
 //! [`Properties::char`].
 use super::super::{Category, Grapheme};
 use super::classifier::*;
+use crate::Glyph;
 use utils::bit;
 
 pub const trait ClassExt {
@@ -32,19 +33,19 @@ pub const trait ClassExt {
 
 const impl ClassExt for u8 {
     fn classify(self) -> Class {
-        Class::from_byte(self)
+        Class::from(self)
     }
 }
 
 impl ClassExt for char {
     fn classify(self) -> Class {
-        Class::from_char(self)
+        Class::from(self)
     }
 }
 
 impl ClassExt for &str {
     fn classify(self) -> Class {
-        Class::from_str(self)
+        Class::from(self)
     }
 }
 
@@ -55,7 +56,7 @@ pub struct Class {
     ///
     /// This is the same as [`Grapheme::display_width`], but it is stored in the tag bits
     /// so it can be read without a table lookup.
-    pub width: u8,
+    pub display_width: u8,
     /// The [`Category`] of this glyph.
     ///
     /// This is the same as [`Grapheme::category`], but it is stored in the tag
@@ -63,47 +64,53 @@ pub struct Class {
     #[bit::field(8)]
     pub category: Category,
 }
-impl Class {
-    /// The width and class of one ASCII byte, answered from the table.
-    ///
-    /// `const`, so [`Glyph::from_ascii`](crate::Grapheme::from_ascii) can be.
-    ///
-    /// # Panics
-    ///
-    /// In debug builds, if `b` is not ASCII.
-    #[inline]
-    pub const fn from_byte(b: u8) -> Class {
-        debug_assert!(b.is_ascii());
-        Classifier::LATIN1[b as usize]
-    }
 
-    /// The width and class of one scalar.
-    ///
-    /// Latin-1 scalars are answered from the table; anything above pays for the
-    /// [`Properties`] data.
+impl Class {
+    pub const EMPTY: Self = Class::new(0, Category::Whitespace);
+
     #[inline]
-    pub fn from_char(c: char) -> Class {
+    pub fn column_width(&self) -> u8 {
+        self.display_width().max(1)
+    }
+}
+
+const impl From<u8> for Class {
+    fn from(value: u8) -> Self {
+        debug_assert!(value.is_ascii());
+        Classifier::LATIN1[value as usize]
+    }
+}
+
+// const impl TryFrom<u8> for Class {
+//     type Error = GraphemeError;
+//     fn try_from(value: u8) -> Result<Self, Self::Error> {
+//         if !value.is_ascii() {
+//             return Err(GraphemeError::Input);
+//         }
+//         return Ok(Classifier::LATIN1[value as usize]);
+//     }
+// }
+
+impl From<char> for Class {
+    fn from(value: char) -> Self {
         // The Latin-1 test comes first so the common case is a table index and
         // nothing else — no lazy-init check, no vtable, no trie.
-        let code = c as u32;
+        let code = value as u32;
         if code <= Classifier::LATIN1_MAX {
             return Classifier::LATIN1[code as usize];
         }
-        Classifier::new().char(c)
+        Classifier::new().char(value)
     }
+}
 
-    /// The width and class of one grapheme cluster.
-    ///
-    /// Single scalars — including two-byte Latin-1 — are answered from the table; a
-    /// genuine multi-scalar cluster goes through [`Properties::str`].
-    #[inline]
-    pub fn from_str(s: &str) -> Class {
-        let bytes = s.as_bytes();
+impl From<&str> for Class {
+    fn from(value: &str) -> Self {
+        let bytes = value.as_bytes();
 
         match bytes {
             // A single ASCII byte is a whole cluster and by far the most common
             // input, so it short-circuits ahead of the lazy data too.
-            [b] if b.is_ascii() => return Class::from_byte(*b),
+            [b] if b.is_ascii() => return Class::from(*b),
             [] => return Class::new(0, Category::Control),
             // `0xC2`/`0xC3` lead exactly `U+0080..=U+00FF`, and a two-byte string
             // holding one is a single Latin-1 scalar — table-answerable, so `"é"`
@@ -115,30 +122,17 @@ impl Class {
             _ => {}
         }
 
-        Classifier::new().str(s)
+        Classifier::new().str(value)
     }
 }
 
-impl From<u8> for Class {
-    fn from(value: u8) -> Self {
-        Class::from_byte(value)
+const impl From<Grapheme> for Class {
+    fn from(value: Grapheme) -> Self {
+        Self::new(value.display_width(), value.category())
     }
 }
-
-impl From<char> for Class {
-    fn from(value: char) -> Self {
-        Class::from_char(value)
-    }
-}
-
-impl From<&str> for Class {
-    fn from(value: &str) -> Self {
-        Class::from_str(value)
-    }
-}
-
-impl From<Grapheme> for Class {
-    fn from(grapheme: Grapheme) -> Self {
-        Self::new(grapheme.display_width(), grapheme.category())
+impl From<Glyph<'_>> for Class {
+    fn from(value: Glyph) -> Self {
+        Self::from(value.as_str())
     }
 }

@@ -16,7 +16,7 @@ pub trait CellsExt {
     /// # use kosmos::{Arena, Cell, CellsExt, GraphemeSources};
     /// # let mut arena = Arena::new();
     /// let mut row = [Cell::EMPTY; 8];
-    /// row.write("e\u{0301}!".with_arena(&mut arena), None);
+    /// row.write("e\u{0301}!".with_context(&mut arena), None);
     /// ```
     ///
     /// Stops as soon as the row is exhausted, so text wider than the space is
@@ -43,7 +43,7 @@ impl CellsExt for [Cell] {
         }
 
         let mut count = 0;
-        for (pos, grapheme) in graphemes.graphemes().columns().enumerate() {
+        for (pos, grapheme) in graphemes.graphemes().enumerate() {
             if pos >= self.len() {
                 break;
             }
@@ -89,7 +89,7 @@ impl<'a, I: Iterator<Item = &'a mut Cell> + ExactSizeIterator> CellsExt for I {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, GraphemeContext, Sourced};
+    use crate::{AnyGraphemeSources, Arena, GraphemeContext};
     use ansi::{Color, Styled};
 
     const FAMILY: &str = "👨\u{200D}👩\u{200D}👧";
@@ -125,7 +125,7 @@ mod tests {
         let mut cells = row::<8>();
 
         let text = format!("a{FAMILY}b");
-        let written = cells.write(text.with_arena(&mut arena), None);
+        let written = cells.write(text.graphemes().with(&mut arena), None);
 
         assert_eq!(written, Some(4), "1 + 2 + 1 columns");
         assert_eq!(arena.get(cells[1].grapheme).unwrap(), FAMILY);
@@ -173,7 +173,10 @@ mod tests {
         assert_eq!(cells.write(['a', 'b'].graphemes(), None), Some(2));
         assert_eq!(cells.write(Grapheme::SPACE, None), Some(1));
         assert_eq!(cells.write(vec![String::from("x")], None), Some(1));
-        assert_eq!(cells.write(Sourced("cd".chars().rev()), None), Some(2));
+        assert_eq!(
+            cells.write(AnyGraphemeSources("cd".chars().rev()), None),
+            Some(2)
+        );
         assert_eq!(cells[0], Cell::from('d'), "the last write starts at 0");
     }
 

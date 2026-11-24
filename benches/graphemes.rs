@@ -228,7 +228,7 @@ fn bench_arena(c: &mut Criterion) {
     // hash + index probe + byte compare that returns an existing slot.
     let mut arena = Arena::new();
     for cluster in EXTENDED {
-        arena.try_insert(cluster);
+        arena.allocate(cluster);
     }
     g.bench_function("intern_dedup_hit", |b| {
         b.iter(|| arena.try_insert(black_box("👨\u{200D}👩\u{200D}👧")))
@@ -246,7 +246,7 @@ fn bench_arena(c: &mut Criterion) {
             Arena::new,
             |mut arena| {
                 for cluster in EXTENDED {
-                    arena.try_insert(cluster);
+                    arena.allocate(cluster);
                 }
                 arena
             },
@@ -267,10 +267,10 @@ fn bench_arena(c: &mut Criterion) {
 criterion_group!(
     benches,
     bench_write,
-    // bench_classify,
-    // bench_mint,
-    // bench_segment,
-    // bench_handles,
-    // bench_arena,
+    bench_classify,
+    bench_mint,
+    bench_segment,
+    bench_handles,
+    bench_arena,
 );
 criterion_main!(benches);

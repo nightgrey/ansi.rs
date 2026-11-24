@@ -1,4 +1,4 @@
-use crate::{BorderStyle, PainterError};
+use crate::{BorderStyle, InlinePaintContext, PaintContext, PainterError};
 use crate::{GraphemeSource, GraphemeSources};
 use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect};

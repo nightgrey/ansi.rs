@@ -5,7 +5,7 @@
 //! The retained-mode counterpart is `document.rs`.
 
 use ansi::{Color, Key, KeyEventKind, Meta, PartialStyled};
-use kosmos::{CompositorOptions, Immediate, Compositor, ViewportMode, mono::*};
+use kosmos::{mono::*, Compositor, CompositorOptions, Painter, ViewportMode, CompositorError};
 use std::io;
 use std::process::exit;
 use terminal::{events, tty};
@@ -17,16 +17,16 @@ fn main() -> io::Result<()> {
         stdout,
         CompositorOptions::new().viewport(ViewportMode::Inline(None)),
     )?;
-    
+
     let mono = VStack::new([Styled::new(Padding::new("Hello").with(1))
         .background(Color::Black)
         .foreground(Color::White)])
-        .with([Styled::new(()).background(Color::White)]);
-    app.try_draw(|frame| {
-
-        mono.paint(frame)
+    .with([Styled::new(()).background(Color::White)]);
+    // app.try_draw(|mut frame| mono.paint(&mut Painter::new(frame.surface())))?;
+    app.try_draw(|mut frame| -> Result<_, CompositorError> {
+        // mono.paint(&mut Painter::new(frame.surface()))
+        todo!()
     })?;
-
     wait_for_ctrl_c()
 }
 

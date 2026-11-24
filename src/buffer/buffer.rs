@@ -1,18 +1,18 @@
 use super::BufferIndex;
 use crate::{
-    Arena, BufferIndexWithin, BufferPosition, BufferRangeBounds, Cell, CellsExt, Grapheme,
-    GraphemeContext, GraphemeSource, GraphemeSources,
+    Arena, BufferIndexOf, BufferRangeIndex, BufferSingleIndex, BufferWithin, Cell, CellsExt,
+    Grapheme, GraphemeContext, GraphemeSource, GraphemeSources,
 };
 use ansi::{Style, Styled};
 use core::slice;
 use derive_more::{AsMut, AsRef, Deref, DerefMut, IntoIterator};
 use geometry::{Bounded, Contains, Outer, Point, Resolve, Row, Size};
 use std::borrow::{Borrow, BorrowMut, Cow};
-use std::fmt;
 use std::fmt::{Debug, Display, Write};
 use std::iter::StepBy;
-use std::ops::{Bound, Index, IndexMut, Range, RangeBounds};
+use std::ops::{Bound, Index, IndexMut, RangeBounds};
 use std::slice::{Iter, IterMut, SliceIndex};
+use std::{fmt, ops};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -90,7 +90,7 @@ impl Buffer {
         let mut rows = iter.into_iter();
         let mut buffer = Self::new(width, height);
         for (y, line) in rows.enumerate() {
-            buffer.row_mut(y as u16).write(line, None);
+            unsafe { buffer.row_unchecked_mut(y as u16) }.write(line, None);
         }
         buffer
     }
@@ -311,7 +311,7 @@ impl Buffer {
     /// Returns an iterator of the given column.
     #[inline]
     pub fn column(&self, x: u16) -> Option<StepBy<Iter<Cell>>> {
-        self.get(x..)
+        self.get(x as usize..)
             .map(|cells| cells.iter().step_by(self.width as usize))
     }
 
@@ -353,28 +353,28 @@ impl Buffer {
     /// assert!(buf.contains(0usize..50usize));  // valid range
     /// ```
     #[inline]
-    pub fn contains(&self, index: impl BufferIndexWithin) -> bool {
-        index.is_within(self.size())
+    pub fn contains(&self, index: &impl BufferIndex) -> bool {
+        index.is_within(self)
     }
 
     #[inline]
-    pub fn index_of(&self, index: impl BufferPosition<usize>) -> usize {
-        index.into_index(self.size())
+    pub fn index_of(&self, index: impl BufferSingleIndex) -> usize {
+        index.index(self)
     }
 
     #[inline]
-    pub fn point_of(&self, index: impl BufferPosition<Point>) -> Point {
-        index.into_index(self.size())
+    pub fn point_of(&self, index: impl BufferSingleIndex) -> Point {
+        index.index(self)
     }
 
     #[inline]
-    pub fn row_of(&self, y: u16) -> impl RangeBounds<usize> {
-        Row(y).into_index(self.size())
+    pub fn range_of(&self, index: impl BufferIndex) -> ops::Range<usize> {
+        index.range(self)
     }
 
     #[inline]
-    pub fn range_of<R: BufferRangeBounds<T>, T>(&self, index: R) -> R::RangeBounds {
-        index.into_range(self.size())
+    pub fn bounds_of(&self, index: impl BufferIndex) -> (Bound<usize>, Bound<usize>) {
+        index.bounds(self)
     }
 
     /// Write a grapheme at the given index.
@@ -399,19 +399,16 @@ impl Buffer {
     /// ```
     pub fn put(
         &mut self,
-        index: impl BufferIndex + BufferRangeBounds<Point, RangeBounds = Range<Point>>,
+        index: impl BufferSingleIndex,
         grapheme: Grapheme,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
-        if (match index.end(self.size()) {
-            Bound::Included(point) => point.x + grapheme.column_width() as u16 > self.width,
-            Bound::Excluded(point) => point.x + 1 + grapheme.column_width() as u16 > self.width,
-            Bound::Unbounded => true,
-        }) {
+        let index = self.index_of(index);
+        if index + grapheme.column_width() as usize > self.len() {
             return None;
         }
 
-        self.put_unchecked(range, grapheme, style)
+        self.put_unchecked(index, grapheme, style)
     }
 
     /// Unchecked version of [`put`](Self::put): assumes the index is in
@@ -435,12 +432,12 @@ impl Buffer {
     /// ```
     pub fn put_unchecked(
         &mut self,
-        index: impl BufferIndex + BufferRangeBounds<usize>,
+        index: impl BufferSingleIndex,
         grapheme: Grapheme,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
-        let a = self.range_of(index);
-        (&mut self[a.start_bound()..]).put(grapheme, style)
+        let index = self.index_of(index);
+        unsafe { self.get_unchecked_mut(index..) }.write(grapheme, style)
     }
 
     /// Write sources from `index` to the end of the range it names.
@@ -468,13 +465,12 @@ impl Buffer {
     pub fn text(
         &mut self,
         index: impl BufferIndex,
-        graphemes: impl IntoIterator<Item = Grapheme>,
+        graphemes: impl GraphemeSources,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         if !self.contains(&index) {
             return None;
         }
-
         self.text_unchecked(index, graphemes, style)
     }
 
@@ -483,14 +479,11 @@ impl Buffer {
     pub fn text_unchecked(
         &mut self,
         index: impl BufferIndex,
-        graphemes: impl IntoIterator<Item = Grapheme>,
+        graphemes: impl GraphemeSources,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
-        let point = self.point_of(index);
-        self.row_mut(point.y)
-            .iter_mut()
-            .skip(point.x.saturating_sub(1) as usize)
-            .write(graphemes, style)
+        let range = self.range_of(index);
+        unsafe { self.get_unchecked_mut(range) }.write(graphemes, style)
     }
 
     /// Resize the buffer to new dimensions, preserving existing content.

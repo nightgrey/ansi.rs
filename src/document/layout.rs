@@ -1,4 +1,6 @@
-use crate::{BufferPosition, Display, Element, ElementId, ElementKind, Space, Spacing, Style};
+use crate::{
+    Display, Element, ElementId, ElementKind, Position, Space, Spacing, Style,
+};
 use compact_str::CompactString;
 use geometry::{Bounded, Edges, Point, Rect};
 use smallvec::SmallVec;
@@ -475,7 +477,7 @@ impl<'n, M: MeasureFunction<'n>> taffy::RoundTree for LayoutContext<'_, 'n, M> {
     #[inline(always)]
     fn is_out_of_flow(&self, node_id: taffy::NodeId) -> bool {
         let node = self.node(node_id);
-        node.style.position == BufferPosition::Absolute && node.style.display != Display::None
+        node.style.position == Position::Absolute && node.style.display != Display::None
     }
 
     #[inline(always)]

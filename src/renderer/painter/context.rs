@@ -458,6 +458,15 @@ pub trait PaintContext: BasePaintContext {
         result
     }
 }
+impl<T: PaintContext> PaintContext for &mut T {
+    fn stack(&self) -> &SmallVec<PainterState, 4> {
+        PaintContext::stack(*self)
+    }
+
+    fn stack_mut(&mut self) -> &mut SmallVec<PainterState, 4> {
+        PaintContext::stack_mut(*self)
+    }
+}
 pub trait InlinePaintContext: BasePaintContext + Clone + Copy {
     /// Return a copy of this paint context with the current state.
     fn save(&self) -> Self;

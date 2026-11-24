@@ -39,9 +39,9 @@ enum State {
 
 impl<I: Iterator<Item = Grapheme>> Columns<I> {
     /// Expand any run of glyphs into columns.
-    pub fn new<G: GraphemeSources<IntoIter = I>>(source: G) -> Columns<G::IntoIter> {
+    pub fn new<G: IntoIterator<IntoIter = I>>(source: G) -> Columns<G::IntoIter> {
         Self {
-            inner: source.into_sources(),
+            inner: source.into_iter(),
             state: State::Idle,
             pos: 0,
         }

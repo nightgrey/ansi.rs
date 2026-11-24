@@ -137,14 +137,6 @@ pub trait GraphemeSources {
         self.graphemes().fallible()
     }
 
-    /// Returns an iterator over the columns.
-    fn columns(self) -> Columns<impl Iterator<Item = Grapheme>>
-    where
-        Self: Sized,
-    {
-        Columns::new(self.graphemes())
-    }
-
     /// Encode `self` into glyphs, interning what needs an arena.
     ///
     /// `arena` is taken by value, so `&mut arena` works (a `&mut C` is itself an

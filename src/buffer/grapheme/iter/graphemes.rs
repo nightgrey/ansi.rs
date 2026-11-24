@@ -29,8 +29,8 @@
 //!   [`fallible`](Graphemes::fallible) surfaces them instead.
 
 use crate::{
-    Grapheme, GraphemeContext, GraphemeContextMut, GraphemeSource, GraphemeSources, GraphemeError,
-    Null,
+    Columns, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeError, GraphemeSource,
+    GraphemeSources, Null,
 };
 use std::iter::FusedIterator;
 
@@ -81,6 +81,10 @@ impl<I: Iterator<Item: GraphemeSource>, C: GraphemeContextMut> Graphemes<I, C> {
             iter: self.iter,
             ctx,
         }
+    }
+
+    pub fn columns(self) -> Columns<Self> {
+        Columns::new(self)
     }
 
     /// Surface minting errors instead of substituting
@@ -245,7 +249,10 @@ mod tests {
     #[test]
     fn the_fallible_tier_reports_what_the_lossy_one_substitutes() {
         let results: Vec<_> = FAMILY.try_graphemes().collect();
-        assert!(matches!(results.as_slice(), [Err(GraphemeError::NeedsArena)]));
+        assert!(matches!(
+            results.as_slice(),
+            [Err(GraphemeError::NeedsArena)]
+        ));
 
         let mut arena = Arena::new();
         let results: Vec<_> = FAMILY.try_graphemes().with_arena(&mut arena).collect();

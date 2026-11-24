@@ -1,14 +1,16 @@
-use crate::{Target, RenderError, Renderer, Viewport, ViewportDiff, ViewportMode, Buffer, SurfaceRef, Arena, Painter, BasePaintContext};
+use super::Frame;
+use crate::{
+    PainterError, RenderError, Renderer, Viewport, ViewportDiff, ViewportMode,
+};
 use ansi::{Capabilities, Kitty, Mode, Write as _};
-use geometry::{Bounded,Size};
+use geometry::{Bounded, Size};
 use std::io;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Instant};
+use std::time::Instant;
 use terminal::{Session, SessionOptions, TtyOps};
 use thiserror::Error;
 use utils::Delta;
-use super::Frame;
 #[derive(Debug)]
 pub struct Compositor<W: Write> {
     /// The viewport geometry.
@@ -20,7 +22,7 @@ pub struct Compositor<W: Write> {
 
     frame_count: u64,
     frame_instant: Instant,
-    redraw: AtomicBool
+    redraw: AtomicBool,
 }
 impl<W: Write> Compositor<W> {
     pub fn new(
@@ -41,9 +43,11 @@ impl<W: Write> Compositor<W> {
         let size = session.try_size()?;
 
         Ok(Self {
-            viewport: Delta::new(Viewport::new(viewport)
-                .with_size(size)
-                .with_origin(session.try_cursor_position()?)),
+            viewport: Delta::new(
+                Viewport::new(viewport)
+                    .with_size(size)
+                    .with_origin(session.try_cursor_position()?),
+            ),
             renderer: Renderer::new(size, out).with_capabilities(capabilities),
             session,
             frame_count: 0,
@@ -95,8 +99,9 @@ impl<W: Write> Compositor<W> {
                 surface,
                 delta: self.frame_instant.duration_since(Instant::now()),
                 count: self.frame_count,
-                bounds: self.viewport.rect()
-            }).map_err(Into::into)
+                bounds: self.viewport.rect(),
+            })
+            .map_err(Into::into)
         })?;
 
         self.viewport.commit();
@@ -106,7 +111,6 @@ impl<W: Write> Compositor<W> {
 
         Ok(())
     }
-
 
     /// Switches the viewport mode, moving an inline band below the cursor
     /// first.
@@ -170,9 +174,7 @@ impl<W: Write> Compositor<W> {
     pub fn fit(&mut self, size: impl Into<Option<Size>>) {
         self.viewport.fit(size);
     }
-
 }
-
 
 /// Construction options for [`Compositor::new`].
 ///
@@ -289,6 +291,8 @@ pub enum CompositorError {
     /// The terminal could not be opened, sized or written to.
     #[error("terminal I/O failed: {0}")]
     Io(#[from] io::Error),
+    #[error("paint failed: {0}")]
+    Paint(#[from] PainterError),
     /// The terminal did not answer to a query, like a cursor position request.
     #[error("alternate screen + inline viewport is incompatible")]
     AlternateInline,

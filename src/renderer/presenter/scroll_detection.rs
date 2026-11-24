@@ -271,7 +271,7 @@ impl ScrollDetection {
 
     fn rehash(into: &mut Vec<u64>, buf: &Buffer) {
         into.clear();
-        into.extend((0..buf.height()).map(|y| Self::hash(buf.row(y))));
+        into.extend(buf.rows().map(|row| Self::hash(row)));
     }
 
     fn run_impl(&mut self, prev: &Buffer, next: &Buffer, spans: impl IntoIterator<Item = Span>) {
@@ -294,7 +294,7 @@ impl ScrollDetection {
         let mut changed = 0u32;
         for span in spans {
             changed += 1;
-            self.scratch[(span.y) as usize] = Self::hash(next.row(span.y));
+            self.scratch[(span.y) as usize] = Self::hash(unsafe { next.row_unchecked(span.y) });
         }
         // Commit before any early return: `hashes` = next, `scratch` = prev.
         std::mem::swap(&mut self.hashes, &mut self.scratch);

@@ -70,10 +70,10 @@ impl Presenter {
         // spans taken before the scroll describe a screen that no longer exists.
         for span in Spans::new(front, back).coalescing() {
             let y = span.y;
-            let next = back.row(y);
+            let next = unsafe { back.row_unchecked(y) };
             // A shorter front means those rows have never been drawn
             let previous: &[_] = if y < front.height() {
-                front.row(y)
+                unsafe { front.row_unchecked(y) }
             } else {
                 &[]
             };

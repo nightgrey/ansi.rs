@@ -52,7 +52,7 @@ impl Iterator for Spans<'_> {
 
     fn next(&mut self) -> Option<Span> {
         while self.y < self.back.height() {
-            let (prev, next) = (self.front.row(self.y), self.back.row(self.y));
+            let (prev, next) = unsafe { (self.front.row_unchecked(self.y), self.back.row_unchecked(self.y)) };
 
             // Skip clean cells. The two scans below are one character apart
             // and mean opposite things — this one runs *to* the dirty run,

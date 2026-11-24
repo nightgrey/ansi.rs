@@ -35,7 +35,7 @@ pub fn measure(children: &[AnyMono], spacing: u16, axis: Axis, space: Size) -> S
 
 /// Paint a linear run of children, resolving each child's box along `axis`.
 pub fn render(
-    mut ctx: &mut impl PaintContext,
+    mut ctx: &mut Painter<SurfaceRef>,
     children: &[AnyMono],
     spacing: u16,
     align: Align,

@@ -65,7 +65,7 @@ impl EventCore {
         self.pending.map(|t| t + Self::GRACE)
     }
 
-    pub fn drain(&mut self, range: impl RangeBounds<usize>) -> Drain {
+    pub fn drain(&mut self, range: impl RangeBounds<usize>) -> DrainCore {
         self.queue.drain(range)
     }
 
@@ -140,7 +140,7 @@ impl Default for EventCore {
     }
 }
 
-pub type Drain<'a> = std::collections::vec_deque::Drain<'a, Event>;
+pub type DrainCore<'a> = std::collections::vec_deque::Drain<'a, Event>;
 
 #[cfg(test)]
 mod tests {

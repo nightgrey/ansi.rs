@@ -1,4 +1,4 @@
-use crate::{Cell, Columns, Grapheme, GraphemeSource, GraphemeSources};
+use crate::{Cell, Grapheme, GraphemeSource, GraphemeSources};
 use ansi::Style;
 use std::iter::FusedIterator;
 
@@ -28,17 +28,6 @@ pub trait CellsExt {
         graphemes: impl GraphemeSources,
         style: impl Into<Option<Style>>,
     ) -> Option<usize>;
-
-    /// Write a single source at the start of the slice, filling its
-    /// continuation cells.
-    ///
-    /// Returns the column span it claimed, or `None` if the row is empty.
-    /// Clipping mid-grapheme writes as many continuation cells as fit.
-    fn put(
-        &mut self,
-        grapheme: impl GraphemeSource,
-        style: impl Into<Option<Style>>,
-    ) -> Option<usize>;
 }
 
 impl CellsExt for [Cell] {
@@ -54,7 +43,7 @@ impl CellsExt for [Cell] {
         }
 
         let mut count = 0;
-        for (pos, grapheme) in Columns::new(graphemes).enumerate() {
+        for (pos, grapheme) in graphemes.graphemes().columns().enumerate() {
             if pos >= self.len() {
                 break;
             }
@@ -69,37 +58,13 @@ impl CellsExt for [Cell] {
         }
         Some(count)
     }
-
-    fn put(&mut self, grapheme: impl GraphemeSource, style: impl Into<Option<Style>>) -> Option<usize> {
-        let style = style.into();
-
-        if self.is_empty() {
-            return None;
-        }
-
-        let mut count = 0;
-        for (pos, grapheme) in grapheme.columns().enumerate() {
-            let idx = pos as usize;
-            if idx >= self.len() {
-                break; // clip mid-grapheme, same as today
-            }
-
-            let cell: &mut Cell = (&mut self[idx]);
-            cell.set(grapheme); // must agree with set_continuation()
-            if let Some(style) = style {
-                cell.style = style;
-            }
-            count = idx + 1;
-        }
-        Some(count)
-    }
 }
 
 impl<'a, I: Iterator<Item = &'a mut Cell> + ExactSizeIterator> CellsExt for I {
     #[inline]
     fn write(
         &mut self,
-        sources: impl GraphemeSources,
+        graphemes: impl GraphemeSources,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         if self.is_empty() {
@@ -109,7 +74,7 @@ impl<'a, I: Iterator<Item = &'a mut Cell> + ExactSizeIterator> CellsExt for I {
         let style = style.into();
         let mut count = 0;
 
-        for (grapheme, cell) in Columns::new(sources).zip(self) {
+        for (grapheme, cell) in graphemes.graphemes().zip(self) {
             cell.set(grapheme);
             if let Some(style) = style {
                 cell.style = style;
@@ -118,26 +83,6 @@ impl<'a, I: Iterator<Item = &'a mut Cell> + ExactSizeIterator> CellsExt for I {
             count + 1;
         }
 
-        Some(count)
-    }
-
-    #[inline]
-    fn put(&mut self, grapheme: impl GraphemeSource, style: impl Into<Option<Style>>) -> Option<usize> {
-        if self.is_empty() {
-            return None;
-        }
-
-        let style = style.into();
-        let mut count = 0;
-
-        for (cell, grapheme) in self.zip(grapheme.columns()) {
-            cell.set(grapheme);
-            if let Some(style) = style {
-                cell.style = style;
-            }
-
-            count + 1;
-        }
         Some(count)
     }
 }
@@ -226,7 +171,7 @@ mod tests {
     fn every_source_shape_writes() {
         let mut cells = row::<8>();
         assert_eq!(cells.write(['a', 'b'].graphemes(), None), Some(2));
-        assert_eq!(cells.put(Grapheme::SPACE, None), Some(1));
+        assert_eq!(cells.write(Grapheme::SPACE, None), Some(1));
         assert_eq!(cells.write(vec![String::from("x")], None), Some(1));
         assert_eq!(cells.write(Sourced("cd".chars().rev()), None), Some(2));
         assert_eq!(cells[0], Cell::from('d'), "the last write starts at 0");

@@ -3,7 +3,7 @@
 
 use ansi::{Event, Key};
 use std::io::{self, Write, stdout};
-use terminal::{FdOps};
+use terminal::{events, FdOps, poll, wait};
 use terminal::{Session, SessionOptions};
 
 fn main() -> io::Result<()> {
@@ -15,7 +15,7 @@ fn main() -> io::Result<()> {
 
     // Blocking wait: the thread sleeps until `q`, so an idle terminal costs
     // nothing. `try_read` in a loop, by contrast, would spin.
-    find(
+    wait(
         None,
         |event| matches!(event, Event::Key(key) if key.key == Key::Char('q')),
     )?;

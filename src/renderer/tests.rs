@@ -25,7 +25,7 @@
 //! - The random alphabet below sticks to attributes whose SGR set codes are
 //!   unambiguous when parsed back (see `rand_style`).
 
-use crate::{Arena, Buffer, Cell, DoubleBuffer, Renderer};
+use crate::{Arena, Buffer, Cell, DoubleBuffer, Grapheme, Renderer};
 use crate::{Encoder, Presenter, Viewport};
 use ansi::{Attribute, Capabilities, Color, Style, Styled};
 use geometry::{Bounded, Size};
@@ -119,7 +119,7 @@ impl Oracle {
             !self.phantom,
             "print in the delayed-wrap state — the encoder must CUP after a full-width row"
         );
-        let cell = Cell::from(grapheme).cloned_from(self.style);
+        let cell = Cell::new(Grapheme::new(grapheme)).cloned_from(self.style);
         let w = cell.display_width();
         assert!(w >= 1, "printing a zero-width cluster");
         assert!(
@@ -475,7 +475,7 @@ impl Rig {
         if got != self.buffer.front {
             let mut diff = String::new();
             for y in 0..self.buffer.front.height() {
-                for (x, (t, e)) in got.row(y).iter().zip(self.buffer.front.row(y)).enumerate() {
+                for (x, (t, e)) in unsafe {got.row_unchecked(y).iter().zip(self.buffer.front.row_unchecked(y)).enumerate() } {
                     if t != e {
                         diff += &format!("({x}, {y}): terminal {t:?} ≠ expected {e:?}\n");
                     }

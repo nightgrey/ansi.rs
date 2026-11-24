@@ -5,7 +5,7 @@
 //! The immediate-mode counterpart is `canvas.rs`.
 
 use ansi::{Color, Key, KeyEventKind, Meta};
-use kosmos::{CompositorOptions, BorderStyle, Document, Element, Layer, Compositor, Stylize};
+use kosmos::{CompositorOptions, BorderStyle, Document, Element, Layer, Compositor, Stylize, CompositorError};
 use std::io;
 use std::io::stdout;
 use std::process::exit;
@@ -81,8 +81,9 @@ fn main() -> io::Result<()> {
         At::Child(badge),
     );
     document.assign(badge, badge_layer);
-    app.try_draw(|mut frame| {
-        document.paint_into(frame.surface())
+    app.try_draw(|mut frame| -> Result<_, CompositorError> {
+        // document.paint_into(frame.surface())
+        todo!()
     })?;
 
     wait_for_ctrl_c()

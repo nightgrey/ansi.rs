@@ -1,17 +1,11 @@
+use super::*;
 use ansi::Event;
+use parking_lot::{ArcMutexGuard, Mutex, RawMutex};
 use std::io;
 use std::os::fd::OwnedFd;
-use std::sync::{Arc, OnceLock};
-use std::time::{Duration};
-use parking_lot::{ArcMutexGuard, Mutex, RawMutex};
+use std::sync::Arc;
+use std::time::Duration;
 use utils::Timeout;
-use super::*;
-
-pub fn events() -> EventHandler {
-    static INSTANCE: OnceLock<EventHandler> = OnceLock::new();
-
-    INSTANCE.get_or_try_init(EventHandler::try_new).unwrap().clone()
-}
 
 #[derive(Debug, Clone)]
 pub struct EventHandler {
@@ -32,13 +26,24 @@ impl EventHandler {
         self.waker.clone()
     }
 
+    pub fn wait(
+        &self,
+        timeout: impl Into<Option<Duration>>,
+        mut predicate: impl FnMut(&Event) -> bool,
+    ) -> io::Result<bool> {
+        self.inner.lock().wait(timeout, predicate)
+    }
 
     /// Polls for availability of an event matching `filter`.
     ///
     /// When `timeout` is `None`, this call blocks indefinitely. Events rejected by `filter` are
     /// retained so a later call can still return them. Use the same filter with [`Self::read`] if
     /// the follow-up read should consume the event that made this method return `true`.
-    pub fn poll(&self, duration: impl Into<Option<Duration>>, mut predicate: impl FnMut(&Event) -> bool) -> io::Result<Option<Event>> {
+    pub fn poll(
+        &self,
+        duration: impl Into<Option<Duration>>,
+        mut predicate: impl FnMut(&Event) -> bool,
+    ) -> io::Result<Option<Event>> {
         let (mut reader, timeout) = if let Some(duration) = duration.into() {
             let timeout = Timeout::new(duration);
             if let Some(reader) = self.inner.try_lock_for(duration) {
@@ -52,7 +57,7 @@ impl EventHandler {
         reader.poll(timeout, predicate)
     }
 
-    pub fn read(&self, duration: impl Into<Option<Duration>>,) ->  io::Result<Option<Event>> {
+    pub fn read(&self, duration: impl Into<Option<Duration>>) -> io::Result<Option<Event>> {
         self.inner.lock().read(duration)
     }
 
@@ -72,25 +77,12 @@ impl EventHandler {
         let mut events = self.inner.lock_arc();
         Ok(Drain {
             n: events.pump()?,
-            events
+            events,
         })
     }
 
-    pub fn drain_with(&self) -> io::Result<Drain> {
-        let mut events = self.inner.lock_arc();
-        Ok(Drain {
-            n: events.pump()?,
-            events
-        })
-    }
-
-
-    pub fn wait(
-        &mut self,
-        timeout: impl Into<Option<Duration>>,
-        mut predicate: impl FnMut(&Event) -> bool,
-    ) -> io::Result<bool> {
-        self.inner.lock().wait(timeout, predicate)
+    pub fn drain_with(&self, mut f: impl FnMut(Event)) -> io::Result<()> {
+        self.inner.lock().drain_with(f)
     }
 
     pub fn pump(&self) -> io::Result<usize> {
@@ -98,7 +90,7 @@ impl EventHandler {
     }
 
     pub fn len(&self) -> usize {
-       self.inner.lock().len()
+        self.inner.lock().len()
     }
 }
 
@@ -106,7 +98,7 @@ impl From<EventReader> for EventHandler {
     fn from(value: EventReader) -> Self {
         Self {
             waker: value.waker(),
-            inner: Arc::new(Mutex::new(value))
+            inner: Arc::new(Mutex::new(value)),
         }
     }
 }
@@ -119,10 +111,14 @@ pub struct Drain {
 impl Iterator for Drain {
     type Item = Event;
     fn next(&mut self) -> Option<Event> {
-        if self.n == 0 { return None; }
+        if self.n == 0 {
+            return None;
+        }
         self.n -= 1;
         self.events.pop()
     }
-    fn size_hint(&self) -> (usize, Option<usize>) { (self.n, Some(self.n)) }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.n, Some(self.n))
+    }
 }
 impl ExactSizeIterator for Drain {}

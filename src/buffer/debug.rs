@@ -142,7 +142,7 @@ impl Display for BufferDebug<'_> {
 
         let mut directory = Directory::default();
         let mut lines = Vec::new();
-        let blank = |y: u16| buffer.row(y).iter().all(|c| *c == Cell::EMPTY);
+        let blank = |y: u16| unsafe { buffer.row_unchecked(y) }.iter().all(|c| *c == Cell::EMPTY);
         let inner = PITCH * buffer.width() as usize - 1;
 
         let mut y = 0;
@@ -161,7 +161,7 @@ impl Display for BufferDebug<'_> {
                     },
                 });
             } else {
-                lines.push(self.render_row(y, buffer.row(y), &mut directory));
+                lines.push(self.render_row(y, unsafe { buffer.row_unchecked(y) }, &mut directory));
             }
             y += 1;
         }

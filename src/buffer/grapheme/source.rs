@@ -252,10 +252,7 @@ mod tests {
 
         // Context-free, for anything that is one scalar.
         assert_eq!(Grapheme::new('中'), Grapheme::from('中'));
-        assert_eq!(
-            Grapheme::try_new(FAMILY),
-            None
-        );
+        assert_eq!(Grapheme::try_new(FAMILY), None);
 
         // With a context, for anything at all.
         let family = arena.try_insert(FAMILY).unwrap();

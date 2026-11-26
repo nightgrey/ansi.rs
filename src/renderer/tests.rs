@@ -133,11 +133,11 @@ impl Oracle {
         // (keeping its style), like real terminals do.
         if self.grid[self.y][self.x].is_continuation() {
             let head = &mut self.grid[self.y][self.x - 1];
-            *head = Cell::EMPTY.cloned_from(head.style());
+            *head = Cell::EMPTY.cloned_from(head.style);
         }
         let last = self.x + w - 1;
         if self.grid[self.y][last].display_width() == 2 && last + 1 < self.width {
-            let head_style = self.grid[self.y][last].style();
+            let head_style = self.grid[self.y][last].style;
             let cont = &mut self.grid[self.y][last + 1];
             if cont.is_continuation() {
                 *cont = Cell::EMPTY.cloned_from(head_style);

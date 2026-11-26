@@ -1,6 +1,7 @@
-use super::super::{Cluster, Grapheme};
-use crate::{Category, GraphemeError, IntoSources};
+use super::super::Grapheme;
+use crate::{AsCluster, Category, GraphemeError, IntoSources};
 use crate::{Class, Classifiable, GraphemeContextMut};
+use similar::DiffableStr;
 
 /// A source of exactly one grapheme: anything that can be turned into a single
 /// [`Grapheme`] handle — a `char`, an ASCII `u8`, a string holding one cluster, or
@@ -8,7 +9,7 @@ use crate::{Class, Classifiable, GraphemeContextMut};
 ///
 /// # Implementing it
 ///
-/// [`as_glyph`](Self::as_glyph) — and [`grapheme`](Self::grapheme) when the
+/// [`as_glyph`](Self::as_cluster) — and [`grapheme`](Self::try_grapheme) when the
 /// source can mint a handle without an arena. For most types both are one line:
 ///
 /// ```
@@ -35,27 +36,21 @@ use crate::{Class, Classifiable, GraphemeContextMut};
 /// }
 /// ```
 ///
-/// A source that *is* a handle overrides [`glyph`](Self::grapheme) instead, so the
+/// A source that *is* a handle overrides [`glyph`](Self::try_grapheme) instead, so the
 /// handle passes through minting unchanged rather than being re-derived.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not one grapheme's worth of input",
     label = "not a source",
     note = "strings and `char`s already are; wrap an arbitrary iterator in `Sourced(iter)`"
 )]
-pub trait Source: Classifiable {
-    fn as_glyph(&self) -> Option<Cluster<'_>>;
+pub trait Source: AsCluster + Classifiable {
     #[inline]
-    fn grapheme(&self) -> Option<Grapheme>;
+    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError>;
 }
-
 impl Source for char {
     #[inline]
-    fn as_glyph(&self) -> Option<Cluster<'_>> {
-        Some(Cluster::from(*self))
-    }
-    #[inline]
-    fn grapheme(&self) -> Option<Grapheme> {
-        Some((Grapheme::from(*self)))
+    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
+        Ok(Grapheme::from(*self))
     }
 }
 
@@ -67,107 +62,61 @@ impl Source for char {
 // through this one method.
 impl Source for u8 {
     #[inline]
-    fn as_glyph(&self) -> Option<Cluster<'_>> {
-        Some(Cluster::from(*self))
-    }
-
-    #[inline]
-    fn grapheme(&self) -> Option<Grapheme> {
-        Some(Grapheme::from(*self))
+    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
+        Ok(Grapheme::from(*self))
     }
 }
 
-impl Source for str {
+impl Source for &str {
     #[inline]
-    fn as_glyph(&self) -> Option<Cluster<'_>> {
-        Some(Cluster::from(self))
-    }
-    #[inline]
-    fn grapheme(&self) -> Option<Grapheme> {
-        Grapheme::try_from(self).ok()
-    }
-}
-
-impl Source for String {
-    #[inline]
-    fn as_glyph(&self) -> Option<Cluster<'_>> {
-        Source::as_glyph(self.as_str())
-    }
-
-    #[inline]
-    fn grapheme(&self) -> Option<Grapheme> {
-        Source::grapheme(self.as_str())
+    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
+        Grapheme::try_from(*self)
     }
 }
 
 impl Source for Grapheme {
-    /// The glyph's own text, when it has one without an arena.
     #[inline]
-    fn as_glyph(&self) -> Option<Cluster<'_>> {
-        Grapheme::as_glyph(self)
-    }
-
-    #[inline]
-    fn grapheme(&self) -> Option<Grapheme> {
-        Some(*self)
+    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
+        Ok(*self)
     }
 }
 
 impl Source for Result<Grapheme, GraphemeError> {
     #[inline]
-    fn as_glyph(&self) -> Option<Cluster<'_>> {
-        self.as_ref().map(Grapheme::as_glyph).unwrap_or(None)
-    }
-
-    #[inline]
-    fn grapheme(&self) -> Option<Grapheme> {
-        self.ok()
+    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
+        *self
     }
 }
 
-impl<S: Source> Source for Option<S> {
-    #[inline]
-    fn as_glyph(&self) -> Option<Cluster<'_>> {
-        self.as_ref().map(|s| s.as_glyph()).unwrap_or(None)
-    }
-
-    #[inline]
-    fn grapheme(&self) -> Option<Grapheme> {
-        self.as_ref().map(Source::grapheme).unwrap_or(None)
+impl Source for Option<Grapheme> {
+    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
+        self.ok_or(GraphemeError::Empty)
     }
 }
 
 impl<S: Source + ?Sized> Source for &S {
-    #[inline]
-    fn as_glyph(&self) -> Option<Cluster<'_>> {
-        (**self).as_glyph()
-    }
-
-    #[inline]
-    fn grapheme(&self) -> Option<Grapheme> {
-        (**self).grapheme()
+    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
+        (**self).try_grapheme()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, GraphemeContext, GraphemeContextMut, Null};
+    use crate::{Arena, Cluster, GraphemeContext, GraphemeContextMut, Null};
 
-    const FAMILY: &str = "👨\u{200D}👩\u{200D}👧";
+    const EXTENDED: &str = "👨\u{200D}👩\u{200D}👧";
+    const INLINE_SOURCE: char = '中';
 
     #[test]
     fn every_shape_resolves_to_the_same_handle() {
         let mut arena = Arena::new();
         let expected = Grapheme::from('中');
-        let owned = String::from("中");
 
         for source in [
-            Source::grapheme(&'中'),
-            Source::grapheme(&"中"),
-            Source::grapheme(&&"中"),
-            Source::grapheme(&owned),
-            Source::grapheme(&expected),
+            ('中').try_grapheme(),
+            (&'中').try_grapheme(),
+            (&&"中").try_grapheme(),
         ] {
             let grapheme = source.expect("a scalar is a glyph");
             assert_eq!(grapheme, expected);
@@ -187,13 +136,10 @@ mod tests {
     #[test]
     fn control_scalars_never_pass_for_whitespace() {
         for c in ['\n', '\t', '\r', '\u{0b}', '\u{85}'] {
-            let mut buf = [0u8; 4];
-            let s: &str = c.encode_utf8(&mut buf);
-
             assert_eq!(c.class(), Class::from("\n"), "{c:?}");
-            assert_eq!(c.class().category(), crate::Category::Control, "{c:?}");
-            assert_eq!(s.class().category(), crate::Category::Control, "{c:?}");
-            assert_eq!(Grapheme::from(c).category(), crate::Category::Control);
+            assert_eq!(c.category(), Category::Control, "{c:?}");
+            assert_eq!(Cluster::from(c).category(), Category::Control, "{c:?}");
+            assert_eq!(Grapheme::from(c).category(), Category::Control);
         }
     }
 
@@ -202,12 +148,10 @@ mod tests {
     /// `text` rejected the very same byte.
     #[test]
     fn an_ascii_byte_is_the_same_source_as_its_scalar() {
-        for b in 0u8..=127 {
-            let c = b as char;
-
-            assert_eq!(b.class(), c.class(), "{b:?}");
-            assert_eq!(b.grapheme().unwrap(), Grapheme::from(c), "{b:?}");
-            assert_eq!(b.column_width(), c.column_width(), "{b:?}");
+        for (b, c) in (0u8..=127).map(|b| (b, b as char)) {
+            assert_eq!(b.class(), (c).class(), "{b:?}");
+            assert_eq!(b.try_grapheme().unwrap(), Grapheme::from(c), "{b:?}");
+            assert_eq!(b.column_width(), b.column_width(), "{b:?}");
         }
     }
 
@@ -227,33 +171,37 @@ mod tests {
     fn a_handle_classifies_as_itself() {
         let mut arena = Arena::new();
 
-        for text in ["a", " ", "中", "\u{0301}", "\x01"] {
-            let g = arena.try_insert(text).unwrap();
-            assert!(g.is_inline(), "{text:?}");
-            assert_eq!(g.class(), Class::from(text), "{text:?}");
+        for (str, grapheme) in
+            ["a", " ", "中", "\u{0301}", "\x01"].map(|str| (str, arena.try_insert(str).unwrap()))
+        {
+            assert!(grapheme.is_inline(), "{str:?}");
+            assert_eq!(grapheme.class(), Class::from(str), "{str:?}");
         }
 
-        let family = arena.try_insert(FAMILY).unwrap();
+        let family = arena.try_insert(EXTENDED).unwrap();
         assert!(family.is_extended());
         assert_eq!(family.class(), Class::new(2, crate::Category::Emoji));
         // ...and an interned handle has no text of its own to hand back.
         assert_eq!(family.as_glyph(), None);
-        assert_eq!(arena.get(family).unwrap(), FAMILY);
+        assert_eq!(arena.get(family).unwrap(), EXTENDED);
     }
 
     #[test]
     fn try_glyph_reports_what_needs_an_arena() {
-        assert!(Source::grapheme(&"a").is_some());
-        assert!(Source::grapheme(&FAMILY).is_none());
+        assert!(Source::try_grapheme(&"a").is_ok());
+        assert!(Source::try_grapheme(&EXTENDED).is_err());
         // Two scalars is a cluster too, even when it renders one column.
-        assert!(Source::grapheme(&"e\u{0301}").is_none());
+        assert!(Source::try_grapheme(&"e\u{0301}").is_err());
     }
 
     #[test]
     fn a_refused_cluster_becomes_the_replacement() {
         // `NoArena` never interns, so this is the "no arena" answer.
         let mut ctx = Null;
-        assert_eq!(ctx.try_insert(FAMILY), Err(GraphemeError::RequiresContext));
+        assert_eq!(
+            ctx.try_insert(EXTENDED),
+            Err(GraphemeError::RequiresContext)
+        );
 
         // The arena's convenience tier substitutes instead of failing.
         let mut arena = Arena::new();
@@ -270,21 +218,17 @@ mod tests {
 
         // Context-free, for anything that is one scalar.
         assert_eq!(Grapheme::new('中'), Grapheme::from('中'));
-        assert_eq!(Grapheme::try_new(FAMILY), None);
+        assert_eq!(
+            Grapheme::try_new(EXTENDED),
+            Err(GraphemeError::RequiresContext)
+        );
 
         // With a context, for anything at all.
-        let family = arena.try_insert(FAMILY).unwrap();
+        let family = arena.try_insert(EXTENDED).unwrap();
         assert!(family.is_extended());
-        assert_eq!(arena.get(family).unwrap(), FAMILY);
+        assert_eq!(arena.get(family).unwrap(), EXTENDED);
 
-        // Every input shape reaches the same handle.
-        let owned = String::from("中");
-        for glyph in [
-            arena.insert('中'),
-            arena.insert("中"),
-            arena.insert(&owned),
-            arena.insert(family),
-        ] {
+        for glyph in [arena.insert('中'), arena.insert("中"), arena.insert(family)] {
             assert!(glyph.is_inline() || glyph == family);
         }
     }

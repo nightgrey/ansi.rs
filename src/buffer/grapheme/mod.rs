@@ -6,6 +6,7 @@ mod grapheme;
 mod iter;
 mod source;
 mod sources;
+pub mod encode;
 
 pub use class::*;
 pub use cluster::*;

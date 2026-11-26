@@ -11,7 +11,7 @@ use ansi::{Attribute, Color, Style};
 use criterion::{Criterion, criterion_group, criterion_main};
 use kosmos::{
     Arena, Buffer, CellsExt, Classifiable, Grapheme, GraphemeContext, GraphemeContextMut,
-    IntoSources, Source,
+    GraphemeSegmentation, IntoSources, Source,
 };
 use std::hint::black_box;
 use std::time::Duration;
@@ -45,7 +45,7 @@ fn bench_write(c: &mut Criterion) {
         let mut buffer = Buffer::new(1000, 1000);
 
         b.iter(|| {
-            &mut buffer[..].write(black_box(ASCII_ROW.graphemes().with(&mut arena)), None);
+            &mut buffer[..].write(black_box(ASCII_ROW.graphemes().context(&mut arena)), None);
         })
     });
 
@@ -54,7 +54,7 @@ fn bench_write(c: &mut Criterion) {
         let mut buffer = Buffer::new(1000, 1000);
 
         b.iter(|| {
-            &mut buffer[..].write(black_box(UNICODE_ROW.graphemes().with(&mut arena)), None);
+            &mut buffer[..].write(black_box(UNICODE_ROW.graphemes().context(&mut arena)), None);
         })
     });
 
@@ -64,7 +64,7 @@ fn bench_write(c: &mut Criterion) {
 
         b.iter(|| {
             &mut buffer[..].write(
-                black_box(UNICODE_ROW.graphemes().with(&mut arena)),
+                black_box(UNICODE_ROW.graphemes().context(&mut arena)),
                 Some(
                     Style::new()
                         .background(Color::Blue)
@@ -80,7 +80,7 @@ fn bench_write(c: &mut Criterion) {
 
         b.iter(|| {
             &mut buffer[..].write(
-                black_box(ASCII_ROW.graphemes().with(&mut arena)),
+                black_box(ASCII_ROW.graphemes().context(&mut arena)),
                 Some(
                     Style::new()
                         .background(Color::Blue)
@@ -174,16 +174,16 @@ fn bench_mint(c: &mut Criterion) {
 
 /// Splitting a string into clusters — UAX #29 segmentation, plus the two
 /// filtered tiers layered on it.
-fn bench_segment(c: &mut Criterion) {
+fn bench_segmentation(c: &mut Criterion) {
     let mut g = c.benchmark_group("segment");
     g.warm_up_time(Duration::from_millis(200));
     g.measurement_time(Duration::from_millis(800));
 
-    g.bench_function("grapheme_sources_ascii_120", |b| {
-        b.iter(|| black_box(ASCII_ROW).sources().count())
+    g.bench_function("ascii", |b| {
+        b.iter(|| black_box(ASCII_ROW).clusters().count())
     });
-    g.bench_function("grapheme_sources_unicode", |b| {
-        b.iter(|| black_box(UNICODE_ROW).sources().count())
+    g.bench_function("unicode", |b| {
+        b.iter(|| black_box(UNICODE_ROW).clusters().count())
     });
 
     g.finish();
@@ -192,23 +192,122 @@ fn bench_segment(c: &mut Criterion) {
 // ------------------------------------------------------------- handles --
 
 /// Clusters *and* minting — what a row of text costs on its way to cells.
-fn bench_handles(c: &mut Criterion) {
-    let mut g = c.benchmark_group("handles");
+fn bench_iter(c: &mut Criterion) {
+    let mut g = c.benchmark_group("iter");
     g.warm_up_time(Duration::from_millis(200));
     g.measurement_time(Duration::from_millis(800));
 
-    g.bench_function("inlined_ascii_120", |b| {
+    g.bench_function("ascii", |b| {
         b.iter(|| black_box(ASCII_ROW).graphemes().count())
     });
 
     let mut arena = Arena::new();
-    g.bench_function("interned_ascii_120", |b| {
-        b.iter(|| black_box(ASCII_ROW).graphemes().with(&mut arena).count())
+    g.bench_function("ascii_with_context", |b| {
+        b.iter(|| black_box(ASCII_ROW).graphemes().context(&mut arena).count())
     });
 
     let mut arena = Arena::new();
-    g.bench_function("interned_unicode", |b| {
-        b.iter(|| black_box(UNICODE_ROW).graphemes().with(&mut arena).count())
+    g.bench_function("unicode_with_context", |b| {
+        b.iter(|| {
+            black_box(UNICODE_ROW)
+                .graphemes()
+                .context(&mut arena)
+                .count()
+        })
+    });
+
+    let mut arena = Arena::new();
+    g.bench_function("threading/ascii/context_into_loose", |b| {
+        b.iter(|| black_box(ASCII_ROW).context(&mut arena).loose().count())
+    });
+    let mut arena = Arena::new();
+    g.bench_function("threading/ascii/strict_context_loose", |b| {
+        b.iter(|| {
+            black_box(ASCII_ROW)
+                .strict()
+                .context(&mut arena)
+                .loose()
+                .count()
+        })
+    });
+
+    g.bench_function("threading/ascii/strict_loose_context_loose", |b| {
+        b.iter(|| {
+            black_box(ASCII_ROW)
+                .strict()
+                .loose()
+                .context(&mut arena)
+                .loose()
+                .count()
+        })
+    });
+
+    g.bench_function("threading/ascii/strict_loose", |b| {
+        b.iter(|| black_box(ASCII_ROW).strict().loose().count())
+    });
+
+    let mut arena = Arena::new();
+    g.bench_function("threading/ascii/extreme", |b| {
+        b.iter(|| {
+            black_box(ASCII_ROW)
+                .context(&mut arena)
+                .strict()
+                .loose()
+                .strict()
+                .loose()
+                .columns()
+                .limit(1000)
+                .loose()
+                .strict()
+                .count()
+        })
+    });
+
+    let mut arena = Arena::new();
+    g.bench_function("threading/unicode/context_into_loose", |b| {
+        b.iter(|| black_box(UNICODE_ROW).context(&mut arena).loose().count())
+    });
+    let mut arena = Arena::new();
+    g.bench_function("threading/unicode/strict_context_loose", |b| {
+        b.iter(|| {
+            black_box(UNICODE_ROW)
+                .strict()
+                .context(&mut arena)
+                .loose()
+                .count()
+        })
+    });
+
+    g.bench_function("threading/unicode/strict_loose_context_loose", |b| {
+        b.iter(|| {
+            black_box(UNICODE_ROW)
+                .strict()
+                .loose()
+                .context(&mut arena)
+                .loose()
+                .count()
+        })
+    });
+
+    g.bench_function("threading/unicode/strict_loose", |b| {
+        b.iter(|| black_box(UNICODE_ROW).strict().loose().count())
+    });
+
+    let mut arena = Arena::new();
+    g.bench_function("threading/unicode/extreme", |b| {
+        b.iter(|| {
+            black_box(UNICODE_ROW)
+                .context(&mut arena)
+                .strict()
+                .loose()
+                .strict()
+                .loose()
+                .columns()
+                .limit(1000)
+                .loose()
+                .strict()
+                .count()
+        })
     });
 
     g.finish();
@@ -230,18 +329,18 @@ fn bench_arena(c: &mut Criterion) {
     for cluster in EXTENDED {
         arena.allocate(cluster);
     }
-    g.bench_function("intern_dedup_hit", |b| {
+    g.bench_function("insert_dedup", |b| {
         b.iter(|| arena.try_insert(black_box("👨\u{200D}👩\u{200D}👧")))
     });
 
     // Single scalars must never reach the arena at all — this is the check
     // that the inline fast path stays in front of the hash.
-    g.bench_function("intern_inline_bypass", |b| {
+    g.bench_function("insert_inline", |b| {
         b.iter(|| arena.try_insert(black_box('中')))
     });
 
     // Cold: a fresh arena per batch, so each cluster is a genuine append.
-    g.bench_function("intern_fresh", |b| {
+    g.bench_function("insert_allocate", |b| {
         b.iter_batched(
             Arena::new,
             |mut arena| {
@@ -266,11 +365,11 @@ fn bench_arena(c: &mut Criterion) {
 
 criterion_group!(
     benches,
-    bench_write,
-    bench_classify,
-    bench_mint,
-    bench_segment,
-    bench_handles,
-    bench_arena,
+    // bench_write,
+    // bench_classify,
+    // bench_mint,
+    // bench_segmentation,
+    bench_iter,
+    // bench_arena,
 );
 criterion_main!(benches);

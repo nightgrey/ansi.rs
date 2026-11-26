@@ -107,9 +107,9 @@ impl Presenter {
                     if cell.is_continuation() {
                         continue;
                     }
-                    if style != Some(cell.style()) {
-                        style = Some(cell.style());
-                        self.commands.push(RenderCommand::Style(cell.style()));
+                    if style != Some(cell.style) {
+                        style = Some(cell.style);
+                        self.commands.push(RenderCommand::Style(cell.style));
                     }
                     self.commands.push(RenderCommand::Glyph(cell.grapheme));
                 }

@@ -1,4 +1,4 @@
-use crate::{Arena, Columns, IntoSources, PaintSurface, RenderCommand, Source};
+use crate::{Arena, IntoSources, PaintSurface, RenderCommand, Source, Sources};
 use crate::{GraphemeContextMut, PainterError};
 use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect};
@@ -76,7 +76,7 @@ impl<'a> PaintSurface for CommandSurface<'a> {
         let position = position.into();
         self.commands
             .push(RenderCommand::Style(style.unwrap_or_default()));
-        for (x, grapheme) in Columns::new(text.graphemes().with(&mut *self.arena)).enumerate() {
+        for (x, grapheme) in text.graphemes().context(&mut self.arena).loose().enumerate() {
             self.commands
                 .push(RenderCommand::Move(Point::new(x as u16, position.y)));
             self.commands.push(RenderCommand::Glyph(grapheme));

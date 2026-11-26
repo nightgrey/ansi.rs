@@ -1,6 +1,6 @@
-mod clusters;
 mod columns;
-mod graphemes;
-pub use clusters::*;
+mod iter;
+mod segmentation;
 pub use columns::*;
-pub use graphemes::*;
+pub use iter::*;
+pub use segmentation::*;

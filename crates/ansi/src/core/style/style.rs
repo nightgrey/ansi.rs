@@ -444,7 +444,7 @@ const impl BitOr for Style {
         self.union(rhs)
     }
 }
-impl BitOrAssign for Style {
+const impl BitOrAssign for Style {
     #[inline]
     fn bitor_assign(&mut self, rhs: Self) {
         *self = self.bitor(rhs)

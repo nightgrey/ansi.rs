@@ -1,5 +1,5 @@
 use super::*;
-use crate::{IntoSources, Limit, Source};
+use crate::{IntoSources, Source};
 use crate::{PaintContext, PainterError, PainterState};
 use derive_more::{Deref, DerefMut};
 use geometry::{Bounded, Bounds, Contains, Intersect, Outer, Point, Rect, Size, Translate};
@@ -112,8 +112,9 @@ impl<S: PaintSurface> BasePaintContext for Painter<S> {
         if self.state.clip.contains(position) {
             // Cap the run at the clip's right edge so text never spills past it.
             let limit = usize::from(self.state.clip.right().saturating_sub(position.x));
-            self.surface
-                .text(position, Limit::new(text, limit), self.state.style)?;
+            todo!()
+            // self.surface
+            //     .text(position, Limit::new(text, limit), self.state.style)?;
         }
         Ok(self)
     }

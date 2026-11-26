@@ -38,7 +38,7 @@ mod slice_index {
         }
     }
 
-    impl BufferSliceIndex for u16 {
+    impl BufferSliceIndex for i32 {
         type Output = Cell;
         type SliceIndex = usize;
 
@@ -49,15 +49,15 @@ mod slice_index {
 
         #[inline]
         fn into_bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
-            BufferBoundsOf::bounds_of(self, context.size())
+            BufferBoundsOf::bounds_of(self as usize, context.size())
         }
         #[inline]
         fn into_range(self, context: &Buffer) -> Range<usize> {
-            BufferRangeOf::range_of(self, context.size())
+            BufferRangeOf::range_of(self as usize, context.size())
         }
         #[inline]
         fn is_within(&self, context: &Buffer) -> bool {
-            BufferWithin::is_within(self, context.size())
+            BufferWithin::is_within(&((*self) as usize), context.size())
         }
     }
     impl BufferSliceIndex for Point {
@@ -439,6 +439,8 @@ mod index {
         pub trait Sealed {}
         impl Sealed for usize {}
         impl Sealed for u16 {}
+        impl Sealed for i32 {}
+        
         impl Sealed for Point {}
         impl Sealed for PointLike {}
     }
@@ -466,6 +468,31 @@ mod index {
     }
 
     impl BufferIndexOf<u16> for usize {
+        fn index_of(self, context: Size) -> u16 {
+            self as u16
+        }
+    }
+    
+    // i32
+    impl BufferIndexOf<usize> for i32 {
+        fn index_of(self, context: Size) -> usize {
+            self as usize
+        }
+    }
+
+    impl BufferIndexOf<Point> for i32 {
+        fn index_of(self, context: Size) -> Point {
+            Point::new(self as u16 % context.width, self as u16 / context.width)
+        }
+    }
+
+    impl BufferIndexOf<PointLike> for i32 {
+        fn index_of(self, context: Size) -> PointLike {
+            (self as u16 % context.width, self as u16 / context.width)
+        }
+    }
+
+    impl BufferIndexOf<u16> for i32 {
         fn index_of(self, context: Size) -> u16 {
             self as u16
         }
@@ -636,9 +663,10 @@ pub trait BufferIndex:
     }
 }
 impl BufferIndex for usize {}
+impl BufferIndex for i32 {}
+
 impl BufferIndex for Point {}
 impl BufferIndex for PointLike {}
-impl BufferIndex for u16 {}
 
 pub trait BufferRange: BufferSliceIndex<Output = [Cell]> {}
 impl<T: BufferIndexOf<usize>> BufferRange for Range<T> {}
@@ -647,3 +675,18 @@ impl<T: BufferIndexOf<usize>> BufferRange for RangeTo<T> {}
 impl<T: BufferIndexOf<usize>> BufferRange for RangeToInclusive<T> {}
 impl<T: BufferIndexOf<usize>> BufferRange for RangeFrom<T> {}
 impl BufferRange for RangeFull {}
+
+impl<I: BufferSliceIndex> Index<I> for Buffer {
+    type Output = I::Output;
+    fn index(&self, index: I) -> &Self::Output {
+        let index = index.into_slice_index(self);
+        Index::index(&self.inner, index)
+    }
+}
+
+impl<I: BufferSliceIndex> IndexMut<I> for Buffer {
+    fn index_mut(&mut self, index: I) -> &mut Self::Output {
+        let index = index.into_slice_index(self);
+        IndexMut::index_mut(&mut self.inner, index)
+    }
+}

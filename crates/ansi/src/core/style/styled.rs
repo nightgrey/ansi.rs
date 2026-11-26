@@ -1,13 +1,40 @@
 use crate::{Attribute, Color, PartialStyle, Style};
+use std::marker::Destruct;
+use std::ops::BitOrAssign;
 
 /// A type that carries a full [`Style`] and offers builder methods to read and
 /// mutate it.
 pub const trait Styled: Sized {
     /// Returns the full style.
-    fn style(&self) -> Style;
+    fn style(&self) -> &Style;
 
     /// Returns a mutable reference to the style.
     fn style_mut(&mut self) -> &mut Style;
+
+    /// Updates this style with a partial style.
+    fn union(&mut self, style: impl [const] Styled + [const] Destruct) -> &mut Self {
+        self.style_mut().bitor_assign(*style.style());
+        self
+    }
+
+    /// Updates this style with a partial style.
+    fn update(
+        &mut self,
+        partial_style: impl [const] PartialStyled + [const] Destruct,
+    ) -> &mut Self {
+        self.style_mut()
+            .bitor_assign(*partial_style.partial_style());
+        self
+    }
+
+    /// Updates this style with a partial style.
+    fn updated(
+        &mut self,
+        partial_style: impl [const] PartialStyled + [const] Destruct,
+    ) -> &mut Self {
+        self.update(partial_style);
+        self
+    }
 
     /// Inserts `attribute` into the style.
     #[inline]

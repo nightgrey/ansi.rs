@@ -206,7 +206,7 @@ impl<W: Write> Encoder<W> {
                         }
                     } else {
                         // Cell carries its own style; push it before printing.
-                        let cell_style = cell.style();
+                        let cell_style = cell.style;
                         if self.pen != cell_style {
                             self.write_escape(ansi::SelectGraphicRendition::Diff(
                                 self.pen.style,

@@ -38,7 +38,7 @@ pub struct Buffer {
     #[into_iterator(owned, ref, ref_mut)]
     #[as_ref]
     #[as_mut]
-    inner: Vec<Cell>,
+    pub(crate) inner: Vec<Cell>,
     width: u16,
     height: u16,
 }
@@ -450,7 +450,7 @@ impl Buffer {
     ///
     /// Returns the number of cells written, or `None` when `index` is out of
     /// bounds. Anything [`IntoSources`] works — text, a container of sources,
-    /// an iterator, or a [`Glyphs`](crate::Graphemes) carrying an arena for
+    /// an iterator, or a [`Glyphs`](crate::Loose) carrying an arena for
     /// clusters that need one.
     ///
     /// # Example
@@ -465,7 +465,7 @@ impl Buffer {
     /// assert_eq!(buf[0usize], Cell::from('H'));
     ///
     /// // A multi-scalar cluster needs a context; it rides in with the sources.
-    /// buf.text(20usize.., "e\u{0301}".graphemes().with(&mut arena), None);
+    /// buf.text(20usize.., "e\u{0301}".graphemes().context(&mut arena), None);
     /// assert_eq!(arena.get(buf[20usize].grapheme).unwrap(), "e\u{0301}");
     /// ```
     pub fn text(
@@ -774,24 +774,10 @@ impl Bounded<u16> for Buffer {
     }
 }
 
-impl<I: BufferSliceIndex> Index<I> for Buffer {
-    type Output = I::Output;
-    fn index(&self, index: I) -> &Self::Output {
-        let index = index.into_slice_index(self);
-        Index::index(&self.inner, index)
-    }
-}
-
-impl<I: BufferSliceIndex> IndexMut<I> for Buffer {
-    fn index_mut(&mut self, index: I) -> &mut Self::Output {
-        let index = index.into_slice_index(self);
-        IndexMut::index_mut(&mut self.inner, index)
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, BasePaintContext, Graphemes, Painter, SurfaceRef};
+    use crate::{Arena, BasePaintContext, Painter, SurfaceRef};
 
     fn buf(rows: [&str; 4]) -> Buffer {
         Buffer::from_rows(
@@ -837,10 +823,10 @@ mod tests {
 
         let mut arena = Arena::new();
         // Writes in the region beyond cell index 65,535 must land correctly.
-        buffer.text((0, 199), Graphemes::new("bottom row"), None);
+        buffer.text((0, 199), ("bottom row"), None);
         buffer.put((490, 150), Grapheme::new('中'), None);
-        assert_eq!(buffer[(0, 199)].text_or(" "), ("b"));
-        assert_eq!(buffer[(490, 150)].text_or(" "), ("中"));
+        assert_eq!(buffer[(0, 199)].cluster_or(" "), ("b"));
+        assert_eq!(buffer[(490, 150)].cluster_or(" "), ("中"));
         // The drawing context takes the same index path.
         let mut surface = SurfaceRef {
             buffer: &mut buffer,
@@ -848,11 +834,11 @@ mod tests {
         };
         let mut ctx = Painter::new(&mut surface);
         (ctx).text(Point::new(3, 180), "deep write").unwrap();
-        assert_eq!(buffer[(3u16, 180u16)].text_or(" "), ("d"));
+        assert_eq!(buffer[(3u16, 180u16)].cluster_or(" "), ("d"));
 
         // Content-preserving resize across the u16 boundary.
         buffer.resize(Size::new(400, 180));
         assert_eq!(buffer.area(), 72_000);
-        assert_eq!(buffer[(3u16, 179u16)].text_or(" "), (" "));
+        assert_eq!(buffer[(3u16, 179u16)].cluster_or(" "), (" "));
     }
 }

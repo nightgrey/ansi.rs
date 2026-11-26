@@ -1,4 +1,15 @@
+use crate::{IntoSources, Source};
 use std::iter;
+
+pub trait GraphemeSegmentation {
+    fn clusters(&self) -> Clusters<'_>;
+}
+
+impl<S: AsRef<str>> GraphemeSegmentation for S {
+    fn clusters(&self) -> Clusters<'_> {
+        Clusters::new(self.as_ref())
+    }
+}
 
 /// Optimized iterator over a string's grapheme clusters.
 ///
@@ -119,6 +130,13 @@ impl DoubleEndedIterator for Clusters<'_> {
 
 impl iter::FusedIterator for Clusters<'_> {}
 
+impl IntoSources for Clusters<'_> {
+    type IntoSources = Self;
+
+    fn into_sources(self) -> Self::IntoSources {
+        self
+    }
+}
 /// `true` when every byte is ASCII **and** none of them is `\r`.
 ///
 /// Both halves of that question gate the same fast path, so they are answered in
@@ -235,7 +253,7 @@ fn is_ascii_without_cr_sse2(bytes: &[u8], chunk_size: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, Grapheme, GraphemeContext, IntoSources};
+    use crate::{Arena, Grapheme, GraphemeContext};
 
     /// The ASCII fast path must be indistinguishable from UAX #29, in both
     /// directions. `"\r\n"` is the case that makes this a real test rather than
@@ -316,7 +334,7 @@ mod tests {
     #[test]
     fn segmentation_feeds_the_pipeline() {
         let mut arena = Arena::new();
-        let glyphs: Vec<_> = "a👨\u{200D}👩中".graphemes().with(&mut arena).collect();
+        let glyphs: Vec<_> = "a👨\u{200D}👩中".context(&mut arena).loose().collect();
         assert_eq!(glyphs.len(), 3);
         assert!(glyphs[1].is_extended());
         assert_eq!(arena.get(glyphs[1]).unwrap(), "👨\u{200D}👩");

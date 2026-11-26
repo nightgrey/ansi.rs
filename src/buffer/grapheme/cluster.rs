@@ -1,3 +1,4 @@
+use crate::{Grapheme, GraphemeError};
 use std::borrow::Borrow;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -247,6 +248,59 @@ impl PartialEq<Cluster<'_>> for &str {
     }
 }
 
+pub trait AsCluster {
+    fn as_cluster(&self) -> Option<Cluster<'_>>;
+}
+
+impl AsCluster for char {
+    #[inline]
+    fn as_cluster(&self) -> Option<Cluster<'_>> {
+        Some(Cluster::from(*self))
+    }
+}
+
+impl AsCluster for u8 {
+    #[inline]
+    fn as_cluster(&self) -> Option<Cluster<'_>> {
+        Some(Cluster::from(*self))
+    }
+}
+
+impl AsCluster for &str {
+    #[inline]
+    fn as_cluster(&self) -> Option<Cluster<'_>> {
+        Some(Cluster::from(*self))
+    }
+}
+
+impl AsCluster for Grapheme {
+    /// The glyph's own text, when it has one without an arena.
+    #[inline]
+    fn as_cluster(&self) -> Option<Cluster<'_>> {
+        Grapheme::as_glyph(self)
+    }
+}
+
+impl AsCluster for Result<Grapheme, GraphemeError> {
+    #[inline]
+    fn as_cluster(&self) -> Option<Cluster<'_>> {
+        self.as_ref().map(Grapheme::as_glyph).unwrap_or(None)
+    }
+}
+
+impl AsCluster for Option<Grapheme> {
+    #[inline]
+    fn as_cluster(&self) -> Option<Cluster<'_>> {
+        self.as_ref().map(AsCluster::as_cluster).unwrap_or(None)
+    }
+}
+
+impl<S: AsCluster + ?Sized> AsCluster for &S {
+    #[inline]
+    fn as_cluster(&self) -> Option<Cluster<'_>> {
+        (**self).as_cluster()
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -360,7 +360,7 @@ mod tests {
         let mut arena = Arena::new();
         let from_char = arena.try_insert('中').unwrap();
         let from_str = arena.try_insert("中").unwrap();
-        let from_string = arena.try_insert(String::from("中")).unwrap();
+        let from_string = arena.try_insert(String::from("中").as_str()).unwrap();
         let round_trip = arena.try_insert(from_char).unwrap();
         assert_eq!(from_char, from_str);
         assert_eq!(from_char, from_string);

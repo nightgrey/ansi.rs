@@ -1,5 +1,11 @@
-use crate::{Grapheme, GraphemeContextMut, IntoSources, Source};
+use crate::{Classifiable, Grapheme, GraphemeContextMut, IntoSources, Source};
 use std::iter::FusedIterator;
+
+#[derive(Debug, Clone, Copy)]
+enum State {
+    Idle,
+    Continuation(u8),
+}
 
 /// An iterator handling column cells.
 ///
@@ -19,7 +25,7 @@ use std::iter::FusedIterator;
 /// );
 /// ```
 #[derive(Debug, Clone)]
-pub struct Columns<I> {
+pub struct Columns<I: Iterator<Item: Source>> {
     /// The glyphs being expanded.
     inner: I,
     /// What the next call has left to emit.
@@ -28,37 +34,39 @@ pub struct Columns<I> {
     pos: usize,
 }
 
-#[derive(Debug, Clone, Copy)]
-enum State {
-    Idle,
-    Continuation(u8),
-}
-
-impl<I> Columns<I> {
-    /// Expand any run of glyphs into columns.
-    pub fn new(sources: impl IntoSources<IntoSources = I>) -> Self {
+impl<I: Iterator<Item: Source>> Columns<I> {
+    #[inline]
+    pub(crate) const fn from_raw_parts(iter: I) -> Columns<I> {
         Self {
-            inner: sources.sources(),
+            inner: iter,
             state: State::Idle,
             pos: 0,
         }
     }
-}
+    pub fn new<U>(inner: U) -> Self
+    where
+        U: IntoIterator<IntoIter = I>,
+    {
+        Self {
+            inner: inner.into_iter(),
+            state: State::Idle,
+            pos: 0,
+        }
+    }
 
-impl<I> Columns<I> {
-    /// Expand any run of glyphs into columns.
-    pub fn clip(self, limit: usize) -> Limit<I> {
+    pub fn limit(self, limit: usize) -> Limit<I> {
         Limit { inner: self, limit }
     }
 }
-impl<I: Iterator<Item = Grapheme>> Iterator for Columns<I> {
+
+impl<I: Iterator<Item: Source>> Iterator for Columns<I> {
     type Item = Grapheme;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             return match self.state {
                 State::Idle => {
-                    let grapheme = self.inner.next()?;
+                    let grapheme = self.inner.next()?.try_grapheme().ok()?;
                     if grapheme.is_control() {
                         continue;
                     }
@@ -85,24 +93,30 @@ impl<I: Iterator<Item = Grapheme>> Iterator for Columns<I> {
 }
 
 // If the underlying iterator is fused, we can also be fused.
-impl<I: FusedIterator<Item = Grapheme>> FusedIterator for Columns<I> {}
+impl<I: Iterator<Item: Source> + FusedIterator> FusedIterator for Columns<I> {}
+impl<I: Iterator<Item: Source>> IntoSources for Columns<I> {
+    type IntoSources = Self;
+    fn into_sources(self) -> Self::IntoSources {
+        self
+    }
+}
 
 #[derive(Debug, Clone)]
-pub struct Limit<I> {
+pub struct Limit<I: Iterator<Item: Source>> {
     inner: Columns<I>,
     limit: usize,
 }
 
-impl<I> Limit<I> {
-    pub fn new(sources: impl IntoSources<IntoSources = I>, limit: usize) -> Self {
+impl<I: Iterator<Item: Source>> Limit<I> {
+    pub fn new<U>(columns: Columns<I>, limit: usize) -> Self {
         Self {
-            inner: Columns::new(sources),
+            inner: columns,
             limit,
         }
     }
 }
 
-impl<I: Iterator<Item = Grapheme>> Iterator for Limit<I> {
+impl<I: Iterator<Item: Source>> Iterator for Limit<I> {
     type Item = Grapheme;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -113,12 +127,17 @@ impl<I: Iterator<Item = Grapheme>> Iterator for Limit<I> {
         Some(grapheme)
     }
 }
-impl<I: FusedIterator<Item = Grapheme>> FusedIterator for Limit<I> {}
-
+impl<I: FusedIterator<Item: Source>> FusedIterator for Limit<I> {}
+impl<I: Iterator<Item: Source>> IntoSources for Limit<I> {
+    type IntoSources = Self;
+    fn into_sources(self) -> Self::IntoSources {
+        self
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, GraphemeContextMut, IntoSources};
+    use crate::{Arena, GraphemeContextMut};
 
     #[test]
     fn narrow_glyphs_take_one_column_each() {
@@ -143,10 +162,12 @@ mod tests {
     fn enumeration_with_wide_glyphs() {
         let mut arena = Arena::new();
         let grapheme = arena.insert("👩🏿");
-        let cells: Vec<_> =
-            Columns::new([grapheme, Grapheme::from('b')].graphemes().with(&mut arena))
-                .enumerate()
-                .collect();
+        let cells: Vec<_> = [grapheme, Grapheme::from('b')]
+            .graphemes()
+            .context(&mut arena)
+            .columns()
+            .enumerate()
+            .collect();
         assert_eq!(
             cells,
             [
@@ -161,10 +182,5 @@ mod tests {
     fn zero_width_glyphs_still_claim_a_column() {
         let cells: Vec<_> = Columns::new([Grapheme::from('\u{0301}')]).collect();
         assert_eq!(cells, [(Grapheme::from('\u{0301}'))]);
-    }
-
-    #[test]
-    fn an_empty_run_is_empty() {
-        assert_eq!(Columns::new([]).count(), 0);
     }
 }

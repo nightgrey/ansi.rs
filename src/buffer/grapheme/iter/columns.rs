@@ -1,4 +1,7 @@
-use crate::{Classifiable, Grapheme, GraphemeContextMut, IntoSources, Source};
+use crate::{
+    Classifiable, Grapheme, GraphemeContextMut, GraphemeIterator, IntoSources, Source,
+    Target,
+};
 use std::iter::FusedIterator;
 
 #[derive(Debug, Clone, Copy)]
@@ -25,7 +28,7 @@ enum State {
 /// );
 /// ```
 #[derive(Debug, Clone)]
-pub struct Columns<I: Iterator<Item: Source>> {
+pub struct Columns<I: Iterator<Item: Target>> {
     /// The glyphs being expanded.
     inner: I,
     /// What the next call has left to emit.
@@ -34,7 +37,7 @@ pub struct Columns<I: Iterator<Item: Source>> {
     pos: usize,
 }
 
-impl<I: Iterator<Item: Source>> Columns<I> {
+impl<I: Iterator<Item: Target>> Columns<I> {
     #[inline]
     pub(crate) const fn from_raw_parts(iter: I) -> Columns<I> {
         Self {
@@ -55,18 +58,18 @@ impl<I: Iterator<Item: Source>> Columns<I> {
     }
 
     pub fn limit(self, limit: usize) -> Limit<I> {
-        Limit { inner: self, limit }
+        Limit::new(self, limit)
     }
 }
-
-impl<I: Iterator<Item: Source>> Iterator for Columns<I> {
+impl<I: Iterator<Item: Target>> GraphemeIterator for Columns<I> {}
+impl<I: Iterator<Item: Target>> Iterator for Columns<I> {
     type Item = Grapheme;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             return match self.state {
                 State::Idle => {
-                    let grapheme = self.inner.next()?.try_grapheme().ok()?;
+                    let grapheme = self.inner.next()?.grapheme().ok()?;
                     if grapheme.is_control() {
                         continue;
                     }
@@ -93,22 +96,16 @@ impl<I: Iterator<Item: Source>> Iterator for Columns<I> {
 }
 
 // If the underlying iterator is fused, we can also be fused.
-impl<I: Iterator<Item: Source> + FusedIterator> FusedIterator for Columns<I> {}
-impl<I: Iterator<Item: Source>> IntoSources for Columns<I> {
-    type IntoSources = Self;
-    fn into_sources(self) -> Self::IntoSources {
-        self
-    }
-}
+impl<I: Iterator<Item: Target> + FusedIterator> FusedIterator for Columns<I> {}
 
 #[derive(Debug, Clone)]
-pub struct Limit<I: Iterator<Item: Source>> {
+pub struct Limit<I: Iterator<Item: Target>> {
     inner: Columns<I>,
     limit: usize,
 }
 
-impl<I: Iterator<Item: Source>> Limit<I> {
-    pub fn new<U>(columns: Columns<I>, limit: usize) -> Self {
+impl<I: Iterator<Item: Target>> Limit<I> {
+    pub fn new(columns: Columns<I>, limit: usize) -> Self {
         Self {
             inner: columns,
             limit,
@@ -116,7 +113,7 @@ impl<I: Iterator<Item: Source>> Limit<I> {
     }
 }
 
-impl<I: Iterator<Item: Source>> Iterator for Limit<I> {
+impl<I: Iterator<Item: Target>> Iterator for Limit<I> {
     type Item = Grapheme;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -127,17 +124,12 @@ impl<I: Iterator<Item: Source>> Iterator for Limit<I> {
         Some(grapheme)
     }
 }
-impl<I: FusedIterator<Item: Source>> FusedIterator for Limit<I> {}
-impl<I: Iterator<Item: Source>> IntoSources for Limit<I> {
-    type IntoSources = Self;
-    fn into_sources(self) -> Self::IntoSources {
-        self
-    }
-}
+impl<I: FusedIterator<Item: Target>> FusedIterator for Limit<I> {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, GraphemeContextMut};
+    use crate::{Arena, GraphemeContextMut, GraphemeIterator};
 
     #[test]
     fn narrow_glyphs_take_one_column_each() {

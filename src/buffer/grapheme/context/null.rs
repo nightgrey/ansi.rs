@@ -4,7 +4,7 @@ use crate::{Cluster, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeErro
 ///
 /// This is not a failure mode. An inline glyph needs no storage at all, so the
 /// only thing this refuses is text that would genuinely have to be allocated —
-/// and a [`Glyphs`](crate::Loose) built without a context is exactly "render
+/// and a [`Glyphs`](crate::Lossy) built without a context is exactly "render
 /// what fits in a handle".
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Null;

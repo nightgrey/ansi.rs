@@ -10,23 +10,23 @@ use number::Max;
 /// size the content wants, then [`paint`](Self::paint) to draw it. There is no
 /// begin/end lifecycle — a content that needs a clean slate clears its surface
 /// at the head of `paint` (see [`Document`]).
-pub trait Target {
+pub trait RenderTarget {
     /// The size this content wants under `space`, in cells.
     fn measure(&mut self, spacing: Spacing) -> Result<Size, RendererError>;
     /// Paints this content.
     fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RendererError>;
 }
-impl<T: Target + ?Sized> Target for &mut T {
+impl<T: RenderTarget + ?Sized> RenderTarget for &mut T {
     fn measure(&mut self, spacing: Spacing) -> Result<Size, RendererError> {
-        Target::measure(*self, spacing)
+        RenderTarget::measure(*self, spacing)
     }
     fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RendererError> {
-        Target::paint(*self, painter)
+        RenderTarget::paint(*self, painter)
     }
 }
 pub struct Immediate<F: FnMut(&mut Painter<SurfaceRef>) -> Result<(), PainterError>>(pub F);
 
-impl<F> Target for Immediate<F>
+impl<F> RenderTarget for Immediate<F>
 where
     F: FnMut(&mut Painter<SurfaceRef>) -> Result<(), PainterError>,
 {

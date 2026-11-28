@@ -3,7 +3,7 @@ use crate::{
     BorderStyle, Element, ElementId, Layer, LayerId, Layers, Layout, LayoutContext, Length,
     PaintSurface, Painter, PainterError, Position, Space, Spacing, Style, Stylize,
 };
-use crate::{RendererError, SurfaceRef, Target};
+use crate::{RendererError, SurfaceRef, RenderTarget};
 use geometry::{Bounded, Point, Rect, Size, Union};
 use number::{Max, Zero};
 use smallvec::SmallVec;
@@ -513,7 +513,7 @@ impl IndexMut<LayerId> for Document<'_> {
     }
 }
 
-impl Target for Document<'_> {
+impl RenderTarget for Document<'_> {
     fn measure(&mut self, ctx: Spacing) -> Result<Size, RendererError> {
         Document::measure(self, ctx)
     }

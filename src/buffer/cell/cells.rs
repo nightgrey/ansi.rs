@@ -1,4 +1,4 @@
-use crate::{Cell, Classifiable, Grapheme, IntoSources, Source, Sources};
+use crate::{Cell, Classifiable, Grapheme, GraphemeIterator, IntoSources, Source};
 use ansi::Style;
 use std::iter::FusedIterator;
 
@@ -8,7 +8,7 @@ pub trait CellsExt {
     ///
     /// Takes sources rather than handles so the ordinary call site is
     /// `row.write("text", None)`. To render clusters that need an arena, hand it
-    /// a [`Graphemes`](crate::Loose) with a context attached — the context
+    /// a [`Graphemes`](crate::Lossy) with a context attached — the context
     /// rides along with the sources, which is why there is no `ctx` parameter
     /// here:
     ///
@@ -48,7 +48,7 @@ impl CellsExt for [Cell] {
         }
 
         let mut pos = 0;
-        for grapheme in sources.graphemes() {
+        for grapheme in sources.graphemes().columns() {
             if pos >= self.len() {
                 break;
             }
@@ -78,7 +78,7 @@ impl CellsExt for [Cell] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AnySources, Arena, GraphemeContext};
+    use crate::{Arena, AsSources, GraphemeContext};
     use ansi::{Color, Styled};
 
     const FAMILY: &str = "👨\u{200D}👩\u{200D}👧";
@@ -114,7 +114,7 @@ mod tests {
         let mut cells = row::<8>();
 
         let text = format!("a{FAMILY}b");
-        let written = cells.write(text.context(&mut arena).graphemes(), None);
+        let written = cells.write(text.graphemes().context(&mut arena), None);
 
         assert_eq!(written, Some(4), "1 + 2 + 1 columns");
         assert_eq!(arena.get(cells[1].grapheme).unwrap(), FAMILY);
@@ -162,7 +162,7 @@ mod tests {
         assert_eq!(cells.write(['a', 'b'], None), Some(2));
         assert_eq!(cells.write(Grapheme::SPACE, None), Some(1));
         assert_eq!(cells.write([("x")], None), Some(1));
-        assert_eq!(cells.write(AnySources("cd".chars().rev()), None), Some(2));
+        assert_eq!(cells.write(AsSources("cd".chars().rev()), None), Some(2));
         assert_eq!(cells[0], Cell::from('d'), "the last write starts at 0");
     }
 

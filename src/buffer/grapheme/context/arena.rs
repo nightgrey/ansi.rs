@@ -258,9 +258,7 @@ impl GraphemeContextMut for Arena {
     /// never takes.
     #[cold]
     fn allocate(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError> {
-        if UnicodeSegmentation::graphemes(cluster, true).count() > 1 {
-            return Err(GraphemeError::One);
-        }
+        debug_assert!(UnicodeSegmentation::graphemes(cluster, true).count() == 1);
 
         let len = cluster.len();
         if len > Self::MAX {

@@ -128,7 +128,7 @@ impl Grapheme {
     /// context, e.g. [`Arena::intern`](crate::GraphemeContextMut::try_insert).
     #[inline]
     pub fn try_new(source: impl Source) -> Result<Grapheme, GraphemeError> {
-        source.try_grapheme()
+        source.grapheme()
     }
 
     /// `true` when the payload is an arena slot.
@@ -398,7 +398,7 @@ impl TryFrom<String> for Grapheme {
 impl TryFrom<Option<Grapheme>> for Grapheme {
     type Error = GraphemeError;
     fn try_from(value: Option<Grapheme>) -> Result<Self, Self::Error> {
-        value.ok_or(GraphemeError::Empty)
+        value.ok_or(GraphemeError::None)
     }
 }
 impl TryFrom<Result<Grapheme, GraphemeError>> for Grapheme {

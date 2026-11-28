@@ -70,11 +70,13 @@ pub trait GraphemeContextMut {
     /// Inline sources are returned without allocation.
     #[inline]
     fn try_insert(&mut self, source: impl Source) -> Result<Grapheme, GraphemeError> {
-        if let Ok(grapheme) = source.try_grapheme() {
-            return Ok(grapheme);
+        match source.grapheme() {
+            Ok(grapheme) => Ok(grapheme),
+            Err(GraphemeError::RequiresContext) => {
+                self.allocate(unsafe { source.as_cluster().unwrap_unchecked() }.as_str())
+            }
+            err => err,
         }
-        let text = source.as_cluster().ok_or(GraphemeError::Empty)?;
-        self.allocate(&text)
     }
 }
 

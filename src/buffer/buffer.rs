@@ -450,7 +450,7 @@ impl Buffer {
     ///
     /// Returns the number of cells written, or `None` when `index` is out of
     /// bounds. Anything [`IntoSources`] works — text, a container of sources,
-    /// an iterator, or a [`Glyphs`](crate::Loose) carrying an arena for
+    /// an iterator, or a [`Glyphs`](crate::Lossy) carrying an arena for
     /// clusters that need one.
     ///
     /// # Example

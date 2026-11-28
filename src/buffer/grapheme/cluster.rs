@@ -3,6 +3,7 @@ use std::borrow::Borrow;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::ops::Deref;
+use maybe::Maybe;
 
 /// Resolved text for one glyph.
 ///

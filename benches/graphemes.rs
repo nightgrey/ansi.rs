@@ -9,10 +9,7 @@
 
 use ansi::{Attribute, Color, Style};
 use criterion::{Criterion, criterion_group, criterion_main};
-use kosmos::{
-    Arena, Buffer, CellsExt, Classifiable, Grapheme, GraphemeContext, GraphemeContextMut,
-    GraphemeSegmentation, IntoSources, Source,
-};
+use kosmos::{Arena, Buffer, CellsExt, Classifiable, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeSegmentation, GraphemeIterator, IntoSources, Source};
 use std::hint::black_box;
 use std::time::Duration;
 
@@ -45,7 +42,10 @@ fn bench_write(c: &mut Criterion) {
         let mut buffer = Buffer::new(1000, 1000);
 
         b.iter(|| {
-            &mut buffer[..].write(black_box(ASCII_ROW.graphemes().context(&mut arena)), None);
+            &mut buffer[..].write(
+                black_box(ASCII_ROW.graphemes().context(&mut arena)),
+                None,
+            );
         })
     });
 
@@ -54,7 +54,10 @@ fn bench_write(c: &mut Criterion) {
         let mut buffer = Buffer::new(1000, 1000);
 
         b.iter(|| {
-            &mut buffer[..].write(black_box(UNICODE_ROW.graphemes().context(&mut arena)), None);
+            &mut buffer[..].write(
+                black_box(UNICODE_ROW.graphemes().context(&mut arena)),
+                None,
+            );
         })
     });
 
@@ -203,7 +206,12 @@ fn bench_iter(c: &mut Criterion) {
 
     let mut arena = Arena::new();
     g.bench_function("ascii_with_context", |b| {
-        b.iter(|| black_box(ASCII_ROW).graphemes().context(&mut arena).count())
+        b.iter(|| {
+            black_box(ASCII_ROW)
+                .graphemes()
+                .context(&mut arena)
+                .count()
+        })
     });
 
     let mut arena = Arena::new();
@@ -217,95 +225,12 @@ fn bench_iter(c: &mut Criterion) {
     });
 
     let mut arena = Arena::new();
-    g.bench_function("threading/ascii/context_into_loose", |b| {
-        b.iter(|| black_box(ASCII_ROW).context(&mut arena).loose().count())
-    });
-    let mut arena = Arena::new();
-    g.bench_function("threading/ascii/strict_context_loose", |b| {
+    g.bench_function("threading/ascii/graphemes_context_loose", |b| {
         b.iter(|| {
             black_box(ASCII_ROW)
-                .strict()
+                .graphemes()
                 .context(&mut arena)
-                .loose()
-                .count()
-        })
-    });
-
-    g.bench_function("threading/ascii/strict_loose_context_loose", |b| {
-        b.iter(|| {
-            black_box(ASCII_ROW)
-                .strict()
-                .loose()
-                .context(&mut arena)
-                .loose()
-                .count()
-        })
-    });
-
-    g.bench_function("threading/ascii/strict_loose", |b| {
-        b.iter(|| black_box(ASCII_ROW).strict().loose().count())
-    });
-
-    let mut arena = Arena::new();
-    g.bench_function("threading/ascii/extreme", |b| {
-        b.iter(|| {
-            black_box(ASCII_ROW)
-                .context(&mut arena)
-                .strict()
-                .loose()
-                .strict()
-                .loose()
-                .columns()
-                .limit(1000)
-                .loose()
-                .strict()
-                .count()
-        })
-    });
-
-    let mut arena = Arena::new();
-    g.bench_function("threading/unicode/context_into_loose", |b| {
-        b.iter(|| black_box(UNICODE_ROW).context(&mut arena).loose().count())
-    });
-    let mut arena = Arena::new();
-    g.bench_function("threading/unicode/strict_context_loose", |b| {
-        b.iter(|| {
-            black_box(UNICODE_ROW)
-                .strict()
-                .context(&mut arena)
-                .loose()
-                .count()
-        })
-    });
-
-    g.bench_function("threading/unicode/strict_loose_context_loose", |b| {
-        b.iter(|| {
-            black_box(UNICODE_ROW)
-                .strict()
-                .loose()
-                .context(&mut arena)
-                .loose()
-                .count()
-        })
-    });
-
-    g.bench_function("threading/unicode/strict_loose", |b| {
-        b.iter(|| black_box(UNICODE_ROW).strict().loose().count())
-    });
-
-    let mut arena = Arena::new();
-    g.bench_function("threading/unicode/extreme", |b| {
-        b.iter(|| {
-            black_box(UNICODE_ROW)
-                .context(&mut arena)
-                .strict()
-                .loose()
-                .strict()
-                .loose()
-                .columns()
-                .limit(1000)
-                .loose()
-                .strict()
+                .lossy()
                 .count()
         })
     });

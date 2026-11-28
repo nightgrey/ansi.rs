@@ -1,102 +1,93 @@
 use super::super::Grapheme;
-use crate::{AsCluster, Category, GraphemeError, IntoSources};
+use crate::{AsCluster, Category, Cluster, GraphemeError, IntoSources};
 use crate::{Class, Classifiable, GraphemeContextMut};
 use similar::DiffableStr;
 
-/// A source of exactly one grapheme: anything that can be turned into a single
-/// [`Grapheme`] handle — a `char`, an ASCII `u8`, a string holding one cluster, or
-/// a handle passed straight through.
-///
-/// # Implementing it
-///
-/// [`as_glyph`](Self::as_cluster) — and [`grapheme`](Self::try_grapheme) when the
-/// source can mint a handle without an arena. For most types both are one line:
-///
-/// ```
-/// # use kosmos::{Category, Class, Classifiable, Grapheme, Cluster, Source};
-/// struct Question;
-/// impl Classifiable for Question {
-///     fn class(&self) -> Class {
-///         Class::from('?')
-///     }
-///     fn display_width(&self) -> u8 {
-///         1
-///     }
-///     fn category(&self) -> Category {
-///         Category::Text
-///     }
-/// }
-/// impl Source for Question {
-///     fn as_glyph(&self) -> Option<Cluster<'_>> {
-///         Some(Cluster::from("?"))
-///     }
-///     fn grapheme(&self) -> Option<Grapheme> {
-///         Some(Grapheme::from('?'))
-///     }
-/// }
-/// ```
-///
-/// A source that *is* a handle overrides [`glyph`](Self::try_grapheme) instead, so the
-/// handle passes through minting unchanged rather than being re-derived.
-#[diagnostic::on_unimplemented(
-    message = "`{Self}` is not one grapheme's worth of input",
-    label = "not a source",
-    note = "strings and `char`s already are; wrap an arbitrary iterator in `Sourced(iter)`"
-)]
+/// Anything that is the result of trying to encode a [`Source`].
+pub trait Target: Source + Sized {}
+impl Target for Grapheme {}
+impl Target for Option<Grapheme> {}
+impl Target for Result<Grapheme, GraphemeError> {}
+
+/// Anything that can be encoded into a single [`Grapheme`].
+#[diagnostic::on_unimplemented(message = "`{Self}` is not a grapheme source.")]
 pub trait Source: AsCluster + Classifiable {
     #[inline]
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError>;
+    fn grapheme(&self) -> Result<Grapheme, GraphemeError>;
+    #[inline]
+    fn grapheme_or(&self, default: Grapheme) -> Grapheme {
+        self.grapheme().unwrap_or(default)
+    }
 }
 impl Source for char {
     #[inline]
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
+    fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         Ok(Grapheme::from(*self))
+    }
+    #[inline]
+    fn grapheme_or(&self, default: Grapheme) -> Grapheme {
+        Grapheme::from(*self)
     }
 }
 
-// A `u8` source is an ASCII byte. Anything above `0x7F` is rejected rather than
-// reinterpreted as Latin-1, matching `Glyph::from_ascii`: a lone byte is not
-// valid UTF-8, and silently promoting it to `char` would make one source
-// classify two ways. Rejecting here is what keeps *every* derived method —
-// width, cells, class, `try_glyph` — equally total, because they all route
-// through this one method.
 impl Source for u8 {
     #[inline]
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
+    fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         Ok(Grapheme::from(*self))
+    }
+    #[inline]
+    fn grapheme_or(&self, default: Grapheme) -> Grapheme {
+        Grapheme::from(*self)
     }
 }
 
 impl Source for &str {
     #[inline]
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
+    fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         Grapheme::try_from(*self)
     }
 }
 
 impl Source for Grapheme {
     #[inline]
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
+    fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         Ok(*self)
     }
-}
-
-impl Source for Result<Grapheme, GraphemeError> {
     #[inline]
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
+    fn grapheme_or(&self, default: Grapheme) -> Grapheme {
         *self
     }
 }
 
 impl Source for Option<Grapheme> {
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
-        self.ok_or(GraphemeError::Empty)
+    #[inline]
+    fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
+        self.ok_or(GraphemeError::None)
+    }
+    #[inline]
+    fn grapheme_or(&self, default: Grapheme) -> Grapheme {
+        self.unwrap_or(default)
+    }
+}
+impl Source for Result<Grapheme, GraphemeError> {
+    #[inline]
+    fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
+        *self
+    }
+    #[inline]
+    fn grapheme_or(&self, default: Grapheme) -> Grapheme {
+        self.unwrap_or(default)
     }
 }
 
 impl<S: Source + ?Sized> Source for &S {
-    fn try_grapheme(&self) -> Result<Grapheme, GraphemeError> {
-        (**self).try_grapheme()
+    #[inline]
+    fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
+        (**self).grapheme()
+    }
+    #[inline]
+    fn grapheme_or(&self, default: Grapheme) -> Grapheme {
+        (**self).grapheme_or(default)
     }
 }
 
@@ -113,11 +104,7 @@ mod tests {
         let mut arena = Arena::new();
         let expected = Grapheme::from('中');
 
-        for source in [
-            ('中').try_grapheme(),
-            (&'中').try_grapheme(),
-            (&&"中").try_grapheme(),
-        ] {
+        for source in [('中').grapheme(), (&'中').grapheme(), (&&"中").grapheme()] {
             let grapheme = source.expect("a scalar is a glyph");
             assert_eq!(grapheme, expected);
             assert_eq!(
@@ -150,7 +137,7 @@ mod tests {
     fn an_ascii_byte_is_the_same_source_as_its_scalar() {
         for (b, c) in (0u8..=127).map(|b| (b, b as char)) {
             assert_eq!(b.class(), (c).class(), "{b:?}");
-            assert_eq!(b.try_grapheme().unwrap(), Grapheme::from(c), "{b:?}");
+            assert_eq!(b.grapheme().unwrap(), Grapheme::from(c), "{b:?}");
             assert_eq!(b.column_width(), b.column_width(), "{b:?}");
         }
     }
@@ -188,10 +175,10 @@ mod tests {
 
     #[test]
     fn try_glyph_reports_what_needs_an_arena() {
-        assert!(Source::try_grapheme(&"a").is_ok());
-        assert!(Source::try_grapheme(&EXTENDED).is_err());
+        assert!(Source::grapheme(&"a").is_ok());
+        assert!(Source::grapheme(&EXTENDED).is_err());
         // Two scalars is a cluster too, even when it renders one column.
-        assert!(Source::try_grapheme(&"e\u{0301}").is_err());
+        assert!(Source::grapheme(&"e\u{0301}").is_err());
     }
 
     #[test]

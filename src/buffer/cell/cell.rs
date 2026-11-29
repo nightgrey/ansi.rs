@@ -1,4 +1,4 @@
-use crate::{Cluster, Grapheme};
+use crate::{Classifiable, Cluster, Grapheme};
 use ansi::{PartialStyle, Style, Styled};
 use maybe::Maybe;
 use std::fmt::{Debug, Write, from_fn};

@@ -526,7 +526,7 @@ mod tests {
     use icu_properties::props::WhiteSpace;
 
     use super::*;
-    use crate::Grapheme;
+    use crate::{Classifiable, Grapheme};
 
     /// Every code point, assigned or not. The property data answers for all of
     /// them, and an unassigned one is exactly the case a hand-written range

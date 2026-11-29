@@ -9,7 +9,10 @@
 
 use ansi::{Attribute, Color, Style};
 use criterion::{Criterion, criterion_group, criterion_main};
-use kosmos::{Arena, Buffer, CellsExt, Classifiable, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeSegmentation, GraphemeIterator, IntoSources, Source};
+use kosmos::{
+    Arena, Buffer, CellsExt, Classifiable, Grapheme, GraphemeContext, GraphemeContextMut,
+    GraphemeSegmentation, IntoSources, Source,
+};
 use std::hint::black_box;
 use std::time::Duration;
 
@@ -42,10 +45,7 @@ fn bench_write(c: &mut Criterion) {
         let mut buffer = Buffer::new(1000, 1000);
 
         b.iter(|| {
-            &mut buffer[..].write(
-                black_box(ASCII_ROW.graphemes().context(&mut arena)),
-                None,
-            );
+            &mut buffer[..].write(black_box(ASCII_ROW.graphemes().context(&mut arena)), None);
         })
     });
 
@@ -54,14 +54,11 @@ fn bench_write(c: &mut Criterion) {
         let mut buffer = Buffer::new(1000, 1000);
 
         b.iter(|| {
-            &mut buffer[..].write(
-                black_box(UNICODE_ROW.graphemes().context(&mut arena)),
-                None,
-            );
+            &mut buffer[..].write(black_box(UNICODE_ROW.graphemes().context(&mut arena)), None);
         })
     });
 
-    g.bench_function("aunicode_styled", |b| {
+    g.bench_function("unicode_styled", |b| {
         let mut arena = Arena::new();
         let mut buffer = Buffer::new(1000, 1000);
 
@@ -206,12 +203,7 @@ fn bench_iter(c: &mut Criterion) {
 
     let mut arena = Arena::new();
     g.bench_function("ascii_with_context", |b| {
-        b.iter(|| {
-            black_box(ASCII_ROW)
-                .graphemes()
-                .context(&mut arena)
-                .count()
-        })
+        b.iter(|| black_box(ASCII_ROW).graphemes().context(&mut arena).count())
     });
 
     let mut arena = Arena::new();
@@ -290,11 +282,11 @@ fn bench_arena(c: &mut Criterion) {
 
 criterion_group!(
     benches,
-    // bench_write,
-    // bench_classify,
-    // bench_mint,
-    // bench_segmentation,
+    bench_write,
+    bench_classify,
+    bench_mint,
+    bench_segmentation,
     bench_iter,
-    // bench_arena,
+    bench_arena,
 );
 criterion_main!(benches);

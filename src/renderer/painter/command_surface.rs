@@ -1,4 +1,4 @@
-use crate::{Arena, GraphemeIterator, IntoSources, PaintSurface, RenderCommand, Source};
+use crate::{Arena, IntoSources, PaintSurface, RenderCommand, Source};
 use crate::{GraphemeContextMut, PainterError};
 use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect};

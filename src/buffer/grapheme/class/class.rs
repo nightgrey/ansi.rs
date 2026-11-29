@@ -29,28 +29,52 @@ use utils::bit;
 
 pub const trait Classifiable {
     fn class(&self) -> Class;
+    /// Display width in cells, `0..=2`.
+    ///
+    /// This is the number of columns the terminal advances. A zero-width grapheme
+    /// still occupies a cell — see [`cells`](Self::column_width).
     fn display_width(&self) -> u8;
-    fn column_width(&self) -> u8
-    where
-        Self: Sized,
-    {
+
+    /// Columns this grapheme claims in the grid — [`width`](Self::display_width), but at
+    /// least 1.
+    ///
+    /// Zero-width graphemes still sit in a cell, so this is what the buffer and the
+    /// paint surfaces advance by.
+    fn column_width(&self) -> u8 {
         self.display_width().max(1)
     }
+    /// The [`Category`].
     fn category(&self) -> Category;
-}
-impl<C: Classifiable + ?Sized> Classifiable for &C {
-    fn class(&self) -> Class {
-        Classifiable::class(*self)
+
+    /// `true` when this is the trailing cell of a width-2 grapheme.
+    #[inline]
+    #[must_use]
+    fn is_continuation(&self) -> bool {
+        self.category().is_continuation()
     }
 
-    fn display_width(&self) -> u8 {
-        Classifiable::display_width(*self)
+    /// `true` when the grapheme is whitespace.
+    #[inline]
+    #[must_use]
+    fn is_whitespace(&self) -> bool {
+        self.category().is_whitespace()
     }
 
-    fn category(&self) -> Category {
-        Classifiable::category(*self)
+    /// `true` when the grapheme is a control character.
+    #[inline]
+    #[must_use]
+    fn is_control(&self) -> bool {
+        self.category().is_control()
+    }
+
+    /// `true` when the grapheme is blank.
+    #[inline]
+    #[must_use]
+    fn is_blank(&self) -> bool {
+        self.category().is_blank()
     }
 }
+
 const impl Classifiable for u8 {
     fn class(&self) -> Class {
         Class::from(*self)
@@ -91,38 +115,30 @@ impl Classifiable for str {
         Category::from(self)
     }
 }
-impl Classifiable for String {
+
+const impl Classifiable for Grapheme {
     fn class(&self) -> Class {
-        Classifiable::class(self.as_str())
+        Class::from(*self)
     }
 
     fn display_width(&self) -> u8 {
-        Classifiable::display_width(self.as_str())
-    }
-
-    fn category(&self) -> Category {
-        Classifiable::category(self.as_str())
-    }
-}
-
-impl Classifiable for Grapheme {
-    fn class(&self) -> Class {
-        Grapheme::class(self)
-    }
-
-    fn display_width(&self) -> u8 {
-        Grapheme::display_width(self)
+        ((self.into_inner() >> Self::WIDTH_SHIFT) & Self::WIDTH_MASK) as u8
     }
 
     fn column_width(&self) -> u8 {
-        Grapheme::column_width(self)
+        if self.display_width() == 0 {
+            1
+        } else {
+            self.display_width()
+        }
     }
 
     fn category(&self) -> Category {
-        Grapheme::category(self)
+        Category::from(*self)
     }
 }
-impl Classifiable for Result<Grapheme, GraphemeError> {
+
+const impl Classifiable for Option<Grapheme> {
     fn class(&self) -> Class {
         self.as_ref()
             .map(Classifiable::class)
@@ -138,7 +154,7 @@ impl Classifiable for Result<Grapheme, GraphemeError> {
     }
 }
 
-impl<S: Classifiable> Classifiable for Option<S> {
+const impl Classifiable for Result<Grapheme, GraphemeError> {
     fn class(&self) -> Class {
         self.as_ref()
             .map(Classifiable::class)
@@ -151,6 +167,20 @@ impl<S: Classifiable> Classifiable for Option<S> {
         self.as_ref()
             .map(Classifiable::category)
             .unwrap_or(Category::Whitespace)
+    }
+}
+
+const impl<C: [const] Classifiable + ?Sized> Classifiable for &C {
+    fn class(&self) -> Class {
+        Classifiable::class(*self)
+    }
+
+    fn display_width(&self) -> u8 {
+        Classifiable::display_width(*self)
+    }
+
+    fn category(&self) -> Category {
+        Classifiable::category(*self)
     }
 }
 /// Represents a gramephe's width and [`Category`].

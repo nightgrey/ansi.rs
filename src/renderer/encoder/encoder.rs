@@ -1,5 +1,5 @@
 use super::pen::Pen;
-use crate::{Arena, GraphemeContext, RenderCommand, RendererError, Source, Viewport};
+use crate::{Arena, Classifiable, GraphemeContext, RenderCommand, RendererError, Source, Viewport};
 use crate::{Scroll, ViewportMode};
 use ansi::control::{BS, LF};
 use ansi::{

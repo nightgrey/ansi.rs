@@ -72,8 +72,8 @@ impl Grapheme {
     /// ' '
     pub const SPACE: Self = Self::from(b' ');
 
-    const CLASS_MASK: u32 = 0b111;
-    const CLASS_SHIFT: u32 = 26;
+    pub(crate) const CLASS_MASK: u32 = 0b111;
+    pub(crate) const CLASS_SHIFT: u32 = 26;
 
     /// Reconstruct a handle from [`to_u32`](Self::into_inner)'s output.
     ///
@@ -145,75 +145,11 @@ impl Grapheme {
         self.0 & Self::INTERNED_TAG == 0
     }
 
-    /// `true` when this is the trailing cell of a width-2 grapheme.
-    #[inline]
-    #[must_use]
-    pub const fn is_continuation(&self) -> bool {
-        matches!(self.category(), Category::Continuation)
-    }
-
-    /// `true` when the grapheme is whitespace.
-    #[inline]
-    #[must_use]
-    pub const fn is_whitespace(&self) -> bool {
-        matches!(self.category(), Category::Whitespace)
-    }
-
-    /// `true` when the grapheme is a control character.
-    #[inline]
-    #[must_use]
-    pub const fn is_control(&self) -> bool {
-        matches!(self.category(), Category::Control)
-    }
-
     /// `true` when the grapheme is empty.
     #[inline]
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self == &Self::EMPTY
-    }
-
-    /// `true` when the grapheme is blank.
-    #[inline]
-    #[must_use]
-    pub const fn is_blank(&self) -> bool {
-        self.display_width() == 0
-    }
-    /// Display width in cells, `0..=2`.
-    ///
-    /// This is the number of columns the terminal advances. A zero-width grapheme
-    /// still occupies a cell — see [`cells`](Self::column_width).
-    #[inline]
-    #[must_use]
-    pub const fn display_width(&self) -> u8 {
-        ((self.0 >> Self::WIDTH_SHIFT) & Self::WIDTH_MASK) as u8
-    }
-
-    /// Columns this grapheme claims in the grid — [`width`](Self::display_width), but at
-    /// least 1.
-    ///
-    /// Zero-width graphemes still sit in a cell, so this is what the buffer and the
-    /// paint surfaces advance by.
-    #[inline]
-    #[must_use]
-    pub const fn column_width(&self) -> u8 {
-        if self.display_width() == 0 {
-            1
-        } else {
-            self.display_width()
-        }
-    }
-
-    /// The grapheme's [`Category`].
-    #[inline]
-    #[must_use]
-    pub const fn category(&self) -> Category {
-        Category::from_bits(((self.0 >> Self::CLASS_SHIFT) & Self::CLASS_MASK) as u8)
-    }
-
-    /// Returns the class of this grapheme.
-    pub const fn class(&self) -> Class {
-        Class::new(self.display_width(), self.category())
     }
 
     /// The scalar behind a scalar grapheme, or `None` when blank or interned.

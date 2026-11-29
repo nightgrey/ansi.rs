@@ -1,7 +1,4 @@
-use crate::{
-    Classifiable, Grapheme, GraphemeContextMut, GraphemeIterator, IntoSources, Source,
-    Target,
-};
+use crate::{Classifiable, Grapheme, GraphemeContextMut, IntoGraphemes, IntoSources, Source};
 use std::iter::FusedIterator;
 
 #[derive(Debug, Clone, Copy)]
@@ -28,16 +25,16 @@ enum State {
 /// );
 /// ```
 #[derive(Debug, Clone)]
-pub struct Columns<I: Iterator<Item: Target>> {
+pub struct Columns<I: Iterator<Item: Source>> {
     /// The glyphs being expanded.
-    inner: I,
+    pub(crate) inner: I,
     /// What the next call has left to emit.
     state: State,
     /// Column index of the next cell to yield.
     pos: usize,
 }
 
-impl<I: Iterator<Item: Target>> Columns<I> {
+impl<I: Iterator<Item: Source>> Columns<I> {
     #[inline]
     pub(crate) const fn from_raw_parts(iter: I) -> Columns<I> {
         Self {
@@ -61,8 +58,7 @@ impl<I: Iterator<Item: Target>> Columns<I> {
         Limit::new(self, limit)
     }
 }
-impl<I: Iterator<Item: Target>> GraphemeIterator for Columns<I> {}
-impl<I: Iterator<Item: Target>> Iterator for Columns<I> {
+impl<I: Iterator<Item: Source>> Iterator for Columns<I> {
     type Item = Grapheme;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -93,18 +89,21 @@ impl<I: Iterator<Item: Target>> Iterator for Columns<I> {
             };
         }
     }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (0, self.inner.size_hint().1)
+    }
 }
 
 // If the underlying iterator is fused, we can also be fused.
-impl<I: Iterator<Item: Target> + FusedIterator> FusedIterator for Columns<I> {}
+impl<I: Iterator<Item: Source> + FusedIterator> FusedIterator for Columns<I> {}
 
 #[derive(Debug, Clone)]
-pub struct Limit<I: Iterator<Item: Target>> {
-    inner: Columns<I>,
+pub struct Limit<I: Iterator<Item: Source>> {
+    pub(crate) inner: Columns<I>,
     limit: usize,
 }
 
-impl<I: Iterator<Item: Target>> Limit<I> {
+impl<I: Iterator<Item: Source>> Limit<I> {
     pub fn new(columns: Columns<I>, limit: usize) -> Self {
         Self {
             inner: columns,
@@ -113,7 +112,7 @@ impl<I: Iterator<Item: Target>> Limit<I> {
     }
 }
 
-impl<I: Iterator<Item: Target>> Iterator for Limit<I> {
+impl<I: Iterator<Item: Source>> Iterator for Limit<I> {
     type Item = Grapheme;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -124,12 +123,12 @@ impl<I: Iterator<Item: Target>> Iterator for Limit<I> {
         Some(grapheme)
     }
 }
-impl<I: FusedIterator<Item: Target>> FusedIterator for Limit<I> {}
+impl<I: FusedIterator<Item: Source>> FusedIterator for Limit<I> {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, GraphemeContextMut, GraphemeIterator};
+    use crate::{Arena, GraphemeContextMut};
 
     #[test]
     fn narrow_glyphs_take_one_column_each() {

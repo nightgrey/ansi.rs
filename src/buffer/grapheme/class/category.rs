@@ -1,6 +1,7 @@
 use crate::buffer::Classifier;
 use std::hash::Hash;
 use utils::bit;
+use crate::Grapheme;
 
 /// What a glyph *is*, for the paths that branch on content rather than text.
 ///
@@ -66,6 +67,34 @@ impl Category {
         matches!(
             self,
             Self::Whitespace | Self::Control | Self::Continuation | Self::Combining
+        )
+    }
+
+    /// `true` when this is the trailing cell of a width-2 grapheme.
+    #[inline]
+    #[must_use]
+    pub const fn is_continuation(&self) -> bool {
+        matches!(self, Category::Continuation)
+    }
+
+    /// `true` when the grapheme is whitespace.
+    #[inline]
+    #[must_use]
+    pub const fn is_whitespace(&self) -> bool {
+        matches!(self, Category::Whitespace)
+    }
+
+    /// `true` when the grapheme is a control character.
+    #[inline]
+    #[must_use]
+    pub const fn is_control(&self) -> bool {
+        matches!(self, Category::Control)
+    }
+}
+const impl From<Grapheme> for Category {
+    fn from(value: Grapheme) -> Self {
+        Category::from_bits(
+            ((value.into_inner() >> Grapheme::CLASS_SHIFT) & Grapheme::CLASS_MASK) as u8,
         )
     }
 }

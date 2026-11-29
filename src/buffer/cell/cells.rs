@@ -1,4 +1,4 @@
-use crate::{Cell, Classifiable, Grapheme, GraphemeIterator, IntoSources, Source};
+use crate::{Cell, Classifiable, Grapheme, IntoGraphemes, IntoSources, Source};
 use ansi::Style;
 use std::iter::FusedIterator;
 

@@ -1,4 +1,4 @@
-use crate::{Cluster, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeError};
+use crate::{Cluster, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeError, Source};
 
 /// The "no arena" context: every scalar resolves, nothing can be stored.
 ///
@@ -18,5 +18,8 @@ impl GraphemeContextMut for Null {
     #[inline]
     fn allocate(&mut self, _text: &str) -> Result<Grapheme, GraphemeError> {
         Err(GraphemeError::RequiresContext)
+    }
+    fn try_insert(&mut self, source: impl Source) -> Result<Grapheme, GraphemeError> {
+        source.grapheme()
     }
 }

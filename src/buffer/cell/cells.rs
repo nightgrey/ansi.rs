@@ -48,29 +48,17 @@ impl CellsExt for [Cell] {
         }
 
         let mut pos = 0;
-        for grapheme in sources.graphemes().columns() {
+        for grapheme in sources.lossy().columns() {
             if pos >= self.len() {
                 break;
             }
-
-            let width = grapheme.column_width() as usize;
-            // The cluster straddling the row edge keeps its leading cell but
-            // loses its continuation, so the columns after it stay blank.
-            let written = width.min(self.len() - pos);
 
             self[pos].set(grapheme);
             if let Some(style) = style {
                 self[pos].style = style;
             }
 
-            if written == 2 {
-                self[pos + 1].grapheme = Grapheme::CONTINUATION;
-                if let Some(style) = style {
-                    self[pos + 1].style = style;
-                }
-            }
-
-            pos += written;
+            pos += 1;
         }
         Some(pos)
     }
@@ -114,7 +102,7 @@ mod tests {
         let mut cells = row::<8>();
 
         let text = format!("a{FAMILY}b");
-        let written = cells.write(text.graphemes().context(&mut arena), None);
+        let written = cells.write(text.context(&mut arena), None);
 
         assert_eq!(written, Some(4), "1 + 2 + 1 columns");
         assert_eq!(arena.get(cells[1].grapheme).unwrap(), FAMILY);
@@ -122,10 +110,6 @@ mod tests {
         assert_eq!(cells[3], Cell::from('b'), "the tail survives the cluster");
     }
 
-    /// Without a context the cluster is *replaced*, not dropped: one cell in,
-    /// one cell out, so the text after it keeps its place in the row. (The
-    /// replacement is one column wide where the family was two, so this holds
-    /// the cell order, not the exact column of everything downstream.)
     #[test]
     fn without_a_context_a_cluster_becomes_the_replacement() {
         let mut cells = row::<8>();

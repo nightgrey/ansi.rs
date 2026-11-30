@@ -1,6 +1,11 @@
 use crate::{IntoSources, Source};
 use std::iter;
 
+#[inline]
+pub fn clusters(s: &str) -> Clusters {
+    Clusters::new(s)
+}
+
 pub trait GraphemeSegmentation {
     fn clusters(&self) -> Clusters<'_>;
 }

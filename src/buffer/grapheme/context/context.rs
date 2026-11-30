@@ -22,21 +22,12 @@ use crate::{Cluster, Grapheme, GraphemeError, Source};
 /// assert_eq!(empty.get(foreign), None);
 /// ```
 pub trait GraphemeContext {
-    /// Resolve a handle to its text, or `None` if it does not resolve here.
-    ///
-    /// The handle is taken **by value** — it is a `Copy` `u32`, so a `&Glyph`
-    /// parameter buys nothing and costs a lifetime: `&'x Glyph` would force the
-    /// returned text to live as long as the *handle* borrow, which for a
-    /// temporary handle is not where the text lives. The returned text borrows
-    /// the *context*, never the handle.
+    /// Resolves the cluster or none.
     fn get(&self, glyph: Grapheme) -> Option<Cluster<'_>>;
 
-    /// [`text`](Self::get) with a fallback for handles that do not resolve.
-    ///
-    /// Both the context and the fallback outlive the result, so they share one
-    /// lifetime.
-    fn get_or<'a>(&'a self, glyph: Grapheme, default: &'a str) -> Cluster<'a> {
-        self.get(glyph).unwrap_or_else(|| Cluster::from(default))
+    /// Resolves the cluster or the given default.
+    fn get_or<'a>(&'a self, grapheme: Grapheme, default: impl Into<Cluster<'a>>) -> Cluster<'a> {
+        self.get(grapheme).unwrap_or_else(|| default.into())
     }
 }
 
@@ -57,29 +48,25 @@ pub trait GraphemeContext {
 pub trait GraphemeContextMut {
     /// Allocates the given cluster.
     fn allocate(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError>;
-
-    /// Inserts the given source and returns a [`Grapheme`] or [`Grapheme::REPLACEMENT`].
-    ///
-    /// Inline sources are returned without allocation.
-    fn insert(&mut self, source: impl Source) -> Grapheme {
-        self.try_insert(source).unwrap_or(Grapheme::REPLACEMENT)
-    }
-
     /// Inserts the given source and returns a [`Grapheme`].
     ///
     /// Inline sources are returned without allocation.
     #[inline]
     fn try_insert(&mut self, source: impl Source) -> Result<Grapheme, GraphemeError> {
-        if source.is_none() {
-            return Err(GraphemeError::None);
-        }
         match source.grapheme() {
             Ok(grapheme) => Ok(grapheme),
-            Err(GraphemeError::RequiresContext) => {
-                self.allocate(unsafe { source.as_cluster().unwrap_unchecked() }.as_str())
-            }
+            Err(GraphemeError::RequiresContext) => match source.as_cluster() {
+                Some(cluster) => self.allocate(cluster.as_str()),
+                None => Err(GraphemeError::None),
+            },
             err => err,
         }
+    }
+    /// Inserts the given source and returns a [`Grapheme`] or [`Grapheme::REPLACEMENT`].
+    ///
+    /// Inline sources are returned without allocation.
+    fn insert(&mut self, source: impl Source) -> Grapheme {
+        self.try_insert(source).unwrap_or(Grapheme::REPLACEMENT)
     }
 }
 

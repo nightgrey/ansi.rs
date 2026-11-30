@@ -1,7 +1,7 @@
+use crate::Grapheme;
 use crate::buffer::Classifier;
 use std::hash::Hash;
 use utils::bit;
-use crate::Grapheme;
 
 /// What a glyph *is*, for the paths that branch on content rather than text.
 ///
@@ -59,8 +59,6 @@ pub enum Category {
 
 impl Category {
     /// `true` when glyphs of this class paint nothing.
-    ///
-    /// The same four classes `Cell::is_blank` used to spell out by hand.
     #[inline]
     #[must_use]
     pub const fn is_blank(self) -> bool {

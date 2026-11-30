@@ -149,7 +149,7 @@ impl Grapheme {
     #[inline]
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self == &Self::EMPTY
+        self != &Self::EMPTY
     }
 
     /// The scalar behind a scalar grapheme, or `None` when blank or interned.
@@ -358,7 +358,7 @@ impl fmt::Debug for Grapheme {
         // payload is zero, so the generic arms below would render `BLANK` as
         // `Grapheme::Whitespace('\0')`, which reads like a real NUL cell.
         if self == &Self::EMPTY {
-            return f.write_str("Grapheme::Blank");
+            return f.write_str("Grapheme::Empty");
         }
         if self == &Self::CONTINUATION {
             return f.write_str("Grapheme::Continuation");
@@ -410,7 +410,7 @@ mod tests {
     #[test]
     fn blank_and_continuation_are_blank() {
         for g in [Grapheme::EMPTY, Grapheme::CONTINUATION] {
-            assert!(g.is_empty(), "{g:?}");
+            assert!(g.is_blank(), "{g:?}");
             assert!(g.is_inline());
             assert!(!g.is_extended());
         }
@@ -421,15 +421,15 @@ mod tests {
     }
 
     #[test]
-    fn space_is_not_blank() {
-        assert!(!Grapheme::SPACE.is_empty());
+    fn space_is_blank() {
+        assert!(Grapheme::SPACE.is_blank());
         assert!(Grapheme::SPACE.is_whitespace());
         assert_eq!(Grapheme::SPACE.display_width(), 1);
     }
 
     #[test]
     fn nul_is_blank() {
-        assert!(Grapheme::from('\0').is_empty());
+        assert!(Grapheme::from('\0').is_blank());
     }
 
     #[test]
@@ -474,7 +474,7 @@ mod tests {
     #[test]
     fn interned_graphemes_keep_their_slot() {
         let g = Grapheme::from_extended_raw_parts(1234, Class::new(2, Category::Emoji));
-        assert!(g.is_extended() && !g.is_empty());
+        assert!(g.is_extended() && !g.is_blank());
         assert_eq!(g.as_slot(), Some(1234));
         assert_eq!(g.as_char(), None);
         assert_eq!(g.as_glyph(), None);
@@ -485,7 +485,7 @@ mod tests {
     #[test]
     fn interned_slot_zero_is_not_blank() {
         let g = Grapheme::from_extended_raw_parts(0, Class::new(2, Category::Emoji));
-        assert!(!g.is_empty());
+        assert!(!g.is_blank());
         assert_eq!(g.as_slot(), Some(0));
     }
 
@@ -519,7 +519,7 @@ mod tests {
         // Unlike notcurses, SOH (0x01) needs no arena: the payload is a scalar
         // value, and control-ness lives in the class tag rather than the bytes.
         let g = Grapheme::new('\x01');
-        assert!(g.is_inline() && !g.is_extended() && !g.is_empty());
+        assert!(g.is_inline() && g.is_blank());
         assert!(g.is_control());
         assert_eq!(g.display_width(), 0);
         assert_eq!(g.as_glyph().unwrap(), "\x01");

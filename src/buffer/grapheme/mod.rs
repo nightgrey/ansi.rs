@@ -5,6 +5,7 @@ mod error;
 mod grapheme;
 mod iter;
 mod source;
+pub mod t;
 
 pub use class::*;
 pub use cluster::*;

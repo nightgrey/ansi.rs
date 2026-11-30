@@ -12,9 +12,6 @@ impl Target for Result<Grapheme, GraphemeError> {}
 /// Anything that can be encoded into a single [`Grapheme`].
 #[diagnostic::on_unimplemented(message = "`{Self}` is not a grapheme source.")]
 pub trait Source: AsCluster + Classifiable {
-    fn is_none(&self) -> bool {
-        false
-    }
     #[inline]
     fn grapheme(&self) -> Result<Grapheme, GraphemeError>;
     #[inline]
@@ -63,9 +60,6 @@ impl Source for Grapheme {
 }
 
 impl Source for Option<Grapheme> {
-    fn is_none(&self) -> bool {
-        self.is_none()
-    }
     #[inline]
     fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         self.ok_or(GraphemeError::None)
@@ -76,9 +70,6 @@ impl Source for Option<Grapheme> {
     }
 }
 impl Source for Result<Grapheme, GraphemeError> {
-    fn is_none(&self) -> bool {
-        self.is_err()
-    }
     #[inline]
     fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         *self
@@ -90,9 +81,6 @@ impl Source for Result<Grapheme, GraphemeError> {
 }
 
 impl<S: Source + ?Sized> Source for &S {
-    fn is_none(&self) -> bool {
-        (**self).is_none()
-    }
     #[inline]
     fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         (**self).grapheme()

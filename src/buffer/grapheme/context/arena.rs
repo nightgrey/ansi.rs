@@ -2,46 +2,12 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use super::super::{Classification, Cluster, Context, Grapheme, GraphemeError, Source};
-use crate::{AsCluster, Class, };
+use crate::{AsCluster, Class};
 use smallvec::SmallVec;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 /// The interning table for clusters that do not fit in a [`Grapheme`].
-///
-/// # Append-only
-///
-/// An earlier design had a free list. Dedup plus free implies refcounting — one
-/// holder releasing a shared cluster dangles every other holder's handle — and
-/// there are no spare bits in a glyph for a generation counter, so the ABA hole
-/// could not be closed. The deciding argument was propagation cost: refcounts
-/// mean every cell overwrite, everywhere, forever, must release what it
-/// replaced.
-///
-/// Append-only drops all of it. Growth is bounded by *cluster diversity*, not
-/// text volume — a terminal session plateaus within seconds at tens of KiB.
-/// [`clear`](Self::clear) is the pressure valve for the rare case that doesn't.
-///
-/// # Interning
-///
-/// Equal clusters yield equal handles, so a repaint cannot grow the arena and
-/// handle equality is text equality — which is what lets cell diffing compare
-/// `u32`s instead of strings.
-///
-/// # Two seams, one table
-///
-/// [`ContextMut`] writes, [`Context`] reads. The inherent methods on this type are
-/// the ones to call — [`insert`](Self::try_insert) for the paint path,
-/// [`text`](Self::get) for resolution — and the trait impls at the bottom exist
-/// so a `&mut dyn Intern` / `&dyn Lookup` can be handed to code that should not
-/// know about arenas. There is one implementation of each rule, behind both
-/// spellings.
-///
-/// # One arena per renderer
-///
-/// A handle carries no provenance (there are no spare bits), so a handle minted
-/// by one arena must not be resolved against another. [`insert`](Self::try_insert)
-/// checks that in debug builds.
 ///
 /// # Examples
 ///

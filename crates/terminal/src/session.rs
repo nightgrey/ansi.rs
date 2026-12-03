@@ -365,7 +365,6 @@ impl SessionOptions {
         self
     }
 
-
     pub fn with_modes<E: IntoIterator<Item = (Mode, Setting)>>(mut self, modes: E) -> Self {
         self.modes.extend(modes);
         self

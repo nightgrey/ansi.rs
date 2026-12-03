@@ -301,11 +301,11 @@ fn bench_arena(c: &mut Criterion) {
 
 criterion_group!(
     benches,
-    // bench_write,
-    // bench_class,
-    // bench_mint,
+    bench_write,
+    bench_class,
+    bench_mint,
     bench_segmentation,
-    // bench_iter,
-    // bench_arena,
+    bench_iter,
+    bench_arena,
 );
 criterion_main!(benches);

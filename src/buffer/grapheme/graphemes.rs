@@ -40,6 +40,12 @@ impl<S: Sources> Mint<S> {
             context: Null,
         }
     }
+    pub fn with<Ctx: Context>(self, context: Ctx) -> Mint<S, Ctx> {
+        Mint {
+            inner: self.inner,
+            context,
+        }
+    }
 }
 impl<S: Sources, Ctx: Context> Iterator for Mint<S, Ctx> {
     type Item = Result<Grapheme, GraphemeError>;

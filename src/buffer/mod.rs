@@ -1,7 +1,6 @@
 mod buffer;
 mod cell;
 mod debug;
-pub mod diff;
 mod grapheme;
 mod index;
 mod surface;

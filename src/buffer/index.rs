@@ -440,7 +440,7 @@ mod index {
         impl Sealed for usize {}
         impl Sealed for u16 {}
         impl Sealed for i32 {}
-        
+
         impl Sealed for Point {}
         impl Sealed for PointLike {}
     }
@@ -472,7 +472,7 @@ mod index {
             self as u16
         }
     }
-    
+
     // i32
     impl BufferIndexOf<usize> for i32 {
         fn index_of(self, context: Size) -> usize {

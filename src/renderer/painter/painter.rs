@@ -95,8 +95,7 @@ impl<S: PaintSurface> BasePaintContext for Painter<S> {
         if self.state.clip.contains(position) {
             // Cap the run at the clip's right edge so text never spills past it.
             let limit = usize::from(self.state.clip.right().saturating_sub(position.x));
-            self.surface
-                .text(position, text, self.state.style)?;
+            self.surface.text(position, text, self.state.style)?;
         }
         Ok(self)
     }

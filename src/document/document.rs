@@ -3,7 +3,7 @@ use crate::{
     BorderStyle, Element, ElementId, Layer, LayerId, Layers, Layout, LayoutContext, Length,
     PaintSurface, Painter, PainterError, Position, Space, Spacing, Style, Stylize,
 };
-use crate::{RendererError, SurfaceRef, RenderTarget};
+use crate::{RenderTarget, RendererError, SurfaceRef};
 use geometry::{Bounded, Point, Rect, Size, Union};
 use number::{Max, Zero};
 use smallvec::SmallVec;
@@ -373,9 +373,7 @@ impl<'a> Document<'a> {
             // assignment and paint into it, so count them too; an out-of-flow
             // child positioned beyond its assigned ancestor is its own
             // overlay and does not widen the layer's rect.
-            if layers.is_assigned(id)
-                || elements[id].style().position != Position::Absolute
-            {
+            if layers.is_assigned(id) || elements[id].style().position != Position::Absolute {
                 let bounds = layout.border_bounds();
                 if let Some(layer) = layers.get_mut(layers.layer_of(id)) {
                     layer.bounds = layer.bounds.union(&bounds);

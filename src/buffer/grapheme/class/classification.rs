@@ -8,7 +8,7 @@ pub const trait Classification {
     fn class(&self) -> Class {
         Class::new(self.display_width(), self.category())
     }
-    
+
     /// Represents the [`Category`] of [`Self`].
     fn category(&self) -> Category;
 

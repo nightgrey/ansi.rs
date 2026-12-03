@@ -1,6 +1,6 @@
 use crate::{
-    AsCluster, Classification, Context, Grapheme, GraphemeError, Mint,
-    GraphemesIterator, SegmentationExt, Source,
+    AsCluster, Classification, Context, Grapheme, GraphemeError, GraphemesIterator, Mint,
+    SegmentationExt, Source,
 };
 
 /// A trait for [`Source`]s.

@@ -65,9 +65,7 @@ impl Viewport {
                 Space::Value(self.size.width),
                 Space::Value(self.size.height),
             ),
-            ViewportMode::Inline(_max) => {
-                Spacing::new(Space::Value(self.width()), Space::Max)
-            }
+            ViewportMode::Inline(_max) => Spacing::new(Space::Value(self.width()), Space::Max),
             ViewportMode::Fixed(_) => {
                 Spacing::new(Space::Value(self.width()), Space::Value(self.height()))
             }
@@ -246,7 +244,10 @@ impl Viewport {
                 // the band back into view).
                 let origin = Point::new(
                     self.origin.x.min(self.size.width),
-                    self.origin.y.saturating_add(1).min(self.size.height.saturating_sub(1)),
+                    self.origin
+                        .y
+                        .saturating_add(1)
+                        .min(self.size.height.saturating_sub(1)),
                 );
 
                 self.bounds = Bounds::new(
@@ -796,4 +797,3 @@ mod tests {
         assert_eq!(Viewport::Inline(24).fitted(Size::new(10, 1)).origin().y, 0);
     }
 }
-

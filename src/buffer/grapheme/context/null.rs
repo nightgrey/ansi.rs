@@ -1,4 +1,4 @@
-use crate::{Cluster, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeError, Source};
+use crate::{AsCluster, Cluster, Context, Grapheme, GraphemeError, Source};
 
 /// The "no arena" context: every scalar resolves, nothing can be stored.
 ///
@@ -6,20 +6,20 @@ use crate::{Cluster, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeErro
 /// only thing this refuses is text that would genuinely have to be allocated —
 /// and a [`Glyphs`](crate::Lossy) built without a context is exactly "render
 /// what fits in a handle".
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default, Debug, Clone, PartialEq, Eq)]
+#[repr(transparent)]
 pub struct Null;
 
-impl GraphemeContext for Null {
-    fn get(&self, glyph: Grapheme) -> Option<Cluster<'_>> {
-        glyph.as_glyph()
+impl Context for Null {
+    fn try_insert(&mut self, source: impl Source) -> Result<Grapheme, GraphemeError> {
+        source.grapheme()
     }
-}
-impl GraphemeContextMut for Null {
+    #[inline]
+    fn resolve(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
+        grapheme.as_cluster()
+    }
     #[inline]
     fn allocate(&mut self, _text: &str) -> Result<Grapheme, GraphemeError> {
         Err(GraphemeError::RequiresContext)
-    }
-    fn try_insert(&mut self, source: impl Source) -> Result<Grapheme, GraphemeError> {
-        source.grapheme()
     }
 }

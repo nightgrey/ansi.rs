@@ -1,5 +1,5 @@
 use super::pen::Pen;
-use crate::{Arena, Classifiable, GraphemeContext, RenderCommand, RendererError, Source, Viewport};
+use crate::{Arena, Classification, Context, RenderCommand, RendererError, Source, Viewport};
 use crate::{Scroll, ViewportMode};
 use ansi::control::{BS, LF};
 use ansi::{
@@ -141,7 +141,7 @@ impl<W: Write> Encoder<W> {
                     // The handle's tag bits are the canonical width policy —
                     // the same value a fresh classification of `str` would give.
                     let width = grapheme.display_width() as u16;
-                    if let Some(grapheme) = grapheme.as_glyph() {
+                    if let Some(grapheme) = grapheme.as_cluster() {
                         for y in size.range_y() {
                             let mut x = size.left();
                             // A wide grapheme that would straddle the right edge is not

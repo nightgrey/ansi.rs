@@ -1,13 +1,13 @@
 use crate::{Grapheme, GraphemeError};
+use maybe::Maybe;
 use std::borrow::Borrow;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::ops::Deref;
-use maybe::Maybe;
 
 /// Resolved text for one glyph.
 ///
-/// This is the other half of [`Glyph`](crate::Grapheme): the handle is four bytes
+/// This is the other half of [`Grapheme`](crate::Grapheme): the handle is four bytes
 /// that *stand for* a cluster, and a `Grapheme` is the cluster itself. It is
 /// `Copy` and has no destructor, because its two representations are both
 /// borrows:
@@ -25,13 +25,13 @@ use maybe::Maybe;
 /// # Examples
 ///
 /// ```
-/// # use kosmos::{Arena, Grapheme, GraphemeContext, GraphemeContextMut};
+/// # use kosmos::{Arena, Grapheme, Context, ContextMut};
 /// let mut arena = Arena::new();
 /// let glyph = arena.try_insert("e\u{0301}").unwrap();
 ///
 /// assert_eq!(arena.get(glyph).unwrap(), "e\u{0301}");
 /// // A scalar needs no arena at all.
-/// assert_eq!(Grapheme::from('é').as_glyph().unwrap(), "é");
+/// assert_eq!(Grapheme::from('é').as_cluster().unwrap(), "é");
 /// ```
 #[derive(Clone, Copy)]
 #[repr(transparent)]
@@ -47,6 +47,7 @@ enum Repr<'a> {
 }
 
 impl<'a> Cluster<'a> {
+    pub const EMPTY: Self = Self(Repr::Inline([0; 4], 0));
     /// The glyph's text.
     #[inline]
     #[must_use]
@@ -278,14 +279,7 @@ impl AsCluster for Grapheme {
     /// The glyph's own text, when it has one without an arena.
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
-        Grapheme::as_glyph(self)
-    }
-}
-
-impl AsCluster for Result<Grapheme, GraphemeError> {
-    #[inline]
-    fn as_cluster(&self) -> Option<Cluster<'_>> {
-        self.as_ref().map(Grapheme::as_glyph).unwrap_or(None)
+        Grapheme::as_cluster(self)
     }
 }
 
@@ -296,12 +290,20 @@ impl AsCluster for Option<Grapheme> {
     }
 }
 
+impl AsCluster for Result<Grapheme, GraphemeError> {
+    #[inline]
+    fn as_cluster(&self) -> Option<Cluster<'_>> {
+        self.as_ref().map(Grapheme::as_cluster).unwrap_or(None)
+    }
+}
+
 impl<S: AsCluster + ?Sized> AsCluster for &S {
     #[inline]
     fn as_cluster(&self) -> Option<Cluster<'_>> {
         (**self).as_cluster()
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

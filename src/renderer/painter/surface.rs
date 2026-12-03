@@ -1,5 +1,5 @@
-use crate::{BorderStyle, PainterError};
-use crate::{IntoSources, Source};
+use crate::Source;
+use crate::{BorderStyle, IntoSources, PainterError};
 use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect};
 

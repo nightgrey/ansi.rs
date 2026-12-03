@@ -1,4 +1,4 @@
-use crate::{Cell, Classifiable, Grapheme, IntoGraphemes, IntoSources, Source};
+use crate::{Cell, Classification, Grapheme, IntoSources, Source, Sources};
 use ansi::Style;
 use std::iter::FusedIterator;
 
@@ -42,17 +42,13 @@ impl CellsExt for [Cell] {
         sources: impl IntoSources,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
-        let style = style.into();
         if self.is_empty() {
             return None;
         }
+        let style = style.into();
 
         let mut pos = 0;
-        for grapheme in sources.lossy().columns() {
-            if pos >= self.len() {
-                break;
-            }
-
+        for grapheme in sources.columns() {
             self[pos].set(grapheme);
             if let Some(style) = style {
                 self[pos].style = style;
@@ -66,7 +62,7 @@ impl CellsExt for [Cell] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, AsSources, GraphemeContext};
+    use crate::{Arena, AsSources, Context, SegmentationExt};
     use ansi::{Color, Styled};
 
     const FAMILY: &str = "👨\u{200D}👩\u{200D}👧";
@@ -78,7 +74,7 @@ mod tests {
     #[test]
     fn text_writes_one_cell_per_cluster() {
         let mut cells = row::<8>();
-        assert_eq!(cells.write("abc", None), Some(3));
+        assert_eq!(cells.write("abc".segmentation(), None), Some(3));
         assert_eq!(cells[0], Cell::from('a'));
         assert_eq!(cells[2], Cell::from('c'));
         assert_eq!(cells[3], Cell::EMPTY, "nothing beyond the text is touched");
@@ -87,7 +83,7 @@ mod tests {
     #[test]
     fn a_wide_grapheme_takes_a_continuation_cell() {
         let mut cells = row::<8>();
-        assert_eq!(cells.write("中a", None), Some(3));
+        assert_eq!(cells.write("中a".segmentation(), None), Some(3));
         assert_eq!(cells[0], Cell::from('中'));
         assert_eq!(cells[1], Cell::CONTINUATION);
         assert_eq!(cells[2], Cell::from('a'));
@@ -102,7 +98,8 @@ mod tests {
         let mut cells = row::<8>();
 
         let text = format!("a{FAMILY}b");
-        let written = cells.write(text.context(&mut arena), None);
+
+        let written = cells.write(text.segmentation().graphemes().context(&mut arena), None);
 
         assert_eq!(written, Some(4), "1 + 2 + 1 columns");
         assert_eq!(arena.get(cells[1].grapheme).unwrap(), FAMILY);
@@ -115,7 +112,7 @@ mod tests {
         let mut cells = row::<8>();
         let text = format!("a{FAMILY}b");
 
-        assert_eq!(cells.write(text.as_str(), None), Some(3));
+        assert_eq!(cells.write(text.as_str().segmentation(), None), Some(3));
         assert_eq!(cells[0], Cell::from('a'));
         assert_eq!(cells[1], Cell::new(Grapheme::REPLACEMENT));
         assert_eq!(
@@ -128,14 +125,14 @@ mod tests {
     #[test]
     fn controls_never_occupy_a_cell() {
         let mut cells = row::<8>();
-        assert_eq!(cells.write("a\x1b\nb", None), Some(2));
+        assert_eq!(cells.write("a\x1b\nb".segmentation(), None), Some(2));
         assert_eq!(cells[1], Cell::from('b'));
     }
 
     #[test]
     fn writing_stops_at_the_end_of_the_row() {
         let mut cells = row::<3>();
-        assert_eq!(cells.write("abcdef", None), Some(3));
+        assert_eq!(cells.write("abcdef".segmentation(), None), Some(3));
         assert_eq!(cells[2], Cell::from('c'));
     }
 
@@ -144,7 +141,7 @@ mod tests {
     fn every_source_shape_writes() {
         let mut cells = row::<8>();
         assert_eq!(cells.write(['a', 'b'], None), Some(2));
-        assert_eq!(cells.write(Grapheme::SPACE, None), Some(1));
+        assert_eq!(cells.write([Grapheme::SPACE], None), Some(1));
         assert_eq!(cells.write([("x")], None), Some(1));
         assert_eq!(cells.write(AsSources("cd".chars().rev()), None), Some(2));
         assert_eq!(cells[0], Cell::from('d'), "the last write starts at 0");
@@ -154,7 +151,7 @@ mod tests {
     fn a_style_applies_to_continuations_too() {
         let mut cells = row::<4>();
         let style = Style::None.background(Color::Red);
-        cells.write("中", Some(style));
+        cells.write("中".segmentation(), Some(style));
 
         assert_eq!(cells[0].style, style);
         assert_eq!(cells[1].style, style, "a half-styled wide cell would tear");

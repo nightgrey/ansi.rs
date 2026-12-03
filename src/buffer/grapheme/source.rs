@@ -1,32 +1,17 @@
 use super::super::Grapheme;
-use crate::{AsCluster, Category, Cluster, GraphemeError, IntoSources};
-use crate::{Class, Classifiable, GraphemeContextMut};
-use similar::DiffableStr;
-
-/// Anything that is the result of trying to encode a [`Source`].
-pub trait Target: Source + Sized {}
-impl Target for Grapheme {}
-impl Target for Option<Grapheme> {}
-impl Target for Result<Grapheme, GraphemeError> {}
+use crate::{AsCluster, Category, Cluster, GraphemeError, IntoSources, Sources};
+use crate::{Class, Classification, Context};
 
 /// Anything that can be encoded into a single [`Grapheme`].
 #[diagnostic::on_unimplemented(message = "`{Self}` is not a grapheme source.")]
-pub trait Source: AsCluster + Classifiable {
+pub trait Source: AsCluster + Classification {
     #[inline]
     fn grapheme(&self) -> Result<Grapheme, GraphemeError>;
-    #[inline]
-    fn grapheme_or(&self, default: Grapheme) -> Grapheme {
-        self.grapheme().unwrap_or(default)
-    }
 }
 impl Source for char {
     #[inline]
     fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         Ok(Grapheme::from(*self))
-    }
-    #[inline]
-    fn grapheme_or(&self, default: Grapheme) -> Grapheme {
-        Grapheme::from(*self)
     }
 }
 
@@ -34,10 +19,6 @@ impl Source for u8 {
     #[inline]
     fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         Ok(Grapheme::from(*self))
-    }
-    #[inline]
-    fn grapheme_or(&self, default: Grapheme) -> Grapheme {
-        Grapheme::from(*self)
     }
 }
 
@@ -53,10 +34,6 @@ impl Source for Grapheme {
     fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         Ok(*self)
     }
-    #[inline]
-    fn grapheme_or(&self, default: Grapheme) -> Grapheme {
-        *self
-    }
 }
 
 impl Source for Option<Grapheme> {
@@ -64,37 +41,23 @@ impl Source for Option<Grapheme> {
     fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         self.ok_or(GraphemeError::None)
     }
-    #[inline]
-    fn grapheme_or(&self, default: Grapheme) -> Grapheme {
-        self.unwrap_or(default)
-    }
 }
 impl Source for Result<Grapheme, GraphemeError> {
     #[inline]
     fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         *self
     }
-    #[inline]
-    fn grapheme_or(&self, default: Grapheme) -> Grapheme {
-        self.unwrap_or(default)
-    }
 }
-
 impl<S: Source + ?Sized> Source for &S {
     #[inline]
     fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         (**self).grapheme()
     }
-    #[inline]
-    fn grapheme_or(&self, default: Grapheme) -> Grapheme {
-        (**self).grapheme_or(default)
-    }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, Cluster, GraphemeContext, GraphemeContextMut, Null};
+    use crate::{Arena, Cluster, Context, Null};
 
     const EXTENDED: &str = "👨\u{200D}👩\u{200D}👧";
     const INLINE_SOURCE: char = '中';
@@ -169,7 +132,7 @@ mod tests {
         assert!(family.is_extended());
         assert_eq!(family.class(), Class::new(2, crate::Category::Emoji));
         // ...and an interned handle has no text of its own to hand back.
-        assert_eq!(family.as_glyph(), None);
+        assert_eq!(family.as_cluster(), None);
         assert_eq!(arena.get(family).unwrap(), EXTENDED);
     }
 

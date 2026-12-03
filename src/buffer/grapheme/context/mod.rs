@@ -2,6 +2,6 @@ mod arena;
 mod context;
 mod null;
 
-pub use arena::Arena;
-pub use context::{GraphemeContext, GraphemeContextMut};
+pub use arena::*;
+pub use context::*;
 pub use null::*;

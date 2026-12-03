@@ -91,9 +91,7 @@ impl Category {
 }
 const impl From<Grapheme> for Category {
     fn from(value: Grapheme) -> Self {
-        Category::from_bits(
-            ((value.into_inner() >> Grapheme::CLASS_SHIFT) & Grapheme::CLASS_MASK) as u8,
-        )
+        Category::from_bits(((value.inner() >> Grapheme::CLASS_SHIFT) & Grapheme::CLASS_MASK) as u8)
     }
 }
 
@@ -117,7 +115,7 @@ impl From<&str> for Category {
 
 #[cfg(test)]
 mod tests {
-    use crate::Category;
+    use super::*;
 
     #[test]
     fn bits_round_trip() {

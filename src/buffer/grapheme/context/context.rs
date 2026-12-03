@@ -9,7 +9,7 @@ use crate::{Cluster, Grapheme, GraphemeError, Source};
 /// # Examples
 ///
 /// ```
-/// # use kosmos::{Arena, Grapheme, GraphemeContext, GraphemeContextMut};
+/// # use kosmos::{Arena, Grapheme, Context, ContextMut};
 /// let mut arena = Arena::new();
 /// let glyph = arena.try_insert("e\u{0301}").unwrap();
 ///
@@ -21,33 +21,17 @@ use crate::{Cluster, Grapheme, GraphemeError, Source};
 /// let mut empty = Arena::new();
 /// assert_eq!(empty.get(foreign), None);
 /// ```
-pub trait GraphemeContext {
+pub trait Context {
     /// Resolves the cluster or none.
-    fn get(&self, glyph: Grapheme) -> Option<Cluster<'_>>;
+    fn get(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
+        self.resolve(grapheme)
+    }
 
     /// Resolves the cluster or the given default.
     fn get_or<'a>(&'a self, grapheme: Grapheme, default: impl Into<Cluster<'a>>) -> Cluster<'a> {
         self.get(grapheme).unwrap_or_else(|| default.into())
     }
-}
 
-/// Mutable grapheme context
-///
-/// # Examples
-///
-/// ```
-/// # use kosmos::{Arena, Grapheme, GraphemeContextMut};
-/// let mut context = Arena::new();
-/// let family = context.try_insert("👨\u{200D}👩").unwrap();
-/// assert!(family.is_extended());
-///
-/// // The context can be reborrowed and forwarded anywhere that takes one.
-/// let mut reborrowed = &mut context;
-/// assert_eq!(reborrowed.try_insert("中").unwrap(), Grapheme::from('中'));
-/// ```
-pub trait GraphemeContextMut {
-    /// Allocates the given cluster.
-    fn allocate(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError>;
     /// Inserts the given source and returns a [`Grapheme`].
     ///
     /// Inline sources are returned without allocation.
@@ -68,26 +52,35 @@ pub trait GraphemeContextMut {
     fn insert(&mut self, source: impl Source) -> Grapheme {
         self.try_insert(source).unwrap_or(Grapheme::REPLACEMENT)
     }
+
+    /// Resolves the cluster or none.
+    fn resolve(&self, grapheme: Grapheme) -> Option<Cluster<'_>>;
+
+    /// Allocates the given cluster.
+    fn allocate(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError>;
 }
 
-impl<C: GraphemeContextMut + ?Sized> GraphemeContextMut for &mut C {
+impl<C: Context + ?Sized> Context for &C {
+    #[inline]
+    fn resolve(&self, glyph: Grapheme) -> Option<Cluster<'_>> {
+        (**self).resolve(glyph)
+    }
+
+    #[inline]
+    fn allocate(&mut self, text: &str) -> Result<Grapheme, GraphemeError> {
+        panic!("cannot allocate through a shared reference to a context")
+    }
+}
+
+impl<C: Context + ?Sized> Context for &mut C {
+    #[inline]
+    fn resolve(&self, glyph: Grapheme) -> Option<Cluster<'_>> {
+        (**self).resolve(glyph)
+    }
+
     #[inline]
     fn allocate(&mut self, text: &str) -> Result<Grapheme, GraphemeError> {
         (**self).allocate(text)
-    }
-}
-
-impl<C: GraphemeContext + ?Sized> GraphemeContext for &C {
-    #[inline]
-    fn get(&self, glyph: Grapheme) -> Option<Cluster<'_>> {
-        (**self).get(glyph)
-    }
-}
-
-impl<C: GraphemeContext + ?Sized> GraphemeContext for &mut C {
-    #[inline]
-    fn get(&self, glyph: Grapheme) -> Option<Cluster<'_>> {
-        (**self).get(glyph)
     }
 }
 

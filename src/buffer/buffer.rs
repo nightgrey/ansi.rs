@@ -1,7 +1,7 @@
 use super::BufferSliceIndex;
 use crate::{
-    Arena, BufferIndex, BufferRange, BufferWithin, Cell, CellsExt, Grapheme, GraphemeContext,
-    IntoSources, Source,
+    Arena, BufferIndex, BufferRange, BufferWithin, Cell, CellsExt, Context, Grapheme, IntoSources,
+    SegmentationExt, Source,
 };
 use ansi::{Style, Styled};
 use core::slice;
@@ -12,7 +12,7 @@ use std::fmt::{Debug, Display, Write};
 use std::iter::StepBy;
 use std::ops::{Bound, Index, IndexMut, RangeBounds};
 use std::slice::{Iter, IterMut, SliceIndex};
-use std::{fmt, iter, ops};
+use std::{fmt, ops};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -82,15 +82,15 @@ impl Buffer {
     /// are clipped at the row edge and rows past the end of `text` stay
     /// blank. Every line is written via [`CellsExt::write`](crate::CellsExt::write),
     /// so wide characters go through the normal path.
-    pub fn from_rows(
+    pub fn from_rows<'a>(
         width: u16,
         height: u16,
         iter: impl IntoIterator<Item = impl IntoSources>,
     ) -> Self {
         let mut rows = iter.into_iter();
         let mut buffer = Self::new(width, height);
-        for (y, line) in rows.enumerate() {
-            unsafe { buffer.row_unchecked_mut(y as u16) }.write(line, None);
+        for (y, sources) in rows.enumerate() {
+            unsafe { buffer.row_unchecked_mut(y as u16) }.write(sources, None);
         }
         buffer
     }
@@ -392,7 +392,7 @@ impl Buffer {
     ///
     /// ```
     /// # use geometry::Point;
-    /// # use kosmos::{Arena, Buffer, Cell, GraphemeContext, GraphemeContextMut};
+    /// # use kosmos::{Arena, Buffer, Cell, Context, ContextMut};
     ///
     /// let mut buf = Buffer::new(10, 5);
     /// let mut arena = Arena::new();
@@ -426,7 +426,7 @@ impl Buffer {
     ///
     /// ```
     /// # use geometry::Point;
-    /// # use kosmos::{Arena, Buffer, Cell, GraphemeContext, GraphemeContextMut};
+    /// # use kosmos::{Arena, Buffer, Cell, Context, ContextMut};
     ///
     /// let mut buf = Buffer::new(10, 5);
     /// let mut arena = Arena::new();
@@ -443,7 +443,7 @@ impl Buffer {
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         let index = self.index_of(index);
-        unsafe { self.get_unchecked_mut(index..) }.write(iter::once(grapheme), style)
+        unsafe { self.get_unchecked_mut(index..) }.write([(grapheme)], style)
     }
 
     /// Write sources from `index` to the end of the range it names.
@@ -456,7 +456,7 @@ impl Buffer {
     /// # Example
     ///
     /// ```
-    /// # use kosmos::{Arena, Buffer, Cell, GraphemeContext, IntoSources};
+    /// # use kosmos::{Arena, Buffer, Cell, Context, IntoSources};
     ///
     /// let mut buf = Buffer::new(20, 2);
     /// let mut arena = Arena::new();
@@ -488,8 +488,7 @@ impl Buffer {
         graphemes: impl IntoSources,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
-        let range = self.range_of(index);
-        unsafe { self.get_unchecked_mut(range) }.write(graphemes, style)
+        unsafe { self.get_unchecked_mut(self.range_of(index)) }.write(graphemes, style)
     }
 
     /// Resize the buffer to new dimensions, preserving existing content.

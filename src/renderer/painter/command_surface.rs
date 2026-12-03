@@ -1,5 +1,5 @@
-use crate::{Arena, IntoSources, PaintSurface, RenderCommand, Source};
-use crate::{GraphemeContextMut, PainterError};
+use crate::{Arena, IntoSources, PaintSurface, RenderCommand, SegmentationExt, Source};
+use crate::{Context, PainterError};
 use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect};
 use number::Max;
@@ -27,15 +27,12 @@ impl<'a> PaintSurface for CommandSurface<'a> {
         char: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
-        let style = style.into();
-
-        let grapheme = self.arena.try_insert(char).unwrap();
+        let grapheme = self.arena.try_insert(char)?;
         self.commands
-            .push(RenderCommand::Style(style.unwrap_or_default()));
+            .push(RenderCommand::Style(style.into().unwrap_or_default()));
         self.commands.push(RenderCommand::Move(rect.top_left()));
         self.commands
             .push(RenderCommand::Fill(rect.size(), grapheme));
-
         Ok(())
     }
 
@@ -79,7 +76,7 @@ impl<'a> PaintSurface for CommandSurface<'a> {
         for (x, grapheme) in text
             .graphemes()
             .context(&mut self.arena)
-            .lossy()
+            .unwrap_or_replacement()
             .enumerate()
         {
             self.commands
@@ -88,4 +85,23 @@ impl<'a> PaintSurface for CommandSurface<'a> {
         }
         Ok(())
     }
+}
+
+#[test]
+fn qwe() {
+    let mut cmd_arena = Arena::new();
+    let mut other_arena = Arena::new();
+    let mut cmd = CommandSurface {
+        commands: &mut vec![],
+        arena: &mut cmd_arena,
+    };
+
+    let graphemes_with_other_arena = "👩🏿 🐳 HELLO"
+        .segmentation()
+        .graphemes()
+        .context(&mut other_arena)
+        .context(&mut cmd_arena)
+        .collect::<Vec<_>>();
+
+    dbg!(graphemes_with_other_arena.iter().collect::<Vec<_>>());
 }

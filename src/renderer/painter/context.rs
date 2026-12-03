@@ -20,13 +20,7 @@ pub enum PainterError {
     Other,
 
     #[error("Grapheme")]
-    Grapheme,
-}
-
-impl From<GraphemeError> for PainterError {
-    fn from(value: GraphemeError) -> Self {
-        PainterError::Grapheme
-    }
+    Grapheme(#[from] GraphemeError),
 }
 
 /// The paint state.

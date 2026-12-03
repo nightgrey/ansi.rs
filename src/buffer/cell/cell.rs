@@ -1,4 +1,4 @@
-use crate::{Classifiable, Cluster, Grapheme};
+use crate::{Classification, Cluster, Grapheme};
 use ansi::{PartialStyle, Style, Styled};
 use maybe::Maybe;
 use std::fmt::{Debug, Write, from_fn};
@@ -168,17 +168,17 @@ impl Cell {
     /// Resolve the cell's glyph to text **without** an arena.
     ///
     /// `None` for a cell holding an interned cluster — those need
-    /// [`Lookup::text`](crate::GraphemeContext::get). Use [`text_or`](Self::cluster_or)
+    /// [`Lookup::text`](crate::Context::get). Use [`text_or`](Self::cluster_or)
     /// when a fallback will do.
     #[must_use]
     pub fn cluster(&self) -> Option<Cluster<'_>> {
-        self.grapheme.as_glyph()
+        self.grapheme.as_cluster()
     }
 
     /// [`text`](Self::cluster), falling back to `default`.
     #[must_use]
     pub fn cluster_or<'a>(&self, default: &'a str) -> Cluster<'a> {
-        match self.grapheme.as_glyph() {
+        match self.grapheme.as_cluster() {
             Some(text) => text,
             None => Cluster::from(default),
         }
@@ -259,7 +259,7 @@ impl Debug for Cell {
         let fg = self.style.foreground.maybe();
         let attr = self.style.attributes.maybe();
 
-        let g = from_fn(|f| match self.grapheme.as_glyph() {
+        let g = from_fn(|f| match self.grapheme.as_cluster() {
             Some(grapheme) => f.write_str(&grapheme),
             // No arena here — show the slot rather than nothing.
             None => write!(f, "{:?}", self.grapheme),

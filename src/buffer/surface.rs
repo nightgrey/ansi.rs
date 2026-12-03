@@ -1,6 +1,5 @@
 use crate::{
-    Arena, Buffer, Cell, GraphemeContextMut, IntoSources, PaintSurface, Painter, PainterError,
-    Source,
+    Arena, Buffer, Cell, Context, IntoSources, PaintSurface, Painter, PainterError, Source,
 };
 use ansi::Style;
 use derive_more::{AsMut, AsRef, Deref, DerefMut, IntoIterator};

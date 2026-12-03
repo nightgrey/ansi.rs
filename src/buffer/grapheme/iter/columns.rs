@@ -1,15 +1,13 @@
-use crate::{Classifiable, Grapheme, GraphemeContextMut, IntoGraphemes, IntoSources, Source};
+use crate::{Classification, Context, Grapheme, IntoSources, Sources};
 use std::iter::FusedIterator;
 
 #[derive(Debug, Clone, Copy)]
-enum State {
+enum ColumnState {
     Idle,
     Continuation(u8),
 }
 
-/// An iterator handling column cells.
-///
-/// Handles column width and continuations.
+/// A column cell and continuation-aware iterator over graphemes.
 ///
 /// # Examples
 ///
@@ -25,65 +23,51 @@ enum State {
 /// );
 /// ```
 #[derive(Debug, Clone)]
-pub struct Columns<I: Iterator<Item: Source>> {
+pub struct Columns<S: Sources> {
     /// The glyphs being expanded.
-    pub(crate) inner: I,
+    inner: S,
     /// What the next call has left to emit.
-    state: State,
+    state: ColumnState,
     /// Column index of the next cell to yield.
     pos: usize,
 }
 
-impl<I: Iterator<Item: Source>> Columns<I> {
-    #[inline]
-    pub(crate) const fn from_raw_parts(iter: I) -> Columns<I> {
+impl<S: Sources> Columns<S> {
+    pub fn new(sources: S) -> Self {
         Self {
-            inner: iter,
-            state: State::Idle,
+            inner: sources,
+            state: ColumnState::Idle,
             pos: 0,
         }
-    }
-    pub fn new<U>(inner: U) -> Self
-    where
-        U: IntoIterator<IntoIter = I>,
-    {
-        Self {
-            inner: inner.into_iter(),
-            state: State::Idle,
-            pos: 0,
-        }
-    }
-
-    pub fn limit(self, limit: usize) -> Limit<I> {
-        Limit::new(self, limit)
     }
 }
-impl<I: Iterator<Item: Source>> Iterator for Columns<I> {
+
+impl<I: Sources> Iterator for Columns<I> {
     type Item = Grapheme;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             return match self.state {
-                State::Idle => {
-                    let grapheme = self.inner.next()?.grapheme().ok()?;
+                ColumnState::Idle => {
+                    let grapheme = self.inner.next_grapheme()?;
                     if grapheme.is_control() {
                         continue;
                     }
                     let column_width = grapheme.column_width();
                     self.pos = self.pos.saturating_add(column_width as usize);
                     // Continuation cells needed after this one.
-                    self.state = State::Continuation(column_width.saturating_sub(1));
+                    self.state = ColumnState::Continuation(column_width.saturating_sub(1));
                     Some(grapheme)
                 }
-                State::Continuation(remaining) => {
+                ColumnState::Continuation(remaining) => {
                     if remaining == 0 {
                         // All continuations emitted; go back to Idle.
-                        self.state = State::Idle;
+                        self.state = ColumnState::Idle;
                         continue;
                     }
 
                     self.pos = self.pos.saturating_add(1);
-                    self.state = State::Continuation(remaining.saturating_sub(1));
+                    self.state = ColumnState::Continuation(remaining.saturating_sub(1));
                     Some(Grapheme::CONTINUATION)
                 }
             };
@@ -94,17 +78,21 @@ impl<I: Iterator<Item: Source>> Iterator for Columns<I> {
     }
 }
 
-// If the underlying iterator is fused, we can also be fused.
-impl<I: Iterator<Item: Source> + FusedIterator> FusedIterator for Columns<I> {}
+impl<I: Sources> IntoSources for Columns<I> {
+    type IntoSources = Self;
+    fn into_sources(self) -> Self::IntoSources {
+        self
+    }
+}
 
 #[derive(Debug, Clone)]
-pub struct Limit<I: Iterator<Item: Source>> {
-    pub(crate) inner: Columns<I>,
+pub struct Limit<S: Sources> {
+    pub(crate) inner: Columns<S>,
     limit: usize,
 }
 
-impl<I: Iterator<Item: Source>> Limit<I> {
-    pub fn new(columns: Columns<I>, limit: usize) -> Self {
+impl<S: Sources> Limit<S> {
+    pub fn new(columns: Columns<S>, limit: usize) -> Self {
         Self {
             inner: columns,
             limit,
@@ -112,7 +100,7 @@ impl<I: Iterator<Item: Source>> Limit<I> {
     }
 }
 
-impl<I: Iterator<Item: Source>> Iterator for Limit<I> {
+impl<S: Sources> Iterator for Limit<S> {
     type Item = Grapheme;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -123,22 +111,24 @@ impl<I: Iterator<Item: Source>> Iterator for Limit<I> {
         Some(grapheme)
     }
 }
-impl<I: FusedIterator<Item: Source>> FusedIterator for Limit<I> {}
+impl<S: Sources + FusedIterator> FusedIterator for Limit<S> {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, GraphemeContextMut};
+    use crate::{Arena, Context};
 
     #[test]
     fn narrow_glyphs_take_one_column_each() {
-        let cells: Vec<_> = Columns::new([Grapheme::from('a'), Grapheme::from('b')]).collect();
+        let cells: Vec<_> =
+            Columns::new([Grapheme::from('a'), Grapheme::from('b')].into_sources()).collect();
         assert_eq!(cells, [(Grapheme::from('a')), (Grapheme::from('b'))]);
     }
 
     #[test]
     fn wide_glyphs_take_their_continuations() {
-        let cells: Vec<_> = Columns::new([Grapheme::from('中'), Grapheme::from('a')]).collect();
+        let cells: Vec<_> =
+            Columns::new([Grapheme::from('中'), Grapheme::from('a')].into_sources()).collect();
         assert_eq!(
             cells,
             [
@@ -171,7 +161,7 @@ mod tests {
 
     #[test]
     fn zero_width_glyphs_still_claim_a_column() {
-        let cells: Vec<_> = Columns::new([Grapheme::from('\u{0301}')]).collect();
+        let cells: Vec<_> = Columns::new([Grapheme::from('\u{0301}')].iter()).collect();
         assert_eq!(cells, [(Grapheme::from('\u{0301}'))]);
     }
 }

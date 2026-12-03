@@ -1,10 +1,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use super::super::{
-    Classifiable, Cluster, Grapheme, GraphemeContext, GraphemeContextMut, GraphemeError, Source,
-};
-use crate::{Class, IntoSources};
+use super::super::{Classification, Cluster, Context, Grapheme, GraphemeError, Source};
+use crate::{AsCluster, Class, };
 use smallvec::SmallVec;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -32,7 +30,7 @@ use unicode_width::UnicodeWidthStr;
 ///
 /// # Two seams, one table
 ///
-/// [`GraphemeContextMut`] writes, [`GraphemeContext`] reads. The inherent methods on this type are
+/// [`ContextMut`] writes, [`Context`] reads. The inherent methods on this type are
 /// the ones to call — [`insert`](Self::try_insert) for the paint path,
 /// [`text`](Self::get) for resolution — and the trait impls at the bottom exist
 /// so a `&mut dyn Intern` / `&dyn Lookup` can be handed to code that should not
@@ -48,7 +46,7 @@ use unicode_width::UnicodeWidthStr;
 /// # Examples
 ///
 /// ```
-/// # use kosmos::{Arena, Grapheme, GraphemeContext, GraphemeContextMut};
+/// # use kosmos::{Arena, Grapheme, Context, ContextMut};
 /// let mut arena = Arena::new();
 ///
 /// // A scalar never spends a slot.
@@ -69,7 +67,7 @@ pub struct Arena {
     inner: Vec<u8>,
 
     /// One entry per slot, indexed by a handle's payload.
-    slots: Vec<Slot>,
+    entries: Vec<Entry>,
 
     /// Cluster hash -> candidate slots. `SmallVec` absorbs collisions without a
     /// heap allocation in the overwhelmingly common case of none.
@@ -83,7 +81,7 @@ pub struct Arena {
 
 /// What the arena stores per interned cluster.
 ///
-/// The `handle` is the answer [`GraphemeContextMut::try_insert`] returns, cached rather than
+/// The `handle` is the answer [`ContextMut::try_insert`] returns, cached rather than
 /// recomputed: re-minting it means reclassifying the cluster, and classifying a
 /// ZWJ family costs ~29ns — most of a dedup hit's total. Since every repaint
 /// re-interns the same clusters, that reclassification was the steady-state cost
@@ -94,7 +92,7 @@ pub struct Arena {
 /// the byte-compare that confirms a hit and the handle it returns share a cache
 /// line, and there is no second length to keep in step.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Slot {
+struct Entry {
     /// Start offset into [`Arena::inner`].
     start: u32,
     /// End offset into [`Arena::inner`]. Since `inner` is contiguous this is
@@ -122,7 +120,7 @@ impl Arena {
     pub const fn new() -> Self {
         Self {
             inner: Vec::new(),
-            slots: Vec::new(),
+            entries: Vec::new(),
             index: BTreeMap::new(),
         }
     }
@@ -149,14 +147,14 @@ impl Arena {
     #[inline]
     #[must_use]
     pub fn len(&self) -> usize {
-        self.slots.len()
+        self.entries.len()
     }
 
     /// `true` when nothing is interned. Says nothing about scalar glyphs.
     #[inline]
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.slots.is_empty()
+        self.entries.is_empty()
     }
 
     /// Bytes of memory held by the cluster text, its span table and the index.
@@ -166,7 +164,7 @@ impl Arena {
     #[must_use]
     pub fn count(&self) -> usize {
         self.inner.len()
-            + self.slots.len() * size_of::<Slot>()
+            + self.entries.len() * size_of::<Entry>()
             + self.index.len() * size_of::<(u64, SmallVec<u32, 4>)>()
     }
 
@@ -177,20 +175,20 @@ impl Arena {
     /// unaffected; they store no arena state.
     pub fn clear(&mut self) {
         self.inner.clear();
-        self.slots.clear();
+        self.entries.clear();
         self.index.clear();
     }
 
     /// Every interned cluster, in insertion order. For snapshots, persistence,
     /// and debugging.
-    pub fn iter(&self) -> impl Iterator<Item = &str> + '_ {
-        (0..self.slots.len() as u32).filter_map(|slot| self.slot(slot))
+    pub fn iter(&self) -> impl Iterator<Item = &str> {
+        (0..self.entries.len() as u32).filter_map(|index| self.cluster(index))
     }
 
-    /// Raw slot lookup — the one place a [`Slot`]'s span is decoded.
+    /// Return the cluster for the given index or `None`.
     #[inline]
-    pub(crate) fn slot(&self, slot: u32) -> Option<&str> {
-        let Some(&Slot { start, end, .. }) = self.slots.get(slot as usize) else {
+    pub(crate) fn cluster(&self, idx: u32) -> Option<&str> {
+        let Some(&Entry { start, end, .. }) = self.entries.get(idx as usize) else {
             return None;
         };
         // SAFETY: `inner` is only ever extended with `str` bytes, and `slots`
@@ -236,26 +234,22 @@ impl fmt::Debug for Arena {
     }
 }
 
-impl GraphemeContext for Arena {
+impl Context for Arena {
     #[inline]
-    fn get(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
+    fn resolve(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
         match grapheme.as_slot() {
-            Some(slot) => self.slot(slot).map(Cluster::from),
-            None => grapheme.as_glyph(),
+            Some(slot) => self.cluster(slot).map(Cluster::from),
+            None => grapheme.as_cluster(),
         }
     }
-}
 
-impl GraphemeContextMut for Arena {
-    /// The interning body, and **only** the interning body.
-    ///
-    /// `#[cold]` is measured, not decorative. Nearly every source is a single
-    /// scalar that never gets here, and keeping this out of line is what lets
-    /// the scalar-or-intern dispatch in [`GraphemeContextMut::try_insert`] inline into its
-    /// callers: against a 120-column ASCII row write, `#[cold]` cost 497ns, no
-    /// attribute 526ns, and `#[inline(never)]` 559ns — forbidding the inline is
-    /// the *worst* option, since the caller then sets up a real call it almost
-    /// never takes.
+    // `#[cold]` is measured, not decorative. Nearly every source is a single
+    // scalar that never gets here, and keeping this out of line is what lets
+    // the scalar-or-intern dispatch in [`ContextMut::try_insert`] inline into its
+    // callers: against a 120-column ASCII row write, `#[cold]` cost 497ns, no
+    // attribute 526ns, and `#[inline(never)]` 559ns — forbidding the inline is
+    // the *worst* option, since the caller then sets up a real call it almost
+    // never takes.
     #[cold]
     fn allocate(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError> {
         debug_assert!(UnicodeSegmentation::graphemes(cluster, true).count() == 1);
@@ -287,14 +281,14 @@ impl GraphemeContextMut for Arena {
         if let Some(candidates) = self.index.get(&hash)
             && let Some(handle) = candidates
                 .iter()
-                .find(|&&slot| self.slot(slot) == Some(cluster))
-                .and_then(|&slot| self.slots.get(slot as usize))
+                .find(|&&slot| self.cluster(slot) == Some(cluster))
+                .and_then(|&slot| self.entries.get(slot as usize))
                 .map(|slot| slot.handle)
         {
             return Ok(handle);
         }
 
-        let slot = match u32::try_from(self.slots.len()) {
+        let slot = match u32::try_from(self.entries.len()) {
             Ok(slot) if (slot as usize) < Self::CAPACITY => slot,
             _ => return Err(GraphemeError::Full),
         };
@@ -307,7 +301,7 @@ impl GraphemeContextMut for Arena {
         let handle = Grapheme::from_extended_raw_parts(slot, metrics);
 
         self.inner.extend_from_slice(cluster.as_bytes());
-        self.slots.push(Slot {
+        self.entries.push(Entry {
             start,
             end: self.inner.len() as u32,
             handle,
@@ -378,7 +372,7 @@ mod tests {
     fn insert_multiple() {
         let mut arena = Arena::new();
         let entries = ["e\u{0301}", "👍\u{1F3FD}", FAMILY];
-        let handles: Vec<_> = entries.iter().map(|s| arena.insert(s)).collect();
+        let handles: Vec<_> = entries.iter().map(|s| arena.insert(*s)).collect();
         for (&h, &expected) in handles.iter().zip(entries.iter()) {
             assert_eq!(arena.get(h).unwrap(), expected);
         }

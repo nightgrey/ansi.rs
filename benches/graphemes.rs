@@ -11,8 +11,8 @@ use ansi::{Attribute, Color, Style};
 use bstr::ByteSlice;
 use criterion::{Criterion, criterion_group, criterion_main};
 use kosmos::{
-    Arena, Buffer, CellsExt, Classification, Context, Grapheme, IntoSources, SegmentationExt,
-    Source,
+    Arena, Buffer, CellsExt, Classification, Context, Grapheme, GraphemesIterator, IntoSources,
+    SegmentationExt, Source,
 };
 use std::hint::black_box;
 use std::time::Duration;
@@ -47,7 +47,7 @@ fn bench_write(c: &mut Criterion) {
 
         b.iter(|| {
             &mut buffer[..].write(
-                black_box(ASCII_ROW.segmentation().graphemes().context(&mut arena)),
+                black_box(ASCII_ROW.segment().graphemes().with(&mut arena)),
                 None,
             );
         })
@@ -59,7 +59,7 @@ fn bench_write(c: &mut Criterion) {
 
         b.iter(|| {
             &mut buffer[..].write(
-                black_box(UNICODE_ROW.segmentation().graphemes().context(&mut arena)),
+                black_box(UNICODE_ROW.segment().graphemes().with(&mut arena)),
                 None,
             );
         })
@@ -71,7 +71,7 @@ fn bench_write(c: &mut Criterion) {
 
         b.iter(|| {
             &mut buffer[..].write(
-                black_box(UNICODE_ROW.segmentation().graphemes().context(&mut arena)),
+                black_box(UNICODE_ROW.segment().graphemes().with(&mut arena)),
                 Some(
                     Style::new()
                         .background(Color::Blue)
@@ -87,7 +87,7 @@ fn bench_write(c: &mut Criterion) {
 
         b.iter(|| {
             &mut buffer[..].write(
-                black_box(ASCII_ROW.segmentation().graphemes().context(&mut arena)),
+                black_box(ASCII_ROW.segment().graphemes().with(&mut arena)),
                 Some(
                     Style::new()
                         .background(Color::Blue)
@@ -176,10 +176,10 @@ fn bench_segmentation(c: &mut Criterion) {
     g.measurement_time(Duration::from_millis(800));
 
     g.bench_function("custom/ascii", |b| {
-        b.iter(|| black_box(ASCII_ROW).segmentation().count())
+        b.iter(|| black_box(ASCII_ROW).segment().count())
     });
     g.bench_function("custom/unicode", |b| {
-        b.iter(|| black_box(UNICODE_ROW).segmentation().count())
+        b.iter(|| black_box(UNICODE_ROW).segment().count())
     });
     g.bench_function("bstr/ascii", |b| {
         b.iter(|| ByteSlice::graphemes(black_box(ASCII_ROW).as_bytes()).count())
@@ -209,16 +209,16 @@ fn bench_iter(c: &mut Criterion) {
     g.measurement_time(Duration::from_millis(800));
 
     g.bench_function("ascii", |b| {
-        b.iter(|| black_box(ASCII_ROW).segmentation().graphemes().count())
+        b.iter(|| black_box(ASCII_ROW).segment().graphemes().count())
     });
 
     let mut arena = Arena::new();
     g.bench_function("ascii_with_context", |b| {
         b.iter(|| {
             black_box(ASCII_ROW)
-                .segmentation()
+                .segment()
                 .graphemes()
-                .context(&mut arena)
+                .with(&mut arena)
                 .count()
         })
     });
@@ -227,9 +227,9 @@ fn bench_iter(c: &mut Criterion) {
     g.bench_function("unicode_with_context", |b| {
         b.iter(|| {
             black_box(UNICODE_ROW)
-                .segmentation()
+                .segment()
                 .graphemes()
-                .context(&mut arena)
+                .with(&mut arena)
                 .count()
         })
     });
@@ -238,9 +238,9 @@ fn bench_iter(c: &mut Criterion) {
     g.bench_function("threading/ascii/graphemes_context_loose", |b| {
         b.iter(|| {
             black_box(ASCII_ROW)
-                .segmentation()
+                .segment()
                 .graphemes()
-                .context(&mut arena)
+                .with(&mut arena)
                 .unwrap_or_replacement()
                 .count()
         })

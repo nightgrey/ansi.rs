@@ -51,44 +51,18 @@ fn bench_buffer(c: &mut Criterion) {
     let mut arena = Arena::new();
     let mut buf = Buffer::new(120, 40);
     g.bench_function("set_line_ascii_120", |b| {
-        b.iter(|| {
-            buf.text(
-                Point::ZERO,
-                black_box(row.as_str())
-                    .into_sources()
-                    .graphemes()
-                    .context(&mut arena),
-                None,
-            )
-        })
+        b.iter(|| buf.text(Point::ZERO, black_box(row.as_str()), None))
     });
 
     g.bench_function("set_line_unicode", |b| {
-        b.iter(|| {
-            buf.text(
-                Point::ZERO,
-                black_box(UNICODE)
-                    .into_sources()
-                    .graphemes()
-                    .context(&mut arena),
-                None,
-            )
-        })
+        b.iter(|| buf.text(Point::ZERO, black_box(UNICODE), None))
     });
 
     // A whole screen of text, row by row — the unit a full repaint pays.
     g.bench_function("set_screen_ascii_120x40", |b| {
         b.iter(|| {
             for y in 0..40 {
-                buf.text(
-                    Point::new(0, y),
-                    black_box(row.as_str())
-                        .segmentation()
-                        .graphemes()
-                        .context(&mut arena)
-                        .unwrap_or_replacement(),
-                    None,
-                );
+                buf.text(Point::new(0, y), black_box(row.as_str()), None);
             }
         })
     });

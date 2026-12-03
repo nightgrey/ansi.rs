@@ -4,7 +4,7 @@ mod context;
 mod error;
 mod grapheme;
 mod graphemes;
-mod iter;
+mod segmentation;
 mod source;
 mod sources;
 
@@ -14,6 +14,6 @@ pub use context::*;
 pub use error::*;
 pub use grapheme::*;
 pub use graphemes::*;
-pub use iter::*;
+pub use segmentation::*;
 pub use source::*;
 pub use sources::*;

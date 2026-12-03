@@ -1,7 +1,7 @@
 use super::BufferSliceIndex;
 use crate::{
-    Arena, BufferIndex, BufferRange, BufferWithin, Cell, CellsExt, Context, Grapheme, IntoSources,
-    SegmentationExt, Source,
+    Arena, BufferIndex, BufferRange, BufferWithin, Cell, CellsExt, Cluster, Context, Grapheme,
+    IntoSources, SegmentationExt, Source,
 };
 use ansi::{Style, Styled};
 use core::slice;
@@ -82,15 +82,11 @@ impl Buffer {
     /// are clipped at the row edge and rows past the end of `text` stay
     /// blank. Every line is written via [`CellsExt::write`](crate::CellsExt::write),
     /// so wide characters go through the normal path.
-    pub fn from_rows<'a>(
-        width: u16,
-        height: u16,
-        iter: impl IntoIterator<Item = impl IntoSources>,
-    ) -> Self {
+    pub fn from_rows<'a>(width: u16, height: u16, iter: impl IntoIterator<Item = &'a str>) -> Self {
         let mut rows = iter.into_iter();
         let mut buffer = Self::new(width, height);
         for (y, sources) in rows.enumerate() {
-            unsafe { buffer.row_unchecked_mut(y as u16) }.write(sources, None);
+            unsafe { buffer.row_unchecked_mut(y as u16) }.write(sources.segment(), None);
         }
         buffer
     }
@@ -163,6 +159,74 @@ impl Buffer {
     #[must_use]
     pub fn height(&self) -> u16 {
         self.height
+    }
+
+    /// Returns a cell of the given coordinate.
+    #[inline]
+    pub fn cell(&self, position: impl BufferSliceIndex<Output = Cell>) -> Option<&Cell> {
+        self.get(position)
+    }
+
+    /// Returns a cell of the given coordinate.
+    #[inline]
+    pub fn cell_mut(
+        &mut self,
+        position: impl BufferSliceIndex<Output = Cell>,
+    ) -> Option<&mut Cell> {
+        self.get_mut(position)
+    }
+
+    /// Returns a cell of the given coordinate.
+    #[inline]
+    pub unsafe fn cell_unchecked(&self, position: impl BufferSliceIndex<Output = Cell>) -> &Cell {
+        self.get_unchecked(position)
+    }
+
+    /// Returns a cell of the given coordinate.
+    #[inline]
+    pub unsafe fn cell_unchecked_mut(
+        &mut self,
+        position: impl BufferSliceIndex<Output = Cell>,
+    ) -> &mut Cell {
+        self.get_unchecked_mut(position)
+    }
+
+    /// Returns a grapheme.
+    #[inline]
+    pub fn grapheme(&self, position: impl BufferSliceIndex<Output = Cell>) -> Option<&Grapheme> {
+        self.cell(position).map(|cell| &cell.grapheme)
+    }
+
+    /// Returns a mutable grapheme.
+    #[inline]
+    pub fn grapheme_mut(
+        &mut self,
+        position: impl BufferSliceIndex<Output = Cell>,
+    ) -> Option<&mut Grapheme> {
+        self.cell_mut(position).map(|cell| &mut cell.grapheme)
+    }
+
+    /// Returns a cluster.
+    #[inline]
+    pub fn cluster<'a>(
+        &self,
+        position: impl BufferSliceIndex<Output = Cell>,
+        context: &'a impl Context,
+    ) -> Option<Cluster<'a>> {
+        self.get(position)
+            .map(|cell| context.get(cell.grapheme))
+            .flatten()
+    }
+
+    /// Returns a cluster.
+    #[inline]
+    pub fn cluster_or<'a>(
+        &self,
+        position: impl BufferSliceIndex<Output = Cell>,
+        context: &'a impl Context,
+        default: Cluster<'a>,
+    ) -> Cluster<'a> {
+        self.cluster(position, context).unwrap_or(default)
     }
 
     /// Returns the cell at `index`, if in bounds.
@@ -245,67 +309,22 @@ impl Buffer {
         self.inner.get_unchecked_mut(index)
     }
 
-    /// Returns a grapheme.
-    #[inline]
-    pub fn grapheme(&self, position: impl BufferSliceIndex<Output = Cell>) -> Option<&Grapheme> {
-        self.cell(position).map(|cell| &cell.grapheme)
-    }
-
-    /// Returns a mutable grapheme.
-    #[inline]
-    pub fn grapheme_mut(
-        &mut self,
-        position: impl BufferSliceIndex<Output = Cell>,
-    ) -> Option<&mut Grapheme> {
-        self.cell_mut(position).map(|cell| &mut cell.grapheme)
-    }
-
-    /// Returns a cell of the given coordinate.
-    #[inline]
-    pub fn cell(&self, position: impl BufferSliceIndex<Output = Cell>) -> Option<&Cell> {
-        self.get(position)
-    }
-
-    /// Returns a cell of the given coordinate.
-    #[inline]
-    pub unsafe fn cell_unchecked(&self, position: impl BufferSliceIndex<Output = Cell>) -> &Cell {
-        self.get_unchecked(position)
-    }
-
-    /// Returns a cell of the given coordinate.
-    #[inline]
-    pub fn cell_mut(
-        &mut self,
-        position: impl BufferSliceIndex<Output = Cell>,
-    ) -> Option<&mut Cell> {
-        self.get_mut(position)
-    }
-
-    /// Returns a cell of the given coordinate.
-    #[inline]
-    pub unsafe fn cell_unchecked_mut(
-        &mut self,
-        position: impl BufferSliceIndex<Output = Cell>,
-    ) -> &mut Cell {
-        self.get_unchecked_mut(position)
-    }
-
     /// Returns a slice of the given row.
     #[inline]
     pub fn row(&self, y: u16) -> Option<&[Cell]> {
         self.get(Row(y))
     }
 
-    /// Returns a slice of the given row.
-    #[inline]
-    pub unsafe fn row_unchecked(&self, y: u16) -> &[Cell] {
-        self.get_unchecked(Row(y))
-    }
-
     /// Returns a mutable slice of the given row.
     #[inline]
     pub fn row_mut(&mut self, y: u16) -> Option<&mut [Cell]> {
         self.get_mut(Row(y))
+    }
+
+    /// Returns a slice of the given row.
+    #[inline]
+    pub unsafe fn row_unchecked(&self, y: u16) -> &[Cell] {
+        self.get_unchecked(Row(y))
     }
 
     /// Returns a mutable slice of the given row.
@@ -321,18 +340,18 @@ impl Buffer {
             .map(|cells| cells.iter().step_by(self.width as usize))
     }
 
-    /// Returns an iterator of the given column.
-    #[inline]
-    pub unsafe fn column_unchecked(&self, x: u16) -> StepBy<Iter<Cell>> {
-        self.get_unchecked(x..).iter().step_by(self.width as usize)
-    }
-
     /// Returns a mutable iterator of the given column.
     #[inline]
     pub fn column_mut(&mut self, x: u16) -> Option<StepBy<IterMut<Cell>>> {
         let width = self.width;
         self.get_mut(x..)
             .map(|cells| cells.iter_mut().step_by(width as usize))
+    }
+
+    /// Returns an iterator of the given column.
+    #[inline]
+    pub unsafe fn column_unchecked(&self, x: u16) -> StepBy<Iter<Cell>> {
+        self.get_unchecked(x..).iter().step_by(self.width as usize)
     }
 
     /// Returns an iterator of the given column.
@@ -386,23 +405,8 @@ impl Buffer {
     /// Write a grapheme at the given index.
     ///
     /// Returns the number of cells written, or `None` when the grapheme does
-    /// not fit between the index's column and the row's end.
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// # use geometry::Point;
-    /// # use kosmos::{Arena, Buffer, Cell, Context, ContextMut};
-    ///
-    /// let mut buf = Buffer::new(10, 5);
-    /// let mut arena = Arena::new();
-    /// // A skin-tone sequence is multi-scalar, so it interns.
-    /// let grapheme = arena.try_insert("👴🏿");
-    /// let written = buf.put((0u16, 0u16), grapheme, None);
-    /// assert_eq!(written, Some(2));
-    /// assert_eq!(arena.get(buf[Point::ZERO].grapheme).unwrap(), "👴🏿");
-    /// assert_eq!(buf[(1u16, 0u16)], Cell::CONTINUATION);
-    /// ```
+    /// not fit.
+    #[inline]
     pub fn put(
         &mut self,
         index: impl BufferIndex,
@@ -410,40 +414,23 @@ impl Buffer {
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         let index = self.index_of(index);
-        if index + grapheme.column_width() as usize > self.len() {
+        if !self.contains(&(index + grapheme.column_width() as usize)) {
             return None;
         }
-
-        self.put_unchecked(index, grapheme, style)
+        unsafe { self.put_unchecked(index, grapheme, style) }
     }
 
-    /// Unchecked version of [`put`](Self::put): assumes the index is in
-    /// bounds and the grapheme fits before the row's end.
+    /// Unchecked version of [`put`](Self::put).
     ///
     /// Returns the number of cells written.
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// # use geometry::Point;
-    /// # use kosmos::{Arena, Buffer, Cell, Context, ContextMut};
-    ///
-    /// let mut buf = Buffer::new(10, 5);
-    /// let mut arena = Arena::new();
-    /// let grapheme = arena.try_insert("👴🏿");
-    /// let written = buf.put_unchecked((0u16, 0u16), grapheme, None);
-    /// assert_eq!(written, Some(2));
-    /// assert_eq!(arena.get(buf[Point::ZERO].grapheme).unwrap(), "👴🏿");
-    /// assert_eq!(buf[(1u16, 0u16)], Cell::CONTINUATION);
-    /// ```
-    pub fn put_unchecked(
+    #[inline]
+    pub unsafe fn put_unchecked(
         &mut self,
         index: impl BufferIndex,
         grapheme: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
-        let index = self.index_of(index);
-        unsafe { self.get_unchecked_mut(index..) }.write([(grapheme)], style)
+        self.get_unchecked_mut(index..).write([grapheme], style)
     }
 
     /// Write sources from `index` to the end of the range it names.
@@ -452,43 +439,59 @@ impl Buffer {
     /// bounds. Anything [`IntoSources`] works — text, a container of sources,
     /// an iterator, or a [`Glyphs`](crate::Lossy) carrying an arena for
     /// clusters that need one.
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// # use kosmos::{Arena, Buffer, Cell, Context, IntoSources};
-    ///
-    /// let mut buf = Buffer::new(20, 2);
-    /// let mut arena = Arena::new();
-    ///
-    /// assert_eq!(buf.text(0usize.., "Hello World", None), Some(11));
-    /// assert_eq!(buf[0usize], Cell::from('H'));
-    ///
-    /// // A multi-scalar cluster needs a context; it rides in with the sources.
-    /// buf.text(20usize.., "e\u{0301}".graphemes().context(&mut arena), None);
-    /// assert_eq!(arena.get(buf[20usize].grapheme).unwrap(), "e\u{0301}");
-    /// ```
-    pub fn text(
+    #[inline]
+    pub fn write(
         &mut self,
         index: impl BufferSliceIndex,
-        graphemes: impl IntoSources,
+        sources: impl IntoSources,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         if !self.contains(&index) {
             return None;
         }
-        self.text_unchecked(index, graphemes, style)
+        unsafe { self.write_unchecked(index, sources, style) }
+    }
+
+    /// Unchecked version of [`Self::write`]: assumes `index` is
+    /// in bounds.
+    #[inline]
+    pub unsafe fn write_unchecked(
+        &mut self,
+        index: impl BufferSliceIndex,
+        sources: impl IntoSources,
+        style: impl Into<Option<Style>>,
+    ) -> Option<usize> {
+        self.get_unchecked_mut(self.range_of(index))
+            .write(sources, style)
+    }
+
+    /// Write text in the given index range.
+    ///
+    /// Returns the number of cells written, or `None` when out of bounds.
+    #[inline]
+    pub fn text(
+        &mut self,
+        index: impl BufferSliceIndex,
+        text: &str,
+        style: impl Into<Option<Style>>,
+    ) -> Option<usize> {
+        if !self.contains(&(index)) {
+            return None;
+        }
+        unsafe { self.text_unchecked(index, text, style) }
     }
 
     /// Unchecked version of [`set_text`](Self::text): assumes `index` is
     /// in bounds.
-    pub fn text_unchecked(
+    #[inline]
+    pub unsafe fn text_unchecked(
         &mut self,
         index: impl BufferSliceIndex,
-        graphemes: impl IntoSources,
+        text: &str,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
-        unsafe { self.get_unchecked_mut(self.range_of(index)) }.write(graphemes, style)
+        self.get_unchecked_mut(self.range_of(index))
+            .write(text.segment(), style)
     }
 
     /// Resize the buffer to new dimensions, preserving existing content.

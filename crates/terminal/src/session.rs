@@ -21,7 +21,7 @@
 //! # }
 //! ```
 
-use crate::{FdOps, TtyOps, tty};
+use crate::{FdOps, TtyOps};
 use crate::{TtyRaw, teardown};
 use ansi::{Kitty, Mode, Modes, ResetMode, SetMode, Setting, Write as _};
 use derive_more::Deref;
@@ -365,6 +365,11 @@ impl SessionOptions {
         self
     }
 
+
+    pub fn with_modes<E: IntoIterator<Item = (Mode, Setting)>>(mut self, modes: E) -> Self {
+        self.modes.extend(modes);
+        self
+    }
     /// Requests `flags` from the kitty keyboard protocol.
     ///
     /// The flags are pushed on construction and popped on teardown. Setting
@@ -432,6 +437,11 @@ impl Default for SessionOptions {
             ]),
             kitty: Kitty::None,
         }
+    }
+}
+impl Extend<(Mode, Setting)> for SessionOptions {
+    fn extend<I: IntoIterator<Item = (Mode, Setting)>>(&mut self, iter: I) {
+        self.modes.extend(iter)
     }
 }
 
@@ -525,11 +535,14 @@ mod tests {
 
     #[test]
     fn reverse_inverts_every_mode() {
-        let options = SessionOptions::default();
+        let options = SessionOptions::empty().with_modes([
+            (Mode::AlternateScreen, Setting::Set),
+            (Mode::TextCursor, Setting::Reset),
+        ]);
         let reverse = options.reverse();
 
         assert_eq!(reverse.len(), options.len());
-        assert!(reverse.is_reset(Mode::AlternateScreen));
         assert!(reverse.is_set(Mode::TextCursor));
+        assert!(reverse.is_reset(Mode::AlternateScreen));
     }
 }

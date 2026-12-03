@@ -1,5 +1,5 @@
 use crate::Source;
-use crate::{BorderStyle, IntoSources, PainterError};
+use crate::{BorderStyle, PainterError};
 use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect};
 
@@ -31,7 +31,7 @@ pub trait PaintSurface {
     fn text(
         &mut self,
         position: impl Into<Point>,
-        text: impl IntoSources,
+        text: &str,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError>;
 
@@ -122,7 +122,7 @@ impl<T: PaintSurface + ?Sized> PaintSurface for &mut T {
     fn text(
         &mut self,
         position: impl Into<Point>,
-        text: impl IntoSources,
+        text: &str,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         (**self).text(position, text, style)

@@ -1,4 +1,4 @@
-use crate::{Arena, Buffer, IntoSources, PaintSurface, PainterError, Source, SurfaceRef};
+use crate::{Arena, Buffer, PaintSurface, PainterError, Source, SurfaceRef};
 use ansi::Style;
 use geometry::{Bounded, Point, Rect};
 use std::time::Duration;
@@ -94,7 +94,7 @@ impl PaintSurface for Frame<'_> {
     fn text(
         &mut self,
         position: impl Into<Point>,
-        text: impl IntoSources,
+        text: &str,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         PaintSurface::text(&mut self.surface, position, text, style)

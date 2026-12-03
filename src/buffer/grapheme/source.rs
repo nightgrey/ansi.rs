@@ -36,12 +36,6 @@ impl Source for Grapheme {
     }
 }
 
-impl Source for Option<Grapheme> {
-    #[inline]
-    fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
-        self.ok_or(GraphemeError::None)
-    }
-}
 impl Source for Result<Grapheme, GraphemeError> {
     #[inline]
     fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
@@ -54,6 +48,10 @@ impl<S: Source + ?Sized> Source for &S {
         (**self).grapheme()
     }
 }
+
+pub trait GraphemeSource: Source {}
+impl GraphemeSource for Grapheme {}
+impl GraphemeSource for Result<Grapheme, GraphemeError> {}
 #[cfg(test)]
 mod tests {
     use super::*;

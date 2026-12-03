@@ -1,5 +1,4 @@
-use crate::IntoSources;
-use std::iter;
+use std::iter::FusedIterator;
 
 #[inline]
 pub fn segmentation(s: &str) -> Segmentation<'_> {
@@ -7,19 +6,19 @@ pub fn segmentation(s: &str) -> Segmentation<'_> {
 }
 
 pub trait SegmentationExt {
-    fn segmentation(&self) -> Segmentation<'_>;
+    fn segment(&self) -> Segmentation<'_>;
 }
 
 impl SegmentationExt for str {
     #[inline]
-    fn segmentation(&self) -> Segmentation<'_> {
+    fn segment(&self) -> Segmentation<'_> {
         Segmentation::new(self)
     }
 }
 
 impl SegmentationExt for String {
     #[inline]
-    fn segmentation(&self) -> Segmentation<'_> {
+    fn segment(&self) -> Segmentation<'_> {
         Segmentation::new(self)
     }
 }
@@ -238,8 +237,8 @@ impl DoubleEndedIterator for Segmentation<'_> {
     }
 }
 
-impl iter::FusedIterator for Segmentation<'_> {}
-
+impl FusedIterator for Segmentation<'_> {}
+impl ExactSizeIterator for Segmentation<'_> {}
 const USIZE_SIZE: usize = size_of::<usize>();
 /// `0x0101…01` — one in the low bit of every byte.
 const LOW_ONES: usize = usize::MAX / 255;

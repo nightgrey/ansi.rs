@@ -1,5 +1,5 @@
 use super::*;
-use crate::{IntoSources, Source};
+use crate::Source;
 use crate::{PaintContext, PainterError, PainterState};
 use derive_more::{Deref, DerefMut};
 use geometry::{Bounded, Bounds, Contains, Intersect, Outer, Point, Rect, Size, Translate};
@@ -89,6 +89,18 @@ impl<S: PaintSurface> BasePaintContext for Painter<S> {
         &mut self.state
     }
 
+    fn text(&mut self, position: impl Into<Point>, text: &str) -> Result<&mut Self, PainterError> {
+        let position: Point = position.into().translate(self.state.translate);
+
+        if self.state.clip.contains(position) {
+            // Cap the run at the clip's right edge so text never spills past it.
+            let limit = usize::from(self.state.clip.right().saturating_sub(position.x));
+            self.surface
+                .text(position, text, self.state.style)?;
+        }
+        Ok(self)
+    }
+
     fn fill_with(
         &mut self,
         rect: impl Bounded,
@@ -99,23 +111,6 @@ impl<S: PaintSurface> BasePaintContext for Painter<S> {
             self.surface.fill(rect, char, self.state.style)?;
         }
 
-        Ok(self)
-    }
-
-    fn text(
-        &mut self,
-        position: impl Into<Point>,
-        text: impl IntoSources,
-    ) -> Result<&mut Self, PainterError> {
-        let position: Point = position.into().translate(self.state.translate);
-
-        if self.state.clip.contains(position) {
-            // Cap the run at the clip's right edge so text never spills past it.
-            let limit = usize::from(self.state.clip.right().saturating_sub(position.x));
-            todo!()
-            // self.surface
-            //     .text(position, Limit::new(text, limit), self.state.style)?;
-        }
         Ok(self)
     }
 

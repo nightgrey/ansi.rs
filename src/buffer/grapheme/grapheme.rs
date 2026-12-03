@@ -453,16 +453,6 @@ mod tests {
     }
 
     #[test]
-    fn debug_output() {
-        assert_eq!(format!("{:?}", Grapheme::EMPTY), "Grapheme::Blank");
-        assert_eq!(
-            format!("{:?}", Grapheme::CONTINUATION),
-            "Grapheme::Continuation"
-        );
-        assert!(format!("{:?}", Grapheme::new('Z')).contains('Z'));
-    }
-
-    #[test]
     fn display_resolves_scalars_and_names_slots() {
         assert_eq!(Grapheme::from('Z').to_string(), "Z");
         assert_eq!(

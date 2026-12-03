@@ -1,5 +1,6 @@
 use crate::{
-    Arena, Buffer, Cell, Context, IntoSources, PaintSurface, Painter, PainterError, Source,
+    Arena, Buffer, Cell, Context, GraphemesIterator, IntoSources, PaintSurface, Painter,
+    PainterError, SegmentationExt, Source,
 };
 use ansi::Style;
 use derive_more::{AsMut, AsRef, Deref, DerefMut, IntoIterator};
@@ -65,23 +66,30 @@ impl PaintSurface for Surface {
         char: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
-        self.buffer
-            .put_unchecked(position.into(), self.arena.try_insert(char), style)
-            .map(|_| ())
-            .ok_or(PainterError::Other)
+        unsafe {
+            self.buffer
+                .put_unchecked(position.into(), self.arena.try_insert(char), style)
+        }
+        .map(|_| ())
+        .ok_or(PainterError::Other)
     }
 
     fn text(
         &mut self,
         position: impl Into<Point>,
-        text: impl IntoSources,
+        text: &str,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         let point = position.into();
-        self.buffer
-            .text_unchecked(point..Point::new(self.buffer.width(), point.y), text, style)
-            .map(|_| ())
-            .ok_or(PainterError::Other)
+        unsafe {
+            self.buffer.write_unchecked(
+                point..Point::new(self.buffer.width(), point.y),
+                text.segment().graphemes().with(&mut self.arena),
+                style,
+            )
+        }
+        .map(|_| ())
+        .ok_or(PainterError::Other)
     }
 }
 impl<'a> PaintSurface for SurfaceRef<'a> {
@@ -122,16 +130,18 @@ impl<'a> PaintSurface for SurfaceRef<'a> {
         char: impl Source,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
-        self.buffer
-            .put_unchecked(position.into(), self.arena.try_insert(char)?, style)
-            .ok_or(PainterError::Other)?;
+        unsafe {
+            self.buffer
+                .put_unchecked(position.into(), self.arena.try_insert(char)?, style)
+        }
+        .ok_or(PainterError::Other)?;
         Ok(())
     }
 
     fn text(
         &mut self,
         position: impl Into<Point>,
-        text: impl IntoSources,
+        text: &str,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         let position = position.into();
@@ -140,8 +150,7 @@ impl<'a> PaintSurface for SurfaceRef<'a> {
         let width = usize::from(self.buffer.width());
         let start = usize::from(position.y) * width + usize::from(position.x);
         let row_end = (usize::from(position.y) + 1) * width;
-        self.buffer
-            .text_unchecked(start..row_end, text, style)
+        unsafe { self.buffer.text_unchecked(start..row_end, text, style) }
             .ok_or(PainterError::Other)?;
         Ok(())
     }

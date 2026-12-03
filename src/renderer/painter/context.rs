@@ -1,4 +1,4 @@
-use crate::{BorderStyle, GraphemeError, IntoSources, Source};
+use crate::{BorderStyle, GraphemeError, Source};
 use ansi::{Attribute, Color, PartialStyle};
 use geometry::{Bounded, Intersect, Outer, Point, Rect, Translate};
 use smallvec::SmallVec;
@@ -51,6 +51,21 @@ pub trait BasePaintContext {
     /// Returns the current mutable state.
     fn state_mut(&mut self) -> &mut PainterState;
 
+    /// Draw a string of text starting at the given position until the end of the row.
+    ///
+    /// The text is drawn using the current font style, weight, colors, and decoration.
+    /// The operation is clipped to the current clipping region and respects the row.
+    ///
+    /// # Arguments
+    ///
+    /// * `position` – The top‑left corner of the first character.
+    /// * `text` – The string to draw.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the operation fails.
+    fn text(&mut self, position: impl Into<Point>, text: &str) -> Result<&mut Self, PainterError>;
+
     /// Draw a filled rectangle at the given position and size.
     ///
     /// The rectangle is filled using the current foreground and background colors.
@@ -91,25 +106,6 @@ pub trait BasePaintContext {
         &mut self,
         rect: impl Bounded,
         char: impl Source,
-    ) -> Result<&mut Self, PainterError>;
-
-    /// Draw a string of text starting at the given position until the end of the row.
-    ///
-    /// The text is drawn using the current font style, weight, colors, and decoration.
-    /// The operation is clipped to the current clipping region and respects the row.
-    ///
-    /// # Arguments
-    ///
-    /// * `position` – The top‑left corner of the first character.
-    /// * `text` – The string to draw.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the operation fails.
-    fn text(
-        &mut self,
-        position: impl Into<Point>,
-        text: impl IntoSources,
     ) -> Result<&mut Self, PainterError>;
 
     /// Draw a character (or grapheme) at the given position.
@@ -402,21 +398,17 @@ impl<T: BasePaintContext> BasePaintContext for &mut T {
         BasePaintContext::state_mut(*self)
     }
 
+    fn text(&mut self, position: impl Into<Point>, text: &str) -> Result<&mut Self, PainterError> {
+        BasePaintContext::text(*self, position, text)?;
+        Ok(self)
+    }
+
     fn fill_with(
         &mut self,
         rect: impl Bounded,
         char: impl Source,
     ) -> Result<&mut Self, PainterError> {
         BasePaintContext::fill_with(*self, rect, char)?;
-        Ok(self)
-    }
-
-    fn text(
-        &mut self,
-        position: impl Into<Point>,
-        text: impl IntoSources,
-    ) -> Result<&mut Self, PainterError> {
-        BasePaintContext::text(*self, position, text)?;
         Ok(self)
     }
 

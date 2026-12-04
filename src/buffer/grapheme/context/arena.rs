@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use super::super::{Classification, Cluster, Context, Grapheme, GraphemeError, Source};
+use super::super::{Classification, Cluster, Context, Grapheme, GraphemeError, Input};
 use crate::{AsCluster, Class};
 use smallvec::SmallVec;
 use unicode_segmentation::UnicodeSegmentation;
@@ -202,7 +202,7 @@ impl fmt::Debug for Arena {
 
 impl Context for Arena {
     #[inline]
-    fn resolve(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
+    fn try_resolve(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
         match grapheme.as_slot() {
             Some(slot) => self.cluster(slot).map(Cluster::from),
             None => grapheme.as_cluster(),
@@ -217,7 +217,7 @@ impl Context for Arena {
     // the *worst* option, since the caller then sets up a real call it almost
     // never takes.
     #[cold]
-    fn allocate(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError> {
+    fn try_allocate(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError> {
         debug_assert!(UnicodeSegmentation::graphemes(cluster, true).count() == 1);
 
         let len = cluster.len();

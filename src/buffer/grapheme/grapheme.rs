@@ -1,5 +1,5 @@
 use super::super::{Category, Class, Cluster, GraphemeError};
-use crate::{Classification, Source};
+use crate::{Classification, Input, Source};
 use std::fmt;
 use std::str::FromStr;
 use unicode_width::UnicodeWidthStr;
@@ -109,7 +109,7 @@ impl Grapheme {
         Self(Self::from_raw_parts(value, class).inner() | Self::EXTENDED_TAG)
     }
 
-    /// Any single [`Source`], when it needs no arena.
+    /// Any single [`Input`], when it needs no arena.
     ///
     /// # Panics
     ///
@@ -127,7 +127,7 @@ impl Grapheme {
         Self::try_new(source).expect("grapheme source that can be inlined")
     }
 
-    /// Any single [`Source`], if it needs no arena.
+    /// Any single [`Input`], if it needs no arena.
     ///
     /// `None` is the routing answer, not a failure: the caller's next move is a
     /// context, e.g. [`Arena::intern`](crate::ContextMut::try_insert).

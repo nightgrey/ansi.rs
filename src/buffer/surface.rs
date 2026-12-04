@@ -1,11 +1,12 @@
 use crate::{
-    Arena, Buffer, Cell, Context, GraphemesIterator, IntoSources, PaintSurface, Painter,
-    PainterError, SegmentationExt, Source,
+    Arena, Buffer, Cell, Context, IntoGrapheme, IntoGraphemes, PaintSurface, Painter, PainterError,
+    SegmentationExt,
 };
 use ansi::Style;
 use derive_more::{AsMut, AsRef, Deref, DerefMut, IntoIterator};
 use geometry::{Bounded, Outer, Point, Rect};
 use maybe::Maybe;
+use std::ops;
 
 #[derive(Deref, DerefMut, IntoIterator, AsRef, AsMut, Clone, PartialEq, Copy)]
 pub struct BaseSurface<B = Buffer, A = Arena> {
@@ -34,7 +35,7 @@ impl PaintSurface for Surface {
     fn fill(
         &mut self,
         rect: impl Bounded,
-        char: impl Source,
+        char: impl IntoGrapheme,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         let style = style.into();
@@ -63,28 +64,27 @@ impl PaintSurface for Surface {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        char: impl Source,
+        char: impl IntoGrapheme,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         unsafe {
             self.buffer
                 .put_unchecked(position.into(), self.arena.try_insert(char), style)
         }
-        .map(|_| ())
-        .ok_or(PainterError::Other)
+        .ok_or(PainterError::Other)?;
+        Ok(())
     }
 
     fn text(
         &mut self,
-        position: impl Into<Point>,
+        range: ops::Range<impl Into<Point>>,
         text: &str,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
-        let point = position.into();
         unsafe {
             self.buffer.write_unchecked(
-                point..Point::new(self.buffer.width(), point.y),
-                text.segment().graphemes().with(&mut self.arena),
+                range.start.into()..range.end.into(),
+                text.segment().graphemes_with(&mut self.arena),
                 style,
             )
         }
@@ -99,7 +99,7 @@ impl<'a> PaintSurface for SurfaceRef<'a> {
     fn fill(
         &mut self,
         rect: impl Bounded,
-        char: impl Source,
+        char: impl IntoGrapheme,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         let style = style.into();
@@ -127,7 +127,7 @@ impl<'a> PaintSurface for SurfaceRef<'a> {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        char: impl Source,
+        char: impl IntoGrapheme,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         unsafe {
@@ -140,18 +140,15 @@ impl<'a> PaintSurface for SurfaceRef<'a> {
 
     fn text(
         &mut self,
-        position: impl Into<Point>,
+        range: ops::Range<impl Into<Point>>,
         text: &str,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
-        let position = position.into();
-        // A single point names the *start* of a run, not one cell: write across
-        // the rest of the row so `text` paints a whole line.
-        let width = usize::from(self.buffer.width());
-        let start = usize::from(position.y) * width + usize::from(position.x);
-        let row_end = (usize::from(position.y) + 1) * width;
-        unsafe { self.buffer.text_unchecked(start..row_end, text, style) }
-            .ok_or(PainterError::Other)?;
+        unsafe {
+            self.buffer
+                .text_unchecked(range.start.into()..range.end.into(), text, style)
+                .ok_or(PainterError::Other)?;
+        }
         Ok(())
     }
 }

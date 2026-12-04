@@ -1,4 +1,6 @@
-use crate::{Cell, Classification, Grapheme, GraphemesIterator, IntoSources, Source, Sources};
+use crate::{
+    Cell, Classification, Grapheme, Graphemes, Input, IntoGraphemes, Source, TryGraphemes,
+};
 use ansi::Style;
 use std::iter::FusedIterator;
 
@@ -13,7 +15,7 @@ pub trait CellsExt {
     /// here:
     ///
     /// ```
-    /// # use kosmos::{Arena, Cell, CellsExt, IntoSources};
+    /// # use kosmos::{Arena, Cell, CellsExt, OnlySources};
     /// # let mut arena = Arena::new();
     /// let mut row = [Cell::EMPTY; 8];
     /// row.write("e\u{0301}!".segment().graphemes_context(&mut arena), None);
@@ -27,7 +29,7 @@ pub trait CellsExt {
     /// actually written, or `None` for an empty row.
     fn write(
         &mut self,
-        graphemes: impl IntoSources,
+        graphemes: impl IntoGraphemes,
         style: impl Into<Option<Style>>,
     ) -> Option<usize>;
 }
@@ -40,7 +42,7 @@ impl CellsExt for [Cell] {
     #[inline]
     fn write(
         &mut self,
-        sources: impl IntoSources,
+        graphemes: impl IntoGraphemes,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         if self.is_empty() {
@@ -50,7 +52,7 @@ impl CellsExt for [Cell] {
 
         Some(
             self.iter_mut()
-                .zip(sources.graphemes().columns())
+                .zip(graphemes.graphemes().unwrap_or_replacement().columns())
                 .map(|(cell, grapheme)| {
                     cell.set(grapheme);
                     if let Some(style) = style {
@@ -100,7 +102,7 @@ mod tests {
         let mut cells = row::<8>();
 
         let written = cells.write(
-            format!("a{FAMILY}b").segment().graphemes().with(&mut arena),
+            format!("a{FAMILY}b").segment().graphemes_with(&mut arena),
             None,
         );
 

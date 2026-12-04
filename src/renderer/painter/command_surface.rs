@@ -1,10 +1,11 @@
 use crate::{
-    Arena, GraphemesIterator, IntoSources, PaintSurface, RenderCommand, SegmentationExt, Source,
+    Arena, IntoGrapheme, IntoGraphemes, PaintSurface, RenderCommand, SegmentationExt, TryGraphemes,
 };
 use crate::{Context, PainterError};
 use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect};
 use number::Max;
+use std::ops;
 /// A [`PaintSurface`] that records drawing operations as [`RenderCommand`]s.
 ///
 /// Text segmentation happens immediately, with one [`RenderCommand::Glyph`]
@@ -26,7 +27,7 @@ impl<'a> PaintSurface for CommandSurface<'a> {
     fn fill(
         &mut self,
         rect: impl Bounded,
-        char: impl Source,
+        char: impl IntoGrapheme,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         let grapheme = self.arena.try_insert(char)?;
@@ -41,7 +42,7 @@ impl<'a> PaintSurface for CommandSurface<'a> {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        char: impl Source,
+        char: impl IntoGrapheme,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         match self.arena.try_insert(char) {
@@ -66,13 +67,13 @@ impl<'a> PaintSurface for CommandSurface<'a> {
     /// than the remaining clip is not split, it is simply where drawing stops.
     fn text(
         &mut self,
-        position: impl Into<Point>,
+        range: ops::Range<impl Into<Point>>,
         text: &str,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         let style = style.into();
 
-        let position = position.into();
+        let start = range.start.into();
         self.commands
             .push(RenderCommand::Style(style.unwrap_or_default()));
         for (x, grapheme) in text
@@ -83,7 +84,7 @@ impl<'a> PaintSurface for CommandSurface<'a> {
             .enumerate()
         {
             self.commands
-                .push(RenderCommand::Move(Point::new(x as u16, position.y)));
+                .push(RenderCommand::Move(Point::new(x as u16, start.y)));
             self.commands.push(RenderCommand::Glyph(grapheme));
         }
         Ok(())

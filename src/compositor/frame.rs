@@ -1,6 +1,7 @@
-use crate::{Arena, Buffer, PaintSurface, PainterError, Source, SurfaceRef};
+use crate::{Arena, Buffer, IntoGrapheme, PaintSurface, PainterError, SurfaceRef};
 use ansi::Style;
 use geometry::{Bounded, Point, Rect};
+use std::ops;
 use std::time::Duration;
 
 pub struct Frame<'a> {
@@ -76,7 +77,7 @@ impl PaintSurface for Frame<'_> {
     fn fill(
         &mut self,
         rect: impl Bounded,
-        char: impl Source,
+        char: impl IntoGrapheme,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         PaintSurface::fill(&mut self.surface, rect, char, style)
@@ -85,7 +86,7 @@ impl PaintSurface for Frame<'_> {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        char: impl Source,
+        char: impl IntoGrapheme,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         PaintSurface::put(&mut self.surface, position, char, style)
@@ -93,10 +94,10 @@ impl PaintSurface for Frame<'_> {
 
     fn text(
         &mut self,
-        position: impl Into<Point>,
+        range: ops::Range<impl Into<Point>>,
         text: &str,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
-        PaintSurface::text(&mut self.surface, position, text, style)
+        PaintSurface::text(&mut self.surface, range, text, style)
     }
 }

@@ -50,7 +50,7 @@ pub enum Category {
     Control = 3,
 
     /// Sentinel occupying the second cell of a width-2 glyph. Never produced by
-    /// a [`Source`](crate::Source); written by the buffer itself.
+    /// a [`Source`](crate::Input); written by the buffer itself.
     Continuation = 4,
 
     /// A zero-width combining mark standing alone.

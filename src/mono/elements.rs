@@ -2,10 +2,10 @@ use super::layout::{measure, render};
 use super::{AnyMono, Mono};
 use crate::PaintContext;
 use crate::{Align, BasePaintContext, BorderStyle, Painter, PainterError, SurfaceRef};
-use ansi::{PartialStyle, Style};
+use ansi::PartialStyle;
 use derive_more::{Deref, DerefMut};
 use geometry::Axis;
-use geometry::{Bounded, Edges, Inset, OrdBy, Point, Size};
+use geometry::{Bounded, Edges, OrdBy, Point, Size};
 use number::{SaturatingAdd, SaturatingSub, Zero};
 use std::borrow::Cow;
 use unicode_width::UnicodeWidthStr;
@@ -422,6 +422,7 @@ impl<E> Frame<E> {
 impl<E: Mono> Mono for Frame<E> {
     fn measure(&self, space: Size) -> Size {
         let inner = self.inner.measure(space);
+
         Size {
             width: self.width.unwrap_or(inner.width),
             height: self.height.unwrap_or(inner.height),

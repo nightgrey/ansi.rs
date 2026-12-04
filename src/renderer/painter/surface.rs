@@ -1,5 +1,6 @@
-use crate::Source;
+use std::ops;
 use crate::{BorderStyle, PainterError};
+use crate::IntoGrapheme;
 use ansi::Style;
 use geometry::{Bounded, Outer, Point, Rect};
 
@@ -17,20 +18,20 @@ pub trait PaintSurface {
     fn fill(
         &mut self,
         rect: impl Bounded,
-        char: impl Source,
+        char: impl IntoGrapheme,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError>;
 
     fn put(
         &mut self,
         position: impl Into<Point>,
-        char: impl Source,
+        char: impl IntoGrapheme,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError>;
 
     fn text(
         &mut self,
-        position: impl Into<Point>,
+        range: ops::Range<impl Into<Point>>,
         text: &str,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError>;
@@ -80,7 +81,7 @@ pub trait PaintSurface {
         &mut self,
         position: impl Into<Point>,
         width: u16,
-        char: impl Source,
+        char: impl IntoGrapheme,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         let position = position.into();
@@ -91,7 +92,7 @@ pub trait PaintSurface {
         &mut self,
         position: impl Into<Point>,
         height: u16,
-        char: impl Source,
+        char: impl IntoGrapheme,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         let position = position.into();
@@ -106,7 +107,7 @@ impl<T: PaintSurface + ?Sized> PaintSurface for &mut T {
     fn fill(
         &mut self,
         rect: impl Bounded,
-        char: impl Source,
+        char: impl IntoGrapheme,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         (**self).fill(rect, char, style)
@@ -114,14 +115,14 @@ impl<T: PaintSurface + ?Sized> PaintSurface for &mut T {
     fn put(
         &mut self,
         position: impl Into<Point>,
-        char: impl Source,
+        char: impl IntoGrapheme,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {
         (**self).put(position, char, style)
     }
     fn text(
         &mut self,
-        position: impl Into<Point>,
+        position: ops::Range<impl Into<Point>>,
         text: &str,
         style: impl Into<Option<Style>>,
     ) -> Result<(), PainterError> {

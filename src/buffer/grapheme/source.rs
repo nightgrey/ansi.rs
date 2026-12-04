@@ -1,9 +1,9 @@
 use super::super::Grapheme;
-use crate::{AsCluster, Category, Cluster, GraphemeError, IntoSources, Sources};
+use crate::{AsCluster, Category, Cluster, GraphemeError, Sources};
 use crate::{Class, Classification, Context};
 
-/// Anything that can be encoded into a single [`Grapheme`].
-#[diagnostic::on_unimplemented(message = "`{Self}` is not a grapheme source.")]
+/// Any source, including targets.
+#[diagnostic::on_unimplemented(message = "`{Self}` is not a grapheme source (input or output).")]
 pub trait Source: AsCluster + Classification {
     #[inline]
     fn grapheme(&self) -> Result<Grapheme, GraphemeError>;
@@ -14,45 +14,50 @@ impl Source for char {
         Ok(Grapheme::from(*self))
     }
 }
-
 impl Source for u8 {
     #[inline]
     fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         Ok(Grapheme::from(*self))
     }
 }
-
 impl Source for &str {
     #[inline]
     fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         Grapheme::try_from(*self)
     }
 }
-
 impl Source for Grapheme {
     #[inline]
     fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         Ok(*self)
     }
 }
-
 impl Source for Result<Grapheme, GraphemeError> {
-    #[inline]
     fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         *self
     }
 }
-impl<S: Source + ?Sized> Source for &S {
-    #[inline]
+impl<AS: Source + AsCluster + Classification + ?Sized> Source for &AS {
     fn grapheme(&self) -> Result<Grapheme, GraphemeError> {
         (**self).grapheme()
     }
 }
 
-pub trait GraphemeSource: Source {}
-impl GraphemeSource for Grapheme {}
-impl GraphemeSource for Result<Grapheme, GraphemeError> {}
-#[cfg(test)]
+/// Anything that can be encoded into a single [`Grapheme`].
+#[diagnostic::on_unimplemented(message = "`{Self}` is not a grapheme input.")]
+pub trait Input: Source {}
+impl Input for char {}
+impl Input for u8 {}
+impl Input for &str {}
+impl<S: Source + ?Sized> Input for &S {}
+
+/// Anything that is the output of a [`Source`].
+#[diagnostic::on_unimplemented(message = "`{Self}` is not a grapheme output.")]
+pub trait Output: Source {}
+impl Output for Grapheme {}
+impl Output for Result<Grapheme, GraphemeError> {}
+impl<T: Source + ?Sized> Output for &T {}
+
 mod tests {
     use super::*;
     use crate::{Arena, Cluster, Context, Null};
@@ -65,7 +70,7 @@ mod tests {
         let mut arena = Arena::new();
         let expected = Grapheme::from('中');
 
-        for source in [('中').grapheme(), (&'中').grapheme(), (&&"中").grapheme()] {
+        for source in [('中').grapheme(), (&'中').grapheme(), (&"中").grapheme()] {
             let grapheme = source.expect("a scalar is a glyph");
             assert_eq!(grapheme, expected);
             assert_eq!(
@@ -136,10 +141,10 @@ mod tests {
 
     #[test]
     fn try_glyph_reports_what_needs_an_arena() {
-        assert!(Source::grapheme(&"a").is_ok());
-        assert!(Source::grapheme(&EXTENDED).is_err());
+        assert!(("a").grapheme().is_ok());
+        assert!((&EXTENDED).grapheme().is_err());
         // Two scalars is a cluster too, even when it renders one column.
-        assert!(Source::grapheme(&"e\u{0301}").is_err());
+        assert!((&"e\u{0301}").grapheme().is_err());
     }
 
     #[test]

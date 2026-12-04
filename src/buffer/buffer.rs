@@ -1,12 +1,12 @@
 use super::BufferSliceIndex;
 use crate::{
     Arena, BufferIndex, BufferRange, BufferWithin, Cell, CellsExt, Cluster, Context, Grapheme,
-    IntoSources, SegmentationExt, Source,
+    Input, IntoGrapheme, IntoGraphemes, SegmentationExt, Source, Sources,
 };
 use ansi::{Style, Styled};
 use core::slice;
 use derive_more::{AsMut, AsRef, Deref, DerefMut, IntoIterator};
-use geometry::{Bounded, Contains, Outer, Point, Resolve, Row, Size};
+use geometry::{Bounded, Contains, Outer, Point, Rect, Resolve, Row, Size};
 use std::borrow::{Borrow, BorrowMut, Cow};
 use std::fmt::{Debug, Display, Write};
 use std::iter::StepBy;
@@ -410,7 +410,7 @@ impl Buffer {
     pub fn put(
         &mut self,
         index: impl BufferIndex,
-        grapheme: impl Source,
+        grapheme: impl IntoGrapheme,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         let index = self.index_of(index);
@@ -427,7 +427,7 @@ impl Buffer {
     pub unsafe fn put_unchecked(
         &mut self,
         index: impl BufferIndex,
-        grapheme: impl Source,
+        grapheme: impl IntoGrapheme,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         self.get_unchecked_mut(index..).write([grapheme], style)
@@ -436,14 +436,14 @@ impl Buffer {
     /// Write sources from `index` to the end of the range it names.
     ///
     /// Returns the number of cells written, or `None` when `index` is out of
-    /// bounds. Anything [`IntoSources`] works — text, a container of sources,
+    /// bounds. Anything [`OnlySources`] works — text, a container of sources,
     /// an iterator, or a [`Glyphs`](crate::Lossy) carrying an arena for
     /// clusters that need one.
     #[inline]
     pub fn write(
         &mut self,
         index: impl BufferSliceIndex,
-        sources: impl IntoSources,
+        sources: impl IntoGraphemes,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         if !self.contains(&index) {
@@ -458,7 +458,7 @@ impl Buffer {
     pub unsafe fn write_unchecked(
         &mut self,
         index: impl BufferSliceIndex,
-        sources: impl IntoSources,
+        sources: impl IntoGraphemes,
         style: impl Into<Option<Style>>,
     ) -> Option<usize> {
         self.get_unchecked_mut(self.range_of(index))
@@ -492,6 +492,15 @@ impl Buffer {
     ) -> Option<usize> {
         self.get_unchecked_mut(self.range_of(index))
             .write(text.segment(), style)
+    }
+
+    pub fn fill(&mut self, rect: Rect, cell: Cell) {
+        let left = rect.left();
+        let right = rect.right();
+        for y in rect.range_y() {
+            let start = y * self.width() + left;
+            &mut self[start..start + (right - left)].fill(cell);
+        }
     }
 
     /// Resize the buffer to new dimensions, preserving existing content.
@@ -826,7 +835,7 @@ mod tests {
         let mut arena = Arena::new();
         // Writes in the region beyond cell index 65,535 must land correctly.
         buffer.text((0, 199), ("bottom row"), None);
-        buffer.put((490, 150), Grapheme::new('中'), None);
+        buffer.put((490, 150), ('中'), None);
         assert_eq!(buffer[(0, 199)].cluster_or(" "), ("b"));
         assert_eq!(buffer[(490, 150)].cluster_or(" "), ("中"));
         // The drawing context takes the same index path.

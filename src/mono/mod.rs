@@ -12,7 +12,7 @@ mod tests {
     use crate::{
         Align, Arena, BasePaintContext, Buffer, Cell, Grapheme, PaintContext, Painter, SurfaceRef,
     };
-    use ansi::{Color, PartialStyled, St, Styled as _};
+    use ansi::{Color, PartialStyled, Styled as _};
     use geometry::{Bounded, Size};
 
     // Renders `$element` into a fresh `width × height` buffer and hands it

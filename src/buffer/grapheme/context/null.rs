@@ -15,11 +15,11 @@ impl Context for Null {
         source.grapheme()
     }
     #[inline]
-    fn resolve(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
+    fn try_resolve(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
         grapheme.as_cluster()
     }
     #[inline]
-    fn allocate(&mut self, _text: &str) -> Result<Grapheme, GraphemeError> {
+    fn try_allocate(&mut self, _text: &str) -> Result<Grapheme, GraphemeError> {
         Err(GraphemeError::RequiresContext)
     }
 }

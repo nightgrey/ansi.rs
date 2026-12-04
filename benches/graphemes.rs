@@ -11,8 +11,8 @@ use ansi::{Attribute, Color, Style};
 use bstr::ByteSlice;
 use criterion::{Criterion, criterion_group, criterion_main};
 use kosmos::{
-    Arena, Buffer, CellsExt, Classification, Context, Grapheme, GraphemesIterator, IntoSources,
-    SegmentationExt, Source,
+    Arena, Buffer, CellsExt, Classification, Context, Grapheme, Input, IntoGraphemes,
+    SegmentationExt, TryGraphemes,
 };
 use std::hint::black_box;
 use std::time::Duration;
@@ -99,7 +99,7 @@ fn bench_write(c: &mut Criterion) {
     g.finish();
 }
 
-/// [`Source::class`] per shape. The ASCII arm is the hot one: it decides a
+/// [`Input::class`] per shape. The ASCII arm is the hot one: it decides a
 /// byte's width and class, and everything else in the pipeline is downstream of
 /// its answer.
 fn bench_class(c: &mut Criterion) {
@@ -263,7 +263,7 @@ fn bench_arena(c: &mut Criterion) {
     // hash + index probe + byte compare that returns an existing slot.
     let mut arena = Arena::new();
     for cluster in EXTENDED {
-        arena.allocate(cluster);
+        arena.try_allocate(cluster);
     }
     g.bench_function("insert_dedup", |b| {
         b.iter(|| arena.try_insert(black_box("👨\u{200D}👩\u{200D}👧")))
@@ -281,7 +281,7 @@ fn bench_arena(c: &mut Criterion) {
             Arena::new,
             |mut arena| {
                 for cluster in EXTENDED {
-                    arena.allocate(cluster);
+                    arena.try_allocate(cluster);
                 }
                 arena
             },

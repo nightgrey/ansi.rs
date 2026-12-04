@@ -1,4 +1,4 @@
-use crate::{Cluster, Grapheme, GraphemeError, Source};
+use crate::{Cluster, Grapheme, GraphemeError, Input, Source};
 
 /// Read side: resolve handles to their text.
 ///
@@ -24,7 +24,7 @@ use crate::{Cluster, Grapheme, GraphemeError, Source};
 pub trait Context {
     /// Resolves the cluster or none.
     fn get(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
-        self.resolve(grapheme)
+        self.try_resolve(grapheme)
     }
 
     /// Resolves the cluster or the given default.
@@ -40,7 +40,7 @@ pub trait Context {
         match source.grapheme() {
             Ok(grapheme) => Ok(grapheme),
             Err(GraphemeError::RequiresContext) => match source.as_cluster() {
-                Some(cluster) => self.allocate(cluster.as_str()),
+                Some(cluster) => self.try_allocate(cluster.as_str()),
                 None => Err(GraphemeError::None),
             },
             err => err,
@@ -54,33 +54,33 @@ pub trait Context {
     }
 
     /// Resolves the cluster or none.
-    fn resolve(&self, grapheme: Grapheme) -> Option<Cluster<'_>>;
+    fn try_resolve(&self, grapheme: Grapheme) -> Option<Cluster<'_>>;
 
     /// Allocates the given cluster.
-    fn allocate(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError>;
+    fn try_allocate(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError>;
 }
 
 impl<C: Context + ?Sized> Context for &C {
     #[inline]
-    fn resolve(&self, glyph: Grapheme) -> Option<Cluster<'_>> {
-        (**self).resolve(glyph)
+    fn try_resolve(&self, glyph: Grapheme) -> Option<Cluster<'_>> {
+        (**self).try_resolve(glyph)
     }
 
     #[inline]
-    fn allocate(&mut self, text: &str) -> Result<Grapheme, GraphemeError> {
+    fn try_allocate(&mut self, text: &str) -> Result<Grapheme, GraphemeError> {
         panic!("cannot allocate through a shared reference to a context")
     }
 }
 
 impl<C: Context + ?Sized> Context for &mut C {
     #[inline]
-    fn resolve(&self, glyph: Grapheme) -> Option<Cluster<'_>> {
-        (**self).resolve(glyph)
+    fn try_resolve(&self, glyph: Grapheme) -> Option<Cluster<'_>> {
+        (**self).try_resolve(glyph)
     }
 
     #[inline]
-    fn allocate(&mut self, text: &str) -> Result<Grapheme, GraphemeError> {
-        (**self).allocate(text)
+    fn try_allocate(&mut self, text: &str) -> Result<Grapheme, GraphemeError> {
+        (**self).try_allocate(text)
     }
 }
 

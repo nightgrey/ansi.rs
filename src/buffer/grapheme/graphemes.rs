@@ -1,53 +1,60 @@
 use crate::{
-    Classification, Context, Grapheme, GraphemeError, GraphemeSource, IntoSources, Null, Source,
-    Sources,
+    Classification, Context, Grapheme, GraphemeError, Input, Null, Output, Outputs, Source, Sources,
 };
 use std::iter::FusedIterator;
 
-pub trait GraphemesIterator: Iterator<Item: GraphemeSource> + Sized {
-    type Sources: Sources;
-    fn sources(self) -> Self::Sources;
-
-    fn with<Ctx: Context>(self, context: Ctx) -> Mint<Self::Sources, Ctx> {
-        Mint {
-            inner: self.sources(),
-            context,
-        }
-    }
-
+pub trait TryGraphemes: Iterator<Item = Result<Grapheme, GraphemeError>> + Sized {
     fn unwrap_or(self, default: Grapheme) -> UnwrapOr<Self> {
         UnwrapOr::new(self, default)
     }
-
     fn unwrap_or_replacement(self) -> UnwrapOr<Self> {
         self.unwrap_or(Grapheme::REPLACEMENT)
     }
+    fn unwrap_or_skip(self) -> UnwrapOrSkip<Self> {
+        UnwrapOrSkip::new(self)
+    }
+    fn columns(self) -> Columns<UnwrapOrSkip<Self>> {
+        Columns::new(self.unwrap_or_skip())
+    }
+}
+impl<I: Iterator<Item = Result<Grapheme, GraphemeError>>> TryGraphemes for I {}
 
+pub trait Graphemes: Iterator<Item = Grapheme> + Sized {
     fn columns(self) -> Columns<Self> {
         Columns::new(self)
     }
 }
+impl<I: Iterator<Item = Grapheme>> Graphemes for I {}
+
+/// A trait for retrieving the inner [`Self::Sources`] of an iterator.
+pub trait GraphemeSources {
+    type Sources: Sources;
+    fn sources(self) -> Self::Sources;
+}
 
 #[derive(Debug, Clone)]
-pub struct Mint<S: Sources, Ctx: Context = Null> {
+pub struct Process<S: Sources, Ctx: Context = Null> {
     pub(crate) inner: S,
     pub(crate) context: Ctx,
 }
-impl<S: Sources> Mint<S> {
-    pub fn new(sources: impl IntoSources<IntoSources = S>) -> Self {
+impl<S: Sources> Process<S> {
+    pub fn new(sources: impl IntoIterator<IntoIter = S>) -> Process<S> {
         Self {
-            inner: sources.into_sources(),
+            inner: sources.into_iter(),
             context: Null,
         }
     }
-    pub fn with<Ctx: Context>(self, context: Ctx) -> Mint<S, Ctx> {
-        Mint {
+}
+impl<S: Sources, Ctx: Context> Process<S, Ctx> {
+    pub fn with<With: Context>(self, context: With) -> Process<S, With> {
+        Process {
             inner: self.inner,
             context,
         }
     }
 }
-impl<S: Sources, Ctx: Context> Iterator for Mint<S, Ctx> {
+
+impl<S: Sources, Ctx: Context> Iterator for Process<S, Ctx> {
     type Item = Result<Grapheme, GraphemeError>;
     fn next(&mut self) -> Option<Self::Item> {
         Some(self.context.try_insert(self.inner.next()?))
@@ -56,21 +63,20 @@ impl<S: Sources, Ctx: Context> Iterator for Mint<S, Ctx> {
         self.inner.size_hint()
     }
 }
-impl<S: Sources + ExactSizeIterator, Ctx: Context> ExactSizeIterator for Mint<S, Ctx> {}
-impl<S: Sources, Ctx: Context> GraphemesIterator for Mint<S, Ctx> {
+impl<S: Sources + ExactSizeIterator, Ctx: Context> ExactSizeIterator for Process<S, Ctx> {}
+impl<S: Sources, Ctx: Context> GraphemeSources for Process<S, Ctx> {
     type Sources = S;
     fn sources(self) -> Self::Sources {
         self.inner
     }
 }
-
 #[derive(Debug, Clone)]
-pub struct UnwrapOr<S: Sources> {
+pub struct UnwrapOr<S> {
     inner: S,
     default: Grapheme,
 }
 
-impl<S: Sources> UnwrapOr<S> {
+impl<S: Outputs> UnwrapOr<S> {
     pub fn new(sources: impl IntoIterator<IntoIter = S>, default: Grapheme) -> Self {
         Self {
             inner: sources.into_iter(),
@@ -79,25 +85,62 @@ impl<S: Sources> UnwrapOr<S> {
     }
 }
 
-impl<I: Sources> Iterator for UnwrapOr<I> {
+impl<I: Outputs> Iterator for UnwrapOr<I> {
     type Item = Grapheme;
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner.next_grapheme_or(self.default)
+        match self.inner.next()?.grapheme() {
+            (Ok(grapheme)) => Some(grapheme),
+            (Err(_)) => Some(self.default),
+        }
     }
     fn size_hint(&self) -> (usize, Option<usize>) {
         self.inner.size_hint()
     }
 }
 
-impl<S: Sources + FusedIterator> FusedIterator for UnwrapOr<S> {}
-impl<S: Sources + ExactSizeIterator> ExactSizeIterator for UnwrapOr<S> {}
-impl<S: Sources> GraphemesIterator for UnwrapOr<S> {
+impl<S: Outputs + FusedIterator> FusedIterator for UnwrapOr<S> {}
+impl<S: Outputs + ExactSizeIterator> ExactSizeIterator for UnwrapOr<S> {}
+
+impl<S: Outputs> GraphemeSources for UnwrapOr<S> {
     type Sources = S;
     fn sources(self) -> Self::Sources {
         self.inner
     }
 }
+#[derive(Debug, Clone)]
+#[repr(transparent)]
+pub struct UnwrapOrSkip<S> {
+    inner: S,
+}
 
+impl<S: Outputs> UnwrapOrSkip<S> {
+    pub fn new(sources: impl IntoIterator<IntoIter = S>) -> Self {
+        Self {
+            inner: sources.into_iter(),
+        }
+    }
+}
+
+impl<I: Outputs> Iterator for UnwrapOrSkip<I> {
+    type Item = Grapheme;
+    fn next(&mut self) -> Option<Self::Item> {
+        match self.inner.next()?.grapheme() {
+            (Ok(grapheme)) => Some(grapheme),
+            (Err(_)) => None,
+        }
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.inner.size_hint()
+    }
+}
+
+impl<S: Outputs + ExactSizeIterator> ExactSizeIterator for UnwrapOrSkip<S> {}
+impl<S: Outputs> GraphemeSources for UnwrapOrSkip<S> {
+    type Sources = S;
+    fn sources(self) -> Self::Sources {
+        self.inner
+    }
+}
 /// A column cell and continuation-aware iterator over graphemes.
 ///
 /// # Examples
@@ -114,7 +157,7 @@ impl<S: Sources> GraphemesIterator for UnwrapOr<S> {
 /// );
 /// ```
 #[derive(Debug, Clone)]
-pub struct Columns<S: Sources> {
+pub struct Columns<S> {
     /// The glyphs being expanded.
     inner: S,
     /// What the next call has left to emit.
@@ -127,23 +170,23 @@ enum ColumnState {
     Continuation(u8),
 }
 
-impl<S: Iterator<Item: Source>> Columns<S> {
-    pub fn new(sources: S) -> Self {
+impl<S: Graphemes> Columns<S> {
+    pub fn new(sources: impl IntoIterator<IntoIter = S>) -> Self {
         Self {
-            inner: sources,
+            inner: sources.into_iter(),
             state: ColumnState::Idle,
         }
     }
 }
 
-impl<I: Iterator<Item: Source>> Iterator for Columns<I> {
+impl<S: Graphemes> Iterator for Columns<S> {
     type Item = Grapheme;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             return match self.state {
                 ColumnState::Idle => {
-                    let grapheme = self.inner.next_grapheme_or_skip()?;
+                    let grapheme = self.inner.next()?;
                     if grapheme.is_control() {
                         continue;
                     }
@@ -168,30 +211,27 @@ impl<I: Iterator<Item: Source>> Iterator for Columns<I> {
         (0, None)
     }
 }
-impl<S: Sources> GraphemesIterator for Columns<S> {
-    type Sources = S;
 
+impl<S: Graphemes> GraphemeSources for Columns<S> {
+    type Sources = S;
     fn sources(self) -> Self::Sources {
         self.inner
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, Context};
+    use crate::{Arena, Context, Graphemes};
 
     #[test]
     fn narrow_glyphs_take_one_column_each() {
-        let cells: Vec<_> =
-            Columns::new([Grapheme::from('a'), Grapheme::from('b')].into_sources()).collect();
+        let cells: Vec<_> = Columns::new([Grapheme::from('a'), Grapheme::from('b')]).collect();
         assert_eq!(cells, [(Grapheme::from('a')), (Grapheme::from('b'))]);
     }
 
     #[test]
     fn wide_glyphs_take_their_continuations() {
-        let cells: Vec<_> =
-            Columns::new([Grapheme::from('中'), Grapheme::from('a')].into_sources()).collect();
+        let cells: Vec<_> = Columns::new([Grapheme::from('中'), Grapheme::from('a')]).collect();
         assert_eq!(
             cells,
             [
@@ -207,9 +247,7 @@ mod tests {
         let mut arena = Arena::new();
         let grapheme = arena.insert("👩🏿");
         let cells: Vec<_> = [grapheme, Grapheme::from('b')]
-            .into_sources()
-            .graphemes()
-            .with(&mut arena)
+            .into_iter()
             .columns()
             .enumerate()
             .collect();
@@ -225,7 +263,7 @@ mod tests {
 
     #[test]
     fn zero_width_glyphs_still_claim_a_column() {
-        let cells: Vec<_> = Columns::new([Grapheme::from('\u{0301}')].iter()).collect();
+        let cells: Vec<_> = Columns::new(UnwrapOrSkip::new([Grapheme::from('\u{0301}')])).collect();
         assert_eq!(cells, [(Grapheme::from('\u{0301}'))]);
     }
 }

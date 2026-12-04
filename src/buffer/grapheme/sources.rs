@@ -1,65 +1,31 @@
 use crate::{
-    AsCluster, Classification, Context, Grapheme, GraphemeError, GraphemesIterator, Mint,
-    SegmentationExt, Source,
+    AsCluster, Classification, Context, Grapheme, GraphemeError, Input, Output, SegmentationExt,
+    Source,
 };
 
-/// A trait for [`Source`]s.
-pub trait IntoSources: IntoIterator<Item: Source> + Sized {
-    type IntoSources: Iterator<Item: Source>;
-    fn into_sources(self) -> Self::IntoSources;
-
-    fn graphemes(self) -> Mint<Self::IntoSources>
-    where
-        Self: Sized,
-    {
-        Mint::new(self)
-    }
-}
-
-impl<I> IntoSources for I
-where
-    I: IntoIterator,
-    I::Item: Source,
-{
-    type IntoSources = I::IntoIter;
-    #[inline]
-    fn into_sources(self) -> Self::IntoSources {
-        self.into_iter()
-    }
-}
-/// An iterator of [`Source`]s.
-pub trait Sources: Iterator<Item: Source> {
-    fn next_grapheme_or_skip(&mut self) -> Option<Grapheme> {
-        match self.next().map(|source| source.grapheme()) {
-            Some(Ok(grapheme)) => Some(grapheme),
-            Some(Err(_)) => None,
-            None => None,
-        }
-    }
-    fn next_grapheme_or(&mut self, default: Grapheme) -> Option<Grapheme> {
-        match self.next().map(|source| source.grapheme()) {
-            Some(Ok(grapheme)) => Some(grapheme),
-            Some(Err(_)) => Some(default),
-            None => None,
-        }
-    }
-    fn next_grapheme_or_replacement(&mut self) -> Option<Grapheme> {
-        self.next_grapheme_or(Grapheme::REPLACEMENT)
-    }
-}
+/// An iterator of any source (inputs and outputs).
+pub trait Sources: Iterator<Item: Source> + Sized {}
 impl<I: Iterator<Item: Source>> Sources for I {}
+
+/// An iterator of anything that can be encoded into a [`Grapheme`].
+pub trait Inputs: Iterator<Item: Input> + Sized {}
+impl<I: Iterator<Item: Input>> Inputs for I {}
+
+/// An iterator of outputs of [`Source`].
+pub trait Outputs: Iterator<Item: Output> + Sized {}
+impl<I: Iterator<Item: Output>> Outputs for I {}
 
 #[cfg(test)]
 mod tests {
-    use super::IntoSources;
-    use crate::{Arena, Context, Grapheme, GraphemeError, GraphemesIterator, SegmentationExt};
+    use super::*;
+    use crate::{Arena, GraphemeSources, Graphemes, IntoGraphemes, TryGraphemes};
     use smallvec::SmallVec;
     use std::borrow::Cow;
 
     /// Every family, exercised through one generic bound. The container impls
     /// used to recurse until the stack gave out (the `sources` naming), so
     /// merely *calling* each one is the regression guard.
-    fn count(sources: impl IntoSources) -> usize {
+    fn count(sources: impl IntoGraphemes) -> usize {
         sources.graphemes().count()
     }
 
@@ -67,17 +33,35 @@ mod tests {
 
     #[test]
     fn columns_filters_controls() {
-        assert_eq!("a\x1bb".segment().graphemes().columns().count(), 2);
-        assert_eq!("a\nb".segment().graphemes().columns().count(), 2);
+        assert_eq!(
+            "a\x1bb"
+                .segment()
+                .graphemes()
+                .unwrap_or_replacement()
+                .columns()
+                .count(),
+            2
+        );
+        assert_eq!(
+            "a\nb"
+                .segment()
+                .graphemes()
+                .unwrap_or_replacement()
+                .columns()
+                .count(),
+            2
+        );
         // The raw tier keeps them, which is what makes it the primitive.
         assert_eq!("a\x1bb".segment().count(), 3);
+
         // ...and the faithful view (controls intact) is reachable after the fact.
         assert_eq!(
             "a\x1bb"
                 .segment()
                 .graphemes()
+                .unwrap_or_replacement()
                 .columns()
-                .into_sources()
+                .sources()
                 .count(),
             3
         );
@@ -117,7 +101,7 @@ mod tests {
         ));
 
         let mut arena = Arena::new();
-        let results: Vec<_> = FAMILY.segment().graphemes().with(&mut arena).collect();
+        let results: Vec<_> = FAMILY.segment().graphemes_with(&mut arena).collect();
         assert!(matches!(results.as_slice(), [Ok(g)] if g.is_extended()));
     }
 
@@ -163,6 +147,7 @@ mod tests {
                 .segment()
                 .graphemes()
                 .with(&mut Arena::new())
+                .unwrap_or_replacement()
                 .columns()
                 .size_hint(),
             (0, None)

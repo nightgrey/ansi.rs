@@ -6,15 +6,24 @@ use crate::{SequenceKind, SequenceLike};
 use maybe::Maybe;
 use std::io::Write;
 
+/// An owned Command Sequence Introducer (`ESC [`).
+///
+/// The most common family — cursor movement, SGR, erase, modes. See
+/// [`SequenceLike`] for the shared read API.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CsiSequence {
+    /// The private prefix bytes (e.g. `>` or `?`), if any.
     pub prefix: Prefix,
+    /// The `;`/`:`-separated parameter string.
     pub params: Parameters,
+    /// The intermediate bytes, if any.
     pub intermediates: Intermediates,
+    /// The final byte that closes the sequence (e.g. `m`, `H`).
     pub final_char: Final,
 }
 
 impl CsiSequence {
+    /// An empty `CSI` with no prefix, parameters or intermediates.
     pub fn new() -> Self {
         Self {
             prefix: Prefix::None,
@@ -24,6 +33,7 @@ impl CsiSequence {
         }
     }
 
+    /// Sets the private prefix, dropping it if `prefix` doesn't convert.
     pub fn with_prefix<T>(mut self, prefix: T) -> Self
     where
         Prefix: TryFrom<T>,
@@ -32,6 +42,7 @@ impl CsiSequence {
         self
     }
 
+    /// Extends the intermediate bytes.
     pub fn with_intermediates<T>(mut self, intermediates: impl IntoIterator<Item = T>) -> Self
     where
         Intermediates: Extend<T>,
@@ -39,10 +50,12 @@ impl CsiSequence {
         self.intermediates.extend(intermediates);
         self
     }
+    /// Appends a new main parameter (a single value or subparameter group).
     pub fn with_param<T: Into<Param>>(mut self, params: impl IntoIterator<Item = T>) -> Self {
         self.params.push_group(params);
         self
     }
+    /// Appends several main parameters, each a group of values.
     pub fn with_params<T: Into<Param>, Group: IntoIterator<Item = T>>(
         mut self,
         params: impl IntoIterator<Item = Group>,
@@ -53,6 +66,8 @@ impl CsiSequence {
         self
     }
 
+    /// Sets the final byte, keeping the old one if `final_char` doesn't
+    /// convert.
     pub fn with_final_char<T>(mut self, final_char: T) -> Self
     where
         Final: TryFrom<T>,
@@ -101,11 +116,16 @@ impl Escape for CsiSequence {
     }
 }
 
+/// A borrowed view of a [`CsiSequence`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Csi<'a> {
+    /// The private prefix bytes, if any.
     pub prefix: &'a Prefix,
+    /// The intermediate bytes, if any.
     pub intermediates: &'a [Inter],
+    /// The parameter string.
     pub params: Params<'a>,
+    /// The final byte that closes the sequence.
     pub final_char: &'a Final,
 }
 impl Default for Csi<'_> {
@@ -115,6 +135,7 @@ impl Default for Csi<'_> {
 }
 
 impl Csi<'_> {
+    /// An empty `CSI` view (no prefix, parameters or intermediates).
     pub fn new() -> Self {
         Self {
             prefix: &Prefix::None,

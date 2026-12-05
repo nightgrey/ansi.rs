@@ -16,7 +16,7 @@ macro_rules! sequence {
     ) => {
 
         $(#[$meta])*
-            #[derive(Copy, Clone, Debug,  PartialEq)]
+            #[derive(Copy, Clone, Debug, PartialEq)]
         $vis struct $name;
 
         impl $crate::Escape for $name {
@@ -39,7 +39,7 @@ macro_rules! sequence {
         )  => |$this:ident, $w:ident| $write:block
     ) => {
         $(#[$meta])*
-        #[derive(Copy, Clone, Debug,  PartialEq, derive_more::Constructor, derive_more::From, derive_more::Into)]
+        #[derive(Copy, Clone, Debug, PartialEq, derive_more::Constructor, derive_more::From, derive_more::Into)]
         #[repr(transparent)]
         $vis struct $name($(#[$field_meta])* $field_vis $field);
 
@@ -179,6 +179,12 @@ macro_rules! sequence {
     };
 }
 
+/// Creates a plain ANSI-sequence type without an [`crate::Escape`] impl.
+///
+/// Same grammar as [`sequence`], minus the `=> |$this, $w| { … }` write
+/// block: for types whose byte representation is provided elsewhere (e.g.
+/// a hand-written `Display`/`escape` impl).
+#[macro_export]
 macro_rules! sequence_only {
     // Field-less struct
     // `struct Foo`
@@ -187,7 +193,7 @@ macro_rules! sequence_only {
         $vis:vis struct $name:ident
     ) => {
         $(#[$meta])*
-            #[derive(Copy, Clone, Debug,  PartialEq)]
+            #[derive(Copy, Clone, Debug, PartialEq)]
         $vis struct $name;
     };
     // Transparent struct
@@ -201,7 +207,7 @@ macro_rules! sequence_only {
         )
     ) => {
         $(#[$meta])*
-        #[derive(Copy, Clone, Debug,  PartialEq, derive_more::Constructor, derive_more::From, derive_more::Into)]
+        #[derive(Copy, Clone, Debug, PartialEq, derive_more::Constructor, derive_more::From, derive_more::Into)]
         #[repr(transparent)]
         $vis struct $type($(#[$field_meta])* $field_vis $field);
 
@@ -299,6 +305,13 @@ macro_rules! sequence_only {
     };
 }
 
+/// Implements [`crate::CostModel`] for a type.
+///
+/// `$calc` is a closure-style expression receiving `&self`:
+///
+/// ```ignore
+/// cost!(Foo => |s| s.0.len());
+/// ```
 #[macro_export]
 macro_rules! cost {
     ($ty:ident => $calc:expr) => {

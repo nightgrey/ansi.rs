@@ -48,12 +48,12 @@ pub const trait Union<N: [const] Number, Rhs = Self> {
 
     /// Computes the union of two geometries.
     ///
-    /// Returns the other geometry if either is empty.
+    /// Returns the non-empty one's [`Rect`] if either is degenerate.
     fn union(&self, rhs: &Rhs) -> Self::Output;
 
     /// Computes the union of two geometries.
     ///
-    ///Returns the given value if either geometry is empty.
+    /// Returns the given value if either geometry is empty.
     fn union_or(&self, rhs: &Rhs, default: Self::Output) -> Self::Output
     where
         Self::Output: [const] Destruct,
@@ -63,7 +63,7 @@ pub const trait Union<N: [const] Number, Rhs = Self> {
 
     /// Computes the union of two geometries.
     ///
-    ///Returns the [`Default`] value if either geometry is empty.
+    /// Returns the [`Default`] value if either geometry is empty.
     fn union_or_default(&self, rhs: &Rhs) -> Self::Output
     where
         Self::Output: [const] Default + [const] Destruct,
@@ -99,13 +99,13 @@ where
     type Output = Rect<N>;
 
     fn try_intersect(&self, rhs: &Rhs) -> Option<Self::Output> {
-        if self.is_empty() || rhs.is_empty() {
+        if self.is_degenerate() || rhs.is_degenerate() {
             return None;
         }
 
         let result = Rect {
-            min: self.min().max_component(rhs.min()),
-            max: self.max().min_component(rhs.max()),
+            min: self.min().component_max(rhs.min()),
+            max: self.max().component_min(rhs.max()),
         };
 
         if result.min_x() < result.max_x() && result.min_y() < result.max_y() {
@@ -129,32 +129,32 @@ where
     type Output = Rect<N>;
 
     fn try_union(&self, rhs: &U) -> Option<Self::Output> {
-        if rhs.is_empty() {
+        if rhs.is_degenerate() {
             return None;
         }
 
-        if self.is_empty() {
+        if self.is_degenerate() {
             return None;
         }
 
         Some(Rect {
-            min: self.min().min_component(rhs.min()),
-            max: self.max().max_component(rhs.max()),
+            min: self.min().component_min(rhs.min()),
+            max: self.max().component_max(rhs.max()),
         })
     }
 
     fn union(&self, rhs: &U) -> Self::Output {
-        if rhs.is_empty() {
+        if rhs.is_degenerate() {
             return self.rect();
         }
 
-        if self.is_empty() {
+        if self.is_degenerate() {
             return rhs.rect();
         }
 
         Rect {
-            min: self.min().min_component(rhs.min()),
-            max: self.max().max_component(rhs.max()),
+            min: self.min().component_min(rhs.min()),
+            max: self.max().component_max(rhs.max()),
         }
     }
 }

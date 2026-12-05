@@ -16,7 +16,7 @@ pub use params::*;
 
 #[macro_export]
 macro_rules! params {
-    // Emptyto_owned
+    // Empty
     () => {
         {
             $crate::Parameters::new()
@@ -40,14 +40,13 @@ macro_rules! params {
     );
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// The decoder's stack-allocated parameter storage lives in its hot path;
-    /// the `u16` offset narrowing is what keeps it small (`usize` starts alone
-    /// were 264 of the former 336 bytes).
+    /// the narrow `u16`-wide [`Param`] and `u8` group starts are what keep it
+    /// small — `usize` starts alone were 264 of the former 336 bytes.
     #[test]
     fn parameters_array_stays_compact() {
         assert_eq!(size_of::<Param>(), 2, "Param is a NonZeroU16 in disguise");

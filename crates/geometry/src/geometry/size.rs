@@ -1,4 +1,4 @@
-use crate::{Bounded, Bounds, Rect};
+use crate::{Bounded, Bounds, Rect, Sides};
 use number::{Number, SaturatingAdd, SaturatingSub};
 use std::fmt::{Debug, Display, Formatter};
 use std::marker::Destruct;
@@ -39,40 +39,30 @@ impl<T> Size<T> {
     pub const fn new(width: T, height: T) -> Self {
         Self { width, height }
     }
+}
 
+impl<T: Copy> Size<T> {
     /// Create a size with equal width and height.
-    pub const fn both(value: T) -> Self
-    where
-        T: Copy,
-    {
+    pub const fn both(value: T) -> Self {
         Self::new(value, value)
     }
 
-    pub const fn from<U>(value: Size<U>) -> Self
-    where
-        U: Copy + [const] Into<T>,
-        Self: [const] Destruct,
-    {
-        Self::new(value.width.into(), value.height.into())
-    }
-
-    pub const fn into<U>(self) -> Size<U>
-    where
-        U: Copy + [const] From<T>,
-        Self: [const] Destruct,
-    {
-        Size::new(U::from(self.width), U::from(self.height))
+    /// Switch the values of the size.
+    pub const fn transpose(self) -> Self {
+        Size {
+            width: self.height,
+            height: self.width,
+        }
     }
 }
-const impl<T: [const] From<U>, U> From<(U, U)> for Size<T>
-where
-    U: [const] Destruct,
-{
+
+const impl<T: [const] From<U>, U: [const] Destruct> From<(U, U)> for Size<T> {
     fn from(value: (U, U)) -> Self {
         Self::new(value.0.into(), value.1.into())
     }
 }
 const impl<T: [const] Default> Size<T> {
+    /// A size with the default (zero) width and height.
     pub fn empty() -> Self {
         Self {
             width: T::default(),
@@ -133,7 +123,11 @@ const impl<T: [const] SaturatingSub<T, Output = T> + [const] Destruct> Saturatin
         }
     }
 }
-
+const impl<T: [const] Number> From<Sides<T>> for Size<T> {
+    fn from(value: Sides<T>) -> Self {
+        value.size()
+    }
+}
 const impl<T: [const] Number> From<Rect<T>> for Size<T> {
     fn from(value: Rect<T>) -> Self {
         value.size()

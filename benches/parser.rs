@@ -1,7 +1,8 @@
 //! Benchmarks for `InlineParser` — the VT state machine driven one byte at
 //! a time, yielding a `Transition` (prev/next state + action) per byte.
 
-use ansi::parser::{Action, InlineParser};
+use ansi::InlineParser;
+use ansi::parser::Action;
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::time::Duration;
@@ -73,7 +74,7 @@ fn bench_parser(c: &mut Criterion) {
             b.iter(|| {
                 let mut prints = 0usize;
                 let mut parser = InlineParser::new(buf);
-                for transition in parser.iter() {
+                for transition in &mut parser {
                     if transition.action == Action::Print {
                         prints += 1;
                     }

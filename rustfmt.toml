@@ -1,0 +1,24 @@
+# Configuration for https://rust-lang.github.io/rustfmt/
+edition = "2024"
+
+indent_style = "Block"
+wrap_comments = true
+comment_width = 100
+format_code_in_doc_comments = true
+
+# `#[doc = "..."]` -> `/// ...`
+normalize_doc_attributes = true
+normalize_comments = true
+
+# We choose module granularity for imports as this tends to have the best balance between low
+# linecount while making it simple to understand diffs
+imports_granularity = "Module"
+group_imports = "StdExternalCrate"
+format_macro_matchers = true
+force_multiline_blocks = true
+format_strings = false
+imports_indent = "Block"
+reorder_impl_items = true
+reorder_modules = true
+reorder_imports = true
+use_field_init_shorthand = true

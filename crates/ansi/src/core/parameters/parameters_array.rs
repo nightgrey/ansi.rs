@@ -1,5 +1,6 @@
-use crate::from_str;
-use crate::{Escape, Param, Parameters, Params, ParseParametersError};
+use crate::from_str_parser;
+use crate::parameters::from_str_manual;
+use crate::{Escape, Param, Parameters, ParametersError, Params};
 use crate::{Parameterized, ParameterizedMut};
 use std::fmt;
 use std::str::FromStr;
@@ -22,14 +23,17 @@ impl<const N: usize> ParametersArray<N> {
     /// Total value capacity of this storage. The default `N` is
     /// [`MAX_PARAMETERS`].
     pub const CAPACITY: usize = N;
-    pub const MAX: usize = 32;
 
+    /// Creates stack-allocated parameter storage with capacity for `N`
+    /// values (default [`MAX_PARAMETERS`]).
     #[inline]
     #[must_use]
     pub fn new() -> Self {
         Self(NestedArray::new())
     }
 
+    /// Consumes the array into owned [`Parameters`], copying the values and
+    /// spilling to the heap if it overflows the inline capacity.
     #[inline]
     #[must_use]
     pub fn into_parameters<const A: usize>(self) -> Parameters<A> {
@@ -102,11 +106,11 @@ impl<const N: usize> Escape for ParametersArray<N> {
 }
 
 impl<const N: usize> FromStr for ParametersArray<N> {
-    type Err = ParseParametersError;
+    type Err = ParametersError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let mut params = Self::new();
-        from_str(s, &mut params)?;
+        from_str_manual(s, &mut params)?;
         Ok(params)
     }
 }

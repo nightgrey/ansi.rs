@@ -3,25 +3,45 @@ use maybe::Maybe;
 use utils::{bitflags, separate_by};
 
 bitflags! {
+    /// Character attributes (SGR "rendering mode" flags).
+    ///
+    /// Each flag maps to one or more SGR parameters; see
+    /// [`iter_sgr`](Attribute::iter_sgr) for the emitted codes.
+    ///
+    /// See <https://en.wikipedia.org/wiki/ANSI_escape_code#SGR_parameters>
     pub struct Attribute: u16 {
+        /// Bold / increased intensity. SGR 1.
         const Bold = 0;
+        /// Faint / decreased intensity. SGR 2.
         const Faint = 1;
+        /// Italic. SGR 3.
         const Italic = 2;
+        /// Underline (single). SGR 4.
         const Underline = 3;
+        /// Slow blink. SGR 5.
         const Blink = 4;
+        /// Rapid blink (non-standard; SGR 6).
         const RapidBlink = 5;
+        /// Inverse / reverse video. SGR 7.
         const Inverse = 6;
+        /// Concealed (invisible). SGR 8.
         const Invisible = 7;
+        /// Strikethrough. SGR 9.
         const Strikethrough = 8;
+        /// Double underline. SGR 21.
         const UnderlineDouble = 9;
-        const UnderlineCurly = 10;
-        const Frame = 11;
-        const Encircle = 12;
-        const Overline = 13;
+        /// Enclosing frame. SGR 51.
+        const Frame = 10;
+        /// Enclosing circle. SGR 52.
+        const Encircle = 11;
+        /// Overline. SGR 53.
+        const Overline = 12;
     }
 }
 
 macro_rules! sgr {
+    // Emit the `SGR` (set) and `RESET` tables from a list of
+    // `Flag => ("set", "reset")` pairs, indexed by flag bit position.
     (
         $(
             $variant:ident => ($set:expr, $reset:expr),
@@ -53,12 +73,12 @@ impl Attribute {
         Invisible => ("8", "28"),
         Strikethrough => ("9", "29"),
         UnderlineDouble => ("21", "24"),
-        UnderlineCurly => ("23", "24"),
         Frame => ("51", "54"),
         Encircle => ("52", "54"),
         Overline => ("53", "55"),
     }
 
+    /// Both intensity attributes together (bold and faint).
     pub const Intensity: Self = Self::Bold | Self::Faint;
 
     /// Returns an iterator over the SGR parameters for each attribute.

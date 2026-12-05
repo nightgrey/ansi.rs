@@ -3,21 +3,21 @@ use crate::decoder::core::{
     parse_apc, parse_control, parse_csi, parse_dcs, parse_osc, parse_ss3, parse_st_terminated,
     parse_utf8,
 };
-use crate::{Event, Key, KeyEvent, KeyEventKind, Meta, WithMeta};
-use utils::{Incremental, bitflags};
+use crate::{DecoderEncoding, Event, Key, KeyEvent, KeyEventKind, Meta, WithMeta};
+use utils::Incremental;
 
 /// Decodes one event from the front of `buf`.
 ///
 /// `more` says whether further input may still arrive — a streaming read
 /// can split an escape sequence (or a code point) across chunks. While it
-/// is true, a buffer ending mid-sequence yields [`Incremental::Incomplete`]
-/// rather than a guess; with `more = false` the tail is decoded eagerly
-/// (a lone ESC is the Escape key, `ESC [` is alt+[), matching
-/// [`events_with`].
+/// is true, a buffer ending mid-sequence yields [`Incremental::None`] with zero progress rather
+/// than a guess, so the caller can wait for more input.
+///
+/// With `more = false` the tail is decoded eagerly (a lone ESC is the Escape key, `ESC [` is alt+[, …).
 #[must_use]
-pub fn decode(bytes: &[u8], options: DecoderOptions, more: bool) -> Incremental<Event> {
+pub fn decode(bytes: &[u8], options: DecoderEncoding, more: bool) -> Incremental<Event> {
     if bytes.is_empty() {
-        return Incremental::Advance(0);
+        return Incremental::None(0);
     }
 
     match bytes[0] {
@@ -25,10 +25,10 @@ pub fn decode(bytes: &[u8], options: DecoderOptions, more: bool) -> Incremental<
             if more {
                 // More input may turn this into an escape sequence
                 // or an alt-chord.
-                Incremental::Advance(0)
+                Incremental::None(0)
             } else {
                 // Escape key
-                Incremental::Ok(Event::Key(KeyEvent::Down(Key::Escape)), 1)
+                Incremental::Some(Event::Key(KeyEvent::Down(Key::Escape)), 1)
             }
         }
         ESC => match bytes[1] {
@@ -48,14 +48,14 @@ pub fn decode(bytes: &[u8], options: DecoderOptions, more: bool) -> Incremental<
                     && key_event.kind == KeyEventKind::Down
                 {
                     key_event.meta |= Meta::Alt;
-                    Incremental::Ok(Event::Key(key_event), progress + 1)
+                    Incremental::Some(Event::Key(key_event), progress + 1)
                 } else if progress == 0 {
-                    Incremental::Advance(0)
+                    Incremental::None(0)
                 } else {
                     // Not a key sequence, nor an alt modified key
                     // sequence. In that case, just report a single escape
                     // key.
-                    Incremental::Ok(Event::Key(KeyEvent::Down(Key::Escape)), 1)
+                    Incremental::Some(Event::Key(KeyEvent::Down(Key::Escape)), 1)
                 }
             }
         },
@@ -68,7 +68,7 @@ pub fn decode(bytes: &[u8], options: DecoderOptions, more: bool) -> Incremental<
         SOS => parse_st_terminated(bytes, SOS, b'X', None, more),
         b => {
             if b <= US || b == DEL || b == b' ' {
-                Incremental::Ok(parse_control(b, options), 1)
+                Incremental::Some(parse_control(b, options), 1)
             } else if b < DEL {
                 // Printable ASCII (0x21..=0x7E): the overwhelmingly common
                 // case. Build the key directly, skipping the UTF-8
@@ -79,12 +79,12 @@ pub fn decode(bytes: &[u8], options: DecoderOptions, more: bool) -> Incremental<
                     k.key = Key::Char((b | 0x20) as char);
                     k.meta |= Meta::Shift;
                 }
-                Incremental::Ok(Event::Key(k), 1)
+                Incremental::Some(Event::Key(k), 1)
             } else if (0x80..=0x9F).contains(&b) {
                 // C1 control code. UTF-8 never starts with a C1 control
                 // code; encode these as Ctrl+Alt+<code - 0x40>.
                 let key = Key::Char((b - 0x40) as char);
-                Incremental::Ok(
+                Incremental::Some(
                     Event::Key(KeyEvent::Down(key).and(Meta::Ctrl | Meta::Alt)),
                     1,
                 )
@@ -95,106 +95,26 @@ pub fn decode(bytes: &[u8], options: DecoderOptions, more: bool) -> Incremental<
     }
 }
 
-bitflags!(pub struct DecoderOptions: u8 {
-    /// When this flag is set, the driver will treat both Ctrl+Space and Ctrl+@
-    /// as the same key sequence.
-    ///
-    /// Historically, the ANSI specs generate NUL (0x00) on both the Ctrl+Space
-    /// and Ctrl+@ key sequences. This flag allows the driver to treat both as
-    /// the same key sequence.
-    const CtrlAt = 0;
-
-    /// When this flag is set, the driver will treat the Tab key and Ctrl+I as
-    /// the same key sequence.
-    ///
-    /// Historically, the ANSI specs generate HT (0x09) on both the Tab key and
-    /// Ctrl+I. This flag allows the driver to treat both as the same key
-    /// sequence.
-    const CtrlI = 1;
-
-    /// When this flag is set, the driver will treat the Enter key and Ctrl+M as
-    /// the same key sequence.
-    ///
-    /// Historically, the ANSI specs generate CR (0x0D) on both the Enter key
-    /// and Ctrl+M. This flag allows the driver to treat both as the same key.
-    const CtrlM = 2;
-
-    /// When this flag is set, the driver will treat Escape and Ctrl+[ as
-    /// the same key sequence.
-    ///
-    /// Historically, the ANSI specs generate ESC (0x1B) on both the Escape key
-    /// and Ctrl+[. This flag allows the driver to treat both as the same key
-    /// sequence.
-    const CtrlOpenBracket = 3;
-
-    /// When this flag is set, the driver will send a BS (0x08 byte) character
-    /// instead of a DEL (0x7F byte) character when the Backspace key is
-    /// pressed.
-    ///
-    /// The VT100 terminal has both a Backspace and a Delete key. The VT220
-    /// terminal dropped the Backspace key and replaced it with the Delete key.
-    /// Both terminals send a DEL character when the Delete key is pressed.
-    /// Modern terminals and PCs later readded the Delete key but used a
-    /// different key sequence, and the Backspace key was standardized to send a
-    /// DEL character.
-    const Backspace = 4;
-
-    /// When this flag is set, the driver will recognize the Find key instead of
-    /// treating it as a Home key.
-    ///
-    /// The Find key was part of the VT220 keyboard, and is no longer used in
-    /// modern day PCs.
-    const Find = 5;
-
-    /// When this flag is set, the driver will recognize the Select key instead
-    /// of treating it as a End key.
-    ///
-    /// The Symbol key was part of the VT220 keyboard, and is no longer used in
-    /// modern day PCs.
-    const Select = 6;
-
-    /// When this flag is set, the driver will preserve function keys (F13-F63)
-    /// as symbols.
-    ///
-    /// Since these keys are not part of today's standard 20th century keyboard,
-    /// we treat them as F1-F12 modifier keys i.e. ctrl/shift/alt + Fn combos.
-    /// Key definitions come from Terminfo, this flag is only useful when
-    /// FlagTerminfo is not set.
-    const FKeys = 7;
-});
-
-pub trait DecodeExt {
-    fn decode(&self) -> Incremental<Event>;
-}
-
-impl<T: AsRef<[u8]>> DecodeExt for T {
-    fn decode(&self) -> Incremental<Event> {
-        decode(self.as_ref(), DecoderOptions::None, false)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::decoder::Decoding;
     use crate::{
-        ColorScheme, CsiSequence, Decoder, Key, KeyEvent, KeyEventKind, Meta, ModifierKey,
-        NumpadKey, PointerButton, PointerEvent, PointerEventKind, Resize, Sequence, WithMeta,
+        ColorScheme, CsiSequence, Decoder, Draining, Key, KeyEvent, KeyEventKind, Meta,
+        ModifierKey, NumpadKey, PointerButton, PointerEvent, PointerEventKind, Resize, Sequence,
+        WithMeta,
     };
-    use crate::{ScrollButton, ScrollEvent, ScrollEventKind};
-    use geometry::Point;
+    use crate::{Decoding, ScrollButton, ScrollEvent, ScrollEventKind};
+    use geometry::{Point, Size};
+    use itertools::Itertools;
 
     /// Decodes the whole buffer, asserting the decoder always makes
     /// progress. `None` results (unknown/ignored sequences) are dropped.
     fn decode_all(input: &[u8]) -> Vec<Event> {
-        Decoding::new(input).collect::<Vec<_>>()
+        Decoding::new(input).collect()
     }
 
     fn decode_one(input: &[u8]) -> Event {
-        match input.decode() {
-            Incremental::Ok(event, _) => event,
-            _ => panic!("no event"),
-        }
+        Draining::new(input).next().unwrap()
     }
 
     #[test]
@@ -442,7 +362,7 @@ mod tests {
         // Window size in cells.
         assert_eq!(
             decode_one(b"\x1b[8;24;80t"),
-            Event::Resize(Resize::Cell {
+            Event::Resize(Size {
                 width: 80,
                 height: 24
             })
@@ -450,7 +370,7 @@ mod tests {
         // In-band size report (pixel part dropped).
         assert_eq!(
             decode_one(b"\x1b[48;24;80;480;1600t"),
-            Event::Resize(Resize::Pixel {
+            Event::Resize(Size {
                 width: 80,
                 height: 24
             })
@@ -461,11 +381,11 @@ mod tests {
     fn other() {
         // Sequences we recognize but have no Event variant for are consumed
         // whole, not decoded as keys.
-        assert!(decode_one(b"\x1b[200~").is_other()); // paste start
-        assert!(decode_one(b"\x1b[?1;2c").is_other()); // DA1
-        assert!(decode_one(b"\x1b[10;20R").is_other()); // CPR off row 1
-        assert!(decode_one(b"\x1b]11;rgb:1e1e/2e2e/3e3e\x1b\\").is_other()); // OSC 11
-        assert!(decode_one(b"\x1bP>|kitty(0.32.2)\x1b\\").is_other()); // XTVersion
+        assert!(decode_one(b"\x1b[200~").is_sequence()); // paste start
+        assert!(decode_one(b"\x1b[?1;2c").is_sequence()); // DA1
+        assert!(decode_one(b"\x1b[10;20R").is_sequence()); // CPR off row 1
+        assert!(decode_one(b"\x1b]11;rgb:1e1e/2e2e/3e3e\x1b\\").is_sequence()); // OSC 11
+        assert!(decode_one(b"\x1bP>|kitty(0.32.2)\x1b\\").is_sequence()); // XTVersion
         // ... and decoding resumes cleanly right after them.
 
         let more = decode_all(b"\x1b[201~x");
@@ -489,14 +409,10 @@ mod tests {
         let mut decoder = Decoder::new();
         let mut out = Vec::new();
         for byte in input {
-            decoder.feed(&[*byte]);
-            while let Some(event) = decoder.decode(true) {
-                out.push(event);
-            }
+            decoder.push(&[*byte]);
+            decoder.drain_into(&mut out);
         }
-        while let Some(event) = decoder.decode(false) {
-            out.push(event);
-        }
+        decoder.flush_into(&mut out);
         out
     }
 
@@ -548,20 +464,23 @@ mod tests {
     fn streaming_holds_back_ambiguous_tails() {
         // A lone ESC is only the Escape key once no more input can come.
         let mut decoder = Decoder::new();
-        decoder.feed(b"\x1b");
-        assert_eq!(decoder.decode(true), None);
-        assert!(decoder.has_pending());
+        decoder.push(b"\x1b");
+        assert_eq!(decoder.next(), None);
+        assert!(!decoder.is_empty());
+
+        // Treating the buffered tail as final for now — an escape grace
+        // timeout — resolves it without ending the stream.
         assert_eq!(
-            decoder.decode(false),
+            decoder.next(),
             Some(Event::Key(KeyEvent::Down(Key::Escape)))
         );
-        assert!(!decoder.has_pending());
+        assert_eq!(decoder.is_empty(), true);
 
         // `ESC [` flushed as final input is alt+[, same as the batch API.
-        decoder.feed(b"\x1b[");
-        assert_eq!(decoder.decode(true), None);
+        decoder.push(b"\x1b[");
+        assert_eq!(decoder.next(), None);
         assert_eq!(
-            decoder.decode(false),
+            decoder.tail(),
             Some(Event::Key(KeyEvent::Down(Key::Char('[')).and(Meta::Alt)))
         );
     }

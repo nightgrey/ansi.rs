@@ -1,6 +1,7 @@
+use crate::ParametersError;
+use crate::core::from_str_manual;
 use crate::{Escape, Param, ParametersArray, Params};
 use crate::{Parameterized, ParameterizedMut};
-use crate::{ParseParametersError, from_str};
 use std::fmt;
 use std::ops::{Index, IndexMut};
 use std::slice::SliceIndex;
@@ -32,6 +33,8 @@ impl<const N: usize> Parameters<N> {
         Self(NestedVec::with_capacity(capacity))
     }
 
+    /// Build owned parameters from a stack-allocated [`ParametersArray`],
+    /// copying its values.
     #[inline]
     #[must_use]
     pub fn from_array<const A: usize>(array: ParametersArray<A>) -> Self {
@@ -69,12 +72,19 @@ impl<const N: usize> Parameters<N> {
         NestedInfallibleMut::extend(&mut self.0, value.into());
     }
 
+    pub fn separate(&mut self) {
+        NestedInfallibleMut::separate(&mut self.0)
+    }
+
+    /// Copy a borrowed [`Params`] view into owned parameters.
     #[inline]
     #[must_use]
     pub fn from_params(params: Params<'_>) -> Self {
         Self(NestedVec::from_nested(params.inner()))
     }
 
+    /// Reconstruct parameters from the raw values and group-start offsets
+    /// that back a [`ParametersArray`].
     pub fn from_raw_parts(values: &[Param], starts: &[u8]) -> Self {
         Self(NestedVec::from_raw_parts(values, starts))
     }
@@ -110,10 +120,10 @@ impl<const N: usize> ParameterizedMut for Parameters<N> {
     }
 }
 
-impl<const N: usize> Default for Parameters<N> {
+impl Default for Parameters {
     #[inline]
     fn default() -> Self {
-        Self::new()
+        Self(NestedVec::new())
     }
 }
 
@@ -178,12 +188,12 @@ impl<U: Into<Param>, const N: usize> FromIterator<U> for Parameters<N> {
 }
 
 impl<const N: usize> FromStr for Parameters<N> {
-    type Err = ParseParametersError;
+    type Err = ParametersError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let mut params =
             Self::with_capacity(s.bytes().filter(|&b| b == b';' || b == b':').count() + 1);
-        from_str(s, &mut params)?;
+        from_str_manual(s, &mut params)?;
         Ok(params)
     }
 }

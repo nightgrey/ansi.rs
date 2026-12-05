@@ -1,8 +1,7 @@
 use std::{cmp::Reverse, collections::HashMap, hash::Hasher, iter, ops::Range};
 
-use crate::renderer::encoder::pen::Span;
-use crate::{Buffer, Cell};
-use ansi::Styled;
+use crate::{Buffer, Cell, Span};
+use ansi::{Capabilities, Styled};
 use smallvec::SmallVec;
 
 /// A scroll region and its shift, ready for `DECSTBM` + `SU`/`SD`.
@@ -12,31 +11,31 @@ use smallvec::SmallVec;
 /// The region always covers both where content *was* and where it *lands*.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Scroll {
+    /// First row of the region, inclusive.
     pub top: u16,
+    /// Last row of the region, inclusive.
     pub bottom: u16,
+    /// Rows of shift: positive is up (`SU`), negative is down (`SD`).
     pub by: i16,
 }
 
 impl Scroll {
-    /// Applies this scroll to the caller's model of the screen.
-    ///
-    /// Detecting a scroll and *emitting* it is only half the job: unless the
-    /// front buffer is moved to match, the cell diff that runs next still sees
-    /// every scrolled row as changed and repaints all of them, so the scroll
-    /// costs bytes and saves none. Applying it first leaves exactly the exposed
-    /// rows differing, which is the residue the diff should paint.
-    #[inline]
-    pub fn apply(self, front: &mut Buffer) {
-        front.scroll_region(self.top, self.bottom, self.by);
+    pub fn is_supported(&self, capabilities: Capabilities) -> bool {
+        if self.by > 0 {
+            capabilities.contains(Capabilities::SU)
+        } else {
+            capabilities.contains(Capabilities::SD)
+        }
     }
-
+    /// `true` when either region would move rows the other covers.
     #[inline]
-    fn overlaps(self, other: Self) -> bool {
+    fn intersects(&self, other: Self) -> bool {
         self.top <= other.bottom && other.top <= self.bottom
     }
 
+    /// The number of rows the region spans.
     #[inline]
-    fn rows(self) -> u16 {
+    fn height(&self) -> u16 {
         self.bottom - self.top
     }
 }
@@ -50,7 +49,9 @@ pub type Scrolls<'a> = smallvec::Drain<'a, Scroll, MAX_HUNKS>;
 /// Where a given row hash lives in the previous frame.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Where {
+    /// Exactly one previous row carries it — the row, as an anchor.
     One(u16),
+    /// More than one — ambiguous, never an anchor.
     Many,
 }
 
@@ -71,8 +72,11 @@ pub struct ScrollDetection {
     scratch: Vec<u64>,
     /// `next` row -> the `prev` row it came from.
     map: Vec<Option<u16>>,
+    /// `prev` row hash -> where it lives.
     index: HashMap<u64, Where>,
+    /// `next` row hash -> how often it appears.
     counts: HashMap<u64, u8>,
+    /// The scrolls accepted this frame, largest region first until dedup.
     hunks: SmallVec<Scroll, MAX_HUNKS>,
 }
 
@@ -91,6 +95,8 @@ impl ScrollDetection {
     /// falls back to the plain diff.
     const MAX_FALLBACK_SHIFT: i16 = 64;
 
+    /// A detector with an empty row-hash cache.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -251,9 +257,9 @@ impl ScrollDetection {
     fn hash<'a>(cells: impl IntoIterator<Item = &'a Cell>) -> u64 {
         let mut hasher = rapidhash::fast::RapidHasher::default();
         for c in cells {
-            let style = c.as_style();
-            let glyph = u64::from(c.grapheme.to_bits())
-                | (c.width() as u64) << 32
+            let style = c.style();
+            let glyph = u64::from(c.grapheme.inner())
+                | (c.display_width() as u64) << 32
                 | u64::from(style.attributes.into_inner()) << 40;
             let colors = u64::from(Self::color(style.foreground))
                 | u64::from(Self::color(style.background)) << 32;
@@ -265,7 +271,7 @@ impl ScrollDetection {
 
     fn rehash(into: &mut Vec<u64>, buf: &Buffer) {
         into.clear();
-        into.extend((0..buf.height()).map(|y| Self::hash(buf.row(y))));
+        into.extend(buf.rows().map(|row| Self::hash(row)));
     }
 
     fn run_impl(&mut self, prev: &Buffer, next: &Buffer, spans: impl IntoIterator<Item = Span>) {
@@ -288,7 +294,7 @@ impl ScrollDetection {
         let mut changed = 0u32;
         for span in spans {
             changed += 1;
-            self.scratch[(span.y) as usize] = Self::hash(next.row(span.y));
+            self.scratch[(span.y) as usize] = Self::hash(unsafe { next.row_unchecked(span.y) });
         }
         // Commit before any early return: `hashes` = next, `scratch` = prev.
         std::mem::swap(&mut self.hashes, &mut self.scratch);
@@ -410,9 +416,9 @@ impl ScrollDetection {
         // Two regions that overlap cannot both be applied: the second would
         // copy rows the first already moved, and it was verified against the
         // *original* prev. Keep the biggest wins, drop the rest to the diff.
-        cands.sort_unstable_by_key(|s| Reverse(s.rows()));
+        cands.sort_unstable_by_key(|s| Reverse(s.height()));
         for c in cands {
-            if !self.hunks.iter().any(|a| a.overlaps(c)) {
+            if !self.hunks.iter().any(|a| a.intersects(c)) {
                 self.hunks.push(c);
             }
         }
@@ -431,7 +437,7 @@ mod tests {
         let mut buffer = Buffer::new(width, rows.len() as u16);
         for (y, text) in rows.iter().enumerate() {
             for (x, ch) in text.chars().enumerate() {
-                buffer[(x as u16, y as u16)] = Cell::new(ch);
+                buffer[(x as u16, y as u16)] = Cell::from(ch);
             }
         }
         buffer

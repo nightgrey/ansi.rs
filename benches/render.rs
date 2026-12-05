@@ -51,28 +51,18 @@ fn bench_buffer(c: &mut Criterion) {
     let mut arena = Arena::new();
     let mut buf = Buffer::new(120, 40);
     g.bench_function("set_line_ascii_120", |b| {
-        b.iter(|| {
-            buf.set_line(
-                0,
-                Graphemes::extended(black_box(row.as_str()), &mut arena),
-                None,
-            )
-        })
+        b.iter(|| buf.text(Point::ZERO, black_box(row.as_str()), None))
     });
 
     g.bench_function("set_line_unicode", |b| {
-        b.iter(|| buf.set_line(0, Graphemes::extended(black_box(UNICODE), &mut arena), None))
+        b.iter(|| buf.text(Point::ZERO, black_box(UNICODE), None))
     });
 
     // A whole screen of text, row by row — the unit a full repaint pays.
     g.bench_function("set_screen_ascii_120x40", |b| {
         b.iter(|| {
             for y in 0..40 {
-                buf.set_line(
-                    y,
-                    Graphemes::extended(black_box(row.as_str()), &mut arena),
-                    None,
-                );
+                buf.text(Point::new(0, y), black_box(row.as_str()), None);
             }
         })
     });
@@ -91,54 +81,53 @@ fn bench_drawing(c: &mut Criterion) {
 
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
-    let mut surface = Surface::new(&mut buf, &mut arena);
-    let mut ctx = Painter::new(&mut surface);
+    let mut ctx = Painter::new(SurfaceRef::new(&mut buf, &mut arena));
     g.bench_function("text_ascii_row_120", |b| {
         b.iter(|| {
-            ctx.text(Point::new(0, 0), black_box(row.as_str()));
+            ctx.text(Point::new(0, 0), black_box(row.as_str()), None);
         })
     });
 
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
-    let mut surface = Surface::new(&mut buf, &mut arena);
+    let mut surface = SurfaceRef::new(&mut buf, &mut arena);
     let mut ctx = Painter::new(&mut surface);
 
     g.bench_function("text_unicode_row", |b| {
         b.iter(|| {
-            ctx.text(Point::new(0, 0), black_box(UNICODE));
+            ctx.text(Point::new(0, 0), black_box(UNICODE), None);
         })
     });
 
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
-    let mut surface = Surface::new(&mut buf, &mut arena);
+    let mut surface = SurfaceRef::new(&mut buf, &mut arena);
     let mut ctx = Painter::new(&mut surface);
     g.bench_function("put_ascii", |b| {
         b.iter(|| {
-            ctx.put(Point::new(5, 5), black_box('x'));
+            ctx.put(Point::new(5, 5), black_box('x'), None);
         })
     });
 
     // Rect fill — every cell of the screen, one `set_grapheme` at a time.
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
-    let mut surface = Surface::new(&mut buf, &mut arena);
-    let mut ctx = Painter::new(&mut surface);
+    let mut surface = SurfaceRef::new(&mut buf, &mut arena);
+    let mut ctx = Painter::new(surface);
     g.bench_function("rect_fill_120x40", |b| {
         b.iter(|| {
-            ctx.fill(black_box(Rect::bounds(0, 0, 120, 40)));
+            ctx.fill(black_box(Rect::new(0, 0, 120, 40)), None);
         })
     });
 
     let mut buf = Buffer::new(120, 40);
     let mut arena = Arena::new();
-    let mut surface = Surface::new(&mut buf, &mut arena);
+    let mut surface = SurfaceRef::new(&mut buf, &mut arena);
     let mut ctx = Painter::new(&mut surface);
     g.bench_function("text_full_screen_120x40", |b| {
         b.iter(|| {
             for y in 0..40u16 {
-                ctx.text(Point::new(0, y), black_box(row.as_str()));
+                ctx.text(Point::new(0, y), black_box(row.as_str()), None);
             }
         })
     });
@@ -162,9 +151,9 @@ fn build_document(document: &mut Document<'static>, rows: usize, cols: usize) ->
                 Element::div()
                     .flex()
                     .flex_col()
-                    .border(Border::Solid)
+                    .border(BorderStyle::Solid)
                     .py(1)
-                    .bg(ansi::Color::Blue),
+                    .background(ansi::Color::Blue),
                 At::Child(row),
             );
             let text: String = LOREM
@@ -174,9 +163,10 @@ fn build_document(document: &mut Document<'static>, rows: usize, cols: usize) ->
                 .take(4)
                 .collect::<Vec<_>>()
                 .join(" ");
-            spans.push(
-                document.insert_at(Element::span(text).fg(ansi::Color::White), At::Child(cell)),
-            );
+            spans.push(document.insert_at(
+                Element::span(text).foreground(ansi::Color::White),
+                At::Child(cell),
+            ));
         }
     }
 
@@ -219,55 +209,5 @@ fn bench_document(c: &mut Criterion) {
     g.finish();
 }
 
-fn bench_paint(c: &mut Criterion) {
-    let mut g = c.benchmark_group("paint");
-    g.warm_up_time(Duration::from_millis(300));
-    g.measurement_time(Duration::from_secs(2));
-
-    let space = Spacing::new(Space::Value(120), Space::Value(40));
-    let mut document = Document::new();
-    build_document(&mut document, 5, 4);
-    document.measure(space).unwrap();
-
-    let mut buf = Buffer::new(120, 40);
-    let mut arena = Arena::new();
-    g.bench_function("paint_5x4_120x40", |b| {
-        b.iter(|| {
-            buf.clear();
-            document
-                .paint_into(&mut Painter::new(&mut Surface::new(
-                    &mut buf, &mut arena,
-                )))
-                .unwrap();
-        })
-    });
-
-    // Bigger screen and tree, for scaling.
-    let space = Spacing::new(Space::Value(240), Space::Value(80));
-    let mut document = Document::new();
-    build_document(&mut document, 10, 8);
-    document.measure(space).unwrap();
-    let mut buf = Buffer::new(240, 80);
-    let mut arena = Arena::new();
-    g.bench_function("paint_10x8_240x80", |b| {
-        b.iter(|| {
-            buf.clear();
-            document
-                .paint_into(&mut Painter::new(&mut Surface::new(
-                    &mut buf, &mut arena,
-                )))
-                .unwrap();
-        })
-    });
-
-    g.finish();
-}
-
-criterion_group!(
-    benches,
-    bench_buffer,
-    bench_drawing,
-    bench_document,
-    bench_paint,
-);
+criterion_group!(benches, bench_buffer, bench_drawing, bench_document,);
 criterion_main!(benches);

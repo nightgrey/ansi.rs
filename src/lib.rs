@@ -15,7 +15,6 @@
 #![feature(const_try)]
 #![feature(bound_copied)]
 #![feature(const_clone)]
-#![feature(slice_get_slice)]
 #![feature(int_roundings)]
 #![feature(str_internals)]
 #![feature(const_range)]
@@ -27,62 +26,28 @@
 #![feature(iter_collect_into)]
 #![feature(once_cell_get_mut)]
 #![feature(const_closures)]
-//! A terminal UI toolkit built around a solved frame geometry and one paint
-//! path.
-//!
-//! # The pipeline
-//!
-//! ```text
-//! Content ──► Renderer ──► Presenter ──► Encoder ──► tty
-//! measure     compose       diff          bytes
-//! ```
-//!
-//! Every stage reads the same solved [`Screen`] and keeps only its own belief
-//! about the terminal. `Screen` is branched on in exactly two places: the
-//! layout solve ([`Screen::spacing`]) and addressing ([`Anchor`]).
-//!
-//! # Vocabulary
-//!
-//! One concept, one name, one owner:
-//!
-//! | Concept | Type | Owns |
-//! |---|---|---|
-//! | cells | [`Buffer`] | the flat `Cell` grid |
-//! | glyph store | [`Arena`] | interned extended clusters |
-//! | paint target | [`Surface`] | `&mut Buffer` + `&mut Arena` |
-//! | drawing state | [`Painter`] | clip, origin, style |
-//! | retained content | [`Document`] | the element tree |
-//! | frame driver | [`App`] | `Delta<Screen>`, session, the stages |
-//! | compose | [`Renderer`] | arena + back buffer |
-//! | diff | [`Presenter`] | front buffer + span scratch |
-//! | bytes | [`Encoder`] | out, pen, anchor |
-//!
-//! [`Painter`] is the immediate-mode API over a `Surface`; [`Document`] is the
-//! retained-mode `Content`. Both paint through the same `Surface`, so clipping
-//! and damage have exactly one implementation.
+#![feature(reentrant_lock)]
+#![feature(str_as_str)]
+#![feature(control_flow_into_value)]
+#![feature(duration_millis_float)]
+#![feature(slice_iter_mut_as_mut_slice)]
+#![feature(range_into_bounds)]
 extern crate core;
 
-// Frame driver: `App`, `Screen`, `Content`.
-mod app;
-pub use app::*;
+mod compositor;
+pub use compositor::*;
 
-// Retained content: `Document`, `Element`, layout and style.
 mod document;
 pub use document::*;
 
-// The frame pipeline: `Renderer`, `Presenter`, `Encoder`, `Surface`, `Painter`.
 mod renderer;
 pub use renderer::*;
 
-// Cells and their grid.
-mod cell;
-pub use cell::*;
-
-// Glyph storage: `Grapheme`, `Arena`, resolution.
-mod grapheme;
-pub use grapheme::*;
-
+// The cell grid: `Buffer` and its slices.
 mod buffer;
 pub use buffer::*;
 
-pub mod symbols;
+// Immediate-mode layout tree: `Mono` and the element wrappers.
+mod layout_style;
+pub mod mono;
+pub use layout_style::*;

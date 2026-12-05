@@ -37,7 +37,7 @@ impl<N: Number + SaturatingAdd<N, Output = N> + SaturatingSub<N, Output = N> + O
             bottom,
         } = rhs;
 
-        Rect::new(
+        Rect::min_max(
             Point::new(self.min.x.add(left), self.min.y.add(top)),
             Point::new(self.max.x.sub(right), self.max.y.sub(bottom)),
         )
@@ -51,16 +51,59 @@ impl<N: Number + SaturatingAdd<N, Output = N> + SaturatingSub<N, Output = N> + O
             bottom,
         } = rhs;
 
-        Rect::new(
-            Point::new(
-                self.min.x.saturating_add(left),
-                self.min.y.saturating_add(top),
-            ),
-            Point::new(
-                self.max.x.saturating_sub(right),
-                self.max.y.saturating_sub(bottom),
-            ),
-        )
+        // `Rect::new` would normalize crossed corners and hand back a flipped,
+        // non-empty rect when the inset exceeds a dimension — clamp instead,
+        // so an over-inset collapses to a degenerate rect at the inset origin.
+        let min = Point::new(
+            self.min.x.saturating_add(left),
+            self.min.y.saturating_add(top),
+        );
+        let max = Point::new(
+            self.max.x.saturating_sub(right).max(min.x),
+            self.max.y.saturating_sub(bottom).max(min.y),
+        );
+
+        Rect { min, max }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Bounded;
+
+    #[test]
+    fn rect_inset_shrinks_from_all_edges() {
+        let rect = Rect::min_max(Point::new(0, 0), Point::new(10, 10));
+        let inset = rect.saturating_inset(Edges::new(2, 3, 4, 5));
+
+        assert_eq!(inset.min(), Point::new(5, 2));
+        assert_eq!(inset.max(), Point::new(7, 6));
+    }
+
+    #[test]
+    fn rect_saturating_inset_collapses_instead_of_flipping() {
+        // An over-inset used to hand back a *flipped, non-empty* rect:
+        // `Rect::new` normalizes crossed corners. The clamp must collapse the
+        // rect to a degenerate rect at the inset origin.
+        let rect = Rect::min_max(Point::new(0, 0), Point::new(10, 10));
+
+        // Exactly covering: degenerate at the inset origin.
+        let inset = rect.saturating_inset(Edges::new(5, 5, 5, 5));
+        assert_eq!(inset.min(), Point::new(5, 5));
+        assert_eq!(inset.max(), Point::new(5, 5));
+        assert!(inset.is_degenerate());
+
+        // Over-inset: still clamped to the inset origin.
+        let inset = rect.saturating_inset(Edges::new(6, 6, 6, 6));
+        assert_eq!(inset.min(), Point::new(6, 6));
+        assert_eq!(inset.max(), Point::new(6, 6));
+        assert!(inset.is_degenerate());
+
+        // Per-axis independence: over-inset in one axis only.
+        let inset = rect.saturating_inset(Edges::new(1, 9, 1, 1));
+        assert_eq!(inset.min(), Point::new(1, 1));
+        assert_eq!(inset.max(), Point::new(1, 9));
     }
 }
 

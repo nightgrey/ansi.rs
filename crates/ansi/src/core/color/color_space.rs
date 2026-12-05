@@ -4,10 +4,14 @@
 #[derive(Default, Debug, Clone, Copy, Eq, PartialEq)]
 #[repr(u8)]
 pub enum ColorSpace {
+    /// No color space (unset).
     #[default]
     None,
+    /// One of the sixteen base ANSI colors.
     Base,
+    /// An index into the 256-color extended palette.
     Extended,
+    /// 24-bit true color.
     Rgb,
 }
 

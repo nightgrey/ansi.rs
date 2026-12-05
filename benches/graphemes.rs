@@ -7,11 +7,16 @@
 //! classifications a second, which is why a single avoidable atomic load or
 //! table indirection in `classify` is worth naming.
 
+use ansi::{Attribute, Color, Style};
+use bstr::ByteSlice;
 use criterion::{Criterion, criterion_group, criterion_main};
-use kosmos::GraphemeClassifier;
-use kosmos::{Arena, Grapheme, Graphemes, Source, Sources};
+use kosmos::{
+    Arena, Buffer, Classification, Context, Grapheme, Graphemes, Input, IntoGraphemes,
+    SegmentationExt,
+};
 use std::hint::black_box;
 use std::time::Duration;
+use unicode_segmentation::UnicodeSegmentation;
 
 /// A row of plain ASCII — the overwhelmingly common case, and the one whose
 /// cost the whole encoding exists to keep flat.
@@ -31,53 +36,106 @@ const EXTENDED: [&str; 6] = [
     "☺\u{FE0F}",
     "a\u{0300}\u{0301}",
 ];
-
-// ------------------------------------------------------------- classify --
-
-/// [`Source::classify`] per shape. The ASCII arm is the hot one: it decides a
-/// byte's width and class, and everything else in the pipeline is downstream of
-/// its answer.
-fn bench_classify(c: &mut Criterion) {
-    let mut g = c.benchmark_group("classify");
+fn bench_write(c: &mut Criterion) {
+    let mut g = c.benchmark_group("write");
     g.warm_up_time(Duration::from_millis(200));
     g.measurement_time(Duration::from_millis(800));
 
-    g.bench_function("ascii_byte", |b| b.iter(|| black_box(b'x').classify()));
-    g.bench_function("ascii_char", |b| b.iter(|| black_box('x').classify()));
-    g.bench_function("latin1_char", |b| b.iter(|| black_box('é').classify()));
-    g.bench_function("cjk_char", |b| b.iter(|| black_box('中').classify()));
-    g.bench_function("emoji_char", |b| b.iter(|| black_box('🎉').classify()));
+    g.bench_function("ascii", |b| {
+        let mut arena = Arena::new();
+        let mut buffer = Buffer::new(1000, 1000);
+
+        b.iter(|| {
+            buffer.write(
+                ..,
+                black_box(ASCII_ROW.segment().graphemes().with(&mut arena)),
+                None,
+            );
+        })
+    });
+
+    g.bench_function("unicode", |b| {
+        let mut arena = Arena::new();
+        let mut buffer = Buffer::new(1000, 1000);
+
+        b.iter(|| {
+            buffer.write(
+                ..,
+                black_box(UNICODE_ROW.segment().graphemes().with(&mut arena)),
+                None,
+            );
+        })
+    });
+
+    g.bench_function("unicode_styled", |b| {
+        let mut arena = Arena::new();
+        let mut buffer = Buffer::new(1000, 1000);
+
+        b.iter(|| {
+            buffer.write(
+                ..,
+                black_box(UNICODE_ROW.segment().graphemes().with(&mut arena)),
+                Some(
+                    Style::new()
+                        .background(Color::Blue)
+                        .with(Attribute::Bold | Attribute::Underline),
+                ),
+            );
+        })
+    });
+
+    g.bench_function("ascii_styled", |b| {
+        let mut arena = Arena::new();
+        let mut buffer = Buffer::new(1000, 1000);
+
+        b.iter(|| {
+            buffer.write(
+                ..,
+                black_box(ASCII_ROW.segment().graphemes().with(&mut arena)),
+                Some(
+                    Style::new()
+                        .background(Color::Blue)
+                        .with(Attribute::Bold | Attribute::Underline),
+                ),
+            );
+        })
+    });
+    g.finish();
+}
+
+/// [`Input::class`] per shape. The ASCII arm is the hot one: it decides a
+/// byte's width and class, and everything else in the pipeline is downstream of
+/// its answer.
+fn bench_class(c: &mut Criterion) {
+    let mut g = c.benchmark_group("class");
+    g.warm_up_time(Duration::from_millis(200));
+    g.measurement_time(Duration::from_millis(800));
+
+    g.bench_function("ascii_byte", |b| b.iter(|| black_box(b'x').class()));
+    g.bench_function("ascii_char", |b| b.iter(|| black_box('x').class()));
+    g.bench_function("latin1_char", |b| b.iter(|| black_box('é').class()));
+    g.bench_function("cjk_char", |b| b.iter(|| black_box('中').class()));
+    g.bench_function("emoji_char", |b| b.iter(|| black_box('🎉').class()));
     g.bench_function("combining_char", |b| {
-        b.iter(|| black_box('\u{0301}').classify())
+        b.iter(|| black_box('\u{0301}').class())
     });
 
-    // Cluster classification: the single-scalar fast path vs. the real walk.
-    g.bench_function("cluster_single_scalar", |b| {
-        b.iter(|| black_box("a").classify())
+    // Grapheme classification: the single-scalar fast path vs. the real walk.
+    g.bench_function("cluster/simple", |b| b.iter(|| black_box("a").class()));
+    g.bench_function("cluster/combining", |b| {
+        b.iter(|| black_box("e\u{0301}").class())
     });
-    g.bench_function("cluster_combining", |b| {
-        b.iter(|| black_box("e\u{0301}").classify())
+    g.bench_function("cluster/zwj_family", |b| {
+        b.iter(|| black_box("👨\u{200D}👩\u{200D}👧").class())
     });
-    g.bench_function("cluster_zwj_family", |b| {
-        b.iter(|| black_box("👨\u{200D}👩\u{200D}👧").classify())
-    });
-    g.bench_function("cluster_flag", |b| b.iter(|| black_box("🇩🇪").classify()));
-
-    // Straight at the classifier, bypassing the `Source` dispatch, so the
-    // enum's overhead is visible as the difference.
-    g.bench_function("classifier_direct_ascii", |b| {
-        b.iter(|| GraphemeClassifier::ascii(black_box(b'x')))
-    });
-    g.bench_function("classifier_direct_char", |b| {
-        b.iter(|| GraphemeClassifier::char(black_box('中')))
-    });
+    g.bench_function("cluster/flag", |b| b.iter(|| black_box("🇩🇪").class()));
 
     // A whole row, which is the unit an actual frame pays in.
     g.bench_function("row_ascii_120", |b| {
         b.iter(|| {
             let mut total = 0u32;
             for ch in black_box(ASCII_ROW).chars() {
-                total += ch.classify().0 as u32;
+                total += ch.class().display_width() as u32;
             }
             total
         })
@@ -95,20 +153,18 @@ fn bench_mint(c: &mut Criterion) {
     g.warm_up_time(Duration::from_millis(200));
     g.measurement_time(Duration::from_millis(800));
 
-    g.bench_function("from_ascii", |b| {
-        b.iter(|| Grapheme::from_ascii(black_box(b'x')))
-    });
+    g.bench_function("from_ascii", |b| b.iter(|| Grapheme::from(black_box(b'x'))));
     g.bench_function("from_char_ascii", |b| {
-        b.iter(|| Grapheme::from_char(black_box('x')))
+        b.iter(|| Grapheme::from(black_box('x')))
     });
     g.bench_function("from_char_cjk", |b| {
-        b.iter(|| Grapheme::from_char(black_box('中')))
+        b.iter(|| Grapheme::from(black_box('中')))
     });
     g.bench_function("try_from_str_single", |b| {
-        b.iter(|| Grapheme::try_from_str(black_box("a")))
+        b.iter(|| Grapheme::try_from(black_box("a")))
     });
     g.bench_function("try_from_str_multi", |b| {
-        b.iter(|| Grapheme::try_from_str(black_box("e\u{0301}")))
+        b.iter(|| Grapheme::try_from(black_box("e\u{0301}")))
     });
 
     g.finish();
@@ -118,41 +174,80 @@ fn bench_mint(c: &mut Criterion) {
 
 /// Splitting a string into clusters — UAX #29 segmentation, plus the two
 /// filtered tiers layered on it.
-fn bench_segment(c: &mut Criterion) {
-    let mut g = c.benchmark_group("segment");
+fn bench_segmentation(c: &mut Criterion) {
+    let mut g = c.benchmark_group("segmentation");
     g.warm_up_time(Duration::from_millis(200));
     g.measurement_time(Duration::from_millis(800));
 
-    g.bench_function("into_sources_ascii_120", |b| {
-        b.iter(|| black_box(ASCII_ROW).into_sources().count())
+    g.bench_function("custom/ascii", |b| {
+        b.iter(|| black_box(ASCII_ROW).segment().count())
     });
-    g.bench_function("into_sources_unicode", |b| {
-        b.iter(|| black_box(UNICODE_ROW).into_sources().count())
+    g.bench_function("custom/unicode", |b| {
+        b.iter(|| black_box(UNICODE_ROW).segment().count())
     });
-
+    g.bench_function("bstr/ascii", |b| {
+        b.iter(|| ByteSlice::graphemes(black_box(ASCII_ROW).as_bytes()).count())
+    });
+    g.bench_function("bstr/unicode", |b| {
+        b.iter(|| ByteSlice::graphemes(black_box(UNICODE_ROW).as_bytes()).count())
+    });
+    g.bench_function("unicode_segmentation/ascii", |b| {
+        b.iter(|| UnicodeSegmentation::graphemes(black_box(ASCII_ROW), true).count())
+    });
+    g.bench_function("unicode_segmentation/unicode", |b| {
+        b.iter(|| {
+            UnicodeSegmentation::graphemes(black_box(UNICODE_ROW), true)
+                .graphemes()
+                .count()
+        })
+    });
     g.finish();
 }
 
 // ------------------------------------------------------------- handles --
 
-/// Segmentation *and* minting — what a row of text costs on its way to cells.
-fn bench_handles(c: &mut Criterion) {
-    let mut g = c.benchmark_group("handles");
+/// Clusters *and* minting — what a row of text costs on its way to cells.
+fn bench_iter(c: &mut Criterion) {
+    let mut g = c.benchmark_group("iter");
     g.warm_up_time(Duration::from_millis(200));
     g.measurement_time(Duration::from_millis(800));
 
-    g.bench_function("inlined_ascii_120", |b| {
-        b.iter(|| black_box(ASCII_ROW).graphemes().count())
+    g.bench_function("ascii", |b| {
+        b.iter(|| black_box(ASCII_ROW).segment().graphemes().count())
     });
 
     let mut arena = Arena::new();
-    g.bench_function("interned_ascii_120", |b| {
-        b.iter(|| Graphemes::extended(black_box(ASCII_ROW), &mut arena).count())
+    g.bench_function("ascii_with_context", |b| {
+        b.iter(|| {
+            black_box(ASCII_ROW)
+                .segment()
+                .graphemes()
+                .with(&mut arena)
+                .count()
+        })
     });
 
     let mut arena = Arena::new();
-    g.bench_function("interned_unicode", |b| {
-        b.iter(|| Graphemes::extended(black_box(UNICODE_ROW), &mut arena).count())
+    g.bench_function("unicode_with_context", |b| {
+        b.iter(|| {
+            black_box(UNICODE_ROW)
+                .segment()
+                .graphemes()
+                .with(&mut arena)
+                .count()
+        })
+    });
+
+    let mut arena = Arena::new();
+    g.bench_function("threading/ascii/graphemes_context_loose", |b| {
+        b.iter(|| {
+            black_box(ASCII_ROW)
+                .segment()
+                .graphemes()
+                .with(&mut arena)
+                .unwrap_or_replacement()
+                .count()
+        })
     });
 
     g.finish();
@@ -172,25 +267,25 @@ fn bench_arena(c: &mut Criterion) {
     // hash + index probe + byte compare that returns an existing slot.
     let mut arena = Arena::new();
     for cluster in EXTENDED {
-        arena.insert(cluster);
+        arena.try_allocate(cluster);
     }
-    g.bench_function("intern_dedup_hit", |b| {
-        b.iter(|| arena.insert(black_box("👨\u{200D}👩\u{200D}👧")))
+    g.bench_function("insert_dedup", |b| {
+        b.iter(|| arena.try_insert(black_box("👨\u{200D}👩\u{200D}👧")))
     });
 
     // Single scalars must never reach the arena at all — this is the check
     // that the inline fast path stays in front of the hash.
-    g.bench_function("intern_inline_bypass", |b| {
-        b.iter(|| arena.insert(black_box('中')))
+    g.bench_function("insert_inline", |b| {
+        b.iter(|| arena.try_insert(black_box('中')))
     });
 
     // Cold: a fresh arena per batch, so each cluster is a genuine append.
-    g.bench_function("intern_fresh", |b| {
+    g.bench_function("insert_allocate", |b| {
         b.iter_batched(
             Arena::new,
             |mut arena| {
                 for cluster in EXTENDED {
-                    arena.insert(cluster);
+                    arena.try_allocate(cluster);
                 }
                 arena
             },
@@ -210,10 +305,11 @@ fn bench_arena(c: &mut Criterion) {
 
 criterion_group!(
     benches,
-    bench_classify,
+    bench_write,
+    bench_class,
     bench_mint,
-    bench_segment,
-    bench_handles,
+    bench_segmentation,
+    bench_iter,
     bench_arena,
 );
 criterion_main!(benches);

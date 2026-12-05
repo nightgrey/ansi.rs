@@ -8,6 +8,8 @@ use std::fmt::Debug;
 use std::str::FromStr;
 use tinyvec::ArrayVec;
 
+/// The intermediate bytes (0x20–0x2F) of an ANSI sequence, of which there
+/// are at most two.
 #[derive(
     Eq, Clone, Copy, PartialOrd, Ord, Deref, DerefMut, Index, IndexMut, AsMut, IntoIterator,
 )]
@@ -16,8 +18,10 @@ use tinyvec::ArrayVec;
 pub struct Intermediates(ArrayVec<[Inter; 2]>);
 
 impl Intermediates {
+    /// The maximum number of intermediate bytes (two).
     pub const CAPACITY: usize = 2;
 
+    /// An empty `Intermediates` (no bytes).
     #[inline]
     #[must_use]
     pub fn empty() -> Self {
@@ -47,12 +51,16 @@ impl Intermediates {
     /// # Examples
     ///
     /// ```
-    /// # use ansi::models::{Inter, Intermediates,ParseAnsiCharError};
+    /// use ansi::{Intermediates, ParseAnsiCharError};
     ///
-    /// assert_eq!(Intermediates::try_from_iter(b"$!").map(Intermediates::as_str), Ok("$!"));
+    /// assert_eq!(
+    ///     Intermediates::try_from_iter(['$', '!']),
+    ///     Ok(Intermediates::from_str_lossy("$!"))
+    /// );
     ///
-    /// // Fails if the iterator contains more than two items or any character is invalid.
+    /// // Fails if any character is invalid...
     /// assert_eq!(Intermediates::try_from_iter(['a', 'b']), Err(ParseAnsiCharError::Invalid));
+    /// // ...or if more than two items are given.
     /// assert_eq!(Intermediates::try_from_iter(['$', '$', '$']), Err(ParseAnsiCharError::Overflow));
     /// ```
     #[inline]
@@ -84,11 +92,17 @@ impl Intermediates {
             .map(Self)
     }
 
+    /// Creates `Intermediates` from a byte slice.
+    ///
+    /// See [`Intermediates::try_from_iter`].
     #[inline]
     pub fn try_from_bytes(bytes: &[u8]) -> Result<Self, ParseAnsiCharError> {
         Self::try_from_iter(bytes.iter().copied())
     }
 
+    /// Creates `Intermediates` from a string.
+    ///
+    /// See [`Intermediates::try_from_iter`].
     #[inline]
     pub fn try_from_str(string: &str) -> Result<Self, ParseAnsiCharError> {
         // NOTE: The original implementation used `filter_map`, which silently skips
@@ -96,6 +110,9 @@ impl Intermediates {
         Self::try_from_iter(string.chars())
     }
 
+    /// Creates `Intermediates` from a slice of characters.
+    ///
+    /// See [`Intermediates::try_from_iter`].
     #[inline]
     pub fn try_from_chars(chars: &[char]) -> Result<Self, ParseAnsiCharError> {
         Self::try_from_iter(chars.iter().copied())
@@ -109,14 +126,14 @@ impl Intermediates {
     /// # Examples
     ///
     /// ```
-    /// # use ansi::models::{Inter, Intermediates};
+    /// use ansi::Intermediates;
     ///
     /// // Only takes items until an invalid character is encountered.
-    /// let intermediates = Intermediates::from_iter_lossy(['a', Inter::Space]);
+    /// let intermediates = Intermediates::from_iter_lossy(['a', '$']);
     /// assert_eq!(intermediates.as_str(), "");
     ///
     /// // Only takes at most two items.
-    /// let intermediates = Intermediates::from_iter_lossy(b"$$$$$");
+    /// let intermediates = Intermediates::from_iter_lossy("$$$$$".chars());
     /// assert_eq!(intermediates.as_str(), "$$");
     /// ```
     #[inline]
@@ -184,6 +201,8 @@ impl Intermediates {
         self.0.push(Inter::try_from(intermediate).unwrap());
     }
 
+    /// Pushes an intermediate onto the end, reporting invalid input or
+    /// overflow instead of panicking.
     #[inline]
     pub fn try_push<T>(&mut self, intermediate: T) -> Result<(), ParseAnsiCharError>
     where
@@ -201,6 +220,7 @@ impl Intermediates {
         }
     }
 
+    /// The intermediates as a slice.
     #[inline]
     #[must_use]
     pub const fn as_slice(&self) -> &[Inter] {

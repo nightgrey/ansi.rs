@@ -18,15 +18,21 @@
 //! | flat | [`get`](Parameterized::get), [`get_or`](Parameterized::get_or), [`iter`](Parameterized::iter), [`iter_or`](Parameterized::iter_or), [`len`](Parameterized::len) | [`param`](Parameterized::param), [`param_or`](Parameterized::param_or), [`param_mut`](ParameterizedMut::param_mut) |
 //! | group | [`main`](Parameterized::main), [`main_or`](Parameterized::main_or), [`sub`](Parameterized::sub), [`sub_or`](Parameterized::sub_or), [`has_subs`](Parameterized::has_subs), [`group`](Parameterized::group), [`group_or`](Parameterized::group_or), [`groups`](Parameterized::groups), [`groups_or`](Parameterized::groups_or), [`count`](Parameterized::count) | [`param_group`](Parameterized::param_group), [`param_group_or`](Parameterized::param_group_or), [`param_groups`](Parameterized::param_groups), [`param_group_mut`](ParameterizedMut::param_group_mut), [`param_groups_mut`](ParameterizedMut::param_groups_mut) |
 
-use crate::{Param, Parameters, Params};
-use utils::{Nested, NestedFixedMut, NestedIter, NestedIterMut, NestedVariableMut};
+use crate::{Param, Parameters, ParametersError, Params};
+use std::fmt::Debug;
+use utils::{
+    Nested, NestedFixedMut, NestedInfallibleMut, NestedIter, NestedIterMut, NestedVariableMut,
+};
 
-pub trait Parameterized {
+/// Read access to the ANSI parameters carried by a sequence, in their
+/// nested (main-`:`-sub) layout.
+pub trait Parameterized: Debug {
     type Inner: Nested<Param, u8>;
 
     /// The underlying nested storage.
     fn inner(&self) -> &Self::Inner;
 
+    /// Consumes the parameters, returning the underlying nested storage.
     fn into_inner(self) -> Self::Inner
     where
         Self: Sized;
@@ -76,6 +82,7 @@ pub trait Parameterized {
         self.inner().len()
     }
 
+    /// `true` if there are no parameters at all.
     #[inline]
     fn is_empty(&self) -> bool {
         self.inner().is_empty()
@@ -195,6 +202,7 @@ pub trait Parameterized {
     }
 }
 
+/// [`Parameterized`] plus mutation and growth, for the owned storage types.
 pub trait ParameterizedMut: Parameterized {
     type InnerMut: NestedVariableMut<Param, u8>;
 
@@ -239,6 +247,12 @@ pub trait ParameterizedMut: Parameterized {
         items: impl IntoIterator<Item = U>,
     ) -> Result<(), <Self::InnerMut as NestedVariableMut<Param, u8>>::Error> {
         self.inner_mut().try_extend_group(items)
+    }
+
+    fn try_separate(
+        &mut self,
+    ) -> Result<(), <Self::InnerMut as NestedVariableMut<Param, u8>>::Error> {
+        self.inner_mut().try_separate()
     }
 
     /// Keeps only the first `len` parameters (flat), removing the rest.
@@ -297,5 +311,54 @@ pub trait ParameterizedMut: Parameterized {
     #[inline]
     fn param_groups_mut(&mut self) -> NestedIterMut<'_, Param, u8> {
         self.inner_mut().groups_mut()
+    }
+}
+
+impl<P: Parameterized> Parameterized for &P {
+    type Inner = P::Inner;
+
+    fn inner(&self) -> &Self::Inner {
+        P::inner(self)
+    }
+
+    fn into_inner(self) -> Self::Inner
+    where
+        Self: Sized,
+    {
+        panic!("")
+    }
+
+    fn as_params(&self) -> Params<'_> {
+        P::as_params(self)
+    }
+}
+
+impl<P: Parameterized> Parameterized for &mut P {
+    type Inner = P::Inner;
+
+    fn inner(&self) -> &Self::Inner {
+        P::inner(self)
+    }
+
+    fn into_inner(self) -> Self::Inner
+    where
+        Self: Sized,
+    {
+        todo!()
+    }
+
+    fn as_params(&self) -> Params<'_> {
+        P::as_params(self)
+    }
+}
+impl<P: ParameterizedMut> ParameterizedMut for &mut P {
+    type InnerMut = P::InnerMut;
+
+    fn inner_mut(&mut self) -> &mut Self::InnerMut {
+        P::inner_mut(self)
+    }
+
+    fn capacity(&self) -> usize {
+        P::capacity(self)
     }
 }

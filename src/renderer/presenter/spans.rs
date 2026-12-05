@@ -1,15 +1,26 @@
-use crate::Buffer;
-use crate::renderer::encoder::pen::Span;
+use crate::{Buffer, Span};
 
+/// The dirty spans of two buffers: the minimal set of row ranges where
+/// `front` and `back` differ, sorted by (row, column) and never overlapping.
+///
+/// A span boundary never splits a wide grapheme's head/continuation pair in
+/// either buffer, so every span is printable on its own.
 #[derive(Debug, Clone, Copy)]
 pub struct Spans<'a> {
+    /// What the terminal shows.
     front: &'a Buffer,
+    /// The frame just composed.
     back: &'a Buffer,
+    /// The row the scan is on.
     y: u16,
+    /// The column the scan is at.
     x: u16,
 }
 
 impl<'a> Spans<'a> {
+    /// Diff `front` against `back` and iterate their dirty spans.
+    ///
+    /// Both buffers must be the same size.
     #[must_use]
     pub fn new(front: &'a Buffer, back: &'a Buffer) -> Self {
         debug_assert_eq!(
@@ -24,6 +35,9 @@ impl<'a> Spans<'a> {
         }
     }
 
+    /// Wrap this iterator so that spans separated by a small gap on the same
+    /// row are merged into one wider span (see [`Coalescing`]).
+    #[must_use]
     pub fn coalescing(self) -> Coalescing<Self> {
         Coalescing {
             inner: self,
@@ -38,7 +52,12 @@ impl Iterator for Spans<'_> {
 
     fn next(&mut self) -> Option<Span> {
         while self.y < self.back.height() {
-            let (prev, next) = (self.front.row(self.y), self.back.row(self.y));
+            let (prev, next) = unsafe {
+                (
+                    self.front.row_unchecked(self.y),
+                    self.back.row_unchecked(self.y),
+                )
+            };
 
             // Skip clean cells. The two scans below are one character apart
             // and mean opposite things — this one runs *to* the dirty run,
@@ -107,19 +126,25 @@ impl Iterator for Spans<'_> {
 
 const DEFAULT_GAP: u16 = 4;
 
+/// An iterator that merges dirty spans separated by a small gap on the same
+/// row into one wider span.
+///
 /// Merging is always *correct* (gap cells are unchanged; reprinting them
-/// from `next` is a visual no-op) — `max_gap` is purely the cost model:
+/// from `back` is a visual no-op) — the gap is purely the cost model:
 /// below ~4 cells, overprinting beats a cursor-motion escape.
 ///
-/// Relies on the input being sorted by (row, col) and non-overlapping,
-/// which `DirtySpans` guarantees by construction.
+/// Relies on the input being sorted by (row, column) and non-overlapping,
+/// which [`Spans`] guarantees by construction.
 #[derive(Debug, Clone, Copy)]
 pub struct Coalescing<I: Iterator<Item = Span>> {
     inner: I,
     gap: u16,
     pending: Option<Span>,
 }
+
 impl<I: Iterator<Item = Span>> Coalescing<I> {
+    /// Coalesce any iterator of spans, with the default gap.
+    #[must_use]
     pub fn from_iter(inner: I) -> Self {
         Self {
             inner,
@@ -127,18 +152,10 @@ impl<I: Iterator<Item = Span>> Coalescing<I> {
             pending: None,
         }
     }
-}
-impl<'a> Coalescing<Spans<'a>> {
-    pub fn new(front: &'a Buffer, back: &'a Buffer) -> Self {
-        Self {
-            inner: Spans::new(front, back),
-            gap: DEFAULT_GAP,
-            pending: None,
-        }
-    }
-}
 
-impl<I: Iterator<Item = Span>> Coalescing<I> {
+    /// Set the maximum gap (in cells) that a span will bridge to merge with
+    /// the next span on the same row.
+    #[must_use]
     pub fn with_gap(mut self, gap: u16) -> Self {
         self.gap = gap;
         self

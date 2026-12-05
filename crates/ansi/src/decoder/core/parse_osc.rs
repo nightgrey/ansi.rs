@@ -1,19 +1,19 @@
 use crate::control::*;
-use crate::decoder::{DecoderOptions, canceled_aborted, parse_alt, unknown};
-use crate::events::{Event, Key, KeyEvent, Meta, WithMeta};
+use crate::decoder::{DecoderEncoding, canceled_aborted, parse_alt, unknown};
+use crate::event::{Event, Key, KeyEvent, Meta, WithMeta};
 use crate::parser::skip::skip_osc_data;
 use crate::{DataString, Final, OscSequence, Sequence};
 use utils::Incremental;
 
-pub fn parse_osc(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Event> {
+pub fn parse_osc(b: &[u8], _flags: DecoderEncoding, more: bool) -> Incremental<Event> {
     if let Some(is_alt) = parse_alt(b, more) {
         return if is_alt {
-            Incremental::Ok(
+            Incremental::Some(
                 Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt)),
                 2,
             )
         } else {
-            Incremental::Advance(0)
+            Incremental::None(0)
         };
     }
     let mut i = 0;
@@ -53,9 +53,9 @@ pub fn parse_osc(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
     if i >= b.len() {
         if more {
             // Truncated: the terminator may still arrive.
-            return Incremental::Advance(0);
+            return Incremental::None(0);
         }
-        return Incremental::Ok(unknown(&b[..i]), i);
+        return Incremental::Some(unknown(&b[..i]), i);
     }
 
     let end = i; // end of the sequence data
@@ -64,15 +64,15 @@ pub fn parse_osc(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
     let st = b[i - 1];
     // Check the 7-bit ST (string terminator) character.
     match st {
-        CAN | SUB => return Incremental::Ok(canceled_aborted(&b[..i]), i),
+        CAN | SUB => return Incremental::Some(canceled_aborted(&b[..i]), i),
         ESC => {
             if more && i >= b.len() {
                 // Truncated: the `\` of a 7-bit ST may still arrive.
-                return Incremental::Advance(0);
+                return Incremental::None(0);
             }
             if i >= b.len() || b[i] != b'\\' {
                 if cmd == -1 || (start == 0 && end == 2) {
-                    return Incremental::Ok(
+                    return Incremental::Some(
                         Event::Key(KeyEvent::Down(Key::Char(b[1] as char)).and(Meta::Alt)),
                         2,
                     );
@@ -80,7 +80,7 @@ pub fn parse_osc(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
 
                 // No valid ST terminator: this is a cancelled sequence
                 // and should be ignored.
-                return Incremental::Ok(canceled_aborted(&b[..i]), i);
+                return Incremental::Some(canceled_aborted(&b[..i]), i);
             }
             i += 1;
         }
@@ -88,7 +88,7 @@ pub fn parse_osc(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
     }
 
     if end <= start {
-        return Incremental::Ok(
+        return Incremental::Some(
             Event::Sequence(Sequence::Osc(OscSequence {
                 data: DataString::new(&b[start..end]),
                 final_char: Final::from_u8(st),
@@ -137,7 +137,7 @@ pub fn parse_osc(b: &[u8], _flags: DecoderOptions, more: bool) -> Incremental<Ev
         }
     }
 
-    Incremental::Ok(
+    Incremental::Some(
         Event::Sequence(Sequence::Osc(OscSequence {
             data: DataString::new(&b[start..i]),
             final_char: Final::from_u8(st),

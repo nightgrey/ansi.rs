@@ -3,24 +3,19 @@ use maybe::Maybe;
 use std::io;
 use std::io::Write;
 
-/// [SGR] - Select Graphic Rendition
+/// [SGR](https://vt100.net/docs/vt510-rm/SGR.html) — Select Graphic Rendition
 ///
-/// Selects one or more character attributes at the same time.
+/// Selects one or more character attributes at the same time. After you
+/// select an attribute, the terminal applies it to all new characters
+/// received; if you move characters by scrolling, the attributes move with
+/// them.
 ///
 /// ## Format
 ///
 /// **CSI** *Ps* [ **;** *Ps* ... ] **m**
 ///
 /// ## Parameters
-/// - `Ps` can be anything that implements [`Styleable`], for example [`Style`] or [`Attributes`].
-///
-/// This control function selects visual character attributes.
-///
-/// After you select an attribute, the terminal applies that attribute to all new
-/// characters received. If you move characters by scrolling, then the attributes
-/// move with the characters.
-///
-/// [`SGR`]: https://vt100.net/docs/vt510-rm/SGR.html
+/// - `Ps` is a [`Style`].
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum SelectGraphicRendition {
     Reset,
@@ -30,6 +25,10 @@ pub enum SelectGraphicRendition {
 }
 
 impl SelectGraphicRendition {
+    /// Applies this SGR to `style` in place: `Reset` clears it, `Set`/`Unset`
+    /// merge in their attributes and colors, and `Diff` reconciles the change
+    /// from `from` to `to`.
+    #[inline]
     pub fn apply(&self, style: &mut Style) {
         match self {
             Self::Reset => *style = Style::None,
@@ -249,7 +248,7 @@ impl CostModel for SelectGraphicRendition {
     }
 }
 
-/// [SGR] - Color attribute
+/// [SGR](https://vt100.net/docs/vt510-rm/SGR.html) — Color attribute
 ///
 /// Selects a foreground, background, or underline color.
 ///
@@ -260,8 +259,6 @@ impl CostModel for SelectGraphicRendition {
 /// ## Parameters
 ///
 /// - *C* is a [`Color`]. If *C* is [`Color::None`], the attribute is reset.
-///
-/// [`SGR`]: https://vt100.net/docs/vt510-rm/SGR.html
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum ColorAttribute {
     Background(Color),
@@ -729,7 +726,7 @@ mod tests {
             Attribute::Bold | Attribute::Faint,
             Attribute::Italic | Attribute::Underline,
             Attribute::Strikethrough | Attribute::Overline,
-            Attribute::UnderlineCurly | Attribute::Frame | Attribute::Blink,
+            Attribute::Frame | Attribute::Blink,
             Attribute::All,
         ]
     }

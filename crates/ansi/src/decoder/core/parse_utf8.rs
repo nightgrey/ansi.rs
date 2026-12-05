@@ -1,19 +1,19 @@
 use crate::control::*;
-use crate::decoder::{DecoderOptions, parse_control, unknown};
-use crate::events::{Event, Key, KeyEvent, Meta};
+use crate::decoder::{DecoderEncoding, parse_control, unknown};
+use crate::event::{Event, Key, KeyEvent, Meta};
 use simdutf8::compat::from_utf8;
 use unicode_segmentation::UnicodeSegmentation;
 use utils::Incremental;
 
-pub fn parse_utf8(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Event> {
+pub fn parse_utf8(b: &[u8], flags: DecoderEncoding, more: bool) -> Incremental<Event> {
     if b.is_empty() {
-        return Incremental::Advance(0);
+        return Incremental::None(0);
     }
 
     let c = b[0];
     if c <= US || c == DEL {
         // Control codes get handled by parse_control.
-        return Incremental::Ok(parse_control(c, flags), 1);
+        return Incremental::Some(parse_control(c, flags), 1);
     } else if c < DEL {
         // ASCII printable characters
         let code = c as char;
@@ -23,7 +23,7 @@ pub fn parse_utf8(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Ev
             k.key = Key::Char(code.to_ascii_lowercase());
             k.meta |= Meta::Shift;
         }
-        return Incremental::Ok(Event::Key(k), 1);
+        return Incremental::Some(Event::Key(k), 1);
     }
 
     // Fast path for the common single-codepoint grapheme: decode just the
@@ -48,7 +48,7 @@ pub fn parse_utf8(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Ev
     {
         // Valid single codepoint with an ASCII byte after it.
         let ch = str.chars().next().unwrap_or(char::REPLACEMENT_CHARACTER);
-        return Incremental::Ok(Event::Key(KeyEvent::Down(Key::Char(ch))), len);
+        return Incremental::Some(Event::Key(KeyEvent::Down(Key::Char(ch))), len);
     }
 
     // // Multi-byte UTF-8: report the first grapheme cluster. Only the
@@ -60,9 +60,9 @@ pub fn parse_utf8(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Ev
     let str = match from_utf8(&b[..b.len().min(MAX_CLUSTER)]) {
         Ok(str) => str,
         Err(e) if e.valid_up_to() == 0 && e.error_len().is_none() && more => {
-            return Incremental::Advance(0);
+            return Incremental::None(0);
         }
-        Err(e) if e.valid_up_to() == 0 => return Incremental::Ok(unknown(&b[..1]), 1),
+        Err(e) if e.valid_up_to() == 0 => return Incremental::Some(unknown(&b[..1]), 1),
         Err(e) => from_utf8(&b[..e.valid_up_to()]).unwrap(),
     };
     // let mut cursor = GraphemeCursor::new(0, str.len(), true);
@@ -99,5 +99,5 @@ pub fn parse_utf8(b: &[u8], flags: DecoderOptions, more: bool) -> Incremental<Ev
         Key::Extended(cluster.into())
     };
 
-    Incremental::Ok(Event::Key(KeyEvent::Down(code)), cluster.len())
+    Incremental::Some(Event::Key(KeyEvent::Down(code)), cluster.len())
 }

@@ -2,7 +2,7 @@
 
 use crate::Params;
 use crate::core::Parameterized;
-use crate::events::{
+use crate::event::{
     Event, Meta, PointerButton, PointerEvent, PointerEventKind, ScrollButton, ScrollEvent,
     ScrollEventKind,
 };
@@ -37,7 +37,7 @@ pub fn parse_sgr_mouse_fast(b: &[u8], start: usize, more: bool) -> Option<Increm
         }
         if i == field_start {
             // No digit: ran off the end, or hit an omitted field / sub-param.
-            return (i >= b.len() && more).then_some(Incremental::Advance(0));
+            return (i >= b.len() && more).then_some(Incremental::None(0));
         }
         *slot = v as u16;
         if idx < 2 {
@@ -45,7 +45,7 @@ pub fn parse_sgr_mouse_fast(b: &[u8], start: usize, more: bool) -> Option<Increm
             match b.get(i) {
                 Some(b';') => i += 1,
                 Some(_) => return None,
-                None => return more.then_some(Incremental::Advance(0)),
+                None => return more.then_some(Incremental::None(0)),
             }
         }
     }
@@ -54,7 +54,7 @@ pub fn parse_sgr_mouse_fast(b: &[u8], start: usize, more: bool) -> Option<Increm
         Some(b'M') => false,
         Some(b'm') => true,
         Some(_) => return None,
-        None => return more.then_some(Incremental::Advance(0)),
+        None => return more.then_some(Incremental::None(0)),
     };
     i += 1;
     // (1,1) is the upper left; normalize to (0,0) — matching `parse_sgr_mouse`.
@@ -64,7 +64,7 @@ pub fn parse_sgr_mouse_fast(b: &[u8], start: usize, more: bool) -> Option<Increm
         nums[2].wrapping_sub(1),
         release,
     );
-    Some(Incremental::Ok(event, i))
+    Some(Incremental::Some(event, i))
 }
 
 /// Decodes the button bitfield shared by the X10 and SGR encodings.

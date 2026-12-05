@@ -3,6 +3,7 @@ mod escape;
 #[macro_use]
 mod macros;
 mod area;
+mod dsr;
 mod edit;
 mod erasure;
 mod kitty;
@@ -20,4 +21,5 @@ pub use mode::*;
 pub use scroll::*;
 pub use sgr::*;
 
+pub use dsr::*;
 pub use kitty::*;

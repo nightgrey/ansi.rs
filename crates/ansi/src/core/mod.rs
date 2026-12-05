@@ -1,19 +1,18 @@
 pub mod chars;
 pub mod color;
 pub mod data;
-pub mod events;
+pub mod event;
 pub mod intermediates;
-pub mod mode;
 pub mod parameters;
 pub mod sequence;
 pub mod style;
+pub mod symbols;
 
 pub use chars::*;
 pub use color::*;
 pub use data::*;
-pub use events::*;
+pub use event::*;
 pub use intermediates::*;
-pub use mode::*;
 pub use parameters::*;
 pub use sequence::*;
 pub use style::*;

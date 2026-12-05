@@ -1,3 +1,9 @@
+//! The ANSI byte state machine: the classic xterm.js parser states and
+//! actions, compiled into a static lookup table by the `transition!` macro.
+//!
+//! [`State::next`] and [`State::action`] read the table directly; the
+//! streaming [`crate::Decoder`] drives it through its own hand-rolled
+//! parser instead.
 use derive_more::Display;
 use maybe::Maybe;
 use std::fmt::{Debug, Display, Formatter};
@@ -211,10 +217,12 @@ transition! {
     // },
 }
 impl State {
+    /// The state after consuming `byte` from `self`.
     pub fn next(self, byte: u8) -> Self {
         Self::TABLE[self as usize][byte as usize].0
     }
 
+    /// The action performed when consuming `byte` from `self`.
     pub fn action(self, byte: u8) -> Action {
         Self::TABLE[self as usize][byte as usize].1
     }

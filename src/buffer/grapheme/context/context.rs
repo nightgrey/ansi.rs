@@ -1,0 +1,152 @@
+use crate::{Cluster, Grapheme, GraphemeError, Input, Source};
+
+/// Read side: resolve handles to their text.
+///
+/// Works for **both** kinds of handle — a scalar one materialises its scalar, an
+/// interned one borrows from the context. Only a dangling interned slot yields
+/// `None`.
+///
+/// # Examples
+///
+/// ```
+/// # use kosmos::{Arena, Grapheme, Context, ContextMut};
+/// let mut arena = Arena::new();
+/// let glyph = arena.try_insert("e\u{0301}").unwrap();
+///
+/// assert_eq!(arena.get(glyph).unwrap(), "e\u{0301}");
+/// // A handle interned elsewhere does not resolve in an arena that never
+/// // issued its slot.
+/// let mut other = Arena::new();
+/// let foreign = other.try_insert("👨\u{200D}👩").unwrap();
+/// let mut empty = Arena::new();
+/// assert_eq!(empty.get(foreign), None);
+/// ```
+pub trait Context {
+    /// Resolves the cluster or none.
+    fn get(&self, grapheme: Grapheme) -> Option<Cluster<'_>> {
+        self.try_resolve(grapheme)
+    }
+
+    /// Resolves the cluster or the given default.
+    fn get_or<'a>(&'a self, grapheme: Grapheme, default: impl Into<Cluster<'a>>) -> Cluster<'a> {
+        self.get(grapheme).unwrap_or_else(|| default.into())
+    }
+
+    /// Inserts the given source and returns a [`Grapheme`].
+    ///
+    /// Inline sources are returned without allocation.
+    #[inline]
+    fn try_insert(&mut self, source: impl Source) -> Result<Grapheme, GraphemeError> {
+        match source.grapheme() {
+            Ok(grapheme) => Ok(grapheme),
+            Err(GraphemeError::RequiresContext) => match source.as_cluster() {
+                Some(cluster) => self.try_allocate(cluster.as_str()),
+                None => Err(GraphemeError::None),
+            },
+            err => err,
+        }
+    }
+    /// Inserts the given source and returns a [`Grapheme`] or [`Grapheme::REPLACEMENT`].
+    ///
+    /// Inline sources are returned without allocation.
+    fn insert(&mut self, source: impl Source) -> Grapheme {
+        self.try_insert(source).unwrap_or(Grapheme::REPLACEMENT)
+    }
+
+    /// Resolves the cluster or none.
+    fn try_resolve(&self, grapheme: Grapheme) -> Option<Cluster<'_>>;
+
+    /// Allocates the given cluster.
+    fn try_allocate(&mut self, cluster: &str) -> Result<Grapheme, GraphemeError>;
+}
+
+impl<C: Context + ?Sized> Context for &C {
+    #[inline]
+    fn try_resolve(&self, glyph: Grapheme) -> Option<Cluster<'_>> {
+        (**self).try_resolve(glyph)
+    }
+
+    #[inline]
+    fn try_allocate(&mut self, text: &str) -> Result<Grapheme, GraphemeError> {
+        panic!("cannot allocate through a shared reference to a context")
+    }
+}
+
+impl<C: Context + ?Sized> Context for &mut C {
+    #[inline]
+    fn try_resolve(&self, glyph: Grapheme) -> Option<Cluster<'_>> {
+        (**self).try_resolve(glyph)
+    }
+
+    #[inline]
+    fn try_allocate(&mut self, text: &str) -> Result<Grapheme, GraphemeError> {
+        (**self).try_allocate(text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Arena, Null};
+
+    const FAMILY: &str = "👨\u{200D}👩";
+
+    // #[test]
+    // fn works_through_dyn() {
+    //     let mut arena = Arena::new();
+    //     let ctx: &mut dyn GraphemeContextMut = &mut arena;
+    //
+    //     // `insert` is generic over its argument and therefore `Self: Sized`;
+    //     // the object-safe primitive is `intern`.
+    //     let scalar = ctx.try_insert("A").unwrap();
+    //     let interned = ctx.try_insert(FAMILY).unwrap();
+    //
+    //     assert!(scalar.is_inline());
+    //     assert!(interned.is_extended());
+    //
+    //     let ctx: &dyn GraphemeContext = &arena;
+    //     assert_eq!(ctx.get(scalar).unwrap(), "A");
+    //     assert_eq!(ctx.get(interned).unwrap(), FAMILY);
+    //     assert_eq!(ctx.len(), 1, "only the interned cluster is stored");
+    // }
+
+    /// The primitive is unconditional in the sense that it always stores what
+    /// genuinely needs storing — but a scalar is not that, whichever door it
+    /// came in through.
+    #[test]
+    fn interning_a_scalar_still_yields_the_scalar_glyph() {
+        let mut arena = Arena::new();
+        let interned = arena.try_insert("中").unwrap();
+
+        assert_eq!(interned, Grapheme::from('中'));
+        assert!(interned.is_inline());
+        assert!(arena.is_empty());
+    }
+
+    #[test]
+    fn a_borrowed_context_is_a_context() {
+        let mut arena = Arena::new();
+        let ctx = &mut arena;
+        let glyph = ctx.try_insert(FAMILY).unwrap();
+
+        assert!(glyph.is_extended());
+        assert_eq!(ctx.get(glyph).unwrap(), FAMILY);
+        assert_eq!(arena.len(), 1);
+    }
+
+    #[test]
+    fn no_arena_refuses_only_what_needs_allocating() {
+        let mut ctx = Null;
+        assert_eq!(ctx.try_insert('中').unwrap(), Grapheme::from('中'));
+        assert_eq!(ctx.try_insert(FAMILY), Err(GraphemeError::RequiresContext));
+    }
+
+    #[test]
+    fn a_dangling_slot_does_not_resolve() {
+        let arena = Arena::new();
+        let bogus = Grapheme::from_u32(1 << 31 | 7);
+        assert_eq!(arena.get(bogus), None);
+        assert!(!arena.contains(bogus));
+        assert_eq!(arena.get_or(bogus, "?"), "?");
+    }
+}

@@ -1,0 +1,10 @@
+[package]
+name = "maybe"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+maybe-derive = { workspace = true }
+
+[lints]
+workspace = true

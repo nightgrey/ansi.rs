@@ -1,68 +1,109 @@
-use crate::Event;
-use crate::decoder::decode::{DecoderOptions, decode};
-use std::iter::FusedIterator;
+use crate::{DecoderEncoding, Event, decode};
+use derive_more::{Deref, DerefMut};
 use utils::Incremental;
 
-/// A borrowing [`Iterator`] over the [`Event`]s decoded from a byte buffer.
+/// A [`Iterator`] over the [`Event`]s from a byte buffer.
 ///
-/// Construct with [`Decoding::new`]
+/// There are two modes. They differ in how they treat potentially incomplete sequences:
+///
+///   - [`Draining`] waits for incomplete sequences to be completed.
+///   - [`Flushing`] flushes all valid sequences.
 ///
 /// ```
-/// # use ansi::events::*;
-/// use ansi::events::event::Event;
-/// # let _ = || {
-/// for event in Events::new(b"\x1b[Aa") {
-///     let _event: Event = event;
-/// }
-/// # };
+/// use ansi::{Decoding, Draining, Event, Flushing};
+///
+/// let drained = Decoding::new(b"\x1b[Aa");
+/// let flushed = Flushing::new(b"\x1b[Aa");
+///
 /// ```
+pub type Decoding<'a> = Draining<'a>;
+
 #[derive(Debug, Clone)]
-pub struct Decoding<'a> {
-    flags: DecoderOptions,
+pub struct Inner<'a> {
     buf: &'a [u8],
+    pos: usize,
+    encoding: DecoderEncoding,
 }
 
-impl<'a> Decoding<'a> {
-    /// Iterates the events decoded from `buf`, using default [`DecoderOptions`].
-    #[must_use]
-    pub fn new(slice: &'a [u8]) -> Self {
+impl<'a> Inner<'a> {
+    pub fn new(buf: &'a [u8]) -> Self {
         Self {
-            flags: DecoderOptions::default(),
-            buf: slice,
+            buf,
+            pos: 0,
+            encoding: DecoderEncoding::None,
         }
     }
 
-    /// Iterates with the given legacy key-encoding flags.
-    #[must_use]
-    pub fn with_flags(mut self, flags: DecoderOptions) -> Self {
-        self.flags = flags;
+    pub fn with_encoding(mut self, encoding: DecoderEncoding) -> Self {
+        self.encoding = encoding;
         self
     }
+
+    pub fn position(&self) -> usize {
+        self.pos
+    }
+
+    pub fn remaining(&self) -> usize {
+        self.buf.len().saturating_sub(self.pos)
+    }
+
+    pub fn draining(&mut self) -> Draining<'a> {
+        Draining(self.clone())
+    }
+
+    pub fn flushing(&mut self) -> Flushing<'a> {
+        Flushing(self.clone())
+    }
 }
 
-impl Iterator for Decoding<'_> {
+#[derive(Debug, Clone, Deref, DerefMut)]
+pub struct Draining<'a>(Inner<'a>);
+impl<'a> Draining<'a> {
+    pub fn new(buf: &'a [u8]) -> Self {
+        Self(Inner::new(buf))
+    }
+}
+impl<'a> Iterator for Draining<'a> {
     type Item = Event;
 
-    fn next(&mut self) -> Option<Event> {
-        while !self.buf.is_empty() {
-            match decode(self.buf, self.flags, false) {
-                Incremental::Advance(i) => match i {
-                    0 => break,
-                    i if i == self.buf.len() => {
-                        break;
-                    }
-                    i => {
-                        self.buf = &self.buf[i..];
-                    }
-                },
-                Incremental::Ok(event, i) => {
-                    self.buf = &self.buf[i..];
+    fn next(&mut self) -> Option<Self::Item> {
+        while self.pos < self.buf.len() {
+            match decode(&self.buf[self.pos..], self.encoding, true) {
+                Incremental::Some(event, len) => {
+                    self.pos += len;
                     return Some(event);
                 }
+                Incremental::None(0) => break,
+                Incremental::None(len) => self.pos += len,
             }
         }
+
         None
     }
 }
 
-impl FusedIterator for Decoding<'_> {}
+#[derive(Debug, Clone, Deref, DerefMut)]
+pub struct Flushing<'a>(Inner<'a>);
+impl<'a> Flushing<'a> {
+    pub fn new(buf: &'a [u8]) -> Self {
+        Self(Inner::new(buf))
+    }
+}
+impl<'a> Iterator for Flushing<'a> {
+    type Item = Event;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while self.pos < self.buf.len() {
+            match decode(&self.buf[self.pos..], self.encoding, false) {
+                Incremental::Some(event, len) => {
+                    self.pos += len;
+                    return Some(event);
+                }
+                Incremental::None(0) => break,
+                Incremental::None(len) => self.pos += len,
+            }
+        }
+
+        None
+    }
+}

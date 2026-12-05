@@ -1,6 +1,6 @@
 use crate::control::*;
 use crate::decoder::{canceled_aborted, parse_alt, unknown};
-use crate::events::{Event, Key, KeyEvent, Meta, WithMeta};
+use crate::event::{Event, Key, KeyEvent, Meta, WithMeta};
 use utils::Incremental;
 
 /// Parses a control sequence terminated by an ST character. The 7-bit ST
@@ -16,16 +16,16 @@ pub fn parse_st_terminated(
         match intro_8bit {
             SOS => {
                 let c = (bytes[1] as char).to_ascii_lowercase();
-                Incremental::Ok(
+                Incremental::Some(
                     Event::Key(KeyEvent::Down(Key::Char(c)).and(Meta::Shift | Meta::Alt)),
                     2,
                 )
             }
-            PM | APC => Incremental::Ok(
+            PM | APC => Incremental::Some(
                 Event::Key(KeyEvent::Down(Key::Char(bytes[1] as char)).and(Meta::Alt)),
                 2,
             ),
-            _ => Incremental::Advance(0),
+            _ => Incremental::None(0),
         }
     };
 
@@ -33,14 +33,14 @@ pub fn parse_st_terminated(
         return if is_alt {
             default_key()
         } else {
-            Incremental::Advance(0)
+            Incremental::None(0)
         };
     }
 
     if bytes.len() == 2 && bytes[0] == ESC {
         if more {
             // More input may turn this into a full sequence.
-            return Incremental::Advance(0);
+            return Incremental::None(0);
         }
         return default_key();
     }
@@ -62,9 +62,9 @@ pub fn parse_st_terminated(
     if i >= bytes.len() {
         if more {
             // Truncated: the terminator may still arrive.
-            return Incremental::Advance(0);
+            return Incremental::None(0);
         }
-        return Incremental::Ok(unknown(&bytes[..i]), i);
+        return Incremental::Some(unknown(&bytes[..i]), i);
     }
 
     let end = i; // end of the sequence data
@@ -72,11 +72,11 @@ pub fn parse_st_terminated(
 
     // Check the 7-bit ST (string terminator) character.
     match bytes[i - 1] {
-        CAN | SUB => return Incremental::Ok(canceled_aborted(&bytes[..i]), i),
+        CAN | SUB => return Incremental::Some(canceled_aborted(&bytes[..i]), i),
         ESC => {
             if more && i >= bytes.len() {
                 // Truncated: the `\` of a 7-bit ST may still arrive.
-                return Incremental::Advance(0);
+                return Incremental::None(0);
             }
             if i >= bytes.len() || bytes[i] != b'\\' {
                 if start == end {
@@ -85,7 +85,7 @@ pub fn parse_st_terminated(
 
                 // No valid ST terminator: this is a cancelled sequence
                 // and should be ignored.
-                return Incremental::Ok(canceled_aborted(&bytes[..i]), i);
+                return Incremental::Some(canceled_aborted(&bytes[..i]), i);
             }
             i += 1;
         }
@@ -95,8 +95,8 @@ pub fn parse_st_terminated(
     if let Some(this_f) = and_then
         && let Some(event) = this_f(&bytes[start..end])
     {
-        return Incremental::Ok(event, i);
+        return Incremental::Some(event, i);
     }
 
-    Incremental::Ok(unknown(&bytes[..i]), i)
+    Incremental::Some(unknown(&bytes[..i]), i)
 }

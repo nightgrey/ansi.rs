@@ -7,21 +7,36 @@ use crate::Inter;
 use crate::{Escape, Final, Params};
 use derive_more::From;
 use std::fmt::Debug;
+/// The family of a control sequence, i.e. the intro bytes that open it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SequenceKind {
+    /// A bare `ESC` sequence (e.g. `ESC c` — RIS).
     Esc,
+    /// A Command Sequence Introducer (`ESC [` — cursor movement, SGR, …).
     Csi,
+    /// A Device Control Sequence (`ESC P`, carrying a data string).
     Dcs,
+    /// An Operating System Command (`ESC ]`, carrying a data string).
     Osc,
 }
 
+/// An owned control sequence, whichever of the four families it belongs to.
+///
+/// See [`SequenceLike`] for the shared read API; use [`as_seq`](SequenceLike::as_seq)
+/// for a zero-copy [`Seq`] view and [`to_sequence`](SequenceLike::to_sequence)
+/// to move between the family variants.
 #[derive(Debug, Clone, PartialEq, Eq, From)]
 pub enum Sequence {
+    /// An [`EscSequence`].
     Esc(EscSequence),
+    /// A [`CsiSequence`].
     Csi(CsiSequence),
+    /// A [`DcsSequence`].
     Dcs(DcsSequence),
+    /// An [`OscSequence`].
     Osc(OscSequence),
 }
+impl Sequence {}
 impl SequenceLike for Sequence {
     type Borrowed<'a>
         = Seq<'a>
@@ -92,11 +107,20 @@ impl Escape for Sequence {
     }
 }
 
+/// A borrowed control sequence, whichever of the four families it belongs to.
+///
+/// The zero-copy counterpart of [`Sequence`]: fields are references, so a
+/// [`Seq`] can be handed out with `as_seq()` and turned back into owned
+/// storage with [`to_sequence`](SequenceLike::to_sequence).
 #[derive(Debug, Clone, PartialEq, Eq, From)]
 pub enum Seq<'a> {
+    /// An [`Esc`].
     Esc(Esc<'a>),
+    /// A [`Csi`].
     Csi(Csi<'a>),
+    /// A [`Dcs`].
     Dcs(Dcs<'a>),
+    /// An [`Osc`].
     Osc(Osc<'a>),
 }
 impl SequenceLike for Seq<'_> {

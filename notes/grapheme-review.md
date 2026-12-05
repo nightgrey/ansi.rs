@@ -2,13 +2,14 @@
 
 **Worktree:** `ansi.rs.dev` @ `1de92eb` ("wip")
 **Scope:** `src/buffer/grapheme/` — 14 files, 4,071 lines: 2,070 lines of code,
-863 lines of `///`, 1,138 lines of tests (77 tests, all passing).
-**Method:** read every file, traced every call site in `buffer`, `renderer`,
+863 lines of `///`, 1,138 lines of tests (77 tests, all passing). **Method:**
+read every file, traced every call site in `buffer`, `renderer`,
 `mono` and `app`, counted public-API usage, measured type sizes, compiled a
 standalone prototype of the proposed traits, and reproduced one UB path.
 **Status:** **implemented.** All six decisions (§6) were taken as recommended
 and the eight-phase migration (§5) is complete: the module now lives in
-[`../src/grapheme`](../src/grapheme/) under the proposed vocabulary. The resulting design
+[`../src/grapheme`](../src/grapheme/) under the proposed vocabulary. The
+resulting design
 record — decisions, invariants and the measurements that moved out of the doc
 comments — is [`grapheme.md`](grapheme.md). Deviations from this document are
 listed in §8.
@@ -38,12 +39,12 @@ are footguns.
 
 Two boundaries, four nouns:
 
-| Noun | Size | Role | Current name |
-|---|---|---|---|
-| `u32` handle | 4 B | what a cell stores; carries width + class | `Grapheme` |
-| resolved text | 16 B (`Option` 24 B) | what the encoder writes | `Cluster<'a>` |
-| intern table | 72 B + data | dedupes multi-scalar text | `Arena` |
-| one-symbol input | — | untyped seam for sinks | `Source` / `Sources` |
+| Noun             | Size                 | Role                                      | Current name         |
+|------------------|----------------------|-------------------------------------------|----------------------|
+| `u32` handle     | 4 B                  | what a cell stores; carries width + class | `Grapheme`           |
+| resolved text    | 16 B (`Option` 24 B) | what the encoder writes                   | `Cluster<'a>`        |
+| intern table     | 72 B + data          | dedupes multi-scalar text                 | `Arena`              |
+| one-symbol input | —                    | untyped seam for sinks                    | `Source` / `Sources` |
 
 Measured sizes: `Grapheme` 4 B, `Option<Grapheme>` 8 B, `Cluster` 16 B,
 `Option<Cluster>` 24 B, `GraphemeCategory` 1 B, `Arena` 72 B, `Cell` 16 B.
@@ -63,7 +64,8 @@ Say this up front so nothing below is read as a rewrite proposal:
 2. **Append-only arena with content dedup.** No refcounts, no free list, no
    generations. Growth bounded by cluster diversity.
 3. **`GraphemeClassifier`'s decision order** (category → prefilter → trie →
-   East Asian Width → emoji set) and the Latin-1 const table. The whole-code-space
+   East Asian Width → emoji set) and the Latin-1 const table. The
+   whole-code-space
    oracle tests are the best tests in the repo.
 4. **The ASCII segmentation fast path**, including the `\r` scan and CRLF
    correctness tests.
@@ -85,7 +87,8 @@ Effort: **S** < 1 h, **M** < 1 day, **L** 1–3 days.
 `Grapheme` is the 4-byte *handle*; `Cluster` is the *text*. Everywhere else
 Unicode is discussed — UAX #29, `unicode-segmentation`, `icu_properties`, and
 ratatui itself (`text::Grapheme`, whose payload is the symbol and its width) —
-a "grapheme (cluster)" is the *text*. So a reader arriving at `Grapheme::inline('a')` believes they are
+a "grapheme (cluster)" is the *text*. So a reader arriving at
+`Grapheme::inline('a')` believes they are
 building a grapheme and gets an index.
 
 Evidence: `grapheme.rs:43` (`pub struct Grapheme(u32)`), `cluster.rs:10`
@@ -98,13 +101,13 @@ as a family of prefixes rather than four nouns.
 
 Proposal:
 
-| Today | Proposed | Rationale |
-|---|---|---|
-| `Grapheme` (handle) | **`Glyph`** | a glyph is the drawn thing a cell holds; no Unicode meaning to fight |
-| `Cluster<'a>` (text) | **`Grapheme<'a>`** | the ecosystem's word for exactly this: one cluster, resolved |
-| `GraphemeCategory` | **`Class`** | see F4 |
-| `Graphemes` (iterator) | **`Glyphs`** | it yields handles |
-| `TryGraphemes` | **`TryGlyphs`** | |
+| Today                  | Proposed           | Rationale                                                            |
+|------------------------|--------------------|----------------------------------------------------------------------|
+| `Grapheme` (handle)    | **`Glyph`**        | a glyph is the drawn thing a cell holds; no Unicode meaning to fight |
+| `Cluster<'a>` (text)   | **`Grapheme<'a>`** | the ecosystem's word for exactly this: one cluster, resolved         |
+| `GraphemeCategory`     | **`Class`**        | see F4                                                               |
+| `Graphemes` (iterator) | **`Glyphs`**       | it yields handles                                                    |
+| `TryGraphemes`         | **`TryGlyphs`**    |                                                                      |
 
 The rename inverts two names, so it must be done in two commits: rename the
 *long* names first (`Graphemes`, `GraphemeError`, `GraphemeContext*`,
@@ -123,22 +126,23 @@ lowercase and unaffected.
   that needs an arena (`graphemes.rs:41`).
 
 So the same word means "exact, panics" in one constructor and "lossy, lies
-quietly" in the other. `"e\u{0301}".graphemes()` is lossy; `Cell::new("e\u{0301}")`
+quietly" in the other. `"e\u{0301}".graphemes()` is lossy;
+`Cell::new("e\u{0301}")`
 panics; `Grapheme::from_str("e\u{0301}")` panics. Three failure policies, one
 vocabulary.
 
 Proposal: name the *encoding*, not the mode, and name the *failure policy* at
 each door.
 
-| Concept | Proposed |
-|---|---|
-| payload is a scalar | `Glyph::is_scalar()` |
-| payload is an arena slot | `Glyph::is_interned()` |
-| text materialised in the value | `Grapheme::is_materialised()` |
-| exact, panics | `Glyph::new(source)` |
-| exact, fallible | `Glyph::try_new(source)` / `Intern::intern(source)` |
-| best-effort list | `Sources::glyphs()` — documented lossy, `.fallible()` to see errors |
-| no arena at all | `NoArena` (F5), not "null inline" |
+| Concept                        | Proposed                                                            |
+|--------------------------------|---------------------------------------------------------------------|
+| payload is a scalar            | `Glyph::is_scalar()`                                                |
+| payload is an arena slot       | `Glyph::is_interned()`                                              |
+| text materialised in the value | `Grapheme::is_materialised()`                                       |
+| exact, panics                  | `Glyph::new(source)`                                                |
+| exact, fallible                | `Glyph::try_new(source)` / `Intern::intern(source)`                 |
+| best-effort list               | `Sources::glyphs()` — documented lossy, `.fallible()` to see errors |
+| no arena at all                | `NoArena` (F5), not "null inline"                                   |
 
 #### F3. `MAX_LEN` means 4 in one type and 256 in the type it points into — **S**
 
@@ -182,7 +186,7 @@ Proposal:
 #### F5. `Null` is a crate-root type name for "no arena" — **S**
 
 `pub struct Null;` (`null.rs:9`) is re-exported at the crate root, so
-`kosmos::Null` exists. It is a *context* that refuses to allocate.
+`main::Null` exists. It is a *context* that refuses to allocate.
 
 Proposal: `NoArena`, and keep it public only because it is the default type
 parameter of `Glyphs<I, C>`. Better still, delete the read half (it only exists
@@ -210,7 +214,8 @@ grapheme/
 must distinguish; `context/context.rs`, `grapheme/grapheme.rs` are module
 inception the lint is configured to tolerate (`module_inception = "allow"`).
 
-Proposal: one file per primary item, flat, no `mod.rs` below the root — the shape
+Proposal: one file per primary item, flat, no `mod.rs` below the root — the
+shape
 ratatui uses for `text/`:
 
 ```
@@ -234,10 +239,11 @@ text/
 `mod.rs` is six `pub use x::*;` lines. Nothing in the source says what the
 module exports, rustdoc orders items by an accident of compilation, and a name
 added in any child file silently becomes crate-root API (`lib.rs:44-46` also
-glob re-exports `buffer::*`). This is how `Null` and `TryGraphemes` ended up in the root namespace.
+glob re-exports `buffer::*`). This is how `Null` and `TryGraphemes` ended up in
+the root namespace.
 
-Proposal: explicit re-export lists per module, ordered by the pipeline
-(handle → text → input → context). It costs one screen and makes every addition
+Proposal: explicit re-export lists per module, ordered by the pipeline (handle →
+text → input → context). It costs one screen and makes every addition
 a deliberate act. Same for `pub use grapheme::*` at the crate root.
 
 #### F8. The module lives under `buffer/` but the renderer depends on it more — **M**
@@ -246,16 +252,20 @@ a deliberate act. Same for `pub use grapheme::*` at the crate root.
 through `Arena`, `command_surface` mints), `mono/`, and `app/`. `Cell` is a
 `buffer` concept; the grapheme layer is a peer.
 
-Proposal: move to `../src/grapheme` (a top-level module), export through the root as
-today. Rustdoc paths become truthful (`kosmos::text::Glyph`), and the dependency
-graph stops implying that graphemes belong to buffers. Mechanical, no API change.
+Proposal: move to `../src/grapheme` (a top-level module), export through the
+root as
+today. Rustdoc paths become truthful (`main::text::Glyph`), and the dependency
+graph stops implying that graphemes belong to buffers. Mechanical, no API
+change.
 
 #### F9. `Flatten` is cell layout living in the text module — **M**
 
 `Flatten` (`graphemes.rs:227`) turns handles into `(usize, Grapheme)` including
-continuation cells, with its own hand-rolled state machine. It is used in exactly
+continuation cells, with its own hand-rolled state machine. It is used in
+exactly
 one place (`command_surface.rs:76`), whose caller immediately casts the column
-`x as u16` to build a `Point`. Meanwhile `CellsExt::put` (`cells.rs:61`) does the
+`x as u16` to build a `Point`. Meanwhile `CellsExt::put` (`cells.rs:61`) does
+the
 same expansion by hand.
 
 Proposal: move to `buffer/cell/` as `Columns`, item `(u16, Glyph)`, one
@@ -266,7 +276,8 @@ have it drop non-drawable glyphs in one place (see §3.4 #5).
 
 #### F10. Sixteen constructors for two questions, and the tiers are not orthogonal — **L**
 
-For one source: `Grapheme::inline`, `Grapheme::try_inline`, `Grapheme::extended`,
+For one source: `Grapheme::inline`, `Grapheme::try_inline`,
+`Grapheme::extended`,
 `Grapheme::try_extended`, `Source::inline`, `Source::try_inline`,
 `Source::try_extended`, `Source::extended` — the `Grapheme::` ones are verbatim
 forwards to the `Source::` ones (`grapheme.rs:174-212`). For many:
@@ -281,15 +292,15 @@ spelled `extended` regardless of which question was asked.
 
 Proposal — three doors, by what the caller already holds:
 
-| Situation | Call |
-|---|---|
-| a `char` | `Glyph::from(c)` |
-| a `&str` known to be one scalar | `Glyph::try_from(s)` / `s.parse::<Glyph>()` |
-| any source, panicking on multi-scalar | `Glyph::new(source)` |
-| a source and an arena | `arena.intern(source) -> Result<Glyph, InternError>` |
-| sources, no arena | `sources.glyphs()` (best-effort, documented) |
-| sources and an arena | `sources.with_arena(&mut arena)` or `sources.glyphs().with_arena(..)` |
-| errors instead of U+FFFD | `.fallible()` |
+| Situation                             | Call                                                                  |
+|---------------------------------------|-----------------------------------------------------------------------|
+| a `char`                              | `Glyph::from(c)`                                                      |
+| a `&str` known to be one scalar       | `Glyph::try_from(s)` / `s.parse::<Glyph>()`                           |
+| any source, panicking on multi-scalar | `Glyph::new(source)`                                                  |
+| a source and an arena                 | `arena.intern(source) -> Result<Glyph, InternError>`                  |
+| sources, no arena                     | `sources.glyphs()` (best-effort, documented)                          |
+| sources and an arena                  | `sources.with_arena(&mut arena)` or `sources.glyphs().with_arena(..)` |
+| errors instead of U+FFFD              | `.fallible()`                                                         |
 
 `Graphemes::inline/extended/try_inline/try_extended` and
 `Grapheme::inline/try_inline/extended/try_extended` all disappear; `.glyphs()`
@@ -298,7 +309,8 @@ and `.with_arena()` are the whole list. The one-round-trip rule survives because
 
 #### F11. `AllocationRequested` is a router wearing an error — **M**
 
-`GraphemeError` (`error.rs:10`) has three variants, one of which is documented as
+`GraphemeError` (`error.rs:10`) has three variants, one of which is documented
+as
 "a routing signal rather than a failure". Every fallible path therefore has to
 `match` to tell "expected" from "fatal":
 
@@ -320,7 +332,8 @@ This also deletes `GraphemeError`'s `len` field from the inline path entirely.
 
 #### F12. Three context traits where two do, and the third exists for a reason that is false — **L**
 
-`GraphemeContextMutExt` (`context.rs:63`) is a blanket-implemented extension trait
+`GraphemeContextMutExt` (`context.rs:63`) is a blanket-implemented extension
+trait
 whose justification, in the arena docs (`arena.rs:28-35`), is:
 
 > The inherent methods here are the *primitives* … plus the generic conveniences
@@ -354,7 +367,8 @@ pub trait Lookup  { fn text(&self, glyph: Glyph) -> Option<Grapheme<'_>>; }
 ```
 
 with `insert(impl Source) where Self: Sized` provided on `Intern`, and
-`text_or`/`holds`/`len`/`is_empty` provided on `Lookup`. `impl Intern for &mut C`
+`text_or`/`holds`/`len`/`is_empty` provided on `Lookup`.
+`impl Intern for &mut C`
 and `impl Lookup for &C` stay (they are what let `&mut arena` be a context).
 `NoArena` implements only `Intern`. Note: `Resolve` would read better than
 `Lookup`, but `geometry::Resolve` is already imported in `buffer/index/*`.
@@ -374,8 +388,10 @@ these is a second spelling for a reader to choose between.
 > […] The predecessor was a `Source` *trait* that restated the policy once per
 > input type. It drifted twice.
 
-There is no enum. There is a 12-method trait (six of them required) with per-type
-impls, and the drift is visible in it: `u8::classify` asserts ASCII while `u8::is_control` and
+There is no enum. There is a 12-method trait (six of them required) with
+per-type
+impls, and the drift is visible in it: `u8::classify` asserts ASCII while
+`u8::is_control` and
 `u8::len_utf8` are total (`source.rs:149-185`); `str`'s `is_control` walks the
 base scalar while `char`'s calls `char::is_control`; `Grapheme` overrides
 `classify`, `display_width`, `column_width` by hand.
@@ -402,7 +418,8 @@ pub trait Source {
 
 Three properties fall out for free:
 
-1. `u8` becomes total or explicitly asserting in **one** place (`text()`), so the
+1. `u8` becomes total or explicitly asserting in **one** place (`text()`), so
+   the
    `source.rs:149` asymmetry cannot recur.
 2. `is_control`, `len_utf8`, `is_empty`, `class`, `display_width`,
    `try_inline`, `inline`, `try_extended`, `extended`, `as_cluster` leave the
@@ -427,21 +444,25 @@ and break every layout assumption in the buffer.
 Proposal:
 
 - `pub(crate) fn from_parts(payload: u32, metrics: Metrics)` and
-  `pub(crate) fn interned(slot: u32, metrics: Metrics)`; the only callers are the
+  `pub(crate) fn interned(slot: u32, metrics: Metrics)`; the only callers are
+  the
   three constants and `Arena`.
 - `to_u32`/`from_u32` stay public as *the* wire form (one pair, documented as
   "round-trips a handle you already own; not a constructor").
 - `to_value` and `as_slot` become `slot()` (one method, `Option<u32>`).
-- `Grapheme::from_str` (inherent, panicking, `#[allow(clippy::should_implement_trait)]`)
+- `Grapheme::from_str` (inherent, panicking,
+  `#[allow(clippy::should_implement_trait)]`)
   and `try_from_str` collapse into the two std traits the type already
   implements: `TryFrom<&str>` and `FromStr` (both fallible, no panic, no
   `from_str` shadowing).
 
 #### F15. `PartialEq<&str>` on the handle silently answers `false` for interned glyphs — **S**
 
-`grapheme.rs:430-457` compares a handle to text by resolving it without an arena,
+`grapheme.rs:430-457` compares a handle to text by resolving it without an
+arena,
 so `arena.insert("👨‍👩") == "👨‍👩"` is `false` — the text is equal and the handle
-cannot know. The same trap applies to `PartialEq<char>` for anything interned. No
+cannot know. The same trap applies to `PartialEq<char>` for anything interned.
+No
 production call site; tests that use it are testing the impl, not the module.
 
 Proposal: delete both impls. Comparison of a cell to text is
@@ -480,7 +501,8 @@ Proposal:
   like a cheap accessor. There is no production call site for a `Cluster` used
   as a source (only `sources_for_one!(…, crate::Cluster<'a>)` in
   `sources/sources.rs:187` and one test). A resolved `Grapheme` that genuinely
-  needs re-interning can be handed over as `Grapheme::whole(text)` — spelled out,
+  needs re-interning can be handed over as `Grapheme::whole(text)` — spelled
+  out,
   once.
 - Fix the encoder to read `glyph.width()` (behaviour-identical when the handle
   is honest, and one trie walk cheaper).
@@ -521,10 +543,12 @@ which forwards to `Source::extended` → `Ok(*self)`. A `Glyphs` minted against
 arena A and handed to a surface bound to arena B therefore stores slots that B
 will resolve to garbage or nothing. In safe code.
 
-The handle docs accept this ("Handles carry no arena provenance… This is fine for
+The handle docs accept this ("Handles carry no arena provenance… This is fine
+for
 one arena per process, which is the design", `grapheme.rs:37-39`) — but the
 design in the crate is *not* one arena per process: `Renderer` owns one
-(`renderer.rs:14`), paint surfaces borrow one (`BufferSurface`, `CommandSurface`),
+(`renderer.rs:14`), paint surfaces borrow one (`BufferSurface`,
+`CommandSurface`),
 tests create their own, and `Buffer` has none. So the documented precondition is
 not the one the architecture enforces.
 
@@ -538,24 +562,25 @@ cheap in debug, and it turns a silent corruption into a test failure.
 
 Counted call sites outside the module:
 
-| Item | Call sites | Disposition |
-|---|---|---|
-| `Grapheme::EMPTY` | 0 | rename `Glyph::BLANK` |
-| `Cluster::SPACE`, `Cluster::REPLACEMENT` | 0 | delete (`Grapheme::whole(" ")`) |
-| `Cluster::is_inline` | 0 | delete |
-| `Grapheme::{to_bits, from_raw_parts}` | 0 | seal (F14) |
-| `Grapheme`: `PartialEq<&str>`, `PartialEq<char>` | 0 | delete (F15) |
-| `GraphemeContext::get_or` | 1 (debug) | keep, rename `text_or` |
-| `GraphemeContextMutExt::try_insert_all` | 0 | delete |
-| `Arena::{EMPTY, with_capacity, count, iter, MAX_SLOTS}` | 0 | `EMPTY` delete; `count`→`memory_used`; keep `iter` for debug/persistence |
-| `Sources::try_graphemes`, `TryGraphemes::inline/extended` | 0 | redundant with `.fallible()`; keep one spelling, not both |
-| `Null` | 0 | rename `NoArena` (F5) |
-| `GraphemeSegmentation::segment` | 0 (tests only) | rename `clusters()` (F6) |
-| `Segmentation` | 0 named; only reached via `Sources for &str` | rename `Clusters`, seal (F17) |
-| `Cell::{is_extended, is_inline}` | 0 | delete (they exist only to forward F2's bad names) |
-| `Cell::from_ascii` | 0 | delete or wire into `Cell::EMPTY` |
+| Item                                                      | Call sites                                   | Disposition                                                              |
+|-----------------------------------------------------------|----------------------------------------------|--------------------------------------------------------------------------|
+| `Grapheme::EMPTY`                                         | 0                                            | rename `Glyph::BLANK`                                                    |
+| `Cluster::SPACE`, `Cluster::REPLACEMENT`                  | 0                                            | delete (`Grapheme::whole(" ")`)                                          |
+| `Cluster::is_inline`                                      | 0                                            | delete                                                                   |
+| `Grapheme::{to_bits, from_raw_parts}`                     | 0                                            | seal (F14)                                                               |
+| `Grapheme`: `PartialEq<&str>`, `PartialEq<char>`          | 0                                            | delete (F15)                                                             |
+| `GraphemeContext::get_or`                                 | 1 (debug)                                    | keep, rename `text_or`                                                   |
+| `GraphemeContextMutExt::try_insert_all`                   | 0                                            | delete                                                                   |
+| `Arena::{EMPTY, with_capacity, count, iter, MAX_SLOTS}`   | 0                                            | `EMPTY` delete; `count`→`memory_used`; keep `iter` for debug/persistence |
+| `Sources::try_graphemes`, `TryGraphemes::inline/extended` | 0                                            | redundant with `.fallible()`; keep one spelling, not both                |
+| `Null`                                                    | 0                                            | rename `NoArena` (F5)                                                    |
+| `GraphemeSegmentation::segment`                           | 0 (tests only)                               | rename `clusters()` (F6)                                                 |
+| `Segmentation`                                            | 0 named; only reached via `Sources for &str` | rename `Clusters`, seal (F17)                                            |
+| `Cell::{is_extended, is_inline}`                          | 0                                            | delete (they exist only to forward F2's bad names)                       |
+| `Cell::from_ascii`                                        | 0                                            | delete or wire into `Cell::EMPTY`                                        |
 
-Around **two dozen public items with no caller**. Deleting them is the cheapest part of
+Around **two dozen public items with no caller**. Deleting them is the cheapest
+part of
 this refactor and removes most of the "which one do I use" question.
 
 #### F20. Documentation is 21% of the module and much of it is archaeology — **M**
@@ -565,8 +590,8 @@ earlier design had a free list", "measured: 1.31µs → 133ns", "this used to ma
 five lookups unconditionally", "the predecessor was a `Source` trait". That
 history is valuable — it is why the code is shaped this way — but it belongs in
 `notes/`, not between the reader and the signature. The cost is visible as
-drift: the module still names five things that no longer exist
-(`Via`/`ViaText`/`ViaIterator`, `sources/segmentation.rs:240-262`;
+drift: the module still names five things that no longer exist (`Via`/`ViaText`/
+`ViaIterator`, `sources/segmentation.rs:240-262`;
 `AsSource::class`, `sources/source.rs:285`; `set_text`, `buffer/buffer.rs:464`),
 and `GraphemeContextExt` is aliased to `GraphemeContextMutExt` in one doc link
 (`arena.rs:149`) because the trait was renamed under it.
@@ -586,13 +611,13 @@ Proposal, following the ratatui docs convention:
 
 ### 3.4 Sharp edges that are not naming
 
-| # | Edge | Where | Fix |
-|---|---|---|---|
-| 1 | `Cell::new("e\u{0301}")` panics | `cell.rs:60` | `Cell::new(Glyph)` should be the constructor; the `impl Source` convenience belongs behind `Cell::from_grapheme` + `Cell::from_char`, or a `try_` spelling |
-| 2 | `buffer.line(y, "👨‍👩", None)` silently draws U+FFFD | `cells.rs:46` via `Sources::graphemes` | state the lossy default at each sink (`write` doc + one doctest), or give the sink a debug-only counter that asserts nothing was substituted |
-| 3 | `Grapheme::EMPTY` (`'\0'`, class `Whitespace`) and `Cluster::EMPTY` (no bytes) both answer `is_empty()` with different meanings; `from_char('\0').is_empty()` is `true` while its text is one NUL | `grapheme.rs:233`, `cluster.rs:128` | rename handle side to `is_blank()` (payload == 0), keep `Grapheme::is_empty()` = no bytes |
-| 4 | `Arena: PartialEq` compares content, not identity; two equal arenas hold handles that are interchangeable — two *un*equal ones silently do not | `arena.rs:36` | drop `PartialEq`; if a test needs it, compare `iter().collect::<Vec<_>>()` |
-| 5 | Controls are dropped inside the iterator, after minting, so `Sources::graphemes()` cannot be used for faithful iteration and `size_hint`'s lower bound is 0 | `graphemes.rs:121` | keep the skip (it is the cheap order — the tag bit is already paid for) but expose the iterator's policy in its name/doc, and offer `.unfiltered()`; move the skip into `Columns` once F9 lands so there is one filter, not two |
+| # | Edge                                                                                                                                                                                              | Where                                  | Fix                                                                                                                                                                                                                             |
+|---|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1 | `Cell::new("e\u{0301}")` panics                                                                                                                                                                   | `cell.rs:60`                           | `Cell::new(Glyph)` should be the constructor; the `impl Source` convenience belongs behind `Cell::from_grapheme` + `Cell::from_char`, or a `try_` spelling                                                                      |
+| 2 | `buffer.line(y, "👨‍👩", None)` silently draws U+FFFD                                                                                                                                                | `cells.rs:46` via `Sources::graphemes` | state the lossy default at each sink (`write` doc + one doctest), or give the sink a debug-only counter that asserts nothing was substituted                                                                                    |
+| 3 | `Grapheme::EMPTY` (`'\0'`, class `Whitespace`) and `Cluster::EMPTY` (no bytes) both answer `is_empty()` with different meanings; `from_char('\0').is_empty()` is `true` while its text is one NUL | `grapheme.rs:233`, `cluster.rs:128`    | rename handle side to `is_blank()` (payload == 0), keep `Grapheme::is_empty()` = no bytes                                                                                                                                       |
+| 4 | `Arena: PartialEq` compares content, not identity; two equal arenas hold handles that are interchangeable — two *un*equal ones silently do not                                                    | `arena.rs:36`                          | drop `PartialEq`; if a test needs it, compare `iter().collect::<Vec<_>>()`                                                                                                                                                      |
+| 5 | Controls are dropped inside the iterator, after minting, so `Sources::graphemes()` cannot be used for faithful iteration and `size_hint`'s lower bound is 0                                       | `graphemes.rs:121`                     | keep the skip (it is the cheap order — the tag bit is already paid for) but expose the iterator's policy in its name/doc, and offer `.unfiltered()`; move the skip into `Columns` once F9 lands so there is one filter, not two |
 
 ---
 
@@ -600,22 +625,22 @@ Proposal, following the ratatui docs convention:
 
 ### 4.1 Vocabulary
 
-| Noun | Name | Kind |
-|---|---|---|
-| handle | `Glyph` | 4-byte `Copy` struct |
-| resolved text | `Grapheme<'a>` | 16-byte `Copy` struct |
-| class tag | `Class` | `repr(u8)` enum, 6 of 8 |
-| width + class pair | `Metrics` | 2-byte `Copy` struct |
-| one input | `Source` | trait, 1 required method |
-| many inputs | `Sources` | trait, 1 associated type + 1 method |
-| iterator wrapper | `Sourced<I>` | tuple struct |
-| segmentation | `Clusters<'a>` | opaque struct |
-| minting iterator | `Glyphs<I, C>` / `TryGlyphs<I, C>` | structs |
-| intern table | `Arena` | struct |
-| read / write seam | `Lookup` / `Intern` | traits |
-| no arena | `NoArena` | unit struct |
-| failure | `InternError` | enum, 2 variants |
-| classification | `classify` | module, 3 functions |
+| Noun               | Name                               | Kind                                |
+|--------------------|------------------------------------|-------------------------------------|
+| handle             | `Glyph`                            | 4-byte `Copy` struct                |
+| resolved text      | `Grapheme<'a>`                     | 16-byte `Copy` struct               |
+| class tag          | `Class`                            | `repr(u8)` enum, 6 of 8             |
+| width + class pair | `Metrics`                          | 2-byte `Copy` struct                |
+| one input          | `Source`                           | trait, 1 required method            |
+| many inputs        | `Sources`                          | trait, 1 associated type + 1 method |
+| iterator wrapper   | `Sourced<I>`                       | tuple struct                        |
+| segmentation       | `Clusters<'a>`                     | opaque struct                       |
+| minting iterator   | `Glyphs<I, C>` / `TryGlyphs<I, C>` | structs                             |
+| intern table       | `Arena`                            | struct                              |
+| read / write seam  | `Lookup` / `Intern`                | traits                              |
+| no arena           | `NoArena`                          | unit struct                         |
+| failure            | `InternError`                      | enum, 2 variants                    |
+| classification     | `classify`                         | module, 3 functions                 |
 
 Everything else in §3 disappears.
 
@@ -623,7 +648,8 @@ Everything else in §3 disappears.
 
 ```rust
 // glyph.rs
-#[repr(transparent)] pub struct Glyph(u32);            // 4 B, layout frozen
+#[repr(transparent)]
+pub struct Glyph(u32);            // 4 B, layout frozen
 
 impl Glyph {
     pub const SPACE: Self;
@@ -670,7 +696,10 @@ impl Grapheme<'a> {
 }
 
 // classify.rs
-pub struct Metrics { pub width: u8, pub class: Class }
+pub struct Metrics {
+    pub width: u8,
+    pub class: Class
+}
 pub fn of_char(c: char) -> Metrics;
 pub fn of_text(s: &str) -> Metrics;
 pub const fn ascii(b: u8) -> Metrics;
@@ -679,7 +708,8 @@ pub const fn ascii(b: u8) -> Metrics;
 pub trait Intern {
     fn intern(&mut self, text: &str) -> Result<Glyph, InternError>;
     fn insert(&mut self, source: impl Source) -> Result<Glyph, InternError>
-        where Self: Sized;
+    where
+        Self: Sized;
 }
 pub trait Lookup {
     fn text(&self, glyph: Glyph) -> Option<Grapheme<'_>>;
@@ -693,9 +723,15 @@ pub trait Lookup {
 pub trait Sources {
     type Iter: Iterator<Item: Source>;
     fn into_sources(self) -> Self::Iter;
-    fn glyphs(self) -> Glyphs<Self::Iter> where Self: Sized { .. }
-    fn try_glyphs(self) -> TryGlyphs<Self::Iter> where Self: Sized { .. }
-    fn with_arena<A: Intern>(self, arena: A) -> Glyphs<Self::Iter, A> where Self: Sized { .. }
+    fn glyphs(self) -> Glyphs<Self::Iter> where
+        Self: Sized
+    { .. }
+    fn try_glyphs(self) -> TryGlyphs<Self::Iter> where
+        Self: Sized
+    { .. }
+    fn with_arena<A: Intern>(self, arena: A) -> Glyphs<Self::Iter, A> where
+        Self: Sized
+    { .. }
 }
 ```
 
@@ -714,17 +750,17 @@ src/buffer/cell/{cell,cells,columns}.rs        ← Columns was Flatten
 
 ### 4.4 The three doors
 
-| You have | You want | Call |
-|---|---|---|
-| `char` | a glyph | `Glyph::from(c)` |
-| `&str`, maybe one scalar | a glyph or `None` | `Glyph::try_from(s)` |
-| any source, no arena | a glyph, exact or panic | `Glyph::new(s)` |
-| any source + arena | a glyph or `InternError` | `arena.intern(s)` |
-| sources | glyphs, best-effort | `s.glyphs()` |
-| sources + arena | glyphs, interned | `s.with_arena(&mut arena)` |
-| sources | glyphs or errors | `s.try_glyphs()` |
-| a cell | its text | `arena.text(cell.glyph)` |
-| a handle, no arena | inline text or `None` | `glyph.text()` |
+| You have                 | You want                 | Call                       |
+|--------------------------|--------------------------|----------------------------|
+| `char`                   | a glyph                  | `Glyph::from(c)`           |
+| `&str`, maybe one scalar | a glyph or `None`        | `Glyph::try_from(s)`       |
+| any source, no arena     | a glyph, exact or panic  | `Glyph::new(s)`            |
+| any source + arena       | a glyph or `InternError` | `arena.intern(s)`          |
+| sources                  | glyphs, best-effort      | `s.glyphs()`               |
+| sources + arena          | glyphs, interned         | `s.with_arena(&mut arena)` |
+| sources                  | glyphs or errors         | `s.try_glyphs()`           |
+| a cell                   | its text                 | `arena.text(cell.glyph)`   |
+| a handle, no arena       | inline text or `None`    | `glyph.text()`             |
 
 ### 4.5 Before / after
 
@@ -758,21 +794,23 @@ Sourced("ab".chars().rev()).glyphs()                             // proposed
 
 ## 5. Migration
 
-| Phase | What | Effort | Risk |
-|---|---|---|---|
-| 0 | Freeze the oracle tests; add `notes/grapheme.md` with the measured-history prose moved out of `///` | S | none |
-| 1 | Long-name renames (`Graphemes`, `TryGraphemes`, `GraphemeCategory`, `GraphemeClassifier`→module, `GraphemeContext*`, `GraphemeError`) + method renames (`width`, `cells`, `class`, `text`, `slot`, `char`) | M | low — compile-error driven |
-| 2 | `Grapheme` → `Glyph`, then `Cluster` → `Grapheme` (two commits, in that order) | M | low, but grep for `Cluster` in prose |
-| 3 | Structural move to `../src/grapheme`, explicit re-exports, `Flatten` → `buffer/cell/columns.rs` | M | low |
-| 4 | Trait collapse: `Intern`/`Lookup`, delete `GraphemeContextMutExt`, `Source` → 1 required method, `NoArena` | L | medium — touches every sink |
-| 5 | Constructor collapse: `.glyphs()` / `.with_arena()`; delete the twelve `inline`/`extended` spellings on `Grapheme`, `Source` and `Graphemes`; `TryFrom`/`FromStr` only; `Option`-based routing; `InternError` | M | medium |
-| 6 | Seal raw bits; delete dead API (§F19); seal `Segmentation`; delete `PartialEq<&str>` | S | low |
-| 7 | Docs rewrite + `cargo doc` clean for the module | M | none |
+| Phase | What                                                                                                                                                                                                          | Effort | Risk                                 |
+|-------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------|--------------------------------------|
+| 0     | Freeze the oracle tests; add `notes/grapheme.md` with the measured-history prose moved out of `///`                                                                                                           | S      | none                                 |
+| 1     | Long-name renames (`Graphemes`, `TryGraphemes`, `GraphemeCategory`, `GraphemeClassifier`→module, `GraphemeContext*`, `GraphemeError`) + method renames (`width`, `cells`, `class`, `text`, `slot`, `char`)    | M      | low — compile-error driven           |
+| 2     | `Grapheme` → `Glyph`, then `Cluster` → `Grapheme` (two commits, in that order)                                                                                                                                | M      | low, but grep for `Cluster` in prose |
+| 3     | Structural move to `../src/grapheme`, explicit re-exports, `Flatten` → `buffer/cell/columns.rs`                                                                                                               | M      | low                                  |
+| 4     | Trait collapse: `Intern`/`Lookup`, delete `GraphemeContextMutExt`, `Source` → 1 required method, `NoArena`                                                                                                    | L      | medium — touches every sink          |
+| 5     | Constructor collapse: `.glyphs()` / `.with_arena()`; delete the twelve `inline`/`extended` spellings on `Grapheme`, `Source` and `Graphemes`; `TryFrom`/`FromStr` only; `Option`-based routing; `InternError` | M      | medium                               |
+| 6     | Seal raw bits; delete dead API (§F19); seal `Segmentation`; delete `PartialEq<&str>`                                                                                                                          | S      | low                                  |
+| 7     | Docs rewrite + `cargo doc` clean for the module                                                                                                                                                               | M      | none                                 |
 
-Verification per phase: `cargo test --lib` (77 tests must stay green, renamed not
+Verification per phase: `cargo test --lib` (77 tests must stay green, renamed
+not
 deleted), `cargo clippy --all`, `cargo doc` with zero warnings for `text::*`,
 and `cargo bench --bench graphemes -- --quick` for `classify`, `mint`,
-`intern_dedup_hit`, `get_extended`. The renames are free; phase 4/5 must not move
+`intern_dedup_hit`, `get_extended`. The renames are free; phase 4/5 must not
+move
 those four numbers by more than noise.
 
 Estimated final diff: **−800 to −1,200 lines net**. Public items go from 12
@@ -785,8 +823,8 @@ types + 6 traits + ~90 methods to 11 types + 4 traits + ~60 methods (plus one
 
 **D1. Who owns the arena?**
 (a) *Sources carry it* (today, + suffix sugar) — sinks stay arena-free, which is
-the module's best property; the cost is the F18 provenance hazard.
-(b) *Sinks own it* — `Buffer`/`Cells` writers take `&mut Arena` explicitly; one
+the module's best property; the cost is the F18 provenance hazard. (b) *Sinks
+own it* — `Buffer`/`Cells` writers take `&mut Arena` explicitly; one
 owner, provable, but `buffer.line(y, "👨‍👩", style)` becomes a 4-argument call.
 (c) *Process-global* — the handle doc already claims this; it would delete
 `Intern`/`Lookup`/`NoArena`/the type parameter entirely, at the cost of a lock
@@ -796,7 +834,8 @@ Recommendation: (a) with `with_arena` as sugar, plus the debug assertion in
 
 **D2. Handle and text names.** `Glyph`/`Grapheme` as proposed, or keep
 `Grapheme`/`Cluster` and pay for less churn? The value of the swap is that the
-public vocabulary matches every other crate and every Unicode doc the code cites.
+public vocabulary matches every other crate and every Unicode doc the code
+cites.
 Recommendation: swap.
 
 **D3. Control filtering.** Inside `glyphs()` (today: cheap, implicit) or at the
@@ -816,7 +855,8 @@ can be dropped — that is one test call site.
 
 **D6. Is the `const` experiment load-bearing here?** `Cluster::from_char` is a
 55-line hand-written UTF-8 encoder preserving `const`, and `derive_const`/
-`const impl` run through the module. No const *caller* exists: `Cell::from_ascii`
+`const impl` run through the module. No const *caller* exists:
+`Cell::from_ascii`
 has 0 call sites, and nothing const-evaluates `Arena::get`. If the experiment is
 not paying rent in this module, that is ~70 lines and a 1.1M-iteration test
 deleted. Recommendation: drop it here, keep it where it is used.
@@ -825,7 +865,8 @@ deleted. Recommendation: drop it here, keep it where it is used.
 
 ## 7. Non-goals
 
-- No change to the 32-bit layout, the arena's append-only policy, the classifier's
+- No change to the 32-bit layout, the arena's append-only policy, the
+  classifier's
   ordering, or the ASCII segmentation strategy.
 - No new dependency. If anything, F4 reduces `icu_properties` exposure.
 - No behaviour change except: `Segmentation`'s constructor validity (F17),
@@ -839,11 +880,11 @@ deleted. Recommendation: drop it here, keep it where it is used.
 
 ## 8. Deviations from this document, as implemented
 
-| Item | Planned | Landed | Why |
-|---|---|---|---|
-| F10 | `Intern::insert` | `Intern::mint` | `Arena` needs a lossy inherent `insert` (the paint path); two `insert` spellings on the same receiver made the inherent silently win |
-| F11 | `InternError { TooLong, Full }` | `{ NeedsArena, TooLong, Full }` | [`NoArena`](crate::NoArena) must return *something* from `intern`; the hot path never matches on it |
-| F12 | trait methods are the only definition | inherent `Arena::{text, text_or, holds, len}` are canonical, trait impls forward | reading a cell's text should not need a trait import; one implementation either way |
-| F13 | 1 required method, no overrides | `try_glyph` overridden for `char` and `u8` | the derived path encodes a char to UTF-8 and immediately re-decodes it: 430ps vs 220ps per classification |
-| §3.4 #3 | rename handle side to `is_blank` | `Glyph::is_blank` (payload) **and** `Cell::is_vacant` (class) | `Cell::is_blank` meant "paints nothing", a different question; two `is_blank`s a type apart invited the exact confusion the finding was about |
-| F19 | `Cell::from_ascii` delete-or-wire | deleted | zero call sites |
+| Item    | Planned                               | Landed                                                                           | Why                                                                                                                                           |
+|---------|---------------------------------------|----------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
+| F10     | `Intern::insert`                      | `Intern::mint`                                                                   | `Arena` needs a lossy inherent `insert` (the paint path); two `insert` spellings on the same receiver made the inherent silently win          |
+| F11     | `InternError { TooLong, Full }`       | `{ NeedsArena, TooLong, Full }`                                                  | [`NoArena`](crate::NoArena) must return *something* from `intern`; the hot path never matches on it                                           |
+| F12     | trait methods are the only definition | inherent `Arena::{text, text_or, holds, len}` are canonical, trait impls forward | reading a cell's text should not need a trait import; one implementation either way                                                           |
+| F13     | 1 required method, no overrides       | `try_glyph` overridden for `char` and `u8`                                       | the derived path encodes a char to UTF-8 and immediately re-decodes it: 430ps vs 220ps per classification                                     |
+| §3.4 #3 | rename handle side to `is_blank`      | `Glyph::is_blank` (payload) **and** `Cell::is_vacant` (class)                    | `Cell::is_blank` meant "paints nothing", a different question; two `is_blank`s a type apart invited the exact confusion the finding was about |
+| F19     | `Cell::from_ascii` delete-or-wire     | deleted                                                                          | zero call sites                                                                                                                               |

@@ -5,7 +5,7 @@
 //! The retained-mode counterpart is `document.rs`.
 
 use ansi::{Color, Key, KeyEventKind, Meta, PartialStyled};
-use kosmos::{Compositor, CompositorError, CompositorOptions, Painter, ViewportMode, mono::*};
+use main::{Compositor, CompositorError, CompositorOptions, ViewportMode, mono::*};
 use std::io;
 use std::process::exit;
 use terminal::{events, tty};

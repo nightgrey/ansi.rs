@@ -7,7 +7,7 @@
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use geometry::{Point, Rect, Size};
-use kosmos::*;
+use main::*;
 use std::hint::black_box;
 use std::time::Duration;
 use tree::At;

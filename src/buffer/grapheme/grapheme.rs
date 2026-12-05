@@ -2,7 +2,6 @@ use super::super::{Category, Class, Cluster, GraphemeError};
 use crate::{Classification, Input, Source};
 use std::fmt;
 use std::str::FromStr;
-use unicode_width::UnicodeWidthStr;
 
 /// A four-byte handle standing in for one grapheme cluster.
 ///
@@ -41,7 +40,7 @@ use unicode_width::UnicodeWidthStr;
 /// # Examples
 ///
 /// ```
-/// # use kosmos::{Arena, Grapheme, Context, ContextMut};
+/// # use main::{Arena, Grapheme, Context, ContextMut};
 /// // A scalar fits in the handle, no arena needed.
 /// let grapheme = Grapheme::from('中');
 /// assert_eq!(grapheme.display_width(), 2);
@@ -118,7 +117,7 @@ impl Grapheme {
     /// # Examples
     ///
     /// ```
-    /// # use kosmos::Grapheme;
+    /// # use main::Grapheme;
     /// assert_eq!(Grapheme::new('中'), Grapheme::from('中'));
     /// ```
     #[inline]
@@ -184,7 +183,7 @@ impl Grapheme {
     /// # Examples
     ///
     /// ```
-    /// # use kosmos::Grapheme;
+    /// # use main::Grapheme;
     /// assert_eq!(Grapheme::from('中').as_cluster().unwrap(), "中");
     /// assert_eq!(Grapheme::SPACE.as_cluster().unwrap(), " ");
     /// assert_eq!(Grapheme::CONTINUATION.as_cluster().unwrap(), "");

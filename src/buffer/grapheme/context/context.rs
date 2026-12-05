@@ -1,4 +1,4 @@
-use crate::{Cluster, Grapheme, GraphemeError, Input, Source};
+use crate::{Cluster, Grapheme, GraphemeError, Source};
 
 /// Read side: resolve handles to their text.
 ///
@@ -9,7 +9,7 @@ use crate::{Cluster, Grapheme, GraphemeError, Input, Source};
 /// # Examples
 ///
 /// ```
-/// # use kosmos::{Arena, Grapheme, Context, ContextMut};
+/// # use main::{Arena, Grapheme, Context, ContextMut};
 /// let mut arena = Arena::new();
 /// let glyph = arena.try_insert("e\u{0301}").unwrap();
 ///

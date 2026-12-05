@@ -1,8 +1,7 @@
 use ansi::{Color, PartialStyled};
 use criterion::{Criterion, criterion_group, criterion_main};
-use geometry::Size;
-use kosmos::mono::{Mono, Padding, Styled, VStack};
-use kosmos::*;
+use main::mono::{Mono, Padding, Styled, VStack};
+use main::*;
 use std::time::Duration;
 
 fn bench_paint(c: &mut Criterion) {

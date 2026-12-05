@@ -941,38 +941,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kosmos"
-version = "0.0.1"
-dependencies = [
- "ansi",
- "bstr",
- "compact_str",
- "criterion",
- "derive_more",
- "geometry",
- "icu_properties",
- "itertools 0.15.0",
- "log",
- "maybe",
- "number",
- "paste",
- "rapidhash",
- "similar",
- "slotmap",
- "smallvec 2.0.0-beta.4",
- "taffy",
- "tap",
- "terminal",
- "thiserror 2.0.21",
- "tinyvec",
- "tree",
- "unicode-segmentation",
- "unicode-width",
- "utils",
- "utils-derive",
-]
-
-[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1019,6 +987,38 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "main"
+version = "0.0.1"
+dependencies = [
+ "ansi",
+ "bstr",
+ "compact_str",
+ "criterion",
+ "derive_more",
+ "geometry",
+ "icu_properties",
+ "itertools 0.15.0",
+ "log",
+ "maybe",
+ "number",
+ "paste",
+ "rapidhash",
+ "similar",
+ "slotmap",
+ "smallvec 2.0.0-beta.4",
+ "taffy",
+ "tap",
+ "terminal",
+ "thiserror 2.0.21",
+ "tinyvec",
+ "tree",
+ "unicode-segmentation",
+ "unicode-width",
+ "utils",
+ "utils-derive",
+]
 
 [[package]]
 name = "maybe"

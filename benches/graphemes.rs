@@ -11,8 +11,8 @@ use ansi::{Attribute, Color, Style};
 use bstr::ByteSlice;
 use criterion::{Criterion, criterion_group, criterion_main};
 use kosmos::{
-    Arena, Buffer, CellsExt, Classification, Context, Grapheme, Input, IntoGraphemes,
-    SegmentationExt, TryGraphemes,
+    Arena, Buffer, Classification, Context, Grapheme, Graphemes, Input, IntoGraphemes,
+    SegmentationExt,
 };
 use std::hint::black_box;
 use std::time::Duration;
@@ -46,7 +46,8 @@ fn bench_write(c: &mut Criterion) {
         let mut buffer = Buffer::new(1000, 1000);
 
         b.iter(|| {
-            &mut buffer[..].write(
+            buffer.write(
+                ..,
                 black_box(ASCII_ROW.segment().graphemes().with(&mut arena)),
                 None,
             );
@@ -58,7 +59,8 @@ fn bench_write(c: &mut Criterion) {
         let mut buffer = Buffer::new(1000, 1000);
 
         b.iter(|| {
-            &mut buffer[..].write(
+            buffer.write(
+                ..,
                 black_box(UNICODE_ROW.segment().graphemes().with(&mut arena)),
                 None,
             );
@@ -70,7 +72,8 @@ fn bench_write(c: &mut Criterion) {
         let mut buffer = Buffer::new(1000, 1000);
 
         b.iter(|| {
-            &mut buffer[..].write(
+            buffer.write(
+                ..,
                 black_box(UNICODE_ROW.segment().graphemes().with(&mut arena)),
                 Some(
                     Style::new()
@@ -86,7 +89,8 @@ fn bench_write(c: &mut Criterion) {
         let mut buffer = Buffer::new(1000, 1000);
 
         b.iter(|| {
-            &mut buffer[..].write(
+            buffer.write(
+                ..,
                 black_box(ASCII_ROW.segment().graphemes().with(&mut arena)),
                 Some(
                     Style::new()

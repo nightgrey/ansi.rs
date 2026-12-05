@@ -1,5 +1,5 @@
 use super::pen::Pen;
-use crate::{Arena, Classification, Context, Input, RenderCommand, RendererError, Viewport};
+use crate::{Arena, Classification, Context, Input, RenderCommand, RenderError, Viewport};
 use crate::{Scroll, ViewportMode};
 use ansi::control::{BS, LF};
 use ansi::{
@@ -80,7 +80,7 @@ impl<W: Write> Encoder<W> {
         &mut self,
         commands: impl IntoIterator<Item = &'a RenderCommand>,
         arena: &Arena,
-    ) -> Result<(), RendererError> {
+    ) -> Result<(), RenderError> {
         self.buffer.clear();
         for command in commands {
             match *command {
@@ -134,7 +134,7 @@ impl<W: Write> Encoder<W> {
                                     .min(self.bounds.width())
                             }
                         }
-                        None => return Err(RendererError::Encode),
+                        None => return Err(RenderError::Encode),
                     }
                 }
                 RenderCommand::Fill(size, grapheme) => {
@@ -224,7 +224,7 @@ impl<W: Write> Encoder<W> {
                                         .min(self.bounds.width())
                                 }
                             }
-                            None => return Err(RendererError::Encode),
+                            None => return Err(RenderError::Encode),
                         }
                     }
                 }
@@ -254,7 +254,7 @@ impl<W: Write> Encoder<W> {
         }
     }
 
-    pub fn invalidate(&mut self) -> Result<(), RendererError> {
+    pub fn invalidate(&mut self) -> Result<(), RenderError> {
         self.pen.clear();
         // A resize or mode switch invalidated the frame, and the
         // screen below the origin may still hold rows from a
@@ -278,7 +278,7 @@ impl<W: Write> Encoder<W> {
     ///
     /// The cursor position deliberately *survives* — that belief is what the
     /// next frame's first `Move` diffs against.
-    pub fn flush(&mut self) -> Result<(), RendererError> {
+    pub fn flush(&mut self) -> Result<(), RenderError> {
         if self.pen.style != Style::None {
             self.write_escape(ansi::SelectGraphicRendition::Reset)?;
             self.pen.style = Style::None;
@@ -304,7 +304,7 @@ impl<W: Write> Encoder<W> {
     /// CR + relative from column 0, and Home + relative from the origin —
     /// and the cheapest is written. Ties keep the earlier method, so
     /// absolute addressing self-heals if the position belief ever drifts.
-    fn move_absolute(&mut self, from: Point, to: Point, size: Size) -> Result<(), RendererError> {
+    fn move_absolute(&mut self, from: Point, to: Point, size: Size) -> Result<(), RenderError> {
         // Printing through the last column parks the cursor in the
         // delayed-wrap (phantom) state, where no relative move is defined.
         // CR is the one movement every terminal agrees on there, so escape
@@ -438,7 +438,7 @@ impl<W: Write> Encoder<W> {
     /// BCE prep: erase and scroll operations fill the cells they expose with the
     /// *current* background, but the presenter's model of those cells is a
     /// default blank. Reset the background so the two agree.
-    fn reset_background(&mut self) -> Result<(), RendererError> {
+    fn reset_background(&mut self) -> Result<(), RenderError> {
         if self.pen.style.background.is_some() {
             let next = self.pen.style.background(Color::None);
             self.write_escape(ansi::SelectGraphicRendition::Diff(self.pen.style, next))?;

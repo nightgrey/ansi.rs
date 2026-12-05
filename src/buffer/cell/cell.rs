@@ -1,4 +1,4 @@
-use crate::{Classification, Cluster, Grapheme};
+use crate::{Classification, Cluster, Grapheme, IntoGrapheme};
 use ansi::{PartialStyle, Style, Styled};
 use maybe::Maybe;
 use std::fmt::{Debug, Write, from_fn};
@@ -72,13 +72,13 @@ impl Cell {
     }
 
     /// Replace the cell's glyph, keeping its style.
-    pub fn set(&mut self, grapheme: impl TryInto<Grapheme>) -> &mut Self {
-        self.grapheme = grapheme.try_into().unwrap_or(Grapheme::REPLACEMENT);
+    pub fn set(&mut self, grapheme: impl IntoGrapheme) -> &mut Self {
+        self.grapheme = grapheme.grapheme().unwrap_or(Grapheme::REPLACEMENT);
         self
     }
 
     /// Replace the cell's grapheme, keeping its style.
-    pub fn with(mut self, grapheme: Grapheme) -> Self {
+    pub fn with(mut self, grapheme: impl IntoGrapheme) -> Self {
         self.set(grapheme);
         self
     }

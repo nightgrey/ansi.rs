@@ -9,9 +9,7 @@ pub use mono::*;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        Align, Arena, BasePaintContext, Buffer, Cell, Grapheme, PaintContext, Painter, SurfaceRef,
-    };
+    use crate::{Align, Arena, Buffer, Cell, Grapheme, PaintContext, Painter, SurfaceRef};
     use ansi::{Color, PartialStyled, Styled as _};
     use geometry::{Bounded, Size};
 

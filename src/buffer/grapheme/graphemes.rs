@@ -3,28 +3,21 @@ use crate::{
 };
 use std::iter::FusedIterator;
 
-pub trait TryGraphemes: Iterator<Item = Result<Grapheme, GraphemeError>> + Sized {
-    fn unwrap_or(self, default: Grapheme) -> UnwrapOr<Self> {
-        UnwrapOr::new(self, default)
+pub trait Graphemes: IntoIterator<Item: Output> + Sized {
+    fn unwrap_or(self, default: Grapheme) -> UnwrapOr<Self::IntoIter> {
+        UnwrapOr::new(self.into_iter(), default)
     }
-    fn unwrap_or_replacement(self) -> UnwrapOr<Self> {
-        self.unwrap_or(Grapheme::REPLACEMENT)
+    fn unwrap_or_replacement(self) -> UnwrapOr<Self::IntoIter> {
+        UnwrapOr::new(self.into_iter(), Grapheme::REPLACEMENT)
     }
-    fn unwrap_or_skip(self) -> UnwrapOrSkip<Self> {
-        UnwrapOrSkip::new(self)
+    fn unwrap_or_skip(self) -> UnwrapOrSkip<Self::IntoIter> {
+        UnwrapOrSkip::new(self.into_iter())
     }
-    fn columns(self) -> Columns<UnwrapOrSkip<Self>> {
-        Columns::new(self.unwrap_or_skip())
-    }
-}
-impl<I: Iterator<Item = Result<Grapheme, GraphemeError>>> TryGraphemes for I {}
-
-pub trait Graphemes: Iterator<Item = Grapheme> + Sized {
-    fn columns(self) -> Columns<Self> {
-        Columns::new(self)
+    fn columns(self) -> Columns<Self::IntoIter> {
+        Columns::new(self.into_iter())
     }
 }
-impl<I: Iterator<Item = Grapheme>> Graphemes for I {}
+impl<I: IntoIterator<Item: Output>> Graphemes for I {}
 
 /// A trait for retrieving the inner [`Self::Sources`] of an iterator.
 pub trait GraphemeSources {
@@ -71,12 +64,12 @@ impl<S: Sources, Ctx: Context> GraphemeSources for Process<S, Ctx> {
     }
 }
 #[derive(Debug, Clone)]
-pub struct UnwrapOr<S> {
+pub struct UnwrapOr<S: Sources> {
     inner: S,
     default: Grapheme,
 }
 
-impl<S: Outputs> UnwrapOr<S> {
+impl<S: Sources> UnwrapOr<S> {
     pub fn new(sources: impl IntoIterator<IntoIter = S>, default: Grapheme) -> Self {
         Self {
             inner: sources.into_iter(),
@@ -85,7 +78,7 @@ impl<S: Outputs> UnwrapOr<S> {
     }
 }
 
-impl<I: Outputs> Iterator for UnwrapOr<I> {
+impl<I: Sources> Iterator for UnwrapOr<I> {
     type Item = Grapheme;
     fn next(&mut self) -> Option<Self::Item> {
         match self.inner.next()?.grapheme() {
@@ -98,10 +91,10 @@ impl<I: Outputs> Iterator for UnwrapOr<I> {
     }
 }
 
-impl<S: Outputs + FusedIterator> FusedIterator for UnwrapOr<S> {}
-impl<S: Outputs + ExactSizeIterator> ExactSizeIterator for UnwrapOr<S> {}
+impl<S: Sources + FusedIterator> FusedIterator for UnwrapOr<S> {}
+impl<S: Sources + ExactSizeIterator> ExactSizeIterator for UnwrapOr<S> {}
 
-impl<S: Outputs> GraphemeSources for UnwrapOr<S> {
+impl<S: Sources> GraphemeSources for UnwrapOr<S> {
     type Sources = S;
     fn sources(self) -> Self::Sources {
         self.inner
@@ -170,7 +163,7 @@ enum ColumnState {
     Continuation(u8),
 }
 
-impl<S: Graphemes> Columns<S> {
+impl<S: Outputs> Columns<S> {
     pub fn new(sources: impl IntoIterator<IntoIter = S>) -> Self {
         Self {
             inner: sources.into_iter(),
@@ -179,14 +172,14 @@ impl<S: Graphemes> Columns<S> {
     }
 }
 
-impl<S: Graphemes> Iterator for Columns<S> {
+impl<S: Outputs> Iterator for Columns<S> {
     type Item = Grapheme;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             return match self.state {
                 ColumnState::Idle => {
-                    let grapheme = self.inner.next()?;
+                    let grapheme = self.inner.next()?.grapheme().ok()?;
                     if grapheme.is_control() {
                         continue;
                     }
@@ -212,7 +205,7 @@ impl<S: Graphemes> Iterator for Columns<S> {
     }
 }
 
-impl<S: Graphemes> GraphemeSources for Columns<S> {
+impl<S: Outputs> GraphemeSources for Columns<S> {
     type Sources = S;
     fn sources(self) -> Self::Sources {
         self.inner
@@ -221,7 +214,7 @@ impl<S: Graphemes> GraphemeSources for Columns<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, Context, Graphemes};
+    use crate::{Arena, Context};
 
     #[test]
     fn narrow_glyphs_take_one_column_each() {

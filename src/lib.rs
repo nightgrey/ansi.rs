@@ -48,6 +48,6 @@ mod buffer;
 pub use buffer::*;
 
 // Immediate-mode layout tree: `Mono` and the element wrappers.
+mod layout_style;
 pub mod mono;
-mod style;
-pub use style::*;
+pub use layout_style::*;

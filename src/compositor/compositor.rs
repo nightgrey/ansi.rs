@@ -1,5 +1,5 @@
 use super::Frame;
-use crate::{PainterError, Renderer, RendererError, Viewport, ViewportDiff, ViewportMode};
+use crate::{PaintError, Renderer, RenderError, Viewport, ViewportDiff, ViewportMode};
 use ansi::{Capabilities, Kitty, Mode, Write as _};
 use geometry::{Bounded, Size};
 use std::io;
@@ -285,12 +285,12 @@ impl CompositorOptions {
 pub enum CompositorError {
     /// The frame failed to measure, paint or flush.
     #[error("the frame could not be rendered: {0}")]
-    Render(#[from] RendererError),
+    Render(#[from] RenderError),
     /// The terminal could not be opened, sized or written to.
     #[error("terminal I/O failed: {0}")]
     Io(#[from] io::Error),
     #[error("paint failed: {0}")]
-    Paint(#[from] PainterError),
+    Paint(#[from] PaintError),
     /// The terminal did not answer to a query, like a cursor position request.
     #[error("alternate screen + inline viewport is incompatible")]
     AlternateInline,
@@ -309,8 +309,8 @@ impl From<CompositorError> for io::Error {
     }
 }
 
-impl Into<RendererError> for CompositorError {
-    fn into(self) -> RendererError {
-        RendererError::Other
+impl Into<RenderError> for CompositorError {
+    fn into(self) -> RenderError {
+        RenderError::Other
     }
 }

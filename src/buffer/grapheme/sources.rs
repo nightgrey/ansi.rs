@@ -18,7 +18,7 @@ impl<I: Iterator<Item: Output>> Outputs for I {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, GraphemeSources, Graphemes, IntoGraphemes, TryGraphemes};
+    use crate::{Arena, GraphemeSources, Graphemes, IntoGraphemes};
     use smallvec::SmallVec;
     use std::borrow::Cow;
 

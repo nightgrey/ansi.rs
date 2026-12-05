@@ -1,8 +1,10 @@
 mod color;
+pub mod kind;
 pub mod color_profile;
 mod color_space;
-pub mod conversion;
-pub mod parse;
+mod conversion;
+mod parse;
 
 pub use color::*;
 pub use color_space::*;
+pub use kind::*;

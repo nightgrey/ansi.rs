@@ -6,7 +6,7 @@
 
 use ansi::{Color, Key, KeyEventKind, Meta};
 use kosmos::{
-    BorderStyle, Compositor, CompositorError, CompositorOptions, Document, Element, Layer, Stylize,
+    BorderStyle, Compositor, CompositorError, CompositorOptions, Document, Element, Layer, LayoutStyled,
 };
 use std::io;
 use std::io::stdout;

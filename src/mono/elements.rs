@@ -1,7 +1,6 @@
 use super::layout::{measure, render};
 use super::{AnyMono, Mono};
-use crate::PaintContext;
-use crate::{Align, BasePaintContext, BorderStyle, Painter, PainterError, SurfaceRef};
+use crate::{Align, BorderStyle, PaintContext, PaintError, Painter, SurfaceRef};
 use ansi::PartialStyle;
 use derive_more::{Deref, DerefMut};
 use geometry::Axis;
@@ -15,7 +14,7 @@ impl Mono for () {
         space
     }
 
-    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PaintError> {
         Ok(())
     }
 }
@@ -75,13 +74,13 @@ impl Mono for &str {
         Text::measure(self).component_min(space)
     }
 
-    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PaintError> {
         for (i, line) in self.split('\n').enumerate() {
             let y = ctx.min_y().saturating_add(i as u16);
             if y >= ctx.max_y() {
                 break;
             }
-            let _ = ctx.text(Point::new(ctx.min_x(), y), line);
+            let _ = ctx.text(Point::new(ctx.min_x(), y), line, None);
         }
 
         Ok(())
@@ -92,7 +91,7 @@ impl Mono for String {
         self.as_str().measure(space)
     }
 
-    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PaintError> {
         self.as_str().paint(ctx)
     }
 }
@@ -101,7 +100,7 @@ impl Mono for Text<'_> {
         self.size.component_min(space)
     }
 
-    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PaintError> {
         self.text.as_ref().paint(ctx)
     }
 }
@@ -159,7 +158,7 @@ impl<'a> Mono for HStack<'a> {
         measure(&self.children, self.spacing, Axis::Horizontal, space)
     }
 
-    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PaintError> {
         render(
             ctx,
             &self.children,
@@ -225,7 +224,7 @@ impl<'a> Mono for VStack<'a> {
         measure(&self.children, self.spacing, Axis::Vertical, space)
     }
 
-    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PaintError> {
         render(
             ctx,
             &self.children,
@@ -284,7 +283,7 @@ impl Mono for ZStack<'_> {
         size
     }
 
-    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PaintError> {
         for child in &self.children {
             child.paint(ctx)?;
         }
@@ -362,7 +361,7 @@ impl<E: Mono> Mono for Padding<E> {
         inner.saturating_add(self.edges)
     }
 
-    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PaintError> {
         let area = ctx.rect().saturating_sub(self.edges);
         if area.is_degenerate() {
             return Ok(());
@@ -429,7 +428,7 @@ impl<E: Mono> Mono for Frame<E> {
         }
     }
 
-    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PaintError> {
         self.inner.paint(ctx)
     }
 }
@@ -474,12 +473,12 @@ impl<E: Mono> Mono for Border<E> {
         }
     }
 
-    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PaintError> {
         let area = ctx.rect();
         if area.width() < 2 || area.height() < 2 {
             return Ok(());
         }
-        let _ = ctx.border(area, self.style);
+        let _ = ctx.border(area, self.style, None);
         ctx.with(|ctx| {
             ctx.clip(area.saturating_sub(Edges::all(1)));
             self.inner.paint(ctx)
@@ -522,11 +521,9 @@ impl<E: Mono> Mono for Styled<E> {
         self.inner.measure(space)
     }
 
-    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PaintError> {
         ctx.with(|ctx| {
-            ctx.style(self.style);
-            let area = ctx.rect();
-            let _ = ctx.fill(area);
+            ctx.fill(ctx.rect(), self.style)?;
             self.inner.paint(ctx)
         })
     }
@@ -557,7 +554,7 @@ impl<E: Mono> Mono for Flex<E> {
         self.inner.measure(space)
     }
 
-    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PainterError> {
+    fn paint(&self, ctx: &mut Painter<SurfaceRef>) -> Result<(), PaintError> {
         self.inner.paint(ctx)
     }
 

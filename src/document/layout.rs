@@ -1,4 +1,4 @@
-use crate::{Display, Element, ElementId, ElementKind, Position, Space, Spacing, Style};
+use crate::{Display, Element, ElementId, ElementKind, Position, Space, Spacing, LayoutStyle};
 use compact_str::CompactString;
 use geometry::{Bounded, Edges, Point, Rect};
 use smallvec::SmallVec;
@@ -302,7 +302,7 @@ impl<'d, 'n, M: MeasureFunction<'n>> LayoutContext<'d, 'n, M> {
         taffy::util::print_tree(self, from_tree(root));
     }
 
-    fn style(&self, id: taffy::NodeId) -> &Style {
+    fn style(&self, id: taffy::NodeId) -> &LayoutStyle {
         &self.node(id).style
     }
 
@@ -359,7 +359,7 @@ impl<'n, M: MeasureFunction<'n>> taffy::TraverseTree for LayoutContext<'_, 'n, M
 
 impl<'n, M: MeasureFunction<'n>> taffy::LayoutPartialTree for LayoutContext<'_, 'n, M> {
     type CoreContainerStyle<'a>
-        = &'a Style
+        = &'a LayoutStyle
     where
         Self: 'a;
     type CustomIdent = CompactString;
@@ -415,11 +415,11 @@ impl<'n, M: MeasureFunction<'n>> taffy::CacheTree for LayoutContext<'_, 'n, M> {
 
 impl<'n, M: MeasureFunction<'n>> taffy::LayoutFlexboxContainer for LayoutContext<'_, 'n, M> {
     type FlexboxContainerStyle<'a>
-        = &'a Style
+        = &'a LayoutStyle
     where
         Self: 'a;
     type FlexboxItemStyle<'a>
-        = &'a Style
+        = &'a LayoutStyle
     where
         Self: 'a;
 
@@ -437,11 +437,11 @@ impl<'n, M: MeasureFunction<'n>> taffy::LayoutFlexboxContainer for LayoutContext
 
 impl<'n, M: MeasureFunction<'n>> taffy::LayoutBlockContainer for LayoutContext<'_, 'n, M> {
     type BlockContainerStyle<'a>
-        = &'a Style
+        = &'a LayoutStyle
     where
         Self: 'a;
     type BlockItemStyle<'a>
-        = &'a Style
+        = &'a LayoutStyle
     where
         Self: 'a;
 
@@ -509,7 +509,7 @@ impl<'n, M: MeasureFunction<'n>> taffy::RoundTree for LayoutContext<'_, 'n, M> {
 
 impl<'n, M: MeasureFunction<'n>> taffy::LayoutContainingBlock for LayoutContext<'_, 'n, M> {
     type OofItemStyle<'a>
-        = &'a Style
+        = &'a LayoutStyle
     where
         Self: 'a;
 

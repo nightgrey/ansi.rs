@@ -4,7 +4,7 @@ use crate::{Class, Classification, Context};
 
 /// Any source, including targets.
 #[diagnostic::on_unimplemented(message = "`{Self}` is not a grapheme source (input or output).")]
-pub trait Source: AsCluster + Classification {
+pub trait Source: AsCluster + Classification + Copy {
     #[inline]
     fn grapheme(&self) -> Result<Grapheme, GraphemeError>;
 }

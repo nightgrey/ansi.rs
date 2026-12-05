@@ -1,10 +1,11 @@
 use crate::PaintContext;
 use crate::{
-    BorderStyle, Element, ElementId, Layer, LayerId, Layers, Layout, LayoutContext, Length,
-    PaintSurface, Painter, PainterError, Position, Space, Spacing, Style, Stylize,
+    BorderStyle, Element, ElementId, Layer, LayerId, Layers, Layout, LayoutContext, LayoutStyle,
+    LayoutStyled, Length, PaintError, PaintSurface, Painter, Position, Space, Spacing,
 };
-use crate::{RenderTarget, RendererError, SurfaceRef};
+use crate::{RenderError, RenderTarget, SurfaceRef};
 use geometry::{Bounded, Point, Rect, Size, Union};
+use maybe::Maybe;
 use number::{Max, Zero};
 use smallvec::SmallVec;
 use std::ops::{Index, IndexMut};
@@ -129,8 +130,8 @@ impl<'a> Document<'a> {
     pub fn map_style(
         &mut self,
         id: ElementId,
-        f: impl FnOnce(Style) -> Style,
-    ) -> Option<&mut Style> {
+        f: impl FnOnce(LayoutStyle) -> LayoutStyle,
+    ) -> Option<&mut LayoutStyle> {
         let element = self.get_mut(id)?;
         element.style = f(element.style);
         self.invalidate(id);
@@ -297,7 +298,7 @@ impl<'a> Document<'a> {
     /// coordinates and resolves each layer's bounding rect.
     ///
     /// Returns the root's content size in cells.
-    pub fn measure(&mut self, space: Spacing) -> Result<Size, RendererError> {
+    pub fn measure(&mut self, space: Spacing) -> Result<Size, RenderError> {
         LayoutContext::new(
             &mut self.elements,
             &mut self.layouts,
@@ -401,7 +402,7 @@ impl<'a> Document<'a> {
     /// that draws only the elements resolved into that layer, so translation,
     /// clipping and style inheritance accumulate naturally. A document with
     /// no extra layers takes a single walk with no per-element check.
-    pub fn paint_into(&self, ctx: &mut impl PaintContext) -> Result<(), PainterError> {
+    pub fn paint_into(&self, ctx: &mut impl PaintContext) -> Result<(), PaintError> {
         // A document owns the whole frame it paints into: clear before laying
         // down this frame so cells the new frame no longer covers don't survive
         // from the one before.
@@ -417,10 +418,10 @@ impl<'a> Document<'a> {
 
         if self.layers.len() > 1 {
             for layer in passes {
-                self.paint_node(ctx, self.root_id, Style::DEFAULT, Some(layer))?;
+                self.paint_node(ctx, self.root_id, LayoutStyle::DEFAULT, Some(layer))?;
             }
         } else {
-            self.paint_node(ctx, self.root_id, Style::DEFAULT, None)?;
+            self.paint_node(ctx, self.root_id, LayoutStyle::DEFAULT, None)?;
         }
 
         Ok(())
@@ -432,9 +433,9 @@ impl<'a> Document<'a> {
         &self,
         ctx: &mut impl PaintContext,
         id: ElementId,
-        parent_style: Style,
+        parent_style: LayoutStyle,
         layer: Option<LayerId>,
-    ) -> Result<(), PainterError> {
+    ) -> Result<(), PaintError> {
         let node = &self[id];
         let draws = layer.is_none_or(|l| self.layer_of(id) == l);
         let computed = &self.layouts[id];
@@ -450,12 +451,14 @@ impl<'a> Document<'a> {
                 .clip(border_bounds.size());
 
             if draws {
-                if matches!(style.background, Some(bg) if bg != ansi::Color::None) {
-                    outer_ctx.fill(local_bounds)?;
+                if let Some(color) = style.background
+                    && !color.is_none()
+                {
+                    outer_ctx.fill(local_bounds, color.background())?;
                 }
                 if node.border != BorderStyle::None {
                     outer_ctx.with(|border_ctx| {
-                        border_ctx.style(style).border(local_bounds, node.border)?;
+                        border_ctx.border(local_bounds, node.border, style)?;
                         Ok(())
                     })?;
                 }
@@ -464,14 +467,13 @@ impl<'a> Document<'a> {
             outer_ctx.with(|content_ctx| {
                 content_ctx
                     .clip(content_bounds - border_bounds.min)
-                    .style(style)
-                    .fill(content_bounds - border_bounds.min)?;
+                    .fill(content_bounds - border_bounds.min, style)?;
 
                 for child in self.children(id) {
                     self.paint_node(content_ctx, child, style, layer)?;
                 }
 
-                Ok::<(), PainterError>(())
+                Ok::<(), PaintError>(())
             })
         })?;
 
@@ -512,11 +514,11 @@ impl IndexMut<LayerId> for Document<'_> {
 }
 
 impl RenderTarget for Document<'_> {
-    fn measure(&mut self, ctx: Spacing) -> Result<Size, RendererError> {
+    fn measure(&mut self, ctx: Spacing) -> Result<Size, RenderError> {
         Document::measure(self, ctx)
     }
 
-    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RendererError> {
+    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RenderError> {
         Document::paint_into(self, painter)?;
 
         Ok(())
@@ -526,22 +528,23 @@ impl RenderTarget for Document<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, CommandSurface, Space};
+    use crate::{Arena, Buffer, Space, Surface};
     use geometry::Contains;
 
     /// Measures `doc` at `width × height` and paints the frame (into a
     /// throwaway command list), so origins, bounds and layer rects are
     /// resolved exactly as in a real frame.
-    fn measure(doc: &mut Document<'_>, width: u16, height: u16) {
-        doc.measure(Size::new(Space::Value(width), Space::Value(height)))
+    fn measure(document: &mut Document<'_>, width: u16, height: u16) {
+        document
+            .measure(Size::new(Space::Value(width), Space::Value(height)))
             .unwrap();
-        let mut commands = Vec::new();
-        let mut arena = Arena::new();
-        doc.paint_into(&mut Painter::new(&mut CommandSurface {
-            commands: &mut commands,
-            arena: &mut arena,
-        }))
-        .unwrap();
+        let mut surface = Surface {
+            buffer: Buffer::new(width, height),
+            arena: Arena::new(),
+        };
+        document
+            .paint_into(&mut Painter::new(&mut surface))
+            .unwrap();
     }
 
     /// Two absolutely-positioned spans on the same cells. The one that

@@ -2,9 +2,7 @@ use crate::{Attribute, Color, PartialStyle};
 use maybe::Maybe;
 use std::cmp::PartialEq;
 use std::fmt::{Debug, from_fn};
-use std::ops::{
-    BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, Not, Sub, SubAssign,
-};
+use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, Not, Sub, SubAssign};
 
 /// A complete terminal style: character attributes plus foreground and
 /// background colors.
@@ -384,6 +382,11 @@ const impl Style {
         }
     }
 
+    /// Apply a [`PartialStyle`] to [`Self`].
+    pub fn apply(self, other: PartialStyle) -> Self {
+        self.bitor(other)
+    }
+
     /// Returns `true` if a foreground or background color is set.
     #[must_use]
     pub fn is_colored(&self) -> bool {
@@ -464,7 +467,6 @@ const impl BitAndAssign for Style {
         *self = self.bitand(rhs);
     }
 }
-
 const impl BitOr<PartialStyle> for Style {
     type Output = Self;
     #[inline]
@@ -474,6 +476,12 @@ const impl BitOr<PartialStyle> for Style {
             background: rhs.background.unwrap_or(self.background),
             attributes: rhs.attributes.unwrap_or(self.attributes),
         }
+    }
+}
+
+const impl BitOrAssign<PartialStyle> for Style {
+    fn bitor_assign(&mut self, rhs: PartialStyle) {
+        *self = self.bitor(rhs);
     }
 }
 
@@ -487,14 +495,12 @@ const impl BitOr<Option<Style>> for Style {
         }
     }
 }
-
 const impl BitOrAssign<Option<Style>> for Style {
     #[inline]
     fn bitor_assign(&mut self, rhs: Option<Style>) {
         *self = self.bitor(rhs)
     }
 }
-
 const impl Sub for Style {
     type Output = Self;
 
@@ -507,13 +513,6 @@ const impl SubAssign for Style {
     #[inline]
     fn sub_assign(&mut self, rhs: Self) {
         *self = self.sub(rhs);
-    }
-}
-
-const impl BitOrAssign<PartialStyle> for Style {
-    #[inline]
-    fn bitor_assign(&mut self, rhs: PartialStyle) {
-        *self = BitOr::bitor(*self, rhs);
     }
 }
 

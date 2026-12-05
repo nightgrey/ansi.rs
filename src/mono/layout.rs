@@ -1,5 +1,5 @@
 use super::{AnyMono, Mono};
-use crate::{Align, BasePaintContext, PaintContext, Painter, PainterError, SurfaceRef};
+use crate::{Align, PaintContext, PaintError, Painter, SurfaceRef};
 use geometry::Axis;
 use geometry::{Bounded, Rect, Size, Split};
 use smallvec::SmallVec;
@@ -40,8 +40,8 @@ pub fn render(
     spacing: u16,
     align: Align,
     axis: Axis,
-) -> Result<(), PainterError> {
-    let bounds = ctx.bounds();
+) -> Result<(), PaintError> {
+    let bounds = ctx.rect();
     layout_for_each(bounds, children, spacing, align, axis, |i, rect| {
         let child = &children[i];
         ctx.with(|ctx| {
@@ -79,8 +79,8 @@ fn layout_for_each(
     spacing: u16,
     align: Align,
     axis: Axis,
-    mut f: impl FnMut(usize, Rect) -> Result<(), PainterError>,
-) -> Result<(), PainterError> {
+    mut f: impl FnMut(usize, Rect) -> Result<(), PaintError>,
+) -> Result<(), PaintError> {
     let max = bounds.size();
     let main_axis = bounds.split(axis);
 

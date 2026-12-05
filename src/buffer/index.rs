@@ -38,28 +38,6 @@ mod slice_index {
         }
     }
 
-    impl BufferSliceIndex for i32 {
-        type Output = Cell;
-        type SliceIndex = usize;
-
-        #[inline]
-        fn into_slice_index(self, context: &Buffer) -> Self::SliceIndex {
-            self as usize
-        }
-
-        #[inline]
-        fn into_bounds(self, context: &Buffer) -> (Bound<usize>, Bound<usize>) {
-            BufferBoundsOf::bounds_of(self as usize, context.size())
-        }
-        #[inline]
-        fn into_range(self, context: &Buffer) -> Range<usize> {
-            BufferRangeOf::range_of(self as usize, context.size())
-        }
-        #[inline]
-        fn is_within(&self, context: &Buffer) -> bool {
-            BufferWithin::is_within(&((*self) as usize), context.size())
-        }
-    }
     impl BufferSliceIndex for Point {
         type Output = Cell;
         type SliceIndex = usize;
@@ -663,7 +641,6 @@ pub trait BufferIndex:
     }
 }
 impl BufferIndex for usize {}
-impl BufferIndex for i32 {}
 
 impl BufferIndex for Point {}
 impl BufferIndex for PointLike {}

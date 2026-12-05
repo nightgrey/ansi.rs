@@ -1,15 +1,12 @@
 use crate::{
-    Arena, Buffer, Cell, Context, IntoGrapheme, IntoGraphemes, PaintSurface, Painter, PainterError,
-    SegmentationExt,
+    Arena, BorderStyle, Buffer, Context, IntoBrush,
+    IntoGrapheme, IntoStyleBrush, PaintContext, PaintError, PaintSurface, Painter,
 };
-use ansi::Style;
 use derive_more::{AsMut, AsRef, Deref, DerefMut, IntoIterator};
-use geometry::{Bounded, Outer, Point, Rect};
-use maybe::Maybe;
-use std::ops;
+use geometry::{Bounded, Point, Rect};
 
 #[derive(Deref, DerefMut, IntoIterator, AsRef, AsMut, Clone, PartialEq, Copy)]
-pub struct BaseSurface<B = Buffer, A = Arena> {
+pub struct Surface<B = Buffer, A = Arena> {
     #[deref]
     #[deref_mut]
     #[into_iterator(owned, ref, ref_mut)]
@@ -19,137 +16,127 @@ pub struct BaseSurface<B = Buffer, A = Arena> {
     pub arena: A,
 }
 
-pub type Surface = BaseSurface<Buffer, Arena>;
-pub type SurfaceRef<'a> = BaseSurface<&'a mut Buffer, &'a mut Arena>;
-
-impl<B, A> BaseSurface<B, A> {
+impl<B, A> Surface<B, A> {
     pub fn new(buffer: B, arena: A) -> Self {
         Self { buffer, arena }
     }
 }
 
+pub type SurfaceRef<'a> = Surface<&'a mut Buffer, &'a mut Arena>;
+
 impl PaintSurface for Surface {
-    fn bounds(&self) -> Rect {
+    fn rect(&self) -> Rect {
         self.buffer.rect()
     }
-    fn fill(
+    fn text(
         &mut self,
-        rect: impl Bounded,
-        char: impl IntoGrapheme,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError> {
-        let style = style.into();
+        position: impl Into<Point>,
+        text: &str,
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
+        SurfaceRef::new(&mut self.buffer, &mut self.arena).text(position, text, style)?;
+        Ok(self)
+    }
 
-        let grapheme = self.arena.try_insert(char)?;
-
-        let left = rect.left();
-        let right = rect.right();
-        for y in rect.range_y() {
-            let start = y * self.buffer.width() + left;
-            let row = &mut self.buffer[start..start + (right - left)];
-
-            match style {
-                Some(style) => row.fill(Cell { grapheme, style }),
-                None => {
-                    for cell in row {
-                        cell.grapheme = grapheme;
-                    }
-                }
-            }
-        }
-
-        Ok(())
+    fn fill(&mut self, rect: impl Bounded, brush: impl IntoBrush) -> Result<&mut Self, PaintError> {
+        SurfaceRef::new(&mut self.buffer, &mut self.arena).fill(rect, brush)?;
+        Ok(self)
     }
 
     fn put(
         &mut self,
         position: impl Into<Point>,
-        char: impl IntoGrapheme,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError> {
-        unsafe {
-            self.buffer
-                .put_unchecked(position.into(), self.arena.try_insert(char), style)
-        }
-        .ok_or(PainterError::Other)?;
-        Ok(())
+        grapheme: impl IntoGrapheme,
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
+        SurfaceRef::new(&mut self.buffer, &mut self.arena).put(position, grapheme, style)?;
+        Ok(self)
     }
 
-    fn text(
+    fn border(
         &mut self,
-        range: ops::Range<impl Into<Point>>,
-        text: &str,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError> {
-        unsafe {
-            self.buffer.write_unchecked(
-                range.start.into()..range.end.into(),
-                text.segment().graphemes_with(&mut self.arena),
-                style,
-            )
-        }
-        .map(|_| ())
-        .ok_or(PainterError::Other)
+        rect: impl Bounded,
+        border: BorderStyle,
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
+        SurfaceRef::new(&mut self.buffer, &mut self.arena).border(rect, border, style)?;
+        Ok(self)
+    }
+
+    /// Draw a horizontal line from `position` to the right, `width` cells long.
+    ///
+    /// A [`fill`](Self::fill) of a `width × 1` rectangle.
+    fn horizontal_line(
+        &mut self,
+        position: impl Into<Point>,
+        width: u16,
+        grapheme: impl IntoGrapheme,
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
+        SurfaceRef::new(&mut self.buffer, &mut self.arena)
+            .horizontal_line(position, width, grapheme, style)?;
+        Ok(self)
+    }
+
+    /// Draw a vertical line from `position` downwards, `height` cells long.
+    ///
+    /// A [`fill`](Self::fill) of a `1 × height` rectangle.
+    fn vertical_line(
+        &mut self,
+        position: impl Into<Point>,
+        height: u16,
+        grapheme: impl IntoGrapheme,
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
+        SurfaceRef::new(&mut self.buffer, &mut self.arena)
+            .vertical_line(position, height, grapheme, style)?;
+        Ok(self)
     }
 }
 impl<'a> PaintSurface for SurfaceRef<'a> {
-    fn bounds(&self) -> Rect {
+    fn rect(&self) -> Rect {
         self.buffer.rect()
     }
-    fn fill(
+    fn text(
         &mut self,
-        rect: impl Bounded,
-        char: impl IntoGrapheme,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError> {
-        let style = style.into();
-        let grapheme = self.arena.try_insert(char)?;
+        position: impl Into<Point>,
+        text: &str,
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
+        let position = position.into();
 
-        let left = rect.left();
-        let right = rect.right();
-        for y in rect.range_y() {
-            let start = y * self.buffer.width() + left;
-            let row = &mut self.buffer[start..start + (right - left)];
-
-            match style {
-                Some(style) => row.fill(Cell { grapheme, style }),
-                None => {
-                    for cell in row {
-                        cell.grapheme = grapheme;
-                    }
-                }
-            }
+        unsafe {
+            self.buffer
+                .text_unchecked(
+                    position..Point::new(self.buffer.width(), position.y),
+                    text,
+                    style.into_with(&mut self.arena)?,
+                )
+                .ok_or(PaintError::Other)?;
         }
+        Ok(self)
+    }
 
-        Ok(())
+    fn fill(&mut self, rect: impl Bounded, brush: impl IntoBrush) -> Result<&mut Self, PaintError> {
+        self.buffer.fill(rect, brush.into_with(&mut self.arena)?);
+        Ok(self)
     }
 
     fn put(
         &mut self,
         position: impl Into<Point>,
         char: impl IntoGrapheme,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError> {
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
         unsafe {
-            self.buffer
-                .put_unchecked(position.into(), self.arena.try_insert(char)?, style)
+            self.buffer.put_unchecked(
+                position.into(),
+                self.arena.try_insert(char)?,
+                style.into_with(&mut self.arena)?,
+            )
         }
-        .ok_or(PainterError::Other)?;
-        Ok(())
-    }
-
-    fn text(
-        &mut self,
-        range: ops::Range<impl Into<Point>>,
-        text: &str,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError> {
-        unsafe {
-            self.buffer
-                .text_unchecked(range.start.into()..range.end.into(), text, style)
-                .ok_or(PainterError::Other)?;
-        }
-        Ok(())
+        .ok_or(PaintError::Other)?;
+        Ok(self)
     }
 }
 

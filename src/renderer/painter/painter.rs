@@ -1,8 +1,7 @@
 use super::*;
-use crate::Input;
-use crate::{PaintContext, PainterError, PainterState};
+use crate::{PaintContext, PainterState};
 use derive_more::{Deref, DerefMut};
-use geometry::{Bounded, Bounds, Contains, Intersect, Outer, Point, Rect, Size, Translate};
+use geometry::{Bounded, Bounds, Point, Rect, Size};
 use smallvec::SmallVec;
 use std::borrow::{Borrow, BorrowMut};
 
@@ -24,7 +23,7 @@ pub struct Painter<S> {
 impl<S: PaintSurface> Painter<S> {
     pub fn new(surface: S) -> Self {
         Self {
-            state: PainterState::new(surface.bounds()),
+            state: PainterState::new(surface.rect()),
             stack: SmallVec::new(),
             surface,
         }
@@ -32,7 +31,7 @@ impl<S: PaintSurface> Painter<S> {
 
     pub fn with_capacity(surface: S, capacity: usize) -> Painter<S> {
         Self {
-            state: PainterState::new(surface.bounds()),
+            state: PainterState::new(surface.rect()),
             stack: SmallVec::with_capacity(capacity),
             surface,
         }
@@ -44,14 +43,6 @@ impl<S: PaintSurface> Painter<S> {
             stack: SmallVec::new(),
             surface,
         }
-    }
-
-    pub fn surface(&self) -> &S {
-        &self.surface
-    }
-
-    pub fn surface_mut(&mut self) -> &mut S {
-        &mut self.surface
     }
 }
 
@@ -76,9 +67,14 @@ impl<S: PaintSurface> BorrowMut<S> for Painter<S> {
         &mut self.surface
     }
 }
-impl<S: PaintSurface> BasePaintContext for Painter<S> {
-    fn bounds(&self) -> Rect {
-        self.surface.bounds()
+impl<S: PaintSurface> PaintContext for Painter<S> {
+    type Surface = S;
+
+    fn surface(&self) -> &Self::Surface {
+        &self.surface
+    }
+    fn surface_mut(&mut self) -> &mut Self::Surface {
+        &mut self.surface
     }
 
     fn state(&self) -> &PainterState {
@@ -89,53 +85,6 @@ impl<S: PaintSurface> BasePaintContext for Painter<S> {
         &mut self.state
     }
 
-    fn text(&mut self, position: impl Into<Point>, text: &str) -> Result<&mut Self, PainterError> {
-        let position = position.into().translate(self.state.translate);
-
-        if self.state.clip.contains(position) {
-            self.surface.text(
-                position..Point::new(self.state.clip.max_x(), position.y),
-                text,
-                self.state.style,
-            )?;
-        }
-        Ok(self)
-    }
-
-    fn fill_with(
-        &mut self,
-        rect: impl Bounded,
-        char: impl Input,
-    ) -> Result<&mut Self, PainterError> {
-        let rect: Rect = rect.rect().translate(self.state.translate);
-        if let Some(rect) = self.state.clip.try_intersect(&rect) {
-            self.surface.fill(rect, char, self.state.style)?;
-        }
-
-        Ok(self)
-    }
-
-    fn put(
-        &mut self,
-        position: impl Into<Point>,
-        char: impl Input,
-    ) -> Result<&mut Self, PainterError> {
-        let position = position.into().translate(self.state.translate);
-        let width = char.display_width();
-        if width == 0 {
-            return Ok(self);
-        }
-
-        if !self.state.clip.contains(position)
-            || position.x.saturating_add(width as u16) > self.state.clip.right()
-        {
-            return Ok(self);
-        }
-        self.surface.put(position, char, self.state.style)?;
-        Ok(self)
-    }
-}
-impl<S: PaintSurface> PaintContext for Painter<S> {
     fn stack(&self) -> &SmallVec<PainterState, 4> {
         &self.stack
     }

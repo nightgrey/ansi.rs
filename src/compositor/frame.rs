@@ -1,7 +1,8 @@
-use crate::{Arena, Buffer, IntoGrapheme, PaintSurface, PainterError, SurfaceRef};
-use ansi::Style;
+use crate::{
+    Arena, BorderStyle, Buffer, IntoBrush, IntoGrapheme, IntoStyleBrush, PaintError,
+    PaintSurface, SurfaceRef,
+};
 use geometry::{Bounded, Point, Rect};
-use std::ops;
 use std::time::Duration;
 
 pub struct Frame<'a> {
@@ -70,34 +71,72 @@ impl<'a> Frame<'a> {
 }
 
 impl PaintSurface for Frame<'_> {
-    fn bounds(&self) -> Rect {
-        self.bounds
+    fn rect(&self) -> Rect {
+        self.surface.rect()
     }
 
-    fn fill(
+    fn text(
         &mut self,
-        rect: impl Bounded,
-        char: impl IntoGrapheme,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError> {
-        PaintSurface::fill(&mut self.surface, rect, char, style)
+        position: impl Into<Point>,
+        text: &str,
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
+        self.surface.text(position, text, style)?;
+        Ok(self)
+    }
+
+    fn fill(&mut self, rect: impl Bounded, brush: impl IntoBrush) -> Result<&mut Self, PaintError> {
+        self.surface.fill(rect, brush)?;
+        Ok(self)
     }
 
     fn put(
         &mut self,
         position: impl Into<Point>,
         char: impl IntoGrapheme,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError> {
-        PaintSurface::put(&mut self.surface, position, char, style)
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
+        self.surface.put(position, char, style)?;
+        Ok(self)
     }
 
-    fn text(
+    fn border(
         &mut self,
-        range: ops::Range<impl Into<Point>>,
-        text: &str,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError> {
-        PaintSurface::text(&mut self.surface, range, text, style)
+        rect: impl Bounded,
+        border: BorderStyle,
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
+        self.surface.border(rect, border, style)?;
+        Ok(self)
+    }
+
+    /// Draw a horizontal line from `position` to the right, `width` cells long.
+    ///
+    /// A [`fill`](Self::fill) of a `width × 1` rectangle.
+    fn horizontal_line(
+        &mut self,
+        position: impl Into<Point>,
+        width: u16,
+        grapheme: impl IntoGrapheme,
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
+        self.surface
+            .horizontal_line(position, width, grapheme, style)?;
+        Ok(self)
+    }
+
+    /// Draw a vertical line from `position` downwards, `height` cells long.
+    ///
+    /// A [`fill`](Self::fill) of a `1 × height` rectangle.
+    fn vertical_line(
+        &mut self,
+        position: impl Into<Point>,
+        height: u16,
+        grapheme: impl IntoGrapheme,
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
+        self.surface
+            .vertical_line(position, height, grapheme, style)?;
+        Ok(self)
     }
 }

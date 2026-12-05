@@ -84,7 +84,7 @@ fn bench_drawing(c: &mut Criterion) {
     let mut ctx = Painter::new(SurfaceRef::new(&mut buf, &mut arena));
     g.bench_function("text_ascii_row_120", |b| {
         b.iter(|| {
-            ctx.text(Point::new(0, 0), black_box(row.as_str()));
+            ctx.text(Point::new(0, 0), black_box(row.as_str()), None);
         })
     });
 
@@ -95,7 +95,7 @@ fn bench_drawing(c: &mut Criterion) {
 
     g.bench_function("text_unicode_row", |b| {
         b.iter(|| {
-            ctx.text(Point::new(0, 0), black_box(UNICODE));
+            ctx.text(Point::new(0, 0), black_box(UNICODE), None);
         })
     });
 
@@ -105,7 +105,7 @@ fn bench_drawing(c: &mut Criterion) {
     let mut ctx = Painter::new(&mut surface);
     g.bench_function("put_ascii", |b| {
         b.iter(|| {
-            ctx.put(Point::new(5, 5), black_box('x'));
+            ctx.put(Point::new(5, 5), black_box('x'), None);
         })
     });
 
@@ -116,7 +116,7 @@ fn bench_drawing(c: &mut Criterion) {
     let mut ctx = Painter::new(surface);
     g.bench_function("rect_fill_120x40", |b| {
         b.iter(|| {
-            ctx.fill(black_box(Rect::new(0, 0, 120, 40)));
+            ctx.fill(black_box(Rect::new(0, 0, 120, 40)), None);
         })
     });
 
@@ -127,7 +127,7 @@ fn bench_drawing(c: &mut Criterion) {
     g.bench_function("text_full_screen_120x40", |b| {
         b.iter(|| {
             for y in 0..40u16 {
-                ctx.text(Point::new(0, y), black_box(row.as_str()));
+                ctx.text(Point::new(0, y), black_box(row.as_str()), None);
             }
         })
     });

@@ -1,50 +1,55 @@
-use std::ops;
-use crate::{BorderStyle, PainterError};
-use crate::IntoGrapheme;
-use ansi::Style;
+use crate::{BorderStyle, Chain, IntoStyleBrush, PaintError};
+use crate::{IntoBrush, IntoGrapheme};
 use geometry::{Bounded, Outer, Point, Rect};
 
-/// A target to paint into: a region of cells (or a recorded command list)
-/// that can be filled, stamped with a single grapheme, or written with a
-/// run of text.
-///
-/// Callers must pass only positions and rectangles that fit inside
-/// [`bounds`](Self::rect) — surfaces clip or trust accordingly, and the
-/// cell-backed [`Surface`](crate::SurfaceRef) does not check.
+/// A surface to paint into.
 pub trait PaintSurface {
     /// The bounded region of this surface.
-    fn bounds(&self) -> Rect;
+    fn rect(&self) -> Rect;
 
-    fn fill(
+    /// Draw a string starting at `position` until the end of the row.
+    ///
+    /// The implementation owns grapheme width and cursor advance. `style` is
+    /// applied to every cell the text covers. Clipped to the current clip.
+    fn text(
         &mut self,
-        rect: impl Bounded,
-        char: impl IntoGrapheme,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError>;
+        position: impl Into<Point>,
+        text: &str,
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError>;
 
+    /// Fill `rect` with a brush: a glyph, a style, a [`Cell`](crate::Cell), a
+    /// [`Chain`] of those, or a [`Map`](crate::Map).
+    ///
+    /// Glyph brushes must be single-width (checked in `into_brush`).
+    /// Clipped to the current clip.
+    fn fill(&mut self, rect: impl Bounded, brush: impl IntoBrush) -> Result<&mut Self, PaintError>;
+
+    /// Draw a character (or grapheme) at `position`, styled with `style`.
+    ///
+    /// The implementation owns grapheme width, including writing the
+    /// continuation cell of wide graphemes.
     fn put(
         &mut self,
         position: impl Into<Point>,
         char: impl IntoGrapheme,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError>;
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError>;
 
-    fn text(
-        &mut self,
-        range: ops::Range<impl Into<Point>>,
-        text: &str,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError>;
-
+    /// Draw the outline of a rectangle. The interior is not touched.
+    ///
+    /// Small rectangles are special-cased:
+    /// - `1 × 1`: a single corner.
+    /// - height 1: only a horizontal line.
+    /// - width 1: only a vertical line.
     fn border(
         &mut self,
         rect: impl Bounded,
         border: BorderStyle,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError> {
-        let style = style.into();
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
         if rect.is_degenerate() {
-            return Ok(());
+            return Ok(self);
         }
 
         let border = border.into_symbols();
@@ -56,76 +61,83 @@ pub trait PaintSurface {
         );
 
         match (rect.width(), rect.height()) {
-            (1, 1) => {
-                self.put(rect.origin(), border.top_left, style)?;
-                Ok(())
-            }
+            (1, 1) => self.put(rect.origin(), border.top_left, style),
             (_, 1) => self.horizontal_line(rect.top_left(), rect.width(), border.top, style),
             (1, _) => self.vertical_line(rect.top_left(), rect.height(), border.left, style),
-            (w, h) => {
-                self.put((left, top), border.top_left, style)?;
-                self.horizontal_line((left + 1, top), w - 2, border.top, style)?;
-                self.vertical_line((left, top + 1), h - 2, border.left, style)?;
-                self.put((left, bottom), border.bottom_left, style)?;
-                self.horizontal_line((left + 1, bottom), w - 2, border.bottom, style)?;
-                self.put((right, bottom), border.bottom_right, style)?;
-                self.vertical_line((right, top + 1), h - 2, border.right, style)?;
-                self.put((right, top), border.top_right, style)?;
-                Ok(())
-            }
-        }?;
-        Ok(())
+            (w, h) => self
+                .put((left, top), border.top_left, style)?
+                .horizontal_line((left + 1, top), w - 2, border.top, style)?
+                .vertical_line((left, top + 1), h - 2, border.left, style)?
+                .put((left, bottom), border.bottom_left, style)?
+                .horizontal_line((left + 1, bottom), w - 2, border.bottom, style)?
+                .put((right, bottom), border.bottom_right, style)?
+                .vertical_line((right, top + 1), h - 2, border.right, style)?
+                .put((right, top), border.top_right, style),
+        }
     }
 
+    /// Draw a horizontal line from `position` to the right, `width` cells long.
+    ///
+    /// A [`fill`](Self::fill) of a `width × 1` rectangle.
     fn horizontal_line(
         &mut self,
         position: impl Into<Point>,
         width: u16,
-        char: impl IntoGrapheme,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError> {
+        grapheme: impl IntoGrapheme,
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
         let position = position.into();
-        self.fill(Rect::new(position.x, position.y, width, 1), char, style)
+        self.fill(
+            Rect::new(position.x, position.y, width, 1),
+            Chain(grapheme, style),
+        )
     }
 
+    /// Draw a vertical line from `position` downwards, `height` cells long.
+    ///
+    /// A [`fill`](Self::fill) of a `1 × height` rectangle.
     fn vertical_line(
         &mut self,
         position: impl Into<Point>,
         height: u16,
-        char: impl IntoGrapheme,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError> {
+        grapheme: impl IntoGrapheme,
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
         let position = position.into();
-        self.fill(Rect::new(position.x, position.y, 1, height), char, style)
+        self.fill(
+            Rect::new(position.x, position.y, 1, height),
+            Chain(grapheme, style),
+        )
     }
 }
 
 impl<T: PaintSurface + ?Sized> PaintSurface for &mut T {
-    fn bounds(&self) -> Rect {
-        (**self).bounds()
+    fn rect(&self) -> Rect {
+        (**self).rect()
     }
-    fn fill(
+
+    fn text(
         &mut self,
-        rect: impl Bounded,
-        char: impl IntoGrapheme,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError> {
-        (**self).fill(rect, char, style)
+        position: impl Into<Point>,
+        text: &str,
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
+        (**self).text(position, text, style)?;
+        Ok(self)
     }
+
+    fn fill(&mut self, rect: impl Bounded, brush: impl IntoBrush) -> Result<&mut Self, PaintError> {
+        (**self).fill(rect, brush)?;
+        Ok(self)
+    }
+
     fn put(
         &mut self,
         position: impl Into<Point>,
         char: impl IntoGrapheme,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError> {
-        (**self).put(position, char, style)
-    }
-    fn text(
-        &mut self,
-        position: ops::Range<impl Into<Point>>,
-        text: &str,
-        style: impl Into<Option<Style>>,
-    ) -> Result<(), PainterError> {
-        (**self).text(position, text, style)
+        style: impl IntoStyleBrush,
+    ) -> Result<&mut Self, PaintError> {
+        (**self).put(position, char, style)?;
+        Ok(self)
     }
 }

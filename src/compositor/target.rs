@@ -1,5 +1,5 @@
 use crate::{
-    Document, PaintContext, PaintSurface, Painter, PainterError, RendererError, Spacing, SurfaceRef,
+    Document, PaintContext, PaintError, PaintSurface, Painter, RenderError, Spacing, SurfaceRef,
 };
 use geometry::Size;
 use number::Max;
@@ -12,29 +12,29 @@ use number::Max;
 /// at the head of `paint` (see [`Document`]).
 pub trait RenderTarget {
     /// The size this content wants under `space`, in cells.
-    fn measure(&mut self, spacing: Spacing) -> Result<Size, RendererError>;
+    fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError>;
     /// Paints this content.
-    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RendererError>;
+    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RenderError>;
 }
 impl<T: RenderTarget + ?Sized> RenderTarget for &mut T {
-    fn measure(&mut self, spacing: Spacing) -> Result<Size, RendererError> {
+    fn measure(&mut self, spacing: Spacing) -> Result<Size, RenderError> {
         RenderTarget::measure(*self, spacing)
     }
-    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RendererError> {
+    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RenderError> {
         RenderTarget::paint(*self, painter)
     }
 }
-pub struct Immediate<F: FnMut(&mut Painter<SurfaceRef>) -> Result<(), PainterError>>(pub F);
+pub struct Immediate<F: FnMut(&mut Painter<SurfaceRef>) -> Result<(), PaintError>>(pub F);
 
 impl<F> RenderTarget for Immediate<F>
 where
-    F: FnMut(&mut Painter<SurfaceRef>) -> Result<(), PainterError>,
+    F: FnMut(&mut Painter<SurfaceRef>) -> Result<(), PaintError>,
 {
-    fn measure(&mut self, _spacing: Spacing) -> Result<Size, RendererError> {
+    fn measure(&mut self, _spacing: Spacing) -> Result<Size, RenderError> {
         Ok(Size::MAX)
     }
 
-    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RendererError> {
+    fn paint(&mut self, painter: &mut Painter<SurfaceRef>) -> Result<(), RenderError> {
         (self.0)(painter)?;
         Ok(())
     }
@@ -43,7 +43,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Arena, BasePaintContext, Buffer};
+    use crate::{Arena, Buffer, PaintContext};
     use ansi::Color;
     use geometry::{Point, Rect};
 
@@ -53,7 +53,7 @@ mod tests {
         let mut arena = Arena::new();
 
         let mut content = Immediate(|ctx: &mut Painter<SurfaceRef>| {
-            ctx.background(Color::Red).fill(Rect::MAX)?;
+            ctx.fill(Rect::MAX, Color::Red.background())?;
             Ok(())
         });
 

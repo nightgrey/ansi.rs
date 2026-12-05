@@ -1,4 +1,4 @@
-use super::Stylize;
+use super::LayoutStyled;
 use super::{
     AlignContent, AlignItems, AlignSelf, BorderStyle, Display, FlexDirection, FlexWrap, FontStyle,
     FontWeight, Gap, Insets, JustifyContent, JustifyItems, JustifySelf, Length, Position,
@@ -17,7 +17,7 @@ use taffy::prelude::TaffyZero;
 /// layout"; the inheritable text properties are the `Option`s at the bottom,
 /// which [`inherit`](Self::inherit) fills from a parent only when unset.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Style {
+pub struct LayoutStyle {
     /// Whether the node is a block, a flex container, or gone.
     pub display: Display,
     /// In-flow or taken out of it and positioned against an ancestor.
@@ -78,8 +78,8 @@ pub struct Style {
     pub text_align: Option<TextAlign>,
 }
 
-impl Style {
-    pub const DEFAULT: Style = Style {
+impl LayoutStyle {
+    pub const DEFAULT: LayoutStyle = LayoutStyle {
         display: Display::Block,
         position: Position::Static,
         margin: Insets::ZERO,
@@ -144,7 +144,7 @@ impl Style {
     }
 }
 
-impl From<ansi::Style> for Style {
+impl From<ansi::Style> for LayoutStyle {
     fn from(style: ansi::Style) -> Self {
         let mut result = Self::DEFAULT;
 
@@ -168,8 +168,8 @@ impl From<ansi::Style> for Style {
     }
 }
 
-impl From<Style> for ansi::Style {
-    fn from(style: Style) -> Self {
+impl From<LayoutStyle> for ansi::Style {
+    fn from(style: LayoutStyle) -> Self {
         if style.is_default() {
             return ansi::Style::default();
         }
@@ -199,7 +199,7 @@ impl From<Style> for ansi::Style {
     }
 }
 
-impl From<ansi::PartialStyle> for Style {
+impl From<ansi::PartialStyle> for LayoutStyle {
     fn from(style: ansi::PartialStyle) -> Self {
         let mut result = Self::DEFAULT;
 
@@ -224,8 +224,8 @@ impl From<ansi::PartialStyle> for Style {
     }
 }
 
-impl From<Style> for ansi::PartialStyle {
-    fn from(value: Style) -> Self {
+impl From<LayoutStyle> for ansi::PartialStyle {
+    fn from(value: LayoutStyle) -> Self {
         let mut style = ansi::PartialStyle::None;
         if value.is_default() {
             return style;
@@ -252,8 +252,8 @@ impl From<Style> for ansi::PartialStyle {
         style
     }
 }
-impl From<Style> for Option<ansi::PartialStyle> {
-    fn from(value: Style) -> Self {
+impl From<LayoutStyle> for Option<ansi::PartialStyle> {
+    fn from(value: LayoutStyle) -> Self {
         if value.is_default() {
             return None;
         }
@@ -281,17 +281,17 @@ impl From<Style> for Option<ansi::PartialStyle> {
     }
 }
 
-impl Default for Style {
+impl Default for LayoutStyle {
     fn default() -> Self {
         Self::DEFAULT
     }
 }
 
-impl Stylize for Style {
-    fn style(&self) -> &Style {
+impl LayoutStyled for LayoutStyle {
+    fn style(&self) -> &LayoutStyle {
         self
     }
-    fn style_mut(&mut self) -> &mut Style {
+    fn style_mut(&mut self) -> &mut LayoutStyle {
         self
     }
 }
@@ -345,7 +345,7 @@ impl<T: Into<f32>> From<Length<T>> for taffy::CompactLength {
         }
     }
 }
-impl taffy::CoreStyle for Style {
+impl taffy::CoreStyle for LayoutStyle {
     type CustomIdent = CompactString;
 
     #[inline(always)]
@@ -428,11 +428,11 @@ impl taffy::CoreStyle for Style {
         }
     }
 }
-impl taffy::BlockContainerStyle for Style {}
+impl taffy::BlockContainerStyle for LayoutStyle {}
 
-impl taffy::BlockItemStyle for Style {}
+impl taffy::BlockItemStyle for LayoutStyle {}
 
-impl taffy::FlexboxContainerStyle for Style {
+impl taffy::FlexboxContainerStyle for LayoutStyle {
     #[inline(always)]
     fn flex_direction(&self) -> FlexDirection {
         self.flex_direction
@@ -462,7 +462,7 @@ impl taffy::FlexboxContainerStyle for Style {
     }
 }
 
-impl taffy::FlexboxItemStyle for Style {
+impl taffy::FlexboxItemStyle for LayoutStyle {
     #[inline(always)]
     fn flex_basis(&self) -> taffy::Dimension {
         self.flex_basis.into()
@@ -480,4 +480,4 @@ impl taffy::FlexboxItemStyle for Style {
         self.align_self.map(Into::into)
     }
 }
-impl taffy::OofItemStyle for Style {}
+impl taffy::OofItemStyle for LayoutStyle {}

@@ -5,11 +5,11 @@ use ansi::Color;
 /// [Tailwind utilities](https://tailwindcss.com/docs), consumed by the
 /// document layout. Each setter returns `self` so styles read as fluent
 /// chains: `Element::div().p(1).gap(2).flex_row()`.
-pub const trait Stylize: Sized {
+pub const trait LayoutStyled: Sized {
     /// Returns a reference to the style.
-    fn style(&self) -> &Style;
+    fn style(&self) -> &LayoutStyle;
     /// Returns a mutable reference to the style.
-    fn style_mut(&mut self) -> &mut Style;
+    fn style_mut(&mut self) -> &mut LayoutStyle;
 
     /// Sets the padding on all four sides.
     /// [Docs](https://tailwindcss.com/docs/padding)
@@ -780,11 +780,11 @@ pub const trait Stylize: Sized {
     }
 }
 
-impl Stylize for &mut Style {
-    fn style(&self) -> &Style {
+impl LayoutStyled for &mut LayoutStyle {
+    fn style(&self) -> &LayoutStyle {
         self
     }
-    fn style_mut(&mut self) -> &mut Style {
+    fn style_mut(&mut self) -> &mut LayoutStyle {
         self
     }
 }

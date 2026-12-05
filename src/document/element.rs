@@ -1,5 +1,5 @@
-use crate::Stylize;
-use crate::style::{Display, Style};
+use crate::LayoutStyled;
+use crate::layout_style::{Display, LayoutStyle};
 use derive_more::{Deref, DerefMut};
 use std::borrow::Cow;
 use tree::id;
@@ -26,14 +26,14 @@ pub struct Element<'a> {
     /// The element's own style.
     #[deref]
     #[deref_mut]
-    pub style: Style,
+    pub style: LayoutStyle,
 }
 
 impl<'a> Element<'a> {
     /// A block-level element that lays its direct [`ElementKind::Span`]
     /// children out as one flowing text: runs concatenate in tree order,
     /// wrap at UAX #14 break opportunities, and align per
-    /// [`text_align`](crate::Stylize::text_align).
+    /// [`text_align`](crate::LayoutStyled::text_align).
     ///
     /// This is the only element that establishes an inline formatting
     /// context — spans elsewhere are independent boxes, and non-span
@@ -42,7 +42,7 @@ impl<'a> Element<'a> {
     pub fn paragraph() -> Self {
         Self {
             kind: ElementKind::Paragraph,
-            style: Style {
+            style: LayoutStyle {
                 display: Display::Block,
                 ..Default::default()
             },
@@ -54,7 +54,7 @@ impl<'a> Element<'a> {
     pub fn div() -> Self {
         Self {
             kind: ElementKind::Div,
-            style: Style {
+            style: LayoutStyle {
                 display: Display::Block,
                 ..Default::default()
             },
@@ -67,7 +67,7 @@ impl<'a> Element<'a> {
     pub fn span(text: impl Into<Cow<'a, str>>) -> Self {
         Self {
             kind: ElementKind::Span(text.into()),
-            style: Style {
+            style: LayoutStyle {
                 display: Display::Inline,
                 ..Default::default()
             },
@@ -86,20 +86,20 @@ impl<'a> Element<'a> {
     }
 }
 
-impl Stylize for Element<'_> {
-    fn style(&self) -> &Style {
+impl LayoutStyled for Element<'_> {
+    fn style(&self) -> &LayoutStyle {
         &self.style
     }
-    fn style_mut(&mut self) -> &mut Style {
+    fn style_mut(&mut self) -> &mut LayoutStyle {
         &mut self.style
     }
 }
 
-impl Stylize for &mut Element<'_> {
-    fn style(&self) -> &Style {
+impl LayoutStyled for &mut Element<'_> {
+    fn style(&self) -> &LayoutStyle {
         &self.style
     }
-    fn style_mut(&mut self) -> &mut Style {
+    fn style_mut(&mut self) -> &mut LayoutStyle {
         &mut self.style
     }
 }

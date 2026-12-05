@@ -1,5 +1,5 @@
 use crate::{
-    Arena, Buffer, Cell, DoubleBuffer, Grapheme, PaintContext, PaintSurface, PainterError,
+    Arena, Buffer, Cell, DoubleBuffer, Grapheme, PaintContext, PaintError, PaintSurface,
     RenderTarget, SurfaceRef, Viewport, ViewportMode,
 };
 use crate::{Encoder, Presenter, Scroll};
@@ -57,10 +57,10 @@ impl<W: Write> Renderer<W> {
         SurfaceRef::new(&mut self.buffer.back, &mut self.arena)
     }
 
-    pub fn try_draw<F, E>(&mut self, f: F) -> Result<(), RendererError>
+    pub fn try_draw<F, E>(&mut self, f: F) -> Result<(), RenderError>
     where
         F: FnOnce(SurfaceRef<'_>) -> Result<(), E>,
-        E: Into<RendererError>,
+        E: Into<RenderError>,
     {
         self.buffer.back.clear();
 
@@ -101,7 +101,7 @@ impl<W: Write> Renderer<W> {
     /// The terminal may have changed underneath (terminal resize, mode
     /// switch, a crash in between frames) — the next present diffs
     /// against an empty screen and redraws everything.
-    pub fn invalidate(&mut self) -> Result<(), RendererError> {
+    pub fn invalidate(&mut self) -> Result<(), RenderError> {
         self.buffer.invalidate();
         self.encoder.invalidate()?;
         Ok(())
@@ -123,10 +123,10 @@ impl<W: Write + Debug> Debug for Renderer<W> {
 /// This absorbed the former `DrawError`, whose four variants were a strict
 /// subset — two error types that could only ever wrap each other.
 #[derive(Debug, Error)]
-pub enum RendererError {
+pub enum RenderError {
     /// A widget failed to paint.
     #[error("paint ")]
-    Paint(#[from] PainterError),
+    Paint(#[from] PaintError),
     /// The encoder refused a render command.
     #[error("encoder error")]
     Encode,
@@ -141,10 +141,10 @@ pub enum RendererError {
     Other,
 }
 
-impl From<RendererError> for io::Error {
-    fn from(value: RendererError) -> Self {
+impl From<RenderError> for io::Error {
+    fn from(value: RenderError) -> Self {
         match value {
-            RendererError::Io(io) => io,
+            RenderError::Io(io) => io,
             _ => io::ErrorKind::Other.into(),
         }
     }
@@ -200,7 +200,10 @@ mod tests {
         // Regression: `frame` used to clear `back` *after* `paint`, so every
         // frame was encoded blank.
         let mut renderer = Renderer::new(Size::new(4, 1), Cursor::new(Vec::new()));
-        renderer.try_draw(|mut ctx| ctx.put(Point::ZERO, 'x', None))?;
+        renderer.try_draw(|mut ctx| {
+            ctx.put(Point::ZERO, 'x', None)?;
+            Ok::<(), RenderError>(())
+        })?;
 
         let bytes = renderer.encoder.get_ref().get_ref();
         assert!(

@@ -1,5 +1,5 @@
 use crate::{
-    Classification, Context, Grapheme, GraphemeError, Input, Null, Output, Outputs, Source, Sources,
+    Classification, Context, Grapheme, GraphemeError, Null, Output, Outputs, Source, Sources,
 };
 use std::iter::FusedIterator;
 
@@ -139,7 +139,7 @@ impl<S: Outputs> GraphemeSources for UnwrapOrSkip<S> {
 /// # Examples
 ///
 /// ```
-/// # use kosmos::{Columns, Grapheme};
+/// # use main::{Columns, Grapheme};
 /// let graphemes = [Grapheme::from('中'), Grapheme::from('a')];
 /// let cells: Vec<_> = Columns::new(graphemes).collect();
 ///

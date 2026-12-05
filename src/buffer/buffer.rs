@@ -24,7 +24,7 @@ use unicode_width::UnicodeWidthStr;
 ///
 /// ```
 /// use ansi::{Color, Styled};
-/// use kosmos::{Buffer, Cell};
+/// use main::{Buffer, Cell};
 ///
 /// let mut buf = Buffer::new(10, 3);
 /// buf[(0u16, 0u16)] = Cell::from('>').foreground(Color::Green);
@@ -59,7 +59,7 @@ impl Buffer {
     /// # Example
     ///
     /// ```
-    /// use kosmos::Buffer;
+    /// use main::Buffer;
     ///
     /// let buf = Buffer::new(80, 24);
     /// assert_eq!(buf.width(), 80);
@@ -96,7 +96,7 @@ impl Buffer {
     /// # Example
     ///
     /// ```
-    /// use kosmos::{Buffer, Cell};
+    /// use main::{Buffer, Cell};
     ///
     /// let buf = Buffer::from_fn(10, 5, |row, col| Cell::from((b'A' + (row * 10 + col) as u8 % 26) as char));
     /// assert_eq!(buf[(0u16, 0u16)], Cell::from('A'));
@@ -246,7 +246,7 @@ impl Buffer {
     ///
     /// ```
     /// use geometry::Point;
-    /// use kosmos::{Buffer, Cell};
+    /// use main::{Buffer, Cell};
     /// let v = Buffer::new(10, 10);
     /// assert_eq!(Some(&Cell::EMPTY), v.get(0usize));
     /// assert_eq!(Some(&Cell::EMPTY), v.get((0u16, 0u16)));

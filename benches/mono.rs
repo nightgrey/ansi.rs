@@ -11,10 +11,8 @@
 use criterion::{Criterion, criterion_group, criterion_main};
 use geometry::Axis;
 use geometry::{Rect, Size};
-use kosmos::mono::{
-    AnyMono, Border, Flex, HStack, Mono, Padding, Text, VStack, distribute, layout,
-};
-use kosmos::{Align, Arena, Buffer, Painter, SurfaceRef};
+use main::mono::{AnyMono, Border, Flex, HStack, Mono, Padding, Text, VStack, distribute, layout};
+use main::{Align, Arena, Buffer, Painter, SurfaceRef};
 use std::hint::black_box;
 use std::time::Duration;
 

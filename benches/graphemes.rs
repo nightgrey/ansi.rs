@@ -10,7 +10,7 @@
 use ansi::{Attribute, Color, Style};
 use bstr::ByteSlice;
 use criterion::{Criterion, criterion_group, criterion_main};
-use kosmos::{
+use main::{
     Arena, Buffer, Classification, Context, Grapheme, Graphemes, Input, IntoGraphemes,
     SegmentationExt,
 };

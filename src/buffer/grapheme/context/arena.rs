@@ -1,18 +1,17 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use super::super::{Classification, Cluster, Context, Grapheme, GraphemeError, Input};
+use super::super::{Classification, Cluster, Context, Grapheme, GraphemeError};
 use crate::{AsCluster, Class};
 use smallvec::SmallVec;
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
 
 /// The interning table for clusters that do not fit in a [`Grapheme`].
 ///
 /// # Examples
 ///
 /// ```
-/// # use kosmos::{Arena, Grapheme, Context, ContextMut};
+/// # use main::{Arena, Grapheme, Context, ContextMut};
 /// let mut arena = Arena::new();
 ///
 /// // A scalar never spends a slot.

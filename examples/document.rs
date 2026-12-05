@@ -5,8 +5,9 @@
 //! The immediate-mode counterpart is `canvas.rs`.
 
 use ansi::{Color, Key, KeyEventKind, Meta};
-use kosmos::{
-    BorderStyle, Compositor, CompositorError, CompositorOptions, Document, Element, Layer, LayoutStyled,
+use main::{
+    BorderStyle, Compositor, CompositorError, CompositorOptions, Document, Element, Layer,
+    LayoutStyled,
 };
 use std::io;
 use std::io::stdout;

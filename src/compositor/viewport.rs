@@ -7,7 +7,7 @@ use utils::Compare;
 ///
 /// ```
 /// use geometry::{Bounded, Point, Size};
-/// use kosmos::{Viewport, ViewportMode};
+/// use main::{Viewport, ViewportMode};
 ///
 /// // An inline band capped at 5 rows, anchored one row below row 9 of an
 /// // 80x24 window.

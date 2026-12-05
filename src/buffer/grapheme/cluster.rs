@@ -25,7 +25,7 @@ use std::ops::Deref;
 /// # Examples
 ///
 /// ```
-/// # use kosmos::{Arena, Grapheme, Context, ContextMut};
+/// # use main::{Arena, Grapheme, Context, ContextMut};
 /// let mut arena = Arena::new();
 /// let glyph = arena.try_insert("e\u{0301}").unwrap();
 ///

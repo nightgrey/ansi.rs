@@ -906,7 +906,7 @@ mod tests {
             let mut arena = Arena::new();
             let mut buffer = Buffer::new(8, 1);
 
-            let written = buffer.write(0, &format!("a{FAMILY}b"), None);
+            let written = buffer.text(0, &format!("a{FAMILY}b"), None);
 
             assert_eq!(written, Some(4), "1 + 2 + 1 columns");
             assert_eq!(arena.get(buffer[1].grapheme).unwrap(), FAMILY);

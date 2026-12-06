@@ -1,6 +1,4 @@
-use crate::{
-    BorderStyle, Chain, GraphemeError, IntoBrush, IntoGrapheme, IntoStyleBrush, PaintSurface,
-};
+use crate::{BorderStyle, Brush, Chain, GraphemeError, IntoGrapheme, PaintSurface, StyleBrush};
 use geometry::{Bounded, Intersect, Point, Rect, Translate};
 use smallvec::SmallVec;
 use thiserror::Error;
@@ -66,7 +64,7 @@ pub trait PaintContext {
         &mut self,
         position: impl Into<Point>,
         text: &str,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError> {
         self.surface_mut().text(position, text, style)?;
         Ok(self)
@@ -77,7 +75,7 @@ pub trait PaintContext {
     ///
     /// Glyph brushes must be single-width (checked in `into_brush`).
     /// Clipped to the current clip.
-    fn fill(&mut self, rect: impl Bounded, brush: impl IntoBrush) -> Result<&mut Self, PaintError> {
+    fn fill(&mut self, rect: impl Bounded, brush: impl Brush) -> Result<&mut Self, PaintError> {
         self.surface_mut().fill(rect, brush)?;
         Ok(self)
     }
@@ -90,7 +88,7 @@ pub trait PaintContext {
         &mut self,
         position: impl Into<Point>,
         char: impl IntoGrapheme,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError> {
         self.surface_mut().put(position, char, style)?;
         Ok(self)
@@ -106,7 +104,7 @@ pub trait PaintContext {
         &mut self,
         rect: impl Bounded,
         border: BorderStyle,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError> {
         self.surface_mut().border(rect, border, style)?;
         Ok(self)
@@ -120,7 +118,7 @@ pub trait PaintContext {
         position: impl Into<Point>,
         width: u16,
         grapheme: impl IntoGrapheme,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError> {
         self.surface_mut()
             .horizontal_line(position, width, grapheme, style)?;
@@ -135,7 +133,7 @@ pub trait PaintContext {
         position: impl Into<Point>,
         height: u16,
         grapheme: impl IntoGrapheme,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError> {
         self.surface_mut()
             .vertical_line(position, height, grapheme, style)?;

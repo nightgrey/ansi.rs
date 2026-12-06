@@ -1,5 +1,5 @@
 use crate::{
-    Arena, BorderStyle, Buffer, IntoBrush, IntoGrapheme, IntoStyleBrush, PaintError,
+    Arena, BorderStyle, Buffer, Brush, IntoGrapheme, StyleBrush, PaintError,
     PaintSurface, SurfaceRef,
 };
 use geometry::{Bounded, Point, Rect};
@@ -79,13 +79,13 @@ impl PaintSurface for Frame<'_> {
         &mut self,
         position: impl Into<Point>,
         text: &str,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError> {
         self.surface.text(position, text, style)?;
         Ok(self)
     }
 
-    fn fill(&mut self, rect: impl Bounded, brush: impl IntoBrush) -> Result<&mut Self, PaintError> {
+    fn fill(&mut self, rect: impl Bounded, brush: impl Brush) -> Result<&mut Self, PaintError> {
         self.surface.fill(rect, brush)?;
         Ok(self)
     }
@@ -94,7 +94,7 @@ impl PaintSurface for Frame<'_> {
         &mut self,
         position: impl Into<Point>,
         char: impl IntoGrapheme,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError> {
         self.surface.put(position, char, style)?;
         Ok(self)
@@ -104,7 +104,7 @@ impl PaintSurface for Frame<'_> {
         &mut self,
         rect: impl Bounded,
         border: BorderStyle,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError> {
         self.surface.border(rect, border, style)?;
         Ok(self)
@@ -118,7 +118,7 @@ impl PaintSurface for Frame<'_> {
         position: impl Into<Point>,
         width: u16,
         grapheme: impl IntoGrapheme,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError> {
         self.surface
             .horizontal_line(position, width, grapheme, style)?;
@@ -133,7 +133,7 @@ impl PaintSurface for Frame<'_> {
         position: impl Into<Point>,
         height: u16,
         grapheme: impl IntoGrapheme,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError> {
         self.surface
             .vertical_line(position, height, grapheme, style)?;

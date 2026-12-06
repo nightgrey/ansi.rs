@@ -47,8 +47,14 @@ fn bench_write(c: &mut Criterion) {
 
         b.iter(|| {
             buffer.write(
-                ..,
-                black_box(ASCII_ROW.segment().graphemes().with(&mut arena)),
+                0,
+                black_box(
+                    ASCII_ROW
+                        .segment()
+                        .graphemes()
+                        .with(&mut arena)
+                        .unwrap_or_replacement(),
+                ),
                 None,
             );
         })
@@ -60,8 +66,14 @@ fn bench_write(c: &mut Criterion) {
 
         b.iter(|| {
             buffer.write(
-                ..,
-                black_box(UNICODE_ROW.segment().graphemes().with(&mut arena)),
+                0,
+                black_box(
+                    UNICODE_ROW
+                        .segment()
+                        .graphemes()
+                        .with(&mut arena)
+                        .unwrap_or_replacement(),
+                ),
                 None,
             );
         })
@@ -74,7 +86,13 @@ fn bench_write(c: &mut Criterion) {
         b.iter(|| {
             buffer.write(
                 ..,
-                black_box(UNICODE_ROW.segment().graphemes().with(&mut arena)),
+                black_box(
+                    UNICODE_ROW
+                        .segment()
+                        .graphemes()
+                        .with(&mut arena)
+                        .unwrap_or_replacement(),
+                ),
                 Some(
                     Style::new()
                         .background(Color::Blue)
@@ -91,7 +109,13 @@ fn bench_write(c: &mut Criterion) {
         b.iter(|| {
             buffer.write(
                 ..,
-                black_box(ASCII_ROW.segment().graphemes().with(&mut arena)),
+                black_box(
+                    ASCII_ROW
+                        .segment()
+                        .graphemes()
+                        .with(&mut arena)
+                        .unwrap_or_replacement(),
+                ),
                 Some(
                     Style::new()
                         .background(Color::Blue)

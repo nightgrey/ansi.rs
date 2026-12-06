@@ -14,16 +14,17 @@ pub struct Bounds<T = u16> {
     pub size: Size<T>,
 }
 
-const impl<T: [const] Default> Bounds<T> {
+const impl<T> Bounds<T> {
     /// Bounds at the default origin with the default (zero) size.
-    pub fn empty() -> Self {
+    pub fn empty() -> Self
+    where
+        T: [const] Default,
+    {
         Self {
             origin: Point::default(),
             size: Size::default(),
         }
     }
-}
-const impl<T> Bounds<T> {
     /// Create a new bound from an origin point and a size.
     ///
     /// # Example
@@ -40,12 +41,6 @@ const impl<T> Bounds<T> {
             size: size.into(),
         }
     }
-}
-
-const impl<T> Bounds<T>
-where
-    T: [const] CheckedSub + Copy,
-{
     /// Create new bounds from min and max points.
     ///
     /// Returns `None` if the bounds are invalid.
@@ -61,7 +56,10 @@ where
     /// let bounds = Bounds::try_rect(Point::new(10u16, 10), Point::new(0, 0));
     /// assert!(bounds.is_none());
     /// ```
-    pub fn try_rect(min: Point<T>, max: Point<T>) -> Option<Self> {
+    pub fn try_rect(min: Point<T>, max: Point<T>) -> Option<Self>
+    where
+        T: [const] CheckedSub<T, Output = T> + Copy,
+    {
         let width = max.x.checked_sub(min.x)?;
         let height = max.y.checked_sub(min.y)?;
         Some(Self {
@@ -80,7 +78,10 @@ where
     /// assert_eq!(bounds.size, Size::new(10, 10));
     /// assert_eq!(bounds.origin, Point::new(0, 0));
     /// ```
-    pub fn rect(min: Point<T>, max: Point<T>) -> Self {
+    pub fn rect(min: Point<T>, max: Point<T>) -> Self
+    where
+        T: [const] CheckedSub<T, Output = T> + Copy,
+    {
         Self::try_rect(min, max).expect("Bounds::rect failed: Max must be greater than min")
     }
 }
@@ -91,7 +92,7 @@ const impl<T: [const] Zero> From<Size<T>> for Bounds<T> {
     }
 }
 
-const impl<T: [const] CheckedSub + Copy> From<Rect<T>> for Bounds<T> {
+const impl<T: [const] CheckedSub<T, Output = T> + Copy> From<Rect<T>> for Bounds<T> {
     fn from(value: Rect<T>) -> Self {
         Self::rect(value.min, value.max)
     }

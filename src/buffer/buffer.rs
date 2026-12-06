@@ -1,18 +1,17 @@
 use super::BufferSliceIndex;
 use crate::{
-    Arena, Brush, BrushCtx, BufferIndex, BufferWithin, Cell, Chain, Cluster, Context, Grapheme,
-    Graphemes, IntoGrapheme, IntoGraphemes, SegmentationExt, StyleBrush,
+    Arena, Brush, BufferIndex, BufferWithin, Cell, Classification, Cluster, Context, Grapheme,
+    Graphemes, IntoGraphemes, SegmentationExt, StyleBrush,
 };
 use core::slice;
 use derive_more::{AsMut, AsRef, Deref, DerefMut, IntoIterator};
-use geometry::{Bounded, Contains, Outer, Point, Row, Size};
+use geometry::{Bounded, Contains, Intersect, Outer, Point, Rect, Row, Size};
 use std::borrow::{Borrow, BorrowMut, Cow};
 use std::fmt::Write;
 use std::iter::StepBy;
 use std::ops::{Bound, Index, RangeBounds};
 use std::slice::{Iter, IterMut, SliceIndex};
 use std::{fmt, ops};
-use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 /// A styled 2D grid of terminal cells — the framebuffer.
@@ -85,7 +84,13 @@ impl Buffer {
         let mut rows = iter.into_iter();
         let mut buffer = Self::new(width, height);
         for (y, sources) in rows.enumerate() {
-            unsafe { buffer.write_unchecked(Row(y as u16), sources.segment(), None) };
+            unsafe {
+                buffer.write_unchecked(
+                    Point::new(0, y as u16),
+                    sources.segment().graphemes().unwrap_or_replacement(),
+                    None,
+                )
+            };
         }
         buffer
     }
@@ -409,7 +414,7 @@ impl Buffer {
     pub fn put(
         &mut self,
         index: impl BufferIndex,
-        grapheme: impl IntoGrapheme,
+        grapheme: Grapheme,
         style: impl StyleBrush,
     ) -> Option<usize> {
         let index = self.index_of(index);
@@ -426,28 +431,22 @@ impl Buffer {
     pub unsafe fn put_unchecked(
         &mut self,
         index: impl BufferIndex,
-        grapheme: impl IntoGrapheme,
+        grapheme: Grapheme,
         style: impl StyleBrush,
     ) -> Option<usize> {
         let index = self.index_of(index);
-        self.write_unchecked(
-            index..index + grapheme.column_width() as usize,
-            [grapheme],
-            style,
-        )
+        self.write_unchecked(index, [grapheme], style)
     }
 
-    /// Write sources from `index` to the end of the range it names.
+    /// Write sources to `index`.
     ///
     /// Returns the number of cells written, or `None` when `index` is out of
-    /// bounds. Anything [`OnlySources`] works — text, a container of sources,
-    /// an iterator, or a [`Glyphs`](crate::Lossy) carrying an arena for
-    /// clusters that need one.
+    /// bounds.
     #[inline]
     pub fn write(
         &mut self,
         index: impl BufferSliceIndex,
-        sources: impl IntoGraphemes,
+        sources: impl IntoGraphemes<Item = Grapheme>,
         style: impl StyleBrush,
     ) -> Option<usize> {
         if !self.contains(&index) {
@@ -458,30 +457,26 @@ impl Buffer {
 
     /// Unchecked version of [`Self::write`]: assumes `index` is
     /// in bounds.
-    ///
     #[inline]
     pub unsafe fn write_unchecked(
         &mut self,
         index: impl BufferSliceIndex,
-        sources: impl IntoGraphemes,
+        sources: impl IntoIterator<Item = Grapheme>,
         style: impl StyleBrush,
     ) -> Option<usize> {
-        if !self.contains(&index) {
-            return None;
-        }
-
         let range = self.range_of(index);
-        let width = self.width as usize;
-        Some(
-            (range.zip(sources.graphemes().unwrap_or_replacement().columns()))
-                .map(|(idx, grapheme)| {
-                    Chain(style, grapheme).paint(
-                        self.get_unchecked_mut(idx),
-                        BrushCtx::new((idx % width) as u16, (idx / width) as u16),
-                    )
-                })
-                .count(),
-        )
+        let mut count = 0;
+
+        (range.zip(sources.unwrap_or_replacement())).for_each(|(idx, grapheme)| {
+            let point = self.point_of(idx);
+            grapheme
+                .and(style)
+                .paint(self.get_unchecked_mut(idx), point);
+
+            count += 1;
+        });
+
+        Some(count)
     }
 
     /// Write text in the given index range.
@@ -494,10 +489,11 @@ impl Buffer {
         text: &str,
         style: impl StyleBrush,
     ) -> Option<usize> {
-        if !self.contains(&(index)) {
-            return None;
-        }
-        unsafe { self.text_unchecked(index, text, style) }
+        self.write(
+            index,
+            text.segment().graphemes().unwrap_or_replacement(),
+            style,
+        )
     }
 
     /// Unchecked version of [`set_text`](Self::text): assumes `index` is
@@ -509,14 +505,92 @@ impl Buffer {
         text: &str,
         style: impl StyleBrush,
     ) -> Option<usize> {
-        self.write_unchecked(index, text.segment(), style)
+        self.write_unchecked(
+            index,
+            text.segment().graphemes().unwrap_or_replacement(),
+            style,
+        )
     }
 
-    pub fn fill(&mut self, rect: impl Bounded, brush: impl Brush) {
-        for y in rect.range_y() {
-            for x in rect.range_x() {
-                brush.paint(&mut self[(x, y)], Point::new(x, y));
+    /// Write text starting at the given index for `n` amount of cells.
+    ///
+    /// Returns the number of cells written, or `None` when out of bounds.
+    #[inline]
+    pub fn text_until(
+        &mut self,
+        index: impl BufferIndex,
+        n: usize,
+        text: &str,
+        style: impl StyleBrush,
+    ) -> Option<usize> {
+        let index = self.index_of(index);
+        self.write(
+            index..index + n,
+            text.segment().graphemes().unwrap_or_replacement(),
+            style,
+        )
+    }
+
+    /// Unchecked version of [`Self::text_until`].
+    #[inline]
+    pub unsafe fn text_until_unchecked(
+        &mut self,
+        index: impl BufferIndex,
+        until: usize,
+        text: &str,
+        style: impl StyleBrush,
+    ) -> Option<usize> {
+        let index = self.index_of(index);
+        self.write_unchecked(
+            index..index + until,
+            text.segment().graphemes().unwrap_or_replacement(),
+            style,
+        )
+    }
+
+    /// Write text at index until the end of the row.
+    ///
+    /// Returns the number of cells written, or `None` when out of bounds.
+    #[inline]
+    pub fn line(
+        &mut self,
+        index: impl BufferIndex,
+        text: &str,
+        style: impl StyleBrush,
+    ) -> Option<usize> {
+        let index = self.point_of(index);
+        self.text(index..Point::new(self.width, index.y), text, style)
+    }
+
+    /// Unchecked version of [`set_text`](Self::line): assumes `index` is
+    /// in bounds.
+    #[inline]
+    pub unsafe fn line_unchecked(
+        &mut self,
+        index: impl BufferIndex,
+        text: &str,
+        style: impl StyleBrush,
+    ) -> Option<usize> {
+        let index = self.point_of(index);
+        self.text_unchecked(index..Point::new(self.width, index.y), text, style)
+    }
+
+    /// Fill the given bounds with a brush.
+    pub fn fill(&mut self, rect: impl Bounded, brush: impl Brush) -> Option<Rect> {
+        match self.try_intersect(&rect) {
+            Some(intersection) => {
+                for y in intersection.range_y() {
+                    for x in intersection.range_x() {
+                        let point = Point::new(x, y);
+                        brush.paint_many(
+                            &mut self[point..Point::new(intersection.max_x(), y)],
+                            point,
+                        );
+                    }
+                }
+                Some(intersection)
             }
+            None => None,
         }
     }
 
@@ -852,7 +926,7 @@ mod tests {
         let mut arena = Arena::new();
         // Writes in the region beyond cell index 65,535 must land correctly.
         buffer.text((0, 199), ("bottom row"), None);
-        buffer.put((490, 150), ('中'), None);
+        buffer.put((490, 150), Grapheme::from('中'), None);
         assert_eq!(buffer[(0, 199)].cluster_or(" "), ("b"));
         assert_eq!(buffer[(490, 150)].cluster_or(" "), ("中"));
         // The drawing context takes the same index path.
@@ -883,7 +957,7 @@ mod tests {
         #[test]
         fn text_writes_one_cell_per_cluster() {
             let mut buffer = Buffer::new(8, 1);
-            assert_eq!(buffer.write(0, "abc".segment(), None), Some(3));
+            assert_eq!(buffer.text(0, "abc", None), Some(3));
             assert_eq!(buffer[0], Cell::from('a'));
             assert_eq!(buffer[2], Cell::from('c'));
             assert_eq!(buffer[3], Cell::EMPTY, "nothing beyond the text is touched");
@@ -892,7 +966,7 @@ mod tests {
         #[test]
         fn a_wide_grapheme_takes_a_continuation_cell() {
             let mut buffer = Buffer::new(8, 1);
-            assert_eq!(buffer.write(0, "中a".segment(), None), Some(3));
+            assert_eq!(buffer.text(0, "中a", None), Some(3));
             assert_eq!(buffer[0], Cell::from('中'));
             assert_eq!(buffer[1], Cell::CONTINUATION);
             assert_eq!(buffer[2], Cell::from('a'));
@@ -919,10 +993,7 @@ mod tests {
             let mut buffer = Buffer::new(8, 1);
             let text = format!("a{FAMILY}b");
 
-            assert_eq!(
-                buffer.write(0, text.segment().graphemes().unwrap_or_replacement(), None),
-                Some(3)
-            );
+            assert_eq!(buffer.text(0, &text, None), Some(3));
             assert_eq!(buffer[0], Cell::from('a'));
             assert_eq!(buffer[1], Cell::new(Grapheme::REPLACEMENT));
             assert_eq!(
@@ -935,14 +1006,14 @@ mod tests {
         #[test]
         fn controls_never_occupy_a_cell() {
             let mut buffer = Buffer::new(8, 1);
-            assert_eq!(buffer.write(0, "a\x1b\nb".segment(), None), Some(2));
+            assert_eq!(buffer.text(0, "a\x1b\nb", None), Some(2));
             assert_eq!(buffer[1], Cell::from('b'));
         }
 
         #[test]
         fn writing_stops_at_the_end() {
             let mut buffer = Buffer::new(3, 1);
-            assert_eq!(buffer.write(0, "abcdefgh".segment(), None), Some(3));
+            assert_eq!(buffer.text(0, "abcdefgh", None), Some(3));
             assert_eq!(buffer[2], Cell::from('c'));
         }
 
@@ -950,10 +1021,23 @@ mod tests {
         #[test]
         fn every_source_shape_writes() {
             let mut buffer = Buffer::new(8, 1);
-            assert_eq!(buffer.write(0, ['a', 'b'], None), Some(2));
+            assert_eq!(
+                buffer.write(0, ['a', 'b'].graphemes().unwrap_or_replacement(), None),
+                Some(2)
+            );
             assert_eq!(buffer.write(0, [Grapheme::SPACE], None), Some(1));
-            assert_eq!(buffer.write(0, [("x")], None), Some(1));
-            assert_eq!(buffer.write(0, "cd".chars().rev(), None), Some(2));
+            assert_eq!(
+                buffer.write(0, ["x"].graphemes().unwrap_or_replacement(), None),
+                Some(1)
+            );
+            assert_eq!(
+                buffer.write(
+                    0,
+                    "cd".chars().rev().graphemes().unwrap_or_replacement(),
+                    None
+                ),
+                Some(2)
+            );
             assert_eq!(buffer[0], Cell::from('d'), "the last write starts at 0");
         }
 

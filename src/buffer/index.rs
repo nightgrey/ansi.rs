@@ -5,7 +5,7 @@ use std::slice::SliceIndex;
 
 mod slice_index {
     use super::*;
-    pub trait BufferSliceIndex: Clone {
+    pub trait BufferSliceIndex: Clone  {
         type Output: ?Sized;
         type SliceIndex: SliceIndex<[Cell], Output = <Self as BufferSliceIndex>::Output>;
 
@@ -293,7 +293,6 @@ mod range {
         }
     }
 }
-
 mod bounds {
     use super::*;
 

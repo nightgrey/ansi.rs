@@ -1,4 +1,4 @@
-use crate::{Align, Alignment, Bounded, Bounds, OrdBy, Point, Sides, Size};
+use crate::{Align, Alignment, Bounded, Bounds, OrdBy, Point, Size};
 use number::{CheckedAdd, Number, SaturatingAdd, SaturatingSub, Zero};
 use std::fmt::{Debug, Formatter, from_fn};
 use std::marker::Destruct;
@@ -24,7 +24,7 @@ const impl<T: Copy> Rect<T> {
     /// Returns `None` on overflow, or if width or height are negative.
     pub fn try_new(x: T, y: T, width: T, height: T) -> Option<Self>
     where
-        T: [const] CheckedAdd + [const] PartialOrd,
+        T: [const] CheckedAdd<T, Output = T> + [const] PartialOrd,
     {
         let min = Point::new(x, y);
         let max = Point::new(x.checked_add(width)?, y.checked_add(height)?);

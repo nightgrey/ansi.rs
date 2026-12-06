@@ -1,5 +1,5 @@
-use crate::{BorderStyle, Chain, IntoStyleBrush, PaintError};
-use crate::{IntoBrush, IntoGrapheme};
+use crate::{BorderStyle, Chain, PaintError, StyleBrush};
+use crate::{Brush, IntoGrapheme};
 use geometry::{Bounded, Outer, Point, Rect};
 
 /// A surface to paint into.
@@ -15,7 +15,7 @@ pub trait PaintSurface {
         &mut self,
         position: impl Into<Point>,
         text: &str,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError>;
 
     /// Fill `rect` with a brush: a glyph, a style, a [`Cell`](crate::Cell), a
@@ -23,7 +23,7 @@ pub trait PaintSurface {
     ///
     /// Glyph brushes must be single-width (checked in `into_brush`).
     /// Clipped to the current clip.
-    fn fill(&mut self, rect: impl Bounded, brush: impl IntoBrush) -> Result<&mut Self, PaintError>;
+    fn fill(&mut self, rect: impl Bounded, brush: impl Brush) -> Result<&mut Self, PaintError>;
 
     /// Draw a character (or grapheme) at `position`, styled with `style`.
     ///
@@ -33,7 +33,7 @@ pub trait PaintSurface {
         &mut self,
         position: impl Into<Point>,
         char: impl IntoGrapheme,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError>;
 
     /// Draw the outline of a rectangle. The interior is not touched.
@@ -46,7 +46,7 @@ pub trait PaintSurface {
         &mut self,
         rect: impl Bounded,
         border: BorderStyle,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError> {
         if rect.is_degenerate() {
             return Ok(self);
@@ -84,12 +84,12 @@ pub trait PaintSurface {
         position: impl Into<Point>,
         width: u16,
         grapheme: impl IntoGrapheme,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError> {
         let position = position.into();
         self.fill(
             Rect::new(position.x, position.y, width, 1),
-            Chain(grapheme, style),
+            Chain(grapheme.grapheme()?, style),
         )
     }
 
@@ -101,12 +101,12 @@ pub trait PaintSurface {
         position: impl Into<Point>,
         height: u16,
         grapheme: impl IntoGrapheme,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError> {
         let position = position.into();
         self.fill(
             Rect::new(position.x, position.y, 1, height),
-            Chain(grapheme, style),
+            Chain(grapheme.grapheme()?, style),
         )
     }
 }
@@ -120,13 +120,13 @@ impl<T: PaintSurface + ?Sized> PaintSurface for &mut T {
         &mut self,
         position: impl Into<Point>,
         text: &str,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError> {
         (**self).text(position, text, style)?;
         Ok(self)
     }
 
-    fn fill(&mut self, rect: impl Bounded, brush: impl IntoBrush) -> Result<&mut Self, PaintError> {
+    fn fill(&mut self, rect: impl Bounded, brush: impl Brush) -> Result<&mut Self, PaintError> {
         (**self).fill(rect, brush)?;
         Ok(self)
     }
@@ -135,7 +135,7 @@ impl<T: PaintSurface + ?Sized> PaintSurface for &mut T {
         &mut self,
         position: impl Into<Point>,
         char: impl IntoGrapheme,
-        style: impl IntoStyleBrush,
+        style: impl StyleBrush,
     ) -> Result<&mut Self, PaintError> {
         (**self).put(position, char, style)?;
         Ok(self)

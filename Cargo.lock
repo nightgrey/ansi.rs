@@ -777,6 +777,7 @@ version = "0.1.0"
 dependencies = [
  "derive_more",
  "number",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

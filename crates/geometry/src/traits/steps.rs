@@ -51,7 +51,7 @@ pub const trait Step<T> {
         self.backward(start, count)
     }
 }
-impl<N: Number + CheckedSub + CheckedAdd, B: Bounded<N>> Step<Point<N>> for B {
+impl<N: Number + CheckedSub + CheckedAdd<N, Output = N>, B: Bounded<N>> Step<Point<N>> for B {
     fn steps_between(&self, start: Point<N>, end: Point<N>) -> (usize, Option<usize>) {
         if start > end {
             return (0, None);
@@ -136,7 +136,7 @@ impl<N: Number, B: Bounded<N>> Steps<N, B> {
         }
     }
 }
-impl<N: Number + CheckedSub + CheckedAdd, B: Bounded<N> + Step<Point<N>>> Iterator for Steps<N, B> {
+impl<N: Number + CheckedSub + CheckedAdd<N, Output = N >, B: Bounded<N> + Step<Point<N>>> Iterator for Steps<N, B> {
     type Item = Point<N>;
 
     #[inline]
@@ -250,7 +250,9 @@ impl<N: Number + CheckedSub + CheckedAdd, B: Bounded<N> + Step<Point<N>>> Iterat
         true
     }
 }
-impl<N: Number + CheckedSub + CheckedAdd, B: Bounded<N>> DoubleEndedIterator for Steps<N, B> {
+impl<N: Number + CheckedSub + CheckedAdd<N, Output = N>, B: Bounded<N>> DoubleEndedIterator
+    for Steps<N, B>
+{
     #[inline]
     fn next_back(&mut self) -> Option<Point<N>> {
         if self.front >= self.back {

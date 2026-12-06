@@ -1,4 +1,4 @@
-use crate::{Bounds, Line, OrdBy, Point, Rect, Sides, Size};
+use crate::{Bounds, Line, OrdBy, Point, Rect, Sides, Size, Span};
 use number::{Number, TryIntoNumber, Zero};
 use std::marker::Destruct;
 use std::ops::{Mul, Range};
@@ -138,6 +138,34 @@ pub const trait Outer<T: [const] Number>: Bounded<T> {
     #[inline]
     fn range_y(&self) -> Range<T> {
         self.top()..self.bottom()
+    }
+}
+
+const impl<T: [const] Number, B: [const] Bounded<T>> Outer<T> for B {
+    fn top_left(&self) -> Point<T> {
+        self.min()
+    }
+    fn top_right(&self) -> Point<T> {
+        Point::new(self.max_x(), self.min_y())
+    }
+    fn bottom_right(&self) -> Point<T> {
+        self.max()
+    }
+    fn bottom_left(&self) -> Point<T> {
+        Point::new(self.min_x(), self.max_y())
+    }
+
+    fn top(&self) -> T {
+        self.min_y()
+    }
+    fn left(&self) -> T {
+        self.min_x()
+    }
+    fn bottom(&self) -> T {
+        self.max_y()
+    }
+    fn right(&self) -> T {
+        self.max_x()
     }
 }
 
@@ -309,30 +337,36 @@ where
     }
 }
 
-const impl<T: [const] Number, B: [const] Bounded<T>> Outer<T> for B {
-    fn top_left(&self) -> Point<T> {
-        self.min()
+const impl<T: [const] Number> Bounded<T> for Span<T> {
+    fn min_x(&self) -> T {
+        self.x
     }
-    fn top_right(&self) -> Point<T> {
-        Point::new(self.max_x(), self.min_y())
+    fn min_y(&self) -> T {
+        self.y
     }
-    fn bottom_right(&self) -> Point<T> {
-        self.max()
+    fn max_x(&self) -> T {
+        self.end
     }
-    fn bottom_left(&self) -> Point<T> {
-        Point::new(self.min_x(), self.max_y())
+    fn max_y(&self) -> T {
+        self.y
     }
 
-    fn top(&self) -> T {
-        self.min_y()
+    fn min(&self) -> Point<T> {
+        Point::new(self.x, self.y)
     }
-    fn left(&self) -> T {
-        self.min_x()
+
+    fn max(&self) -> Point<T> {
+        Point {
+            x: self.end,
+            y: self.y,
+        }
     }
-    fn bottom(&self) -> T {
-        self.max_y()
+
+    fn width(&self) -> T {
+        self.end.sub(self.x)
     }
-    fn right(&self) -> T {
-        self.max_x()
+
+    fn height(&self) -> T {
+        T::ZERO
     }
 }

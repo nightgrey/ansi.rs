@@ -3,15 +3,69 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 use syn::parse::{Parse, ParseStream};
 use syn::{
-    Attribute, Error, Expr, Ident, LitInt, Path, Token, braced, parenthesized, parse_macro_input,
+    braced, parenthesized, parse_macro_input,
+    Attribute, Error, Expr, Ident, LitInt, Path, Token,
 };
 
-pub fn transition_fn(input: TokenStream) -> TokenStream {
+pub fn derive(input: TokenStream) -> TokenStream {
     let machine = parse_macro_input!(input as Machine);
     match expand(machine) {
         Ok(tokens) => tokens.into(),
         Err(err) => err.to_compile_error().into(),
     }
+}
+
+pub fn expand(machine: Machine) -> syn::Result<TokenStream2> {
+    let mut anywhere = Vec::<(&BytePattern, &Effect)>::new();
+    let mut state_blocks = Vec::<&StateBlock>::new();
+    for block in &machine.blocks {
+        match &block.key {
+            StateKey::Anywhere => {
+                for entry in &block.entries {
+                    match entry {
+                        Entry::Transition { byte, effect } => anywhere.push((byte, effect)),
+                        Entry::OnEntry(action) | Entry::OnExit(action) => {
+                            return Err(Error::new_spanned(
+                                action,
+                                "on_entry / on_exit are not valid in the _ anywhere block",
+                            ));
+                        }
+                    }
+                }
+            }
+            StateKey::State(_) => state_blocks.push(block),
+        }
+    }
+    let ordered_states = collect_ordered_states(&machine)?;
+    let generated_state_enum = generate_state_enum(&machine, &ordered_states)?;
+    let generated_action_enum = generate_action_enum(&machine)?;
+    let table_rows = transition_table_rows(&ordered_states, &state_blocks, &anywhere)?;
+    let n_states = ordered_states.names.len();
+    let entry_arms = state_lifecycle_arms(&state_blocks, LifecycleKind::Entry)?;
+    let exit_arms = state_lifecycle_arms(&state_blocks, LifecycleKind::Exit)?;
+    Ok(quote! {
+        #generated_state_enum
+        #generated_action_enum
+        impl State {
+            /// Flat transition table: `TABLE[state as usize][byte as usize]`
+            /// yields the `(next_state, action)` pair directly, so a
+            /// transition is a single branchless load instead of a nested
+            /// `match`. Built in `State`-variant declaration order, so
+            /// `state as usize` is exactly its row index.
+            const TABLE: [[(State, Action); 256]; #n_states] = [ #(#table_rows),* ];
+
+            #[inline]
+            pub fn transition(self, byte: u8) -> (State, Action) {
+                Self::TABLE[self as usize][byte as usize]
+            }
+            /// Returns the entry action for the given state.
+            #[inline]
+            pub const fn entry(self) -> Action { match self { #(#entry_arms,)* _ => Action::None, } }
+            /// Returns the exit action for the given state.
+            #[inline]
+            pub const fn exit(self) -> Action { match self { #(#exit_arms,)* _ => Action::None, } }
+        }
+    })
 }
 
 pub struct Machine {
@@ -207,59 +261,6 @@ impl OrderedNames {
         }
         self.names.push(ident);
     }
-}
-
-pub fn expand(machine: Machine) -> syn::Result<TokenStream2> {
-    let mut anywhere = Vec::<(&BytePattern, &Effect)>::new();
-    let mut state_blocks = Vec::<&StateBlock>::new();
-    for block in &machine.blocks {
-        match &block.key {
-            StateKey::Anywhere => {
-                for entry in &block.entries {
-                    match entry {
-                        Entry::Transition { byte, effect } => anywhere.push((byte, effect)),
-                        Entry::OnEntry(action) | Entry::OnExit(action) => {
-                            return Err(Error::new_spanned(
-                                action,
-                                "on_entry / on_exit are not valid in the _ anywhere block",
-                            ));
-                        }
-                    }
-                }
-            }
-            StateKey::State(_) => state_blocks.push(block),
-        }
-    }
-    let ordered_states = collect_ordered_states(&machine)?;
-    let generated_state_enum = generate_state_enum(&machine, &ordered_states)?;
-    let generated_action_enum = generate_action_enum(&machine)?;
-    let table_rows = transition_table_rows(&ordered_states, &state_blocks, &anywhere)?;
-    let n_states = ordered_states.names.len();
-    let entry_arms = state_lifecycle_arms(&state_blocks, LifecycleKind::Entry)?;
-    let exit_arms = state_lifecycle_arms(&state_blocks, LifecycleKind::Exit)?;
-    Ok(quote! {
-        #generated_state_enum
-        #generated_action_enum
-        impl State {
-            /// Flat transition table: `TABLE[state as usize][byte as usize]`
-            /// yields the `(next_state, action)` pair directly, so a
-            /// transition is a single branchless load instead of a nested
-            /// `match`. Built in `State`-variant declaration order, so
-            /// `state as usize` is exactly its row index.
-            const TABLE: [[(State, Action); 256]; #n_states] = [ #(#table_rows),* ];
-
-            #[inline]
-            pub fn transition(self, byte: u8) -> (State, Action) {
-                Self::TABLE[self as usize][byte as usize]
-            }
-            /// Returns the entry action for the given state.
-            #[inline]
-            pub const fn entry(self) -> Action { match self { #(#entry_arms,)* _ => Action::None, } }
-            /// Returns the exit action for the given state.
-            #[inline]
-            pub const fn exit(self) -> Action { match self { #(#exit_arms,)* _ => Action::None, } }
-        }
-    })
 }
 
 /// Build one array-literal row (`[(State, Action); 256]`) per state, in

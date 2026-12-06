@@ -83,7 +83,7 @@ impl Grapheme {
     ///
     /// Not validated: persistence is expected to give back what it was handed.
     #[inline]
-    pub(crate) const fn from_u32(bits: u32) -> Self {
+    pub(crate) const fn from_bits(bits: u32) -> Self {
         Self(bits)
     }
 
@@ -96,7 +96,7 @@ impl Grapheme {
     #[inline]
     pub(crate) const fn from_raw_parts(value: u32, class: Class) -> Self {
         Self(
-            ((class.display_width() as u32) << Self::WIDTH_SHIFT)
+            ((class.width() as u32) << Self::WIDTH_SHIFT)
                 | ((class.category() as u32) << Self::CLASS_SHIFT)
                 | (value & Self::PAYLOAD_MASK),
         )
@@ -448,7 +448,7 @@ mod tests {
     #[test]
     fn bits_round_trip() {
         let g = Grapheme::from('🎉');
-        assert_eq!(Grapheme::from_u32(g.inner()), g);
+        assert_eq!(Grapheme::from_bits(g.inner()), g);
     }
 
     #[test]

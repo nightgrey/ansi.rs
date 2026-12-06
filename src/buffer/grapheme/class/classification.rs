@@ -1,4 +1,3 @@
-use crate::buffer::Classifier;
 use crate::{Category, Class, Grapheme, GraphemeError};
 
 pub const trait Classification {
@@ -19,7 +18,12 @@ pub const trait Classification {
     fn column_width(&self) -> u8 {
         self.display_width().max(1)
     }
-
+    /// `true` when glyphs of this class paint nothing.
+    #[inline]
+    #[must_use]
+    fn is_emoji(&self) -> bool {
+        self.category() == Category::Emoji
+    }
     /// `true` when this is the trailing cell of a width-2 grapheme.
     #[inline]
     #[must_use]
@@ -57,8 +61,7 @@ const impl Classification for u8 {
         Category::from(*self)
     }
     fn display_width(&self) -> u8 {
-        debug_assert!(self.is_ascii());
-        Classifier::LATIN1[*self as usize].display_width()
+        self.class().width()
     }
 }
 
@@ -66,13 +69,11 @@ impl Classification for char {
     fn class(&self) -> Class {
         Class::from(*self)
     }
-
     fn category(&self) -> Category {
         Category::from(*self)
     }
-
     fn display_width(&self) -> u8 {
-        Classifier::new().char_width(*self)
+        self.class().width()
     }
 }
 
@@ -80,13 +81,11 @@ impl Classification for str {
     fn class(&self) -> Class {
         Class::from(self)
     }
-
     fn category(&self) -> Category {
         Category::from(self)
     }
-
     fn display_width(&self) -> u8 {
-        Classifier::new().str_width(self)
+        self.class().width()
     }
 }
 

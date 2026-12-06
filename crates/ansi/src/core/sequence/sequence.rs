@@ -7,8 +7,10 @@ use crate::Inter;
 use crate::{Escape, Final, Params};
 use derive_more::From;
 use std::fmt::Debug;
+use utils::Variants;
+
 /// The family of a control sequence, i.e. the intro bytes that open it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Variants)]
 pub enum SequenceKind {
     /// A bare `ESC` sequence (e.g. `ESC c` — RIS).
     Esc,
@@ -25,7 +27,7 @@ pub enum SequenceKind {
 /// See [`SequenceLike`] for the shared read API; use [`as_seq`](SequenceLike::as_seq)
 /// for a zero-copy [`Seq`] view and [`to_sequence`](SequenceLike::to_sequence)
 /// to move between the family variants.
-#[derive(Debug, Clone, PartialEq, Eq, From)]
+#[derive(Debug, Clone, PartialEq, Eq, From, Variants)]
 pub enum Sequence {
     /// An [`EscSequence`].
     Esc(EscSequence),
@@ -36,7 +38,6 @@ pub enum Sequence {
     /// An [`OscSequence`].
     Osc(OscSequence),
 }
-impl Sequence {}
 impl SequenceLike for Sequence {
     type Borrowed<'a>
         = Seq<'a>

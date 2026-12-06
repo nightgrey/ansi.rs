@@ -1,12 +1,16 @@
+use crate::CsiSequence;
+use crate::DcsSequence;
+use crate::EscSequence;
+use crate::ScrollEvent;
 use crate::Sequence;
 use crate::{ColorScheme, Key, Meta, ScrollButton, ScrollEventKind};
-use crate::{CsiSequence, EscSequence, ScrollEvent};
-use crate::{KeyEvent, Mode, Resize, Setting};
+use crate::{KeyEvent, Mode, Setting};
 use crate::{PointerButton, PointerEvent};
 use derive_more::From;
 use geometry::{Point, Size};
+use maybe::Maybe;
 use std::fmt::{Debug, Formatter};
-use std::marker::Destruct;
+use utils::Variants;
 
 /// A terminal event, decoded from input sequences or synthesized by the
 /// terminal (resize, focus, blur).
@@ -15,7 +19,7 @@ use std::marker::Destruct;
 /// events with default modifier state; adjust it with the
 /// [`WithMeta`](crate::WithMeta) and
 /// [`WithButton`](crate::WithButton) methods.
-#[derive(From, Clone, PartialEq, Eq)]
+#[derive(From, Clone, PartialEq, Eq, Variants)]
 pub enum Event {
     /// A named key on the keyboard
     Key(KeyEvent),
@@ -37,6 +41,7 @@ pub enum Event {
     Report(Mode, Setting),
 
     /// A sequence.
+    #[variants(Csi(CsiSequence), Esc(EscSequence), Dcs(DcsSequence))]
     Sequence(Sequence),
 
     /// An unrecognized event.
@@ -154,138 +159,6 @@ impl Event {
     /// An event carrying a raw [`Sequence`] that has no dedicated variant.
     pub fn Other(seq: Sequence) -> Self {
         Event::Sequence(seq)
-    }
-
-    /// An event that could not be recognized.
-    pub fn Unknown() -> Self {
-        Event::Unknown
-    }
-
-    /// true if this is a key event ([`Event::Key`]).
-    pub fn is_key(&self) -> bool {
-        matches!(self, Event::Key(_))
-    }
-
-    /// true if this is a pointer event ([`Event::Pointer`]).
-    pub fn is_pointer(&self) -> bool {
-        matches!(self, Event::Pointer(_))
-    }
-
-    /// true if this is a scroll event ([`Event::Scroll`]).
-    pub fn is_scroll(&self) -> bool {
-        matches!(self, Event::Scroll(_))
-    }
-
-    /// true if this is a resize event (`Event::Resize`).
-    pub fn is_resize(&self) -> bool {
-        matches!(self, Event::Resize(_))
-    }
-
-    /// true if this is a focus event (`Event::Focus`).
-    pub fn is_focus(&self) -> bool {
-        matches!(self, Event::Focus)
-    }
-
-    /// true if this is a blur event (`Event::Blur`).
-    pub fn is_blur(&self) -> bool {
-        matches!(self, Event::Blur)
-    }
-
-    /// true if this is a color-scheme event (`Event::ColorScheme`).
-    pub fn is_color_scheme(&self) -> bool {
-        matches!(self.color_scheme(), Some(_))
-    }
-
-    pub fn is_sequence(&self) -> bool {
-        matches!(self.sequence(), Some(_))
-    }
-    pub fn is_sequence_and(&self, f: impl FnOnce(&Sequence) -> bool + Destruct) -> bool {
-        match self.sequence() {
-            None => false,
-            Some(x) => f(x),
-        }
-    }
-    pub fn is_csi_sequence(&self) -> bool {
-        matches!(self.csi_sequence(), Some(_))
-    }
-    pub fn is_csi_sequence_and(&self, f: impl FnOnce(&CsiSequence) -> bool + Destruct) -> bool {
-        match self.csi_sequence() {
-            None => false,
-            Some(x) => f(x),
-        }
-    }
-    pub fn is_esc_sequence(&self) -> bool {
-        matches!(self.esc_sequence(), Some(_))
-    }
-
-    pub fn is_unknown(&self) -> bool {
-        matches!(self, Event::Unknown)
-    }
-
-    /// The key, if this is a key event.
-    pub fn key(&self) -> Option<&KeyEvent> {
-        if let Event::Key(key) = self {
-            Some(key)
-        } else {
-            None
-        }
-    }
-
-    /// The pointer event, if this is a pointer event.
-    pub fn pointer(&self) -> Option<&PointerEvent> {
-        if let Event::Pointer(ptr) = self {
-            Some(ptr)
-        } else {
-            None
-        }
-    }
-
-    /// The scroll event, if this is a scroll event.
-    pub fn scroll(&self) -> Option<&ScrollEvent> {
-        if let Event::Scroll(scroll) = self {
-            Some(scroll)
-        } else {
-            None
-        }
-    }
-
-    /// The resize, if this is a resize event.
-    pub fn resize(&self) -> Option<&Size> {
-        if let Event::Resize(size) = self {
-            Some(size)
-        } else {
-            None
-        }
-    }
-
-    /// The new color scheme, if this is a color-scheme event.
-    pub fn color_scheme(&self) -> Option<&ColorScheme> {
-        if let Event::ColorScheme(scheme) = self {
-            Some(scheme)
-        } else {
-            None
-        }
-    }
-
-    pub fn sequence(&self) -> Option<&Sequence> {
-        match self {
-            Event::Sequence(seq) => Some(seq),
-            _ => None,
-        }
-    }
-
-    pub fn csi_sequence(&self) -> Option<&CsiSequence> {
-        match self {
-            Event::Sequence(Sequence::Csi(seq)) => Some(seq),
-            _ => None,
-        }
-    }
-
-    pub fn esc_sequence(&self) -> Option<&EscSequence> {
-        match self {
-            Event::Sequence(Sequence::Esc(seq)) => Some(seq),
-            _ => None,
-        }
     }
 }
 

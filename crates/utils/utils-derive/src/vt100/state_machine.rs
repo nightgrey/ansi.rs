@@ -3,9 +3,87 @@ use quote::quote;
 use syn::__private::TokenStream2;
 use syn::parse::{Parse, ParseStream};
 use syn::{
-    Attribute, Error, Expr, Ident, LitInt, Path, Token, braced, bracketed, parse_macro_input,
+    braced, bracketed, parse_macro_input,
+    Attribute, Error, Expr, Ident, LitInt, Path, Token,
 };
 
+pub fn derive(input: TokenStream) -> TokenStream {
+    let machine = parse_macro_input!(input as Machine);
+
+    match expand(&machine) {
+        Ok(tokens) => tokens.into(),
+        Err(err) => err.to_compile_error().into(),
+    }
+}
+pub fn expand(machine: &Machine) -> syn::Result<TokenStream2> {
+    let mut anywhere = Vec::<(&BytePattern, &Effect)>::new();
+    let mut state_blocks = Vec::<&StateBlock>::new();
+
+    for block in &machine.blocks {
+        match &block.key {
+            StateKey::Anywhere => {
+                for entry in &block.entries {
+                    match entry {
+                        Entry::Transition { byte, effect } => {
+                            anywhere.push((byte, effect));
+                        }
+                        Entry::OnEntry(action) | Entry::OnExit(action) => {
+                            return Err(Error::new_spanned(
+                                action,
+                                "on_entry / on_exit are not valid in the _ anywhere block",
+                            ));
+                        }
+                    }
+                }
+            }
+            StateKey::State(_) => {
+                state_blocks.push(block);
+            }
+        }
+    }
+
+    let generated_state_enum = generate_state_enum(machine)?;
+    let generated_action_enum = generate_action_enum(machine)?;
+
+    let state_arms = transition_state_arms(&state_blocks, &anywhere);
+    let anywhere_byte_arms = transition_byte_arms(&anywhere);
+
+    let entry_arms = state_lifecycle_arms(&state_blocks, LifecycleKind::Entry)?;
+    let exit_arms = state_lifecycle_arms(&state_blocks, LifecycleKind::Exit)?;
+
+    Ok(quote! {
+        #generated_state_enum
+
+        #generated_action_enum
+
+        #[inline]
+        pub const fn transition(state: State, byte: u8) -> (Action, State) {
+            match state {
+                #(#state_arms)*
+                state => match byte {
+                    #(#anywhere_byte_arms)*
+                    _ => (Action::None, state),
+                },
+            }
+        }
+
+        #[inline]
+        pub const fn entry_action(state: State) -> Action {
+            match state {
+                #(#entry_arms)*
+                _ => Action::None,
+            }
+        }
+
+        #[inline]
+        pub const fn exit_action(state: State) -> Action {
+            match state {
+                #(#exit_arms)*
+                _ => Action::None,
+            }
+        }
+    })
+}
 pub struct Machine {
     action_attrs: Option<Vec<Attribute>>,
     state_attrs: Option<Vec<Attribute>>,
@@ -224,83 +302,6 @@ impl OrderedNames {
     }
 }
 
-pub fn state_machine_fn(input: TokenStream) -> TokenStream {
-    let machine = parse_macro_input!(input as Machine);
-
-    match expand(&machine) {
-        Ok(tokens) => tokens.into(),
-        Err(err) => err.to_compile_error().into(),
-    }
-}
-pub fn expand(machine: &Machine) -> syn::Result<TokenStream2> {
-    let mut anywhere = Vec::<(&BytePattern, &Effect)>::new();
-    let mut state_blocks = Vec::<&StateBlock>::new();
-
-    for block in &machine.blocks {
-        match &block.key {
-            StateKey::Anywhere => {
-                for entry in &block.entries {
-                    match entry {
-                        Entry::Transition { byte, effect } => {
-                            anywhere.push((byte, effect));
-                        }
-                        Entry::OnEntry(action) | Entry::OnExit(action) => {
-                            return Err(Error::new_spanned(
-                                action,
-                                "on_entry / on_exit are not valid in the _ anywhere block",
-                            ));
-                        }
-                    }
-                }
-            }
-            StateKey::State(_) => {
-                state_blocks.push(block);
-            }
-        }
-    }
-
-    let generated_state_enum = generate_state_enum(machine)?;
-    let generated_action_enum = generate_action_enum(machine)?;
-
-    let state_arms = transition_state_arms(&state_blocks, &anywhere);
-    let anywhere_byte_arms = transition_byte_arms(&anywhere);
-
-    let entry_arms = state_lifecycle_arms(&state_blocks, LifecycleKind::Entry)?;
-    let exit_arms = state_lifecycle_arms(&state_blocks, LifecycleKind::Exit)?;
-
-    Ok(quote! {
-        #generated_state_enum
-
-        #generated_action_enum
-
-        #[inline]
-        pub const fn transition(state: State, byte: u8) -> (Action, State) {
-            match state {
-                #(#state_arms)*
-                state => match byte {
-                    #(#anywhere_byte_arms)*
-                    _ => (Action::None, state),
-                },
-            }
-        }
-
-        #[inline]
-        pub const fn entry_action(state: State) -> Action {
-            match state {
-                #(#entry_arms)*
-                _ => Action::None,
-            }
-        }
-
-        #[inline]
-        pub const fn exit_action(state: State) -> Action {
-            match state {
-                #(#exit_arms)*
-                _ => Action::None,
-            }
-        }
-    })
-}
 fn transition_rhs(effect: &Effect) -> TokenStream2 {
     match effect {
         Effect::ActionOnly(action) => {

@@ -33,7 +33,6 @@
 #![feature(slice_iter_mut_as_mut_slice)]
 #![feature(range_into_bounds)]
 extern crate core;
-
 mod compositor;
 pub use compositor::*;
 

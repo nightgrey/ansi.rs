@@ -17,7 +17,7 @@ pub const CURSOR_POSITION_TIMEOUT: Duration = Duration::from_millis(100);
 /// `CSI R` with none is the F3 key, and a longer sequence ending in `R` is some
 /// other report, so neither is an answer.
 fn is_cursor_position_report(event: &ansi::Event) -> bool {
-    event.is_csi_sequence_and(|csi| {
+    event.csi_sequence().is_some_and(|csi| {
         let prefix = csi.prefix;
 
         (prefix == Prefix::None || prefix == Prefix::QuestionMark)

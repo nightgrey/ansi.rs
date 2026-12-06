@@ -135,7 +135,7 @@ fn bench_class(c: &mut Criterion) {
         b.iter(|| {
             let mut total = 0u32;
             for ch in black_box(ASCII_ROW).chars() {
-                total += ch.class().display_width() as u32;
+                total += ch.display_width() as u32;
             }
             total
         })

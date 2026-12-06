@@ -144,7 +144,7 @@ mod tests {
     #[test]
     fn a_dangling_slot_does_not_resolve() {
         let arena = Arena::new();
-        let bogus = Grapheme::from_u32(1 << 31 | 7);
+        let bogus = Grapheme::from_bits(1 << 31 | 7);
         assert_eq!(arena.get(bogus), None);
         assert!(!arena.contains(bogus));
         assert_eq!(arena.get_or(bogus, "?"), "?");

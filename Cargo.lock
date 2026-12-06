@@ -1965,6 +1965,8 @@ dependencies = [
 name = "utils-derive"
 version = "0.1.0"
 dependencies = [
+ "heck",
+ "itertools 0.15.0",
  "proc-macro2",
  "quote",
  "syn 3.0.9",

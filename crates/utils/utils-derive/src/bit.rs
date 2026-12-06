@@ -1,7 +1,11 @@
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
-use syn::{Attribute, Data, DeriveInput, Fields, Ident, LitInt, Type, parse_macro_input};
+use syn::{
+    parse::{Parse, ParseStream},
+    parse_macro_input,
+    Attribute, Data, DeriveInput, Fields, Ident, LitInt, LitStr, Token, Type,
+};
 
 // ===========================================================================
 // Entry point — one attribute, two behaviours
@@ -10,27 +14,104 @@ use syn::{Attribute, Data, DeriveInput, Fields, Ident, LitInt, Type, parse_macro
 /// `#[bit(N)]` — bitfield struct (N = total bits) **or** bitfield‑friendly enum.
 ///
 /// **On a struct** it generates:
-///   * `pub const fn new() -> Self`
+///   * `pub const fn from_raw_parts(...) -> Self` — canonical constructor
+///     (unless `new = None`; see below)
+///   * `pub const fn new(...) -> Self` — delegates to `from_raw_parts`
+///     (see options below)
 ///   * `pub const fn get_<field>(&self) -> Ty`
 ///   * `pub const fn set_<field>(&mut self, value: Ty)`
 ///   * `pub const fn with_<field>(self, value: Ty) -> Self`
 ///   * `From<Backing>` / `From<Struct> for Backing`
 ///   * `Copy`, `Clone`, `PartialEq`, `Eq`, `Debug`
 ///
+/// **Options** (comma separated, after the width):
+///   * `new = "foo"`  — name the generated constructor `foo` instead of `new`
+///   * `new = foo`    — same, when `foo` is a plain identifier
+///   * `new = None`   — generate no constructor at all (neither `new`
+///                      nor `from_raw_parts`)
+///   * `new = user`   — omit the generated `new`; you provide it yourself.
+///                      `from_raw_parts` *is* still generated for you to
+///                      call from inside your own `new`.
+///
 /// **On an enum** it generates the `From<Backing>` / `Into<Backing>`
 /// conversions required to embed the enum inside a bitfield struct.
-pub fn bit(args: TokenStream, input: TokenStream) -> TokenStream {
-    let width = parse_macro_input!(args as LitInt)
+pub fn derive(args: TokenStream, input: TokenStream) -> TokenStream {
+    let bit_args = parse_macro_input!(args as BitArgs);
+    let width = bit_args
+        .width
         .base10_parse::<u32>()
         .expect("#[bit(N)]: N must be an integer literal");
     let ast = parse_macro_input!(input as DeriveInput);
 
     let expanded = match &ast.data {
-        Data::Struct(_) => bit_struct(width, ast),
+        Data::Struct(_) => bit_struct(width, ast, bit_args.new),
         Data::Enum(_) => bit_enum(width, ast),
         _ => panic!("#[bit] can only be applied to structs or enums"),
     };
     TokenStream::from(expanded)
+}
+
+// ===========================================================================
+// Attribute argument parsing
+// ===========================================================================
+
+struct BitArgs {
+    width: LitInt,
+    new: NewMode,
+}
+
+enum NewMode {
+    /// Default — generate `pub const fn new(...)`.
+    Generate,
+    /// Generate `pub const fn <name>(...)` instead.
+    Renamed(Ident),
+    /// Don't generate any constructor at all (no `new`, no `from_raw_parts`).
+    Omitted,
+    /// Don't generate `new` — the user provides their own. `from_raw_parts`
+    /// is still generated so the user's `new` can delegate to it.
+    UserProvided,
+}
+
+impl Parse for BitArgs {
+    fn parse(input: ParseStream) -> syn::Result<Self> {
+        let width: LitInt = input.parse()?;
+        let mut new = NewMode::Generate;
+
+        while input.peek(Token![,]) {
+            input.parse::<Token![,]>()?;
+            if input.is_empty() {
+                break;
+            }
+
+            let key: Ident = input.parse()?;
+            if key != "new" {
+                return Err(syn::Error::new(
+                    key.span(),
+                    "unknown #[bit] option; expected `new = ...`",
+                ));
+            }
+            input.parse::<Token![=]>()?;
+
+            new = if input.peek(LitStr) {
+                // `new = "foo"` — always a rename, even if the string is "None"/"user".
+                let s: LitStr = input.parse()?;
+                let value = s.value();
+                let ident: Ident = syn::parse_str(&value).map_err(|_| {
+                    syn::Error::new(s.span(), format!("`{value}` is not a valid identifier"))
+                })?;
+                NewMode::Renamed(ident)
+            } else {
+                let ident: Ident = input.parse()?;
+                match ident.to_string().as_str() {
+                    "None" => NewMode::Omitted,
+                    "user" => NewMode::UserProvided,
+                    _ => NewMode::Renamed(ident),
+                }
+            };
+        }
+
+        Ok(Self { width, new })
+    }
 }
 
 // ===========================================================================
@@ -106,7 +187,7 @@ struct FieldInfo {
 // Struct expansion — bitfield with const accessors
 // ===========================================================================
 
-fn bit_struct(total_width: u32, ast: DeriveInput) -> TokenStream2 {
+fn bit_struct(total_width: u32, ast: DeriveInput, new_mode: NewMode) -> TokenStream2 {
     let struct_ident = &ast.ident;
     let backing_ty = bit_type(total_width);
 
@@ -174,12 +255,11 @@ fn bit_struct(total_width: u32, ast: DeriveInput) -> TokenStream2 {
         let bits_const = format_ident!("{}_BITS", ident.to_string().to_uppercase());
         let offset_const = format_ident!("{}_OFFSET", ident.to_string().to_uppercase());
 
-        // per-field loop, replace the mask + shape selection:
         let mask: u128 = u128::MAX >> (128 - *width);
         let mask_lit = proc_macro2::Literal::u128_suffixed(mask);
         let width_size = *width as usize;
         let offset_size = *offset as usize;
-        let field_ty = bit_type(*width); // what the enum's from_bits/into_bits use
+        let field_ty = bit_type(*width);
 
         let (get_body, set_body) = if *is_enum {
             (
@@ -237,15 +317,62 @@ fn bit_struct(total_width: u32, ast: DeriveInput) -> TokenStream2 {
         });
     }
 
-    let new_params = infos.iter().map(|f| {
+    // ---- constructor codegen --------------------------------------------
+    let ctor_params = infos.iter().map(|f| {
         let (i, t) = (&f.ident, &f.ty);
         quote!(#i: #t)
     });
-    let new_sets = infos.iter().map(|f| {
+    let ctor_args = infos.iter().map(|f| &f.ident);
+    let ctor_sets = infos.iter().map(|f| {
         let i = &f.ident;
         let set = format_ident!("set_{}", i);
         quote!(__s.#set(#i);)
     });
+
+    // `from_raw_parts` — the real constructor. Emitted unless the user
+    // asked for `new = None` (which means "no constructor at all").
+    let from_raw_parts_fn = match &new_mode {
+        NewMode::Omitted => quote!(),
+        NewMode::Generate | NewMode::Renamed(_) | NewMode::UserProvided => {
+            let ctor_params = ctor_params.clone();
+            let ctor_sets = ctor_sets.clone();
+            quote! {
+                #[inline]
+                pub const fn from_raw_parts(#(#ctor_params),*) -> Self {
+                    let mut __s = Self(0);
+                    #(#ctor_sets)*
+                    __s
+                }
+            }
+        }
+    };
+
+    // The `new`/renamed constructor — a thin shim over `from_raw_parts`.
+    // Omitted for `new = None` and `new = user` (the latter means the
+    // user supplies their own `new`).
+    let new_fn = match &new_mode {
+        NewMode::Omitted | NewMode::UserProvided => quote!(),
+        NewMode::Generate => {
+            let ctor_params = ctor_params.clone();
+            let ctor_args = ctor_args.clone();
+            quote! {
+                #[inline]
+                pub const fn new(#(#ctor_params),*) -> Self {
+                    Self::from_raw_parts(#(#ctor_args),*)
+                }
+            }
+        }
+        NewMode::Renamed(name) => {
+            let ctor_params = ctor_params.clone();
+            let ctor_args = ctor_args.clone();
+            quote! {
+                #[inline]
+                pub const fn #name(#(#ctor_params),*) -> Self {
+                    Self::from_raw_parts(#(#ctor_args),*)
+                }
+            }
+        }
+    };
 
     // ---- assemble --------------------------------------------------------
     quote! {
@@ -257,20 +384,28 @@ fn bit_struct(total_width: u32, ast: DeriveInput) -> TokenStream2 {
             pub const fn empty() -> Self { Self(0) }
 
             #[inline]
-            pub const fn new(#(#new_params),*) -> Self {
-                let mut __s = Self(0);
-                #(#new_sets)*
-                __s
+            pub const fn from_bits(bits: #backing_ty) -> Self {
+                Self(bits)
             }
+
+            #from_raw_parts_fn
+
+            #new_fn
 
             #(#consts)*
             #(#methods)*
             #(#with_methods)*
+
+            #[inline]
+            pub const fn into_bits(self) -> #backing_ty { self.into_inner() }
+
+            #[inline]
+            pub const fn into_inner(self) -> #backing_ty { self.0 }
         }
 
-        impl ::core::convert::From<#backing_ty> for #struct_ident {
-            #[inline] fn from(raw: #backing_ty) -> Self { Self(raw) }
-        }
+        // impl ::core::convert::From<#backing_ty> for #struct_ident {
+        //     #[inline] fn from(raw: #backing_ty) -> Self { Self(raw) }
+        // }
         impl ::core::convert::From<#struct_ident> for #backing_ty {
             #[inline] fn from(v: #struct_ident) -> Self { v.0 }
         }
@@ -334,12 +469,5 @@ fn bit_enum(width: u32, ast: DeriveInput) -> TokenStream2 {
             #[inline]
             pub const fn into_bits(self) -> #backing_ty { self as #backing_ty }
         }
-
-        // impl ::core::convert::From<#backing_ty> for #enum_ident {
-        //     #[inline] fn from(raw: #backing_ty) -> Self { Self::from_bits(raw) }
-        // }
-        // impl ::core::convert::From<#enum_ident> for #backing_ty {
-        //     #[inline] fn from(v: #enum_ident) -> Self { v.into_bits() }
-        // }
     }
 }

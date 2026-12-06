@@ -1,6 +1,5 @@
-use crate::Grapheme;
-use crate::buffer::Classifier;
-use std::hash::Hash;
+use crate::{Class, Grapheme};
+use utils::Variants;
 use utils::bit;
 
 /// What a glyph *is*, for the paths that branch on content rather than text.
@@ -25,8 +24,9 @@ use utils::bit;
 ///
 /// [`of_char`](crate::grapheme::category::char) is the single authority on which
 /// variant a piece of text gets.
-#[derive(Clone, Copy, Hash, PartialEq, Debug, Eq)]
-#[bit(8)]
+#[derive(Copy, Hash, Debug, Variants)]
+#[derive_const(Clone, PartialEq, Eq)]
+#[bit(3)]
 pub enum Category {
     /// Ordinary printable content.
     Text = 0,
@@ -67,27 +67,6 @@ impl Category {
             Self::Whitespace | Self::Control | Self::Continuation | Self::Combining
         )
     }
-
-    /// `true` when this is the trailing cell of a width-2 grapheme.
-    #[inline]
-    #[must_use]
-    pub const fn is_continuation(&self) -> bool {
-        matches!(self, Category::Continuation)
-    }
-
-    /// `true` when the grapheme is whitespace.
-    #[inline]
-    #[must_use]
-    pub const fn is_whitespace(&self) -> bool {
-        matches!(self, Category::Whitespace)
-    }
-
-    /// `true` when the grapheme is a control character.
-    #[inline]
-    #[must_use]
-    pub const fn is_control(&self) -> bool {
-        matches!(self, Category::Control)
-    }
 }
 const impl From<Grapheme> for Category {
     fn from(value: Grapheme) -> Self {
@@ -97,19 +76,18 @@ const impl From<Grapheme> for Category {
 
 const impl From<u8> for Category {
     fn from(value: u8) -> Self {
-        debug_assert!(value.is_ascii());
-        Classifier::LATIN1[value as usize].category()
+        Class::from(value).category()
     }
 }
 
 impl From<char> for Category {
     fn from(value: char) -> Self {
-        Classifier::new().char_category(value)
+        Class::from(value).category()
     }
 }
 impl From<&str> for Category {
     fn from(value: &str) -> Self {
-        Classifier::new().str_category(value)
+        Class::from(value).category()
     }
 }
 
